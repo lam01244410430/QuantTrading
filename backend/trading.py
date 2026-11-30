@@ -81,6 +81,15 @@ async def _equity_usdt(connection, balances: dict[str, dict]) -> Decimal:
 
 async def ensure_day_snapshot(connection, username: str, now: datetime) -> Decimal:
     day = now.astimezone(timezone.utc).date()
+    result = await connection.execute(
+        select(paper_equity_snapshots.c.equity_usdt).where(
+            paper_equity_snapshots.c.username == username,
+            paper_equity_snapshots.c.day == day,
+        )
+    )
+    existing = result.scalar_one_or_none()
+    if existing is not None:
+        return Decimal(existing)
     balances = await _account_balances(connection, username)
     equity = await _equity_usdt(connection, balances)
     await connection.execute(
@@ -517,13 +526,28 @@ async def match_limit_orders(engine) -> int:
         orders = result.mappings().all()
         usernames = {order["username"] for order in orders}
         halted = set()
+        daily_loss_breached = set()
         if usernames:
-            halted = set((await connection.execute(
-                select(paper_risk_settings.c.username).where(
-                    paper_risk_settings.c.username.in_(usernames),
-                    paper_risk_settings.c.halted.is_(True),
-                )
-            )).scalars().all())
+            for username in usernames:
+                await _ensure_risk_settings(connection, username)
+            risk_settings = {
+                row["username"]: row
+                for row in (await connection.execute(
+                    select(paper_risk_settings).where(paper_risk_settings.c.username.in_(usernames))
+                )).mappings().all()
+            }
+            halted = {
+                username for username, settings in risk_settings.items()
+                if settings["halted"]
+            }
+            for username in usernames:
+                start_equity = await ensure_day_snapshot(connection, username, now)
+                balances = await _account_balances(connection, username)
+                current_equity = await _equity_usdt(connection, balances)
+                if start_equity - current_equity >= Decimal(
+                    risk_settings[username]["daily_loss_limit_usdt"]
+                ):
+                    daily_loss_breached.add(username)
         for order in orders:
             if order["username"] in halted:
                 continue
@@ -552,6 +576,8 @@ async def match_limit_orders(engine) -> int:
             if order["side"] == "BUY" and market_price > limit_price:
                 continue
             if order["side"] == "SELL" and market_price < limit_price:
+                continue
+            if order["side"] == "BUY" and order["username"] in daily_loss_breached:
                 continue
             base = base_asset(symbol)
             await _ensure_balances(connection, order["username"], {base})

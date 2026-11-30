@@ -67,7 +67,11 @@ price, skipping unpriced assets. No real or testnet order is submitted.
 Per-admin defaults are a 5000 USDT maximum BUY notional, 50% maximum
 position, and 500 USDT daily loss limit. UTC day-start equity is snapshotted
 once per day. BUY requests check halt, order notional, daily loss, then
-projected position; SELL remains available to reduce risk unless halted.
+projected position. Resting BUY LIMIT and STOP_LIMIT notional for the same
+market also counts toward the position cap. If the daily loss limit is
+breached, BUY matches pause while orders stay open; STOP_LIMIT orders may
+still trigger, and SELL matches continue. SELL remains available to reduce
+risk unless halted.
 Emergency halt cancels every open paper order and releases its reservation
 in the same transaction. Resume clears only the halt state. These controls
 use virtual balances and public prices only; they never submit exchange orders.

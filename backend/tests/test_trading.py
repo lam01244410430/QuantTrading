@@ -620,6 +620,67 @@ def test_daily_loss_blocks_buys_but_allows_sells(client, headers):
     assert sell.status_code == 201, sell.text
 
 
+def test_matcher_pauses_daily_loss_buys_but_fills_sells(client, headers):
+    insert_btc_bars(price="100")
+    balance(headers, client)
+    username = auth.admin_username()
+    set_balance(username, "BTC", "1")
+    buy = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    sell = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT", "quantity": "0.1", "limit_price": "100",
+    })
+    assert buy.status_code == sell.status_code == 201
+    buy_id, sell_id = buy.json()["id"], sell.json()["id"]
+
+    async def breach_daily_loss(connection):
+        await connection.execute(update(paper_balances).where(
+            paper_balances.c.username == username, paper_balances.c.asset == "USDT",
+        ).values(free="9000"))
+    database(breach_daily_loss)
+
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 1
+    finally:
+        asyncio.run(engine.dispose())
+    orders = {
+        order["id"]: order["status"]
+        for order in client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+    }
+    assert orders[buy_id] == "open"
+    assert orders[sell_id] == "filled"
+
+
+def test_matcher_snapshots_day_start_equity_before_first_fill(client, headers):
+    insert_btc_bars(price="100")
+    balance(headers, client)
+    username = auth.admin_username()
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "0.1", "limit_price": "100",
+    })
+    assert order.status_code == 201, order.text
+    today = datetime.now(timezone.utc).date()
+    database(lambda connection: connection.execute(delete(paper_equity_snapshots).where(
+        paper_equity_snapshots.c.username == username,
+        paper_equity_snapshots.c.day == today,
+    )))
+
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 1
+    finally:
+        asyncio.run(engine.dispose())
+    start_equity = database(lambda connection: connection.execute(
+        select(paper_equity_snapshots.c.equity_usdt).where(
+            paper_equity_snapshots.c.username == username,
+            paper_equity_snapshots.c.day == today,
+        )
+    ).scalar_one())
+    assert Decimal(start_equity) == Decimal("10000")
+
+
 def test_day_snapshot_is_idempotent_and_matcher_skips_halted_users(client, headers):
     username = auth.admin_username()
     now = datetime.now(timezone.utc)
