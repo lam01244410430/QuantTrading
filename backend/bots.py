@@ -48,11 +48,15 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                 if bot is None:
                     continue
                 base = market.base_asset(bot["symbol"])
-                await trading._ensure_balances(connection, bot["username"], {base})
                 balances = await trading._lock_balances(connection, bot["username"])
+                base_balance = balances.get(base)
+                held_quantity = (
+                    Decimal(base_balance["free"]) + Decimal(base_balance["locked"])
+                    if base_balance else Decimal("0")
+                )
                 position_qty = min(
                     Decimal(bot["position_qty"]),
-                    Decimal(balances[base]["free"]) + Decimal(balances[base]["locked"]),
+                    held_quantity,
                 )
                 if position_qty != Decimal(bot["position_qty"]):
                     await connection.execute(update(paper_bots).where(
