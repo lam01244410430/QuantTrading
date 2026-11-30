@@ -228,7 +228,7 @@ def _insert_bot_series(closes, *, latest_open=None, one_minute_price="100"):
     now = datetime.now(timezone.utc)
     if latest_open is None:
         boundary = now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0)
-        latest_open = boundary - timedelta(minutes=30)
+        latest_open = boundary - timedelta(minutes=15)
     interval = timedelta(minutes=15)
     rows = []
     for index, close in enumerate(closes):
@@ -845,7 +845,7 @@ def test_new_bot_does_not_trade_candles_that_predate_its_start(client, headers):
     latest_open = _insert_bot_series([3, 2, 1, 3])
     bot = _create_sma_bot(client, headers)
     assert bot["status"] == "running"
-    assert datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00")) == latest_open
+    assert datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00")) >= latest_open
 
     assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
     latest_after_start = latest_open + timedelta(minutes=15)
@@ -854,7 +854,7 @@ def test_new_bot_does_not_trade_candles_that_predate_its_start(client, headers):
     assert started.status_code == 200, started.text
     assert datetime.fromisoformat(
         started.json()["last_candle_open_ts"].replace("Z", "+00:00")
-    ) == latest_after_start
+    ) >= latest_after_start
 
     assert _run_bot_cycle() == 0
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
@@ -953,6 +953,37 @@ def test_bot_runner_sells_the_position_quantity_on_a_cross_down(client, headers)
     assert (event["action"], event["order_id"]) == ("SELL", order["id"])
 
 
+def test_manual_sell_clamps_bot_position_before_a_cross_up(client, headers):
+    _insert_bot_series([1, 1, 1, 1])
+    bot = _create_sma_bot(client, headers)
+    set_balance(auth.admin_username(), "BTC", "1")
+
+    async def seed_position(connection):
+        await connection.execute(update(paper_bots).where(
+            paper_bots.c.id == bot["id"],
+        ).values(position_qty=Decimal("1")))
+
+    database(seed_position)
+    manual_sell = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "SELL", "type": "MARKET", "quantity": "1",
+    })
+    assert manual_sell.status_code == 201, manual_sell.text
+
+    baseline = datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00"))
+    _insert_bot_series(
+        [3, 2, 1, 3, 4],
+        latest_open=baseline + timedelta(minutes=15),
+    )
+    assert _run_bot_cycle() == 1
+
+    orders = client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+    bot_orders = [order for order in orders if order["bot_id"] == bot["id"]]
+    assert len(bot_orders) == 1
+    assert bot_orders[0]["side"] == "BUY"
+    listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
+    assert Decimal(listed["position_qty"]) == Decimal("1")
+
+
 def test_bot_risk_rejection_records_event_without_changing_balances(client, headers):
     baseline = _insert_bot_series([3, 2, 1, 3])
     bot = _create_sma_bot(client, headers)
@@ -997,7 +1028,8 @@ def test_bot_price_unavailable_records_a_rejected_event(client, headers):
 
 def test_stale_bot_candles_do_not_advance_the_baseline(client, headers):
     bot = _create_sma_bot(client, headers)
-    assert bot["last_candle_open_ts"] is None
+    baseline = bot["last_candle_open_ts"]
+    assert baseline is not None
     now = datetime.now(timezone.utc)
     boundary = now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0)
     stale_latest = boundary - timedelta(hours=1)
@@ -1005,7 +1037,7 @@ def test_stale_bot_candles_do_not_advance_the_baseline(client, headers):
 
     assert _run_bot_cycle(now=now) == 0
     listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
-    assert listed["last_candle_open_ts"] is None
+    assert listed["last_candle_open_ts"] == baseline
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
     assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
 

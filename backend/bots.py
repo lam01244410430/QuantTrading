@@ -47,6 +47,17 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                 )).mappings().first()
                 if bot is None:
                     continue
+                base = market.base_asset(bot["symbol"])
+                await trading._ensure_balances(connection, bot["username"], {base})
+                balances = await trading._lock_balances(connection, bot["username"])
+                position_qty = min(
+                    Decimal(bot["position_qty"]),
+                    Decimal(balances[base]["free"]) + Decimal(balances[base]["locked"]),
+                )
+                if position_qty != Decimal(bot["position_qty"]):
+                    await connection.execute(update(paper_bots).where(
+                        paper_bots.c.id == bot_id,
+                    ).values(position_qty=position_qty, updated_at=now))
                 interval = INTERVALS[bot["interval"]]
                 rows = (await connection.execute(
                     select(candles).where(
@@ -74,11 +85,10 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                 ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
                 action = signal(
                     bot["strategy"], bot["params"], [Decimal(row["close"]) for row in rows],
-                    Decimal(bot["position_qty"]) > 0,
+                    position_qty > 0,
                 )
                 if action is None:
                     continue
-                base = market.base_asset(bot["symbol"])
                 if action == "BUY":
                     try:
                         price = await trading._required_price(connection, bot["symbol"], now)
@@ -114,9 +124,9 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                                  detail=str(error.detail)[:64], now=now)
                     continue
                 if action == "BUY":
-                    position = Decimal(bot["position_qty"]) + quantity
+                    position = position_qty + quantity
                 else:
-                    position = max(Decimal("0"), Decimal(bot["position_qty"]) - quantity)
+                    position = max(Decimal("0"), position_qty - quantity)
                 await connection.execute(update(paper_bots).where(
                     paper_bots.c.id == bot_id,
                 ).values(position_qty=position, updated_at=now))
