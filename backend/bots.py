@@ -167,7 +167,9 @@ async def create_bot(engine, username, body: PaperBotCreate):
     async with engine.begin() as connection:
         await trading._ensure_risk_settings(connection, username)
         settings = (await connection.execute(
-            select(paper_risk_settings.c.halted).where(paper_risk_settings.c.username == username)
+            select(paper_risk_settings.c.halted)
+            .where(paper_risk_settings.c.username == username)
+            .with_for_update()
         )).scalar_one_or_none()
         if settings is True:
             raise HTTPException(409, detail="risk_halted")
@@ -195,9 +197,11 @@ async def set_bot_status(engine, username, bot_id, status):
         if bot is None:
             raise HTTPException(404, detail="Not found")
         if status == "running":
-            halted = await connection.scalar(select(paper_risk_settings.c.halted).where(
-                paper_risk_settings.c.username == username,
-            ))
+            halted = await connection.scalar(
+                select(paper_risk_settings.c.halted)
+                .where(paper_risk_settings.c.username == username)
+                .with_for_update()
+            )
             if halted:
                 raise HTTPException(409, detail="risk_halted")
         await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
