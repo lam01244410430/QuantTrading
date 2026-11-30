@@ -1,13 +1,21 @@
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 from quanttrading.validation import Rejected, parameters
 
 Interval = Literal["15m", "1d"]
+BacktestInterval = Literal["15m", "1h", "4h", "1d"]
 MarketInterval = Literal["1m", "15m", "1h", "4h", "1d", "1w"]
 DepthLimit = Annotated[
     int,
@@ -308,19 +316,45 @@ class PaperTradeOrderList(BaseModel):
 class BacktestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    symbol: Literal["SYNTH"] = "SYNTH"
-    interval: Interval = "1d"
+    symbol: Literal["SYNTH"] | PaperSymbol = "SYNTH"
+    interval: BacktestInterval = "1d"
     starting_capital: Annotated[str, Field(pattern=r"^[0-9]{1,10}(?:\.[0-9]{1,2})?$")] = "10000.00"
-    position_size: Annotated[str, Field(pattern=r"^[1-9][0-9]{0,6}$")] = "50"
+    position_size: str = "50"
     fee_rate: Annotated[str, Field(pattern=r"^[0-9]{1,2}(?:\.[0-9]{1,8})?$")] = "0.001"
+    strategy: Literal["sma_cross", "rsi_reversion"] | None = None
+    params: dict[str, object] | None = None
+    allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
 
     @model_validator(mode="after")
     def validate_parameters(self) -> "BacktestRequest":
         try:
-            parameters(self.starting_capital, self.position_size, self.fee_rate)
+            parameters(
+                self.starting_capital,
+                self.position_size if self.symbol == "SYNTH" else "1",
+                self.fee_rate,
+            )
         except Rejected as exc:
             fields = ", ".join(issue.column for issue in exc.issues)
             raise ValueError(f"Out-of-range backtest parameters: {fields}") from exc
+        allocation = Decimal(self.allocation_pct)
+        if allocation < 1 or allocation > 100:
+            raise ValueError("allocation percentage must be between 1 and 100")
+        if self.symbol == "SYNTH":
+            if self.interval not in ("15m", "1d"):
+                raise ValueError("SYNTH supports only 15m and 1d intervals")
+            if self.strategy is not None or self.params is not None:
+                raise ValueError("SYNTH does not accept strategy parameters")
+            return self
+        if self.strategy is None:
+            raise ValueError("coin backtests require a strategy")
+        if self.params is not None and any(type(value) is not int for value in self.params.values()):
+            raise ValueError("strategy parameters must be integers")
+        if self.params is None and "params" in self.model_fields_set:
+            raise ValueError("strategy parameters cannot be null")
+        params_model = (
+            SmaCrossParams if self.strategy == "sma_cross" else RsiReversionParams
+        ).model_validate(self.params or {})
+        self.params = params_model.model_dump()
         return self
 
 
@@ -352,6 +386,31 @@ class BacktestSummary(BaseModel):
     input_sha256: str
 
 
+class BacktestMetrics(BaseModel):
+    return_pct: SignedDecimal | None
+    max_drawdown_pct: SignedDecimal | None
+    sharpe: SignedDecimal | None
+    round_trips: int
+    win_rate: SignedDecimal | None
+    exposure_pct: SignedDecimal | None
+    buy_hold_return_pct: SignedDecimal | None
+
+    @field_validator("round_trips", mode="before")
+    @classmethod
+    def normalize_legacy_round_trips(cls, value):
+        if isinstance(value, str):
+            try:
+                decimal_value = Decimal(value)
+            except InvalidOperation:
+                return value
+            if (
+                decimal_value.is_finite()
+                and decimal_value == decimal_value.to_integral_value()
+            ):
+                return int(decimal_value)
+        return value
+
+
 class EquityPoint(BaseModel):
     time: ChartTime
     cash: Price
@@ -378,6 +437,7 @@ class BacktestResult(BaseModel):
     summary: BacktestSummary
     equity_curve: list[EquityPoint]
     fills: list[SimulatedFill]
+    metrics: BacktestMetrics | None = None
 
 
 class BacktestDetail(BacktestRun):

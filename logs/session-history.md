@@ -126,3 +126,13 @@ serialized lifecycle checks, wall-clock candle baselines, shared-balance
 position clamps, reserved-SELL rejection handling, strict BFF parameter
 validation, and a 10 USDT bot minimum. See the handoff for verification results;
 paper-only boundaries remain unchanged.
+
+2026-11-30: Added historical Binance Spot coin backtests and shared performance
+metrics on `devin/1796059927-coin-backtest-metrics`. Compose backend/golden
+tests passed (177), followed by 6 worker-backed Compose tests; web typecheck,
+Vitest (87 tests across 18 files), and build passed. OpenAPI was regenerated
+with Compose Python 3.12. An authenticated BTCUSDT 1h SMA Cross dashboard run
+succeeded with `coin-strategy/v1` and all seven metrics; its full-page 1440×2205
+screenshot is `/home/ubuntu/qt-coin-backtest-screenshots/binance-btcusdt-1h-sma-cross.png`.
+The canonical SYNTH engine and synthetic semantics remain unchanged; no
+exchange credentials or live/testnet execution were introduced.

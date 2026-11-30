@@ -16,6 +16,9 @@ describe("ohlc-signal/v2.1.1 parameter validation", () => {
       starting_capital: "10000.00",
       position_size: "50",
       fee_rate: "0.001",
+      strategy: null,
+      params: null,
+      allocation_pct: "100",
     });
   });
 
@@ -71,6 +74,19 @@ describe("ohlc-signal/v2.1.1 parameter validation", () => {
         message: "Unexpected parameter.",
       },
     ]);
+  });
+
+  it("validates coin strategy defaults and rejects null or non-integer parameters", () => {
+    const valid = validateBacktestRequest({ symbol: "BTCUSDT", interval: "1h", strategy: "sma_cross" });
+    expect(valid.valid).toBe(true);
+    expect(valid.request?.params).toEqual({ fast: 7, slow: 25 });
+    for (const params of [null, { fast: null, slow: 25 }, { fast: 7.5, slow: 25 }]) {
+      expect(validateBacktestRequest({
+        symbol: "BTCUSDT", interval: "1h", strategy: "sma_cross", params,
+      }).valid).toBe(false);
+    }
+    expect(validateBacktestRequest({ symbol: "BTCUSDT" }).valid).toBe(false);
+    expect(validateBacktestRequest({ symbol: "SYNTH", strategy: "sma_cross" }).valid).toBe(false);
   });
 
   it("rejects out-of-bounds capital, position size, fee rate, symbol, and interval", () => {

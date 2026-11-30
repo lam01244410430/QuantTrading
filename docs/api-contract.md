@@ -54,9 +54,9 @@ BFF peer share that peer's limit.
 | Method and path (under `/api/v1`) | Contract |
 | --- | --- |
 | `GET /markets` | Database-only snapshot for the ten supported Binance Spot `*USDT` symbols. Returns `{markets:[{symbol,base_asset,quote_asset,last_price,change_24h_pct,last_time}]}`; last price is the latest 1m close, falling back to 15m when unavailable. The 24h change compares this price with the 15m open exactly 24 hours earlier, and `last_time` is the latest 15m bar's open time; unavailable values are `null`. |
-| `GET /candles?symbol=SYNTH&interval=15m&limit=200` | Accepts `SYNTH` or the ten supported Binance Spot symbols. Binance intervals are `1m`, `15m`, `1h`, `4h`, `1d`, `1w`; SYNTH supports only `15m` and `1d` (other valid intervals return `404`). Binance includes its latest open bar; SYNTH is closed-only. Limit 1–1000; default symbol is `SYNTH`, interval `15m`. |
+| `GET /candles?symbol=SYNTH&interval=15m&limit=200&end=...` | Accepts `SYNTH` or the ten supported Binance Spot symbols. Binance intervals are `1m`, `15m`, `1h`, `4h`, `1d`, `1w`; SYNTH supports only `15m` and `1d` (other valid intervals return `404`). Without `end`, Binance includes its latest open bar; with UTC Unix-seconds `end` from 0 through 253402300799, returns closed candles whose `open_ts <= end`. SYNTH is closed-only. Limit 1–1000; default symbol is `SYNTH`, interval `15m`. |
 | `GET /markets/{symbol}/depth?limit=20`, `/trades?limit=30`, `/ticker` | Authenticated unsigned Binance Spot data for the ten supported symbols. Depth returns `{symbol,last_update_id,bids,asks}`; trades returns `{symbol,trades:[{id,price,qty,time,side}]}` newest first (`side` is SELL for buyer-maker trades); ticker returns `{symbol,last_price,price_change,price_change_pct,high,low,volume,quote_volume}`. Depth limits are 5/10/20/50; trade limits are 1–100. Decimal values are strings. Redis TTLs are 2 seconds for depth/trades and 5 seconds for ticker; upstream failure without cache returns `503 market_data_unavailable`. |
-| `POST /backtests` | JSON object; defaults are `{"symbol":"SYNTH","interval":"1d","starting_capital":"10000.00","position_size":"50","fee_rate":"0.001"}`. Empty object uses defaults. Returns `202` and `{id,status,created_at,request}`; `id` is the run ID used to poll. Returns `503` if enqueue fails. |
+| `POST /backtests` | SYNTH defaults remain `{"symbol":"SYNTH","interval":"1d","starting_capital":"10000.00","position_size":"50","fee_rate":"0.001","strategy":null,"params":null,"allocation_pct":"100"}`. Coin runs accept an allowlisted Binance Spot symbol, interval `15m/1h/4h/1d`, strategy `sma_cross` or `rsi_reversion`, validated params, and `allocation_pct` from 1–100 (default 100); `position_size` is ignored. Runs use up to 1000 closed candles, next-open fills, and fail with `insufficient_data` below warmup + 2 bars. Result metrics are `return_pct`, `max_drawdown_pct`, `sharpe`, `round_trips`, `win_rate`, `exposure_pct`, and `buy_hold_return_pct`, decimal strings rounded half-even to four places; nullable metrics use `null`, and legacy runs may omit metrics. Returns `202` and `{id,status,created_at,request}`. |
 | `GET /backtests?limit=20` | `{runs:[...]}`, newest first, same run metadata as POST; limit 1–100. |
 | `GET /backtests/{id}` | Run metadata plus `result` and `error`, each nullable; `404` for an unknown run. |
 
@@ -99,8 +99,9 @@ PnL are **decimal strings**. Convert only at the chart display boundary;
 e.g. Lightweight Charts uses `{time, open: Number(open), ...}` for candles
 and `{time, value: Number(equity)}` for equity. Put BUY/SELL markers on
 `fill.fill_time` (execution at the next bar's open), not `fill.signal_time`
-(the signal bar). Unfilled signals produce no marker; backtests never place
-orders and remain SYNTH-only.
+(the signal bar). Unfilled signals produce no marker; all backtests are
+historical simulations and never place exchange orders. Binance coin runs use
+public Spot candles only; the canonical offline engine remains SYNTH-only.
 
 ## Manual paper trading
 

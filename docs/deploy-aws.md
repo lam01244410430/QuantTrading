@@ -1,6 +1,6 @@
 # Deploying QuantTrading on AWS (Single-Host Docker Compose + Caddy)
 
-This guide describes a possible future host for the SYNTH-only backtester,
+This guide describes a possible future host for the SYNTH and historical coin backtester,
 public-data dashboard and virtual paper desk. It is not an approved or
 completed deployment.
 

@@ -9,9 +9,9 @@
 
 ## 1. Product and scope
 
-QuantTrading provides a SYNTH-only backtester and a manual paper-trading terminal using public Binance Spot market data. Trade orders use virtual balances only. The interface must not imply that it uses exchange credentials or places live or testnet orders.
+QuantTrading provides a SYNTH CLI and dashboard backtests on public Binance Spot candles, plus a manual paper-trading terminal. Trade orders use virtual balances only. The interface must not imply that it uses exchange credentials or places live or testnet orders.
 
-The dashboard is one authenticated application with two client-side views: **Trade** and **Backtest**. Backtests remain SYNTH-only.
+The dashboard is one authenticated application with two client-side views: **Trade** and **Backtest**. The backtest view supports SYNTH and historical coin simulations.
 
 ---
 
@@ -85,7 +85,7 @@ The Trade view is the default. Its order is:
    - Right: Markets, then Market Trades.
 4. **Orders panel:** full-width Open Orders, Order History, Trade History, and Holdings tabs.
 
-At narrow widths, stack the ticker, panels, order form, and orders panel without horizontal page overflow. Markets is the pair selector. Backtest content lives under the Backtest tab and remains SYNTH-only.
+At narrow widths, stack the ticker, panels, order form, and orders panel without horizontal page overflow. Markets is the pair selector. Backtest content lives under the Backtest tab and supports SYNTH or an allowlisted public Binance Spot pair.
 
 ---
 

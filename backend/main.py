@@ -1,6 +1,6 @@
 import json
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="QuantTrading Private API",
     version="0.1.0",
-    description="Server-only API for public Binance Spot market data and virtual paper trading. Backtests remain SYNTH-only.",
+    description="Server-only API for public Binance Spot market data, historical Binance Spot coin backtests, and virtual paper trading.",
     lifespan=lifespan,
 )
 router = APIRouter(prefix="/api/v1")
@@ -150,12 +150,21 @@ async def candles(
     symbol: Annotated[str, Query(pattern=r"^[A-Z0-9._-]{1,16}$")] = "SYNTH",
     interval: MarketInterval = "15m",
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    end: Annotated[
+        int | None,
+        Query(ge=0, le=253402300799, description="UTC Unix seconds"),
+    ] = None,
 ) -> CandleList:
     if symbol != "SYNTH" and symbol not in market.SYMBOLS:
         raise HTTPException(404, detail="Candle series not found")
     if symbol == "SYNTH" and interval not in ("15m", "1d"):
         raise HTTPException(404, detail="Candle series not found")
     query = candle_series(symbol, interval, include_open=symbol != "SYNTH")
+    if end is not None:
+        query = query.where(
+            candle_table.c.open_ts <= datetime.fromtimestamp(end, timezone.utc),
+            candle_table.c.is_closed.is_(True),
+        )
     query = query.order_by(candle_table.c.open_ts.desc()).limit(limit)
     async with request.app.state.engine.connect() as connection:
         rows = (await connection.execute(query)).all()

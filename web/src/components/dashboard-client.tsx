@@ -13,7 +13,9 @@ import {
 } from "lucide-react";
 import type {
   AuthUser,
+  BacktestRequest,
   BacktestDetail,
+  BacktestStrategy,
   BacktestRun,
   Candle,
   ContractIssue,
@@ -40,6 +42,13 @@ import {
 } from "@/components/ui/table";
 import { TradingCharts } from "@/components/trading-charts";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
+import {
+  formatFee,
+  formatMoney,
+  formatPrice,
+  formatQty,
+  formatUtcSeconds,
+} from "@/lib/format";
 
 interface DashboardClientProps {
   user: AuthUser;
@@ -56,16 +65,9 @@ const POLL_MAX_ELAPSED_MS = 20_000;
 
 function formatSigned(value: string): string {
   if (!value) return value;
-  if (value.startsWith("-") || value === "0" || value === "0.00") return value;
-  return `+${value}`;
-}
-
-function formatUtcSeconds(ts: number | null | undefined, includeTime = true): string {
-  if (ts === null || ts === undefined) return "-";
-  const d = new Date(ts * 1000);
-  if (Number.isNaN(d.getTime())) return String(ts);
-  const iso = d.toISOString();
-  return includeTime ? iso.replace("T", " ").replace(".000Z", " UTC") : iso.slice(0, 10);
+  const formatted = formatMoney(value);
+  if (value.startsWith("-") || Number(value) === 0) return formatted;
+  return `+${formatted}`;
 }
 
 function statusBadgeVariant(status: RunStatus): "default" | "positive" | "negative" | "warning" {
@@ -100,6 +102,12 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function readableBacktestError(error: string | null | undefined) {
+  return error === "insufficient_data"
+    ? "Not enough closed Binance Spot candles are available for this strategy and interval."
+    : error ?? "Backtest execution failed.";
+}
+
 export function DashboardClient({
   user,
   initialRuns,
@@ -108,8 +116,23 @@ export function DashboardClient({
   backendUnavailable = false,
 }: DashboardClientProps) {
   const router = useRouter();
+  const [symbol, setSymbol] = React.useState<BacktestRequest["symbol"]>(
+    initialDetail?.request.symbol ?? "SYNTH"
+  );
   const [interval, setInterval] = React.useState<Interval>(
     initialDetail?.request.interval ?? DEFAULT_BACKTEST_REQUEST.interval
+  );
+  const [strategy, setStrategy] = React.useState<BacktestStrategy>(
+    initialDetail?.request.strategy ?? "sma_cross"
+  );
+  const initialParams = initialDetail?.request.params ?? {};
+  const [fast, setFast] = React.useState(String(initialParams.fast ?? 7));
+  const [slow, setSlow] = React.useState(String(initialParams.slow ?? 25));
+  const [period, setPeriod] = React.useState(String(initialParams.period ?? 14));
+  const [oversold, setOversold] = React.useState(String(initialParams.oversold ?? 30));
+  const [overbought, setOverbought] = React.useState(String(initialParams.overbought ?? 70));
+  const [allocationPct, setAllocationPct] = React.useState(
+    initialDetail?.request.allocation_pct ?? "100"
   );
   const [startingCapital, setStartingCapital] = React.useState(
     initialDetail?.request.starting_capital ?? DEFAULT_BACKTEST_REQUEST.starting_capital
@@ -133,7 +156,7 @@ export function DashboardClient({
     backendUnavailable
       ? "Private FastAPI backend is currently unreachable. Start the backend service and refresh."
       : initialDetail?.status === "failed"
-      ? initialDetail.error ?? "Backtest execution failed."
+      ? readableBacktestError(initialDetail.error)
       : null
   );
   const [fieldIssues, setFieldIssues] = React.useState<ContractIssue[]>([]);
@@ -148,9 +171,20 @@ export function DashboardClient({
 
   const loadCandlesForRun = React.useCallback(
     async (run: BacktestDetail, signal?: AbortSignal) => {
-      const symbol = encodeURIComponent(run.request.symbol);
-      const iv = encodeURIComponent(run.request.interval);
-      const res = await fetch(`/api/candles?symbol=${symbol}&interval=${iv}&limit=200`, {
+      const query = new URLSearchParams({
+        symbol: run.request.symbol,
+        interval: run.request.interval,
+      });
+      if (run.request.symbol === "SYNTH") {
+        query.set("limit", "200");
+      } else {
+        const result = run.result;
+        const lastPoint = result?.equity_curve[result.equity_curve.length - 1];
+        if (!result || !lastPoint) return;
+        query.set("end", String(lastPoint.time));
+        query.set("limit", String(Math.min(result.summary.bars, 1000)));
+      }
+      const res = await fetch(`/api/candles?${query.toString()}`, {
         cache: "no-store",
         signal,
       });
@@ -244,7 +278,7 @@ export function DashboardClient({
           }
           if (detail.status === "failed") {
             setCandles([]);
-            setErrorMessage(detail.error ?? "Backtest execution failed.");
+            setErrorMessage(readableBacktestError(detail.error));
             await refreshRunsList(controller.signal);
             return;
           }
@@ -273,11 +307,22 @@ export function DashboardClient({
     setFieldIssues([]);
 
     const check = validateBacktestRequest({
-      symbol: "SYNTH",
+      symbol,
       interval,
       starting_capital: startingCapital.trim(),
       position_size: positionSize.trim(),
       fee_rate: feeRate.trim(),
+      ...(symbol === "SYNTH" ? {} : {
+        strategy,
+        params: strategy === "sma_cross"
+          ? { fast: Number(fast), slow: Number(slow) }
+          : {
+              period: Number(period),
+              oversold: Number(oversold),
+              overbought: Number(overbought),
+            },
+        allocation_pct: allocationPct.trim(),
+      }),
     });
     if (!check.valid || !check.request) {
       setFieldIssues(check.issues);
@@ -359,7 +404,15 @@ export function DashboardClient({
 
       const detail = payload.run;
       setActiveRun(detail);
+      setSymbol(detail.request.symbol);
       setInterval(detail.request.interval);
+      setStrategy(detail.request.strategy ?? "sma_cross");
+      setFast(String(detail.request.params?.fast ?? 7));
+      setSlow(String(detail.request.params?.slow ?? 25));
+      setPeriod(String(detail.request.params?.period ?? 14));
+      setOversold(String(detail.request.params?.oversold ?? 30));
+      setOverbought(String(detail.request.params?.overbought ?? 70));
+      setAllocationPct(detail.request.allocation_pct ?? "100");
       setStartingCapital(detail.request.starting_capital);
       setPositionSize(detail.request.position_size);
       setFeeRate(detail.request.fee_rate);
@@ -371,7 +424,7 @@ export function DashboardClient({
         void pollRunUntilTerminal(detail.id);
       } else if (detail.status === "failed") {
         setCandles([]);
-        setErrorMessage(detail.error ?? "Backtest execution failed.");
+        setErrorMessage(readableBacktestError(detail.error));
       }
     } catch {
       setErrorMessage("Network error while loading run.");
@@ -390,7 +443,11 @@ export function DashboardClient({
   }
 
   function handleResetDefaults() {
+    setSymbol("SYNTH");
     setInterval(DEFAULT_BACKTEST_REQUEST.interval);
+    setStrategy("sma_cross");
+    setFast("7"); setSlow("25"); setPeriod("14");
+    setOversold("30"); setOverbought("70"); setAllocationPct("100");
     setStartingCapital(DEFAULT_BACKTEST_REQUEST.starting_capital);
     setPositionSize(DEFAULT_BACKTEST_REQUEST.position_size);
     setFeeRate(DEFAULT_BACKTEST_REQUEST.fee_rate);
@@ -404,6 +461,7 @@ export function DashboardClient({
   const activeSymbol = activeRun?.request.symbol ?? "SYNTH";
   const activeInterval = activeRun?.request.interval ?? interval;
   const activeCapital = activeRun?.request.starting_capital ?? startingCapital;
+  const metrics = activeRun?.result?.metrics ?? null;
 
   const netPnlPositive = summary ? !summary.net_pnl.startsWith("-") : true;
 
@@ -454,16 +512,28 @@ export function DashboardClient({
             <CardHeader>
               <CardTitle>Backtest Parameters</CardTitle>
               <CardDescription>
-                Bundled SYNTH fixture ({activeSymbol}); backtests do not place orders.
+                {activeSymbol === "SYNTH"
+                  ? "Bundled SYNTH fixture; backtests do not place orders."
+                  : "Historical public Binance Spot candles; simulation only, no exchange orders."}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleRunBacktest} className="space-y-4">
+                <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Symbol
+                  <select value={symbol} onChange={(e) => {
+                    const next = e.target.value as BacktestRequest["symbol"];
+                    setSymbol(next);
+                    if (next === "SYNTH" && interval !== "1d" && interval !== "15m") setInterval("1d");
+                  }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
+                    <option value="SYNTH">Synthetic (SYNTH)</option>
+                    {["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","TRXUSDT","LINKUSDT","AVAXUSDT"].map((pair) => <option key={pair}>{pair}</option>)}
+                  </select>
+                </label>
                 <div className="space-y-1.5">
                   <label className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                     Interval
                   </label>
-                  <div className="grid grid-cols-2 gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
+                  {symbol === "SYNTH" ? <div className="grid grid-cols-2 gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
                     {(["1d", "15m"] as const).map((iv) => (
                       <button
                         key={iv}
@@ -478,8 +548,28 @@ export function DashboardClient({
                         {iv === "1d" ? "1d (fixture)" : "15m (synth)"}
                       </button>
                     ))}
-                  </div>
+                  </div> : <select value={interval} onChange={(e) => setInterval(e.target.value as Interval)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm">
+                    {(["15m","1h","4h","1d"] as const).map((iv) => <option key={iv}>{iv}</option>)}
+                  </select>}
                 </div>
+                {symbol !== "SYNTH" ? <>
+                  <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Strategy
+                    <select value={strategy} onChange={(e) => setStrategy(e.target.value as BacktestStrategy)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
+                      <option value="sma_cross">SMA Cross</option><option value="rsi_reversion">RSI Reversion</option>
+                    </select>
+                  </label>
+                  {strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Fast SMA<Input value={fast} onChange={(e) => setFast(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Slow SMA<Input value={slow} onChange={(e) => setSlow(e.target.value)} inputMode="numeric" /></label>
+                  </div> : <div className="grid grid-cols-3 gap-2">
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Period<Input value={period} onChange={(e) => setPeriod(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Oversold<Input value={oversold} onChange={(e) => setOversold(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Overbought<Input value={overbought} onChange={(e) => setOverbought(e.target.value)} inputMode="numeric" /></label>
+                  </div>}
+                  <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Allocation %
+                    <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
+                  </label>
+                </> : null}
 
                 <div className="space-y-1.5">
                   <label
@@ -501,7 +591,7 @@ export function DashboardClient({
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
+                {symbol === "SYNTH" ? <div className="space-y-1.5">
                   <label
                     htmlFor="position_size"
                     className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]"
@@ -519,7 +609,7 @@ export function DashboardClient({
                   <p className="text-meta text-[var(--text-muted)]">
                     Integer 1 through 1,000,000
                   </p>
-                </div>
+                </div> : null}
 
                 <div className="space-y-1.5">
                   <label
@@ -615,7 +705,7 @@ export function DashboardClient({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-meta font-medium text-[var(--text)]">
-                              {run.request.symbol} · {run.request.interval} ·{" "}
+                              {run.request.symbol} · {run.request.interval} · {run.request.strategy ?? "SYNTH"} ·{" "}
                               {run.request.starting_capital}
                             </span>
                             <Badge variant={statusBadgeVariant(run.status)}>
@@ -666,7 +756,7 @@ export function DashboardClient({
                   Final Equity
                 </div>
                 <div className="mt-1 break-all font-mono text-figure font-semibold text-[var(--text)]">
-                  {summary ? summary.final_equity : "—"}
+                  {summary ? formatMoney(summary.final_equity) : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   Start {activeCapital}
@@ -702,7 +792,7 @@ export function DashboardClient({
                   Total Fees
                 </div>
                 <div className="mt-1 font-mono text-xl font-semibold text-[var(--text)]">
-                  {summary ? summary.total_fees : "—"}
+                  {summary ? formatMoney(summary.total_fees) : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   {summary ? `${summary.fills} simulated fills` : "No fills"}
@@ -713,13 +803,23 @@ export function DashboardClient({
             <Card>
               <CardContent className="pt-4">
                 <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                  Max Drawdown
+                  {activeSymbol === "SYNTH" ? "Max Drawdown" : "Max Drawdown (USDT)"}
                 </div>
                 <div
                   className="mt-1 font-mono text-xl font-semibold text-[var(--text)]"
-                  title={summary ? `Raw fraction: ${summary.max_drawdown}` : undefined}
+                  title={summary
+                    ? `${activeSymbol === "SYNTH" ? "Raw fraction" : "Absolute amount"}: ${
+                        activeSymbol === "SYNTH"
+                          ? summary.max_drawdown
+                          : formatMoney(summary.max_drawdown)
+                      }`
+                    : undefined}
                 >
-                  {summary ? formatDrawdownPercent(summary.max_drawdown) : "—"}
+                  {summary
+                    ? activeSymbol === "SYNTH"
+                      ? formatDrawdownPercent(summary.max_drawdown)
+                      : formatMoney(summary.max_drawdown)
+                    : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   {summary ? `${summary.bars} bars` : "—"}
@@ -728,6 +828,28 @@ export function DashboardClient({
             </Card>
           </div>
 
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+            {[
+              ["Return %", metrics?.return_pct, true],
+              ["Buy & Hold %", metrics?.buy_hold_return_pct, true],
+              ["Sharpe", metrics?.sharpe, false],
+              ["Max DD %", metrics?.max_drawdown_pct, true],
+              ["Win rate", metrics?.win_rate, true],
+              ["Round trips", metrics?.round_trips, false],
+              ["Exposure %", metrics?.exposure_pct, true],
+            ].map(([label, value, percent]) => (
+              <Card key={label as string}><CardContent className="pt-3">
+                <div className="text-meta uppercase text-[var(--text-muted)]">{label}</div>
+                <div className="mt-1 font-mono text-lg font-semibold">
+                  {typeof value === "number"
+                    ? value.toLocaleString("en-US")
+                    : typeof value === "string"
+                      ? `${value}${percent ? "%" : ""}`
+                      : "—"}
+                </div>
+              </CardContent></Card>
+            ))}
+          </div>
           <TradingCharts
             candles={activeRun?.status === "succeeded" ? candles : []}
             symbol={activeSymbol}
@@ -790,10 +912,10 @@ export function DashboardClient({
                         <TableRow key={fill.id}>
                           <TableCell className="font-mono">{fill.id}</TableCell>
                           <TableCell className="font-mono">
-                            {formatUtcSeconds(fill.signal_time, activeInterval === "15m")}
+                            {formatUtcSeconds(fill.signal_time, activeInterval)}
                           </TableCell>
                           <TableCell className="font-mono">
-                            {formatUtcSeconds(fill.fill_time, activeInterval === "15m")}
+                            {formatUtcSeconds(fill.fill_time, activeInterval)}
                           </TableCell>
                           <TableCell>
                             <Badge variant={fill.side === "BUY" ? "positive" : "negative"}>
@@ -801,19 +923,19 @@ export function DashboardClient({
                             </Badge>
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.units}
+                            {formatQty(fill.units)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.price}
+                            {formatPrice(fill.price)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.notional}
+                            {formatMoney(fill.notional)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.fee}
+                            {formatFee(fill.fee)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.cash_after}
+                            {formatMoney(fill.cash_after)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -842,28 +964,32 @@ export function DashboardClient({
                       {equityCurve.map((row) => (
                         <TableRow key={row.time}>
                           <TableCell className="font-mono">
-                            {formatUtcSeconds(row.time, activeInterval === "15m")}
+                            {formatUtcSeconds(row.time, activeInterval)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.close}
+                            {formatPrice(row.close)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.position_units}
+                            {formatQty(row.position_units)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.cash}
+                            {formatMoney(row.cash)}
                           </TableCell>
                           <TableCell className="text-right font-mono font-semibold">
-                            {row.equity}
+                            {formatMoney(row.equity)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.peak}
+                            {formatMoney(row.peak)}
                           </TableCell>
                           <TableCell
                             className="text-right font-mono"
-                            title={`Raw fraction: ${row.drawdown}`}
+                            title={activeSymbol === "SYNTH"
+                              ? `Raw fraction: ${row.drawdown}`
+                              : `Absolute amount: ${formatMoney(row.drawdown)}`}
                           >
-                            {formatDrawdownPercent(row.drawdown)}
+                            {activeSymbol === "SYNTH"
+                              ? formatDrawdownPercent(row.drawdown)
+                              : formatMoney(row.drawdown)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -890,16 +1016,18 @@ export function DashboardClient({
                   </div>
                   <div>
                     <div className="text-[var(--text-muted)]">Final Position Units</div>
-                    <div className="font-mono">{summary?.final_position_units ?? "—"}</div>
+                    <div className="font-mono">
+                      {summary ? formatQty(summary.final_position_units) : "—"}
+                    </div>
                   </div>
                   <div>
                     <div className="text-[var(--text-muted)]">Drawdown Peak / Trough</div>
                     <div className="font-mono">
-                      {formatUtcSeconds(summary?.max_drawdown_peak_time, activeInterval === "15m")}{" "}
+                      {formatUtcSeconds(summary?.max_drawdown_peak_time, activeInterval)}{" "}
                       →{" "}
                       {formatUtcSeconds(
                         summary?.max_drawdown_trough_time,
-                        activeInterval === "15m"
+                        activeInterval
                       )}
                     </div>
                   </div>

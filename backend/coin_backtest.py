@@ -1,0 +1,161 @@
+import csv
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_DOWN, localcontext
+from hashlib import sha256
+from io import StringIO
+
+from quanttrading.engine import ACCOUNTING
+
+from .metrics import compute_metrics
+from .schemas import BacktestResult, BacktestSummary, EquityPoint, SimulatedFill
+from .strategies import signal
+
+_QUANTITY_QUANTUM = Decimal("0.00000001")
+_CSV_FIELDS = ("open_ts", "open", "high", "low", "close", "volume")
+_DISCLAIMER = "Historical simulation on Binance Spot public candles; not investment advice."
+
+
+def _text(value: Decimal) -> str:
+    return format(value, "f")
+
+
+def _utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _timestamp(value: datetime) -> int:
+    return int(_utc(value).timestamp())
+
+
+def canonical_csv_bytes(bars: Sequence[Mapping]) -> bytes:
+    output = StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(_CSV_FIELDS)
+    for bar in bars:
+        writer.writerow((
+            _utc(bar["open_ts"]).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            *(_text(Decimal(bar[field])) for field in _CSV_FIELDS[1:]),
+        ))
+    return output.getvalue().encode("utf-8")
+
+
+def simulate_coin(
+    bars: Sequence[Mapping],
+    *,
+    strategy: str,
+    params: Mapping[str, int],
+    allocation_pct: Decimal,
+    fee_rate: Decimal,
+    starting_capital: Decimal,
+    source_label: str,
+) -> BacktestResult:
+    if not bars:
+        raise ValueError("insufficient_data")
+    with localcontext(ACCOUNTING):
+        capital = Decimal(starting_capital)
+        allocation = Decimal(allocation_pct) / Decimal("100")
+        fee_rate = Decimal(fee_rate)
+        cash = capital
+        position = Decimal("0")
+        total_fees = Decimal("0")
+        equity_curve: list[EquityPoint] = []
+        fills: list[SimulatedFill] = []
+        peak = capital
+        peak_time = _timestamp(bars[0]["open_ts"])
+        max_drawdown = Decimal("0")
+        max_peak_time = max_trough_time = None
+
+        def record_equity(bar):
+            nonlocal peak, peak_time, max_drawdown, max_peak_time, max_trough_time
+            close = Decimal(bar["close"])
+            equity = cash + position * close
+            time = _timestamp(bar["open_ts"])
+            if equity > peak:
+                peak = equity
+                peak_time = time
+            drawdown = peak - equity
+            if drawdown > max_drawdown:
+                max_drawdown = drawdown
+                max_peak_time = peak_time
+                max_trough_time = time
+            equity_curve.append(EquityPoint(
+                time=time,
+                cash=_text(cash),
+                position_units=_text(position),
+                close=_text(close),
+                equity=_text(equity),
+                peak=_text(peak),
+                drawdown=_text(drawdown),
+            ))
+
+        record_equity(bars[0])
+        closes = [Decimal(bar["close"]) for bar in bars]
+        for index in range(len(bars) - 1):
+            action = signal(strategy, params, closes[:index + 1], position > 0)
+            if action is not None:
+                fill_bar = bars[index + 1]
+                price = Decimal(fill_bar["open"])
+                if price <= 0:
+                    raise ValueError("invalid candle price")
+                if action == "BUY":
+                    quantity = (
+                        cash * allocation / (Decimal("1") + fee_rate) / price
+                    ).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN)
+                    if quantity == 0:
+                        record_equity(fill_bar)
+                        continue
+                    notional = quantity * price
+                    fee = notional * fee_rate
+                    cash -= notional + fee
+                    position += quantity
+                else:
+                    quantity = position
+                    notional = quantity * price
+                    fee = notional * fee_rate
+                    cash += notional - fee
+                    position = Decimal("0")
+                total_fees += fee
+                fills.append(SimulatedFill(
+                    id=len(fills) + 1,
+                    signal_time=_timestamp(bars[index]["open_ts"]),
+                    fill_time=_timestamp(fill_bar["open_ts"]),
+                    side=action,
+                    units=_text(quantity),
+                    price=_text(price),
+                    notional=_text(notional),
+                    fee=_text(fee),
+                    cash_after=_text(cash),
+                ))
+            record_equity(bars[index + 1])
+
+        final_equity = Decimal(equity_curve[-1].equity)
+        net_pnl = final_equity - capital
+        summary = BacktestSummary(
+            contract_id="coin-strategy/v1",
+            disclaimer=_DISCLAIMER,
+            bars=len(bars),
+            fills=len(fills),
+            final_equity=_text(final_equity),
+            final_position_units=_text(position),
+            gross_pnl=_text(net_pnl + total_fees),
+            net_pnl=_text(net_pnl),
+            total_fees=_text(total_fees),
+            max_drawdown=_text(max_drawdown),
+            max_drawdown_peak_time=max_peak_time,
+            max_drawdown_trough_time=max_trough_time,
+            input_file=source_label,
+            input_sha256=sha256(canonical_csv_bytes(bars)).hexdigest(),
+        )
+        result = BacktestResult(
+            summary=summary,
+            equity_curve=equity_curve,
+            fills=fills,
+        )
+        return result.model_copy(update={
+            "metrics": compute_metrics(
+                equity_curve, fills, source_label.rsplit(":", 1)[-1], capital,
+            )
+        })

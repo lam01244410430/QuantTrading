@@ -1,6 +1,6 @@
 # Admin dashboard and authentication
 
-**Goal:** Let the seeded administrator inspect SYNTH-only backtests and use virtual paper balances against public Binance Spot prices, without exposing FastAPI or its bearer token.
+**Goal:** Let the seeded administrator inspect SYNTH and historical Binance Spot coin backtests and use virtual paper balances against public prices, without exposing FastAPI or its bearer token.
 
 | Control or state | Current behavior |
 | --- | --- |
@@ -14,4 +14,4 @@
 | Balances / Orders | Show free and locked assets, equity and PnL versus 10000 USDT, cancellable open orders, order/trade history and holdings. |
 | Sign out | Post to the BFF to invalidate the session and clear the browser cookie; expired/revoked sessions require sign-in again. |
 
-The dashboard badge reads “PAPER TRADING — virtual funds, real Binance prices.” Backtests remain on bundled SYNTH candles and are never routed through the manual desk. See the [BFF API reference](../architecture/api-spec.md), [API contract](../api-contract.md), `web/src/app/page.tsx`, `web/src/components/` and `web/tests/`. Synthetic replay uses separate tables and remains available through its CLI.
+The dashboard badge reads “PAPER TRADING — virtual funds, real Binance prices.” Backtests may use bundled SYNTH candles or historical public Binance Spot candles and are never routed through the manual desk. See the [BFF API reference](../architecture/api-spec.md), [API contract](../api-contract.md), `web/src/app/page.tsx`, `web/src/components/` and `web/tests/`. Synthetic replay uses separate tables and remains available through its CLI.

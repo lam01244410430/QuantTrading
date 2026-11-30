@@ -550,6 +550,51 @@ def test_markets_calculate_24h_change_and_candles_include_open_bar(client, heade
     assert candles_json[-1]["time"] == int(open_ts.timestamp())
 
 
+def test_candles_end_filters_to_closed_bars_at_or_before_timestamp(client, headers):
+    base = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        {
+            "exchange": market.EXCHANGE,
+            "market": market.MARKET,
+            "symbol": "BTCUSDT",
+            "timeframe": "1h",
+            "open_ts": base + timedelta(hours=offset),
+            "open": "100",
+            "high": "101",
+            "low": "99",
+            "close": "100",
+            "volume": "1",
+            "is_closed": is_closed,
+            "signal": 0,
+        }
+        for offset, is_closed in ((-1, False), (0, True), (1, True), (2, True))
+    ]
+
+    async def seed(connection):
+        await connection.execute(insert(candles), rows)
+
+    database(seed)
+    end = int((base + timedelta(hours=1)).timestamp())
+    response = client.get(
+        f"/candles?symbol=BTCUSDT&interval=1h&end={end}",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert [row["time"] for row in response.json()["candles"]] == [
+        int(base.timestamp()),
+        int((base + timedelta(hours=1)).timestamp()),
+    ]
+    invalid_responses = [
+        client.get("/candles?symbol=BTCUSDT&interval=1h&end=-1", headers=headers),
+        client.get(f"/candles?symbol=BTCUSDT&interval=1h&end={end}.5", headers=headers),
+        client.get(
+            "/candles?symbol=BTCUSDT&interval=1h&end=253402300800",
+            headers=headers,
+        ),
+    ]
+    assert [response.status_code for response in invalid_responses] == [422, 422, 422]
+
+
 def test_markets_fall_back_to_15m_price_when_no_1m_bar_exists(client, headers):
     insert_btc_bars(price="110", include_day_open=True)
 

@@ -66,7 +66,9 @@ applies Alembic migrations and seeds the local admin and synthetic candle
 series. The worker can fetch unsigned public Binance Spot candles from
 `data-api.binance.vision`; the dashboard supports virtual manual paper orders.
 There are no exchange keys, signed/private endpoints, live or testnet orders,
-or billing. Backtests remain SYNTH-only.
+or billing. The canonical offline engine remains SYNTH-only; dashboard coin
+backtests simulate historical public Binance Spot candles without exchange
+execution.
 
 ```sh
 cp backend/.env.example backend/.env

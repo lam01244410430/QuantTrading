@@ -1,13 +1,18 @@
-export type Interval = "1d" | "15m";
+export type Interval = "1d" | "15m" | "1h" | "4h";
 export type MarketInterval = "1m" | "15m" | "1h" | "4h" | "1d" | "1w";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed";
+export type BacktestSymbol = "SYNTH" | "BTCUSDT" | "ETHUSDT" | "BNBUSDT" | "SOLUSDT" | "XRPUSDT" | "DOGEUSDT" | "ADAUSDT" | "TRXUSDT" | "LINKUSDT" | "AVAXUSDT";
+export type BacktestStrategy = "sma_cross" | "rsi_reversion";
 
 export interface BacktestRequest {
-  symbol: "SYNTH";
+  symbol: BacktestSymbol;
   interval: Interval;
   starting_capital: string;
   position_size: string;
   fee_rate: string;
+  strategy?: BacktestStrategy | null;
+  params?: Record<string, number> | null;
+  allocation_pct?: string;
 }
 
 export interface BacktestSummary {
@@ -53,6 +58,17 @@ export interface BacktestResult {
   summary: BacktestSummary;
   equity_curve: EquityPoint[];
   fills: SimulatedFill[];
+  metrics?: BacktestMetrics | null;
+}
+
+export interface BacktestMetrics {
+  return_pct: string | null;
+  max_drawdown_pct: string | null;
+  sharpe: string | null;
+  round_trips: number;
+  win_rate: string | null;
+  exposure_pct: string | null;
+  buy_hold_return_pct: string | null;
 }
 
 export interface BacktestRun {
