@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatPrice, formatQty } from "@/lib/format";
+import { quantityFromBalancePercentage } from "@/lib/order-quantity";
 
 export function OrderForm({
   type, quantity, limitPrice, stopPrice, baseAsset, usdtAvailable, baseAvailable, marketPrice,
@@ -69,9 +70,12 @@ export function OrderForm({
               <input aria-label={`${side} available balance percentage`} type="range" min="0" max="100" step="25" defaultValue="0"
                 className="w-full accent-[var(--accent)]"
                 onChange={(event) => {
-                  const balance = Number(available) * Number(event.target.value) / 100;
-                  const amount = side === "BUY" ? balance / (referencePrice * 1.001) : balance;
-                  onQuantity(Number.isFinite(amount) && amount > 0 ? amount.toFixed(8).replace(/0+$/, "").replace(/\.$/, "") : "");
+                  onQuantity(quantityFromBalancePercentage(
+                    side,
+                    available,
+                    referencePrice,
+                    Number(event.target.value),
+                  ));
                 }} />
               <div className="flex justify-between text-[10px] text-text-muted"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
             </div>
