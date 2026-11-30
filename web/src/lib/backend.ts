@@ -13,6 +13,8 @@ import type {
   PaperAccount,
   PaperOrderRequest,
   PaperOrderStatus,
+  PaperRiskSettingsUpdate,
+  PaperRiskStatus,
   PaperTradeOrder,
 } from "./types";
 import { normalizePeerAddress } from "./peer";
@@ -41,7 +43,7 @@ export interface BackendResult<T> {
 export async function backendFetch<T>(
   path: string,
   options: {
-    method?: "GET" | "POST" | "DELETE";
+    method?: "GET" | "POST" | "PUT" | "DELETE";
     sessionToken?: string | null;
     body?: unknown;
     clientPeerIp?: string | null;
@@ -297,5 +299,29 @@ export async function cancelPaperOrder(
     method: "POST",
     sessionToken,
     fetchImpl,
+  });
+}
+
+export async function fetchPaperRisk(sessionToken: string, fetchImpl?: typeof fetch) {
+  return backendFetch<PaperRiskStatus>("/api/v1/paper/risk", { sessionToken, fetchImpl });
+}
+
+export async function updatePaperRisk(
+  sessionToken: string, body: PaperRiskSettingsUpdate, fetchImpl?: typeof fetch,
+) {
+  return backendFetch<PaperRiskStatus>("/api/v1/paper/risk", {
+    method: "PUT", sessionToken, body, fetchImpl,
+  });
+}
+
+export async function haltPaperTrading(sessionToken: string, fetchImpl?: typeof fetch) {
+  return backendFetch<PaperRiskStatus & { cancelled_orders: number }>(
+    "/api/v1/paper/risk/halt", { method: "POST", sessionToken, fetchImpl },
+  );
+}
+
+export async function resumePaperTrading(sessionToken: string, fetchImpl?: typeof fetch) {
+  return backendFetch<PaperRiskStatus>("/api/v1/paper/risk/resume", {
+    method: "POST", sessionToken, fetchImpl,
   });
 }

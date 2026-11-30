@@ -148,6 +148,24 @@ export interface PaperAccount {
   pnl_usdt: string;
 }
 
+export interface PaperRiskStatus {
+  max_order_notional_usdt: string;
+  max_position_pct: string;
+  daily_loss_limit_usdt: string;
+  halted: boolean;
+  halted_at: string | null;
+  day_start_equity_usdt: string;
+  equity_usdt: string;
+  daily_pnl_usdt: string;
+  daily_loss_remaining_usdt: string;
+}
+
+export interface PaperRiskSettingsUpdate {
+  max_order_notional_usdt: string;
+  max_position_pct: string;
+  daily_loss_limit_usdt: string;
+}
+
 export interface PaperTradeOrder {
   id: string;
   symbol: string;
