@@ -103,3 +103,20 @@ rebuild used `mirror.gcr.io`. Compose remains running.
 PR #14 review fixes: resting BUYs count toward position caps, fees reduce
 projected equity, daily-loss breaches pause BUY matching, snapshots precede
 matching, and Risk form polling preserves unsaved edits.
+
+2026-12-02: Started paper strategy bots on `devin/1796055941-paper-strategy-bots`.
+Added database metadata/migration, SMA/RSI signal functions, API schemas/routes,
+bot runner scaffolding, BFF validation/routes, and a Bots tab. Verification and
+delivery remain in progress; paper-only and SYNTH-isolation boundaries apply.
+
+2026-12-02: Completed paper strategy bots on `devin/1796055941-paper-strategy-bots`.
+Compose tests for bots, strategies, and trading passed (49); web typecheck/build
+and Vitest passed (84); migration downgrade to `0007_paper_risk` and re-upgrade
+passed. Authenticated BFF create/list/stop/delete smoke passed, and the Bots tab
+was captured at 1440×900 in
+`/home/ubuntu/qt-bots-screenshots/trade-bots-1440x900.png`. OpenAPI was
+regenerated using Compose Python 3.12. A BFF smoke initially found and led to a
+fix for bot parameter serialization. A live worker market-sync tick raced a
+STOP_LIMIT test; rerunning with the worker stopped passed, and the worker was
+restored with market sync enabled. No exchange keys, live/testnet orders, PR,
+or deployment.
