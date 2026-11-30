@@ -672,12 +672,15 @@ def test_matcher_snapshots_day_start_equity_before_first_fill(client, headers):
         assert asyncio.run(trading.match_limit_orders(engine)) == 1
     finally:
         asyncio.run(engine.dispose())
-    start_equity = database(lambda connection: connection.execute(
-        select(paper_equity_snapshots.c.equity_usdt).where(
+    async def read_start_equity(connection):
+        result = await connection.execute(
+            select(paper_equity_snapshots.c.equity_usdt).where(
             paper_equity_snapshots.c.username == username,
             paper_equity_snapshots.c.day == today,
+            )
         )
-    ).scalar_one())
+        return result.scalar_one()
+    start_equity = database(read_start_equity)
     assert Decimal(start_equity) == Decimal("10000")
 
 
