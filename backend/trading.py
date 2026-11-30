@@ -264,8 +264,8 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
             holding_value = Decimal("0")
             if holding:
                 current_price = fill_price or await _required_price(connection, body.symbol, now)
-            with localcontext(ACCOUNTING):
-                holding_value = holding * current_price
+                with localcontext(ACCOUNTING):
+                    holding_value = holding * current_price
             open_buys = (await connection.execute(
                 select(paper_trade_orders.c.quantity, paper_trade_orders.c.limit_price).where(
                     paper_trade_orders.c.username == username,
