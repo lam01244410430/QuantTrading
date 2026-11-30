@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatQty } from "@/lib/format";
+import { validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
 import type { PaperBot, PaperBotEvent } from "@/lib/types";
 
@@ -54,11 +55,15 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const params = strategy === "sma_cross"
     ? { fast: Number(fast), slow: Number(slow) }
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
+  const createValidation = validatePaperBot({
+    name, symbol, interval, strategy, params, order_notional_usdt: notional,
+  });
   return <section className="space-y-4 p-4">
     <p className="text-xs text-text-muted">Bots act only on candles that close after they start. All orders are paper orders and pass the same risk checks as manual orders.</p>
     <form className="grid gap-2 md:grid-cols-4" onSubmit={(event) => {
       event.preventDefault();
-      void action("/api/paper/bots", "POST", { name, symbol, interval, strategy, params, order_notional_usdt: notional });
+      if (!createValidation.valid) return;
+      void action("/api/paper/bots", "POST", createValidation.request);
     }}>
       <label className="space-y-1 text-xs text-text-muted">Name
         <Input placeholder="Bot name" value={name} onChange={(e) => setName(e.target.value)} required />
@@ -99,7 +104,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       <label className="space-y-1 text-xs text-text-muted">Order size (USDT)
         <Input inputMode="decimal" value={notional} onChange={(e) => setNotional(e.target.value)} />
       </label>
-      <Button type="submit" disabled={busy}>Create bot</Button>
+      <Button type="submit" disabled={busy || !createValidation.valid}>Create bot</Button>
     </form>
     {error && <p role="alert" className="text-sm text-negative">{error}</p>}
     <div className="space-y-2">

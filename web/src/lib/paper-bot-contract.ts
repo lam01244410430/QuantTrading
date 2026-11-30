@@ -16,19 +16,23 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
     return { valid: false, error: "Invalid bot market" };
   }
   if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion") return { valid: false, error: "Invalid strategy" };
-  const params = body.params && typeof body.params === "object" && !Array.isArray(body.params)
-    ? body.params as Record<string, unknown> : {};
+  if (body.params !== undefined && (
+    body.params === null || typeof body.params !== "object" || Array.isArray(body.params)
+  )) return { valid: false, error: "Invalid strategy parameters" };
+  const params = body.params === undefined ? {} : body.params as Record<string, unknown>;
+  const parameter = (key: string, defaultValue: number) =>
+    Object.prototype.hasOwnProperty.call(params, key) ? params[key] : defaultValue;
   let normalized: Record<string, number>;
   if (body.strategy === "sma_cross") {
     if (Object.keys(params).some((key) => !["fast", "slow"].includes(key))) return { valid: false, error: "Invalid strategy parameters" };
-    const fast = params.fast ?? 7; const slow = params.slow ?? 25;
+    const fast = parameter("fast", 7); const slow = parameter("slow", 25);
     if (!Number.isInteger(fast) || Number(fast) < 2 || Number(fast) > 200 || !Number.isInteger(slow) || Number(slow) < 3 || Number(slow) > 400 || Number(fast) >= Number(slow)) {
       return { valid: false, error: "Invalid strategy parameters" };
     }
     normalized = { fast: Number(fast), slow: Number(slow) };
   } else {
     if (Object.keys(params).some((key) => !["period", "oversold", "overbought"].includes(key))) return { valid: false, error: "Invalid strategy parameters" };
-    const period = params.period ?? 14; const oversold = params.oversold ?? 30; const overbought = params.overbought ?? 70;
+    const period = parameter("period", 14); const oversold = parameter("oversold", 30); const overbought = parameter("overbought", 70);
     if (!Number.isInteger(period) || Number(period) < 2 || Number(period) > 100 || !Number.isInteger(oversold) || Number(oversold) < 1 || Number(oversold) > 49 || !Number.isInteger(overbought) || Number(overbought) < 51 || Number(overbought) > 99) {
       return { valid: false, error: "Invalid strategy parameters" };
     }
