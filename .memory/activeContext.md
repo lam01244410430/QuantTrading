@@ -1,5 +1,17 @@
 # Active context
 
+**2026-11-30 — Binance Spot coin backtests and metrics.** On
+`devin/1796059927-coin-backtest-metrics` from `main` at `4624cc4`, the
+dashboard supports closed public Binance Spot candles with shared SMA/RSI
+signals, next-open paper simulation, fractional units, and additive metrics.
+The canonical SYNTH engine and synthetic semantics are unchanged. Compose
+backend/golden tests passed (177 plus 6 worker-backed Compose tests); web
+typecheck, 87 Vitest tests, and build passed. OpenAPI was generated with
+Compose Python 3.12. The authenticated BTCUSDT 1h SMA Cross run succeeded;
+the 1440-wide full-page screenshot is
+`/home/ubuntu/qt-coin-backtest-screenshots/binance-btcusdt-1h-sma-cross.png`.
+Public candles only; no exchange credentials or live/testnet execution.
+
 **2026-12-01 — Paper trading risk controls.** On
 `devin/1796053347-paper-risk-controls` from `main` at `e038a1d`, adding
 per-admin notional, position and daily-loss limits; UTC day-start equity
@@ -17,9 +29,10 @@ The branch is ready for commit and push; no PR or deployment.
 `devin/1796048454-binance-style-trade-ui`. The owner-approved boundary is public
 Binance Spot data with virtual-money paper execution only: no exchange keys,
 signed/private endpoints, live/testnet orders, billing, or AWS deployment.
-Backtests remain `SYNTH`-only; the canonical offline engine and fixture stay
-unchanged, market-data sync is worker-side, and manual paper orders use tables
-separate from synthetic replay.
+Dashboard backtests support `SYNTH` and historical Binance Spot candles.
+The canonical offline engine and fixture remain unchanged; coin simulations
+use the shared SMA/RSI signals and closed-candle market data. Market-data sync
+is worker-side, and manual paper orders use tables separate from replay.
 
 Implemented six candle intervals, latest-1m paper pricing and equity, cached
 public depth/trades/ticker APIs, STOP_LIMIT orders, authenticated same-origin
@@ -56,5 +69,4 @@ Compose tests passed (49); web typecheck/build and 84 Vitest tests passed;
 migration downgrade to `0007_paper_risk` and re-upgrade passed; authenticated
 BFF create/list/stop/delete smoke passed. The 1440×900 screenshot is
 `/home/ubuntu/qt-bots-screenshots/trade-bots-1440x900.png`. Public market data
-and virtual execution only; no exchange credentials, live/testnet orders, or
-SYNTH backtest changes. Ready for commit and push; no PR or deployment.
+and virtual execution only; no exchange credentials or live/testnet orders.

@@ -5,6 +5,7 @@
 - [x] Canonical local CSV backtester, fixture, deterministic outputs and offline-scope tests.
 - [x] Synthetic Compose stack, admin authentication, BFF dashboard and ARQ backtest jobs.
 - [x] On-demand synthetic paper replay, retries, dead letters, and fee-bearing simulated fills.
+- [x] Historical Binance Spot coin backtests with shared SMA/RSI signals and performance metrics (`devin/1796059927-coin-backtest-metrics`).
 - [x] AWS single-EC2 / Compose / Caddy hosting configuration and backup/restore instructions.
 - [x] Five-layer agent memory and same-PR update rule.
 - [x] Design system authority (`DESIGN.md` v1.0.0): IBM Plex fonts, token-only chart colours, standard sign-in copy.

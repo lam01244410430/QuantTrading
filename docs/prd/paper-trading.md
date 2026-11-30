@@ -9,8 +9,8 @@ prices. Do not collect exchange API keys or send live/testnet orders.
   Binance's public, unsigned `data-api.binance.vision` endpoint.
 - Manual BUY/SELL orders are virtual and account-scoped. Synthetic replay
   uses its original tables and CLI.
-- Backtests remain `SYNTH`-only; the canonical engine and fixture are
-  unchanged.
+- Dashboard coin backtests use a separate historical simulator; the canonical
+  `SYNTH` engine and fixture are unchanged.
 - No signed/private endpoints, exchange credentials, live/testnet orders,
   billing, or AWS deployment are part of this feature.
 
@@ -98,5 +98,5 @@ manual sales are reflected. Bot order size is 10–1,000,000 USDT. Each bot orde
 uses the same MARKET paper-order function, virtual balances, fees, and risk
 gates as a manual order. A halt stops all owner bots; resume does not restart
 them. Rejected actions are recorded without stopping the bot. Bots never
-access exchange credentials or submit live/testnet orders. Backtests remain
-SYNTH-only.
+access exchange credentials or submit live/testnet orders. Coin backtests
+remain separate historical simulations.

@@ -61,8 +61,9 @@ pass. Fills use the limit price. This is close-based virtual matching, not an
 order book or execution guarantee. `paper_balances` and `paper_trade_orders` are separate
 from replay's `paper_orders` and `paper_fills`.
 
-Backtests, engine position sizing and the fixture remain SYNTH-only and
-unchanged.
+Dashboard backtests now support historical Binance Spot coin simulations
+alongside SYNTH. The canonical offline engine, fixture and synthetic result
+semantics remain SYNTH-only and unchanged.
 
 ## Later PRs: persistent exchange streams and automated strategies
 
