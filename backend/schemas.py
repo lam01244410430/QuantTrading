@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,6 +10,15 @@ from quanttrading.validation import Rejected, parameters
 Interval = Literal["15m", "1d"]
 Price = Annotated[str, Field(pattern=r"^[0-9]+(?:\.[0-9]+)?$")]
 SignedDecimal = Annotated[str, Field(pattern=r"^-?[0-9]+(?:\.[0-9]+)?$")]
+PaperSymbol = Literal[
+    "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
+    "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT",
+]
+PaperSide = Literal["BUY", "SELL"]
+PaperOrderType = Literal["MARKET", "LIMIT"]
+PaperOrderStatus = Literal["open", "filled", "cancelled"]
+PaperQuantity = Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
+PaperLimitPrice = Annotated[str, Field(pattern=r"^[0-9]{1,12}(?:\.[0-9]{1,8})?$")]
 RunStatus = Literal["queued", "running", "succeeded", "failed"]
 ChartTime = Annotated[int, Field(description="UTC Unix seconds")]
 
@@ -45,6 +55,73 @@ class CandleList(BaseModel):
     symbol: str
     interval: Interval
     candles: list[Candle]
+
+
+class MarketQuote(BaseModel):
+    symbol: str
+    base_asset: str
+    quote_asset: str
+    last_price: Price | None
+    change_24h_pct: SignedDecimal | None
+    last_time: ChartTime | None
+
+
+class MarketList(BaseModel):
+    markets: list[MarketQuote]
+
+
+class PaperOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: PaperSymbol
+    side: PaperSide
+    type: PaperOrderType
+    quantity: PaperQuantity
+    limit_price: PaperLimitPrice | None = None
+
+    @model_validator(mode="after")
+    def validate_order(self) -> "PaperOrderRequest":
+        if Decimal(self.quantity) <= 0:
+            raise ValueError("quantity must be positive")
+        if self.type == "LIMIT":
+            if self.limit_price is None or Decimal(self.limit_price) <= 0:
+                raise ValueError("limit price is required and must be positive")
+        elif "limit_price" in self.model_fields_set:
+            raise ValueError("market orders cannot include a limit price")
+        return self
+
+
+class PaperBalance(BaseModel):
+    asset: str
+    free: Price
+    locked: Price
+
+
+class PaperAccount(BaseModel):
+    balances: list[PaperBalance]
+    equity_usdt: Price
+    starting_usdt: Price
+    pnl_usdt: SignedDecimal
+
+
+class PaperTradeOrder(BaseModel):
+    id: UUID
+    symbol: PaperSymbol
+    side: PaperSide
+    type: PaperOrderType
+    quantity: Price
+    limit_price: Price | None
+    reserved: Price
+    status: PaperOrderStatus
+    created_at: datetime
+    updated_at: datetime
+    fill_price: Price | None
+    fee: Price | None
+    filled_at: datetime | None
+
+
+class PaperTradeOrderList(BaseModel):
+    orders: list[PaperTradeOrder]
 
 
 class BacktestRequest(BaseModel):

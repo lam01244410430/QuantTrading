@@ -1,11 +1,12 @@
 # Deploying QuantTrading on AWS (Single-Host Docker Compose + Caddy)
 
-This guide covers hosting the current **synthetic/paper-only** QuantTrading
-stack on a single AWS EC2 host using Docker Compose and Caddy auto-TLS.
+This guide describes a possible future host for the SYNTH-only backtester,
+public-data dashboard and virtual paper desk. It is not an approved or
+completed deployment.
 
-> **Current scope boundary:** synthetic data and paper replay only. No exchange
-> testnet or live trading, no Stripe/billing, no exchange API key collection,
-> and no LLM integration are enabled in this release.
+> **Current scope boundary:** Binance Spot public market data and virtual
+> paper execution only. No exchange API keys, signed/private endpoints,
+> testnet or live orders, billing, or LLM integration are enabled.
 
 ## Why single EC2 + Compose (no RDS, no Vercel)
 
@@ -38,9 +39,13 @@ and `redis` have no host ports in `docker-compose.prod.yml`.
 
 ## 1. AWS infrastructure checklist
 
-Provision the following in **`ap-northeast-1` (Tokyo) or `ap-southeast-1`
-(Singapore)** — Binance.com and Bybit block US-region IPs, so the
-exchange-facing host must not be deployed in US regions:
+No AWS deployment or region has been approved. The current market-data host
+is `data-api.binance.vision`; verify its network policy and egress from any
+future target rather than assuming that a market-data host has the same
+regional limits as a trading endpoint. Do not use an exchange order endpoint.
+
+If hosting is separately approved, select a region only after current
+provider/network requirements are verified:
 
 1. **EC2 instance:** Ubuntu 24.04 LTS on `m7i-flex.large` (2 vCPU, 8 GB), the
    owner's host, with an **encrypted gp3 EBS volume** (30+ GB, KMS-encrypted).

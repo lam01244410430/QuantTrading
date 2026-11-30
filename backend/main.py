@@ -1,5 +1,7 @@
 import json
 from contextlib import asynccontextmanager
+from datetime import timedelta
+from decimal import Decimal, localcontext
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -10,17 +12,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.exceptions import RedisError
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, runs
+from . import auth, market, runs, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
-    Candle, CandleList, Interval, LoginRequest, LoginResponse,
+    Candle, CandleList, Interval, LoginRequest, LoginResponse, MarketList,
+    PaperOrderRequest, PaperOrderStatus, PaperTradeOrder, PaperTradeOrderList, PaperAccount,
 )
-from .synthetic import closed_series, decimal_text
+from .synthetic import candle_series, decimal_text
+from quanttrading.engine import ACCOUNTING
 
 
 @asynccontextmanager
@@ -45,7 +49,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="QuantTrading Private API",
     version="0.1.0",
-    description="Server-only API for the Next.js BFF. Synthetic data and simulated fills only.",
+    description="Server-only API for public Binance Spot market data and virtual paper trading. Backtests remain SYNTH-only.",
     lifespan=lifespan,
 )
 router = APIRouter(prefix="/api/v1")
@@ -141,7 +145,10 @@ async def candles(
     interval: Interval = "15m",
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> CandleList:
-    query = closed_series(symbol, interval).order_by(candle_table.c.open_ts.desc()).limit(limit)
+    if symbol != "SYNTH" and symbol not in market.SYMBOLS:
+        raise HTTPException(404, detail="Candle series not found")
+    query = candle_series(symbol, interval, include_open=symbol != "SYNTH")
+    query = query.order_by(candle_table.c.open_ts.desc()).limit(limit)
     async with request.app.state.engine.connect() as connection:
         rows = (await connection.execute(query)).all()
     if not rows:
@@ -153,6 +160,102 @@ async def candles(
         )
         for row in reversed(rows)
     ])
+
+
+@router.get("/markets", tags=["markets"], responses=UNAUTHORIZED)
+async def list_markets(request: Request, _admin: CurrentAdmin) -> MarketList:
+    markets = []
+    async with request.app.state.engine.connect() as connection:
+        for symbol in market.SYMBOLS:
+            latest = (await connection.execute(
+                select(candle_table.c.close, candle_table.c.open_ts).where(
+                    candle_table.c.exchange == market.EXCHANGE,
+                    candle_table.c.market == market.MARKET,
+                    candle_table.c.symbol == symbol,
+                    candle_table.c.timeframe == "15m",
+                ).order_by(candle_table.c.open_ts.desc()).limit(1)
+            )).first()
+            previous = None
+            if latest is not None:
+                previous = (await connection.execute(
+                    select(candle_table.c.open).where(
+                        candle_table.c.exchange == market.EXCHANGE,
+                        candle_table.c.market == market.MARKET,
+                        candle_table.c.symbol == symbol,
+                        candle_table.c.timeframe == "15m",
+                        candle_table.c.open_ts == latest.open_ts - timedelta(hours=24),
+                    )
+                )).scalar_one_or_none()
+            change = None
+            if previous is not None and previous != 0:
+                with localcontext(ACCOUNTING):
+                    change = ((latest.close - previous) / previous * Decimal("100")).quantize(Decimal("0.00000001"))
+            markets.append({
+                "symbol": symbol,
+                "base_asset": market.base_asset(symbol),
+                "quote_asset": market.QUOTE_ASSET,
+                "last_price": decimal_text(latest.close) if latest else None,
+                "change_24h_pct": decimal_text(change) if change is not None else None,
+                "last_time": int(latest.open_ts.timestamp()) if latest else None,
+            })
+    return MarketList(markets=markets)
+
+
+@router.get("/paper/account", tags=["paper"], responses=UNAUTHORIZED)
+async def paper_account(request: Request, admin: CurrentAdmin) -> PaperAccount:
+    return await trading.get_account(request.app.state.engine, admin.admin.username)
+
+
+@router.post(
+    "/paper/orders",
+    tags=["paper"],
+    status_code=201,
+    responses=UNAUTHORIZED | {
+        409: {"description": "Insufficient balance"},
+        422: {
+            "description": "Validation error or minimum notional violation",
+            "content": {"application/json": {"schema": {"anyOf": [
+                {"$ref": "#/components/schemas/HTTPValidationError"},
+                {
+                    "title": "PaperOrderError",
+                    "type": "object",
+                    "properties": {"detail": {"type": "string"}},
+                    "required": ["detail"],
+                },
+            ]}}},
+        },
+    },
+)
+async def create_paper_order(
+    body: PaperOrderRequest,
+    request: Request,
+    admin: CurrentAdmin,
+) -> PaperTradeOrder:
+    return await trading.create_order(request.app.state.engine, admin.admin.username, body)
+
+
+@router.get("/paper/orders", tags=["paper"], responses=UNAUTHORIZED)
+async def list_paper_orders(
+    request: Request,
+    admin: CurrentAdmin,
+    status: PaperOrderStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> PaperTradeOrderList:
+    return await trading.list_orders(
+        request.app.state.engine,
+        admin.admin.username,
+        status=status,
+        limit=limit,
+    )
+
+
+@router.post(
+    "/paper/orders/{id}/cancel",
+    tags=["paper"],
+    responses=UNAUTHORIZED | NOT_FOUND | {409: {"description": "Order is not open"}},
+)
+async def cancel_paper_order(id: UUID, request: Request, admin: CurrentAdmin) -> PaperTradeOrder:
+    return await trading.cancel_order(request.app.state.engine, admin.admin.username, id)
 
 
 @router.post(

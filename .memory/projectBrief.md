@@ -1,9 +1,10 @@
 # Project brief
 
-QuantTrading lets maintainers and users evaluate simple target-position strategies without connecting to markets or risking capital. Its three current capabilities are:
+QuantTrading lets maintainers and users evaluate target-position strategies and experiment with virtual funds. Its capabilities are:
 
 1. [Offline backtester](../docs/prd/backtester.md): run reproducible OHLC + signal simulations from a local CSV and inspect the generated reports.
 2. [Synthetic paper replay](../docs/prd/synthetic-paper.md): exercise durable candle-event delivery, idempotent strategy processing and paper execution with fixture-derived data.
-3. [Admin dashboard](../docs/prd/dashboard-auth.md): sign in and inspect synthetic candles and queued backtest results through a same-origin web interface.
+3. [Admin dashboard](../docs/prd/dashboard-auth.md): sign in and inspect synthetic backtests through a same-origin web interface.
+4. [Market data and manual paper trading](../docs/prd/paper-trading.md): read Binance Spot public candles and submit virtual MARKET/LIMIT orders against real prices.
 
-No broker or exchange connectivity, live orders, exchange keys, billing or public account registration is implemented. The AWS hosting recipe is not a deployment.
+The offline engine and backtests remain SYNTH-only. No exchange API keys, signed endpoints, live/testnet orders, billing or public account registration are implemented. The AWS hosting recipe is not a deployment.

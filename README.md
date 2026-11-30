@@ -60,11 +60,13 @@ python -m pytest
 ## Local synthetic dashboard backend
 
 The optional dashboard stack is separate from the offline CLI. Docker Compose
-runs PostgreSQL/TimescaleDB, Redis, private FastAPI, an ARQ backtest worker,
-and the Next.js BFF (`web` at `http://127.0.0.1:3000`). The one-shot `migrate`
-service applies Alembic migrations and seeds the local admin and synthetic
-candle series. No market data, exchange credentials, orders or billing are
-enabled.
+runs PostgreSQL/TimescaleDB, Redis, private FastAPI, an ARQ worker, and the
+Next.js BFF (`web` at `http://127.0.0.1:3000`). The one-shot `migrate` service
+applies Alembic migrations and seeds the local admin and synthetic candle
+series. The worker can fetch unsigned public Binance Spot candles from
+`data-api.binance.vision`; the dashboard supports virtual manual paper orders.
+There are no exchange keys, signed/private endpoints, live or testnet orders,
+or billing. Backtests remain SYNTH-only.
 
 ```sh
 cp backend/.env.example backend/.env
@@ -84,6 +86,8 @@ for a local Next.js BFF (`QUANTTRADING_API_URL`, server only); use
 have no host ports. See the [API contract](docs/api-contract.md) and
 [rollout architecture](docs/architecture.md). Stop with
 `docker compose --env-file backend/.env down`; named data volumes persist.
+Set `QT_MARKET_SYNC_ENABLED=0` to disable external candle sync; paper limit
+matching still runs. The Compose test service disables sync automatically.
 
 Login is limited to 10 requests per client and 120 total per 60 seconds
 by default. Use `QT_LOGIN_LIMIT` and `QT_LOGIN_WINDOW_SECONDS` to change

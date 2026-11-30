@@ -5,3 +5,23 @@
 Added the five-layer agent memory structure and the rule to plan work by layer and update memory and logs alongside project changes. Documented the implemented backtester, synthetic paper replay, dashboard and AWS hosting configuration. No runtime code or fixture changes and no deployment.
 
 Verified with root pytest, web typecheck and Vitest, and the stubbed AWS deploy-script tests. The live Compose stack and AWS host were not exercised.
+
+## 2026-11-30 — Devin
+
+Implemented the owner-approved Binance public Spot market-data and virtual
+manual paper-trading feature on `devin/1796029040-binance-paper-trading`.
+Added worker-side 15m/1d kline sync, market and paper APIs, isolated balance
+and order tables, BFF routes/contracts, dashboard market chart and trading
+desk, tests, OpenAPI, ADR 005, and the paper-trading PRD. Backtests remain
+SYNTH-only. No exchange credentials, signed endpoints, testnet/live orders,
+PR, or AWS deployment.
+
+Verification: web typecheck passed, Vitest reported 54 tests passed, and
+`npm run build` passed. The Compose suite first reported 49 passed and one
+failure where the test expected a differently formatted zero reservation;
+after correcting that expectation, the affected test passed (1 passed). The
+Compose startup initially encountered an overlapping BFF subnet while the
+separate PR #6 stack was running; using an isolated local subnet resolved it.
+With worker market sync enabled, the local smoke returned 500 BTCUSDT candles
+for both 15m and 1d and `/api/v1/markets` returned a BTCUSDT price. Compose
+remains running; the dashboard was not visually inspected.

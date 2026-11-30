@@ -5,6 +5,11 @@ import type {
   BacktestRun,
   CandleList,
   Interval,
+  MarketQuote,
+  PaperAccount,
+  PaperOrderRequest,
+  PaperOrderStatus,
+  PaperTradeOrder,
 } from "./types";
 import { normalizePeerAddress } from "./peer";
 
@@ -216,6 +221,60 @@ export async function fetchCandles(
   }
   const qs = params.toString();
   return backendFetch(`/api/v1/candles${qs ? `?${qs}` : ""}`, {
+    sessionToken,
+    fetchImpl,
+  });
+}
+
+export async function listMarkets(
+  sessionToken: string,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<{ markets: MarketQuote[] }>> {
+  return backendFetch("/api/v1/markets", { sessionToken, fetchImpl });
+}
+
+export async function fetchPaperAccount(
+  sessionToken: string,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<PaperAccount>> {
+  return backendFetch("/api/v1/paper/account", { sessionToken, fetchImpl });
+}
+
+export async function listPaperOrders(
+  sessionToken: string,
+  query: { status?: PaperOrderStatus; limit?: number } = {},
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<{ orders: PaperTradeOrder[] }>> {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.limit) params.set("limit", String(Math.max(1, Math.min(100, Math.floor(query.limit)))));
+  const qs = params.toString();
+  return backendFetch(`/api/v1/paper/orders${qs ? `?${qs}` : ""}`, {
+    sessionToken,
+    fetchImpl,
+  });
+}
+
+export async function createPaperOrder(
+  sessionToken: string,
+  order: PaperOrderRequest,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<PaperTradeOrder>> {
+  return backendFetch("/api/v1/paper/orders", {
+    method: "POST",
+    sessionToken,
+    body: order,
+    fetchImpl,
+  });
+}
+
+export async function cancelPaperOrder(
+  sessionToken: string,
+  orderId: string,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<PaperTradeOrder>> {
+  return backendFetch(`/api/v1/paper/orders/${encodeURIComponent(orderId)}/cancel`, {
+    method: "POST",
     sessionToken,
     fetchImpl,
   });

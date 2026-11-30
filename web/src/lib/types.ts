@@ -81,6 +81,56 @@ export interface CandleList {
   candles: Candle[];
 }
 
+export interface MarketQuote {
+  symbol: string;
+  base_asset: string;
+  quote_asset: string;
+  last_price: string | null;
+  change_24h_pct: string | null;
+  last_time: number | null;
+}
+
+export type PaperSide = "BUY" | "SELL";
+export type PaperOrderType = "MARKET" | "LIMIT";
+export type PaperOrderStatus = "open" | "filled" | "cancelled";
+
+export interface PaperOrderRequest {
+  symbol: string;
+  side: PaperSide;
+  type: PaperOrderType;
+  quantity: string;
+  limit_price?: string;
+}
+
+export interface PaperBalance {
+  asset: string;
+  free: string;
+  locked: string;
+}
+
+export interface PaperAccount {
+  balances: PaperBalance[];
+  equity_usdt: string;
+  starting_usdt: string;
+  pnl_usdt: string;
+}
+
+export interface PaperTradeOrder {
+  id: string;
+  symbol: string;
+  side: PaperSide;
+  type: PaperOrderType;
+  quantity: string;
+  limit_price: string | null;
+  reserved: string;
+  status: PaperOrderStatus;
+  created_at: string;
+  updated_at: string;
+  fill_price: string | null;
+  fee: string | null;
+  filled_at: string | null;
+}
+
 export interface ContractIssue {
   code: string;
   row: number;

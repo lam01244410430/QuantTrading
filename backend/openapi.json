@@ -487,6 +487,356 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "MarketList": {
+        "properties": {
+          "markets": {
+            "items": {
+              "$ref": "#/components/schemas/MarketQuote"
+            },
+            "title": "Markets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "markets"
+        ],
+        "title": "MarketList",
+        "type": "object"
+      },
+      "MarketQuote": {
+        "properties": {
+          "base_asset": {
+            "title": "Base Asset",
+            "type": "string"
+          },
+          "change_24h_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change 24H Pct"
+          },
+          "last_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price"
+          },
+          "last_time": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Time"
+          },
+          "quote_asset": {
+            "title": "Quote Asset",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "base_asset",
+          "quote_asset",
+          "last_price",
+          "change_24h_pct",
+          "last_time"
+        ],
+        "title": "MarketQuote",
+        "type": "object"
+      },
+      "PaperAccount": {
+        "properties": {
+          "balances": {
+            "items": {
+              "$ref": "#/components/schemas/PaperBalance"
+            },
+            "title": "Balances",
+            "type": "array"
+          },
+          "equity_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Equity Usdt",
+            "type": "string"
+          },
+          "pnl_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Pnl Usdt",
+            "type": "string"
+          },
+          "starting_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Starting Usdt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "balances",
+          "equity_usdt",
+          "starting_usdt",
+          "pnl_usdt"
+        ],
+        "title": "PaperAccount",
+        "type": "object"
+      },
+      "PaperBalance": {
+        "properties": {
+          "asset": {
+            "title": "Asset",
+            "type": "string"
+          },
+          "free": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Free",
+            "type": "string"
+          },
+          "locked": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Locked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset",
+          "free",
+          "locked"
+        ],
+        "title": "PaperBalance",
+        "type": "object"
+      },
+      "PaperOrderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "limit_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,12}(?:\\.[0-9]{1,8})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "MARKET",
+              "LIMIT"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "type",
+          "quantity"
+        ],
+        "title": "PaperOrderRequest",
+        "type": "object"
+      },
+      "PaperTradeOrder": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fee": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee"
+          },
+          "fill_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fill Price"
+          },
+          "filled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filled At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
+          },
+          "quantity": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reserved": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Reserved",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "filled",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "MARKET",
+              "LIMIT"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "side",
+          "type",
+          "quantity",
+          "limit_price",
+          "reserved",
+          "status",
+          "created_at",
+          "updated_at",
+          "fill_price",
+          "fee",
+          "filled_at"
+        ],
+        "title": "PaperTradeOrder",
+        "type": "object"
+      },
+      "PaperTradeOrderList": {
+        "properties": {
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/PaperTradeOrder"
+            },
+            "title": "Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "orders"
+        ],
+        "title": "PaperTradeOrderList",
+        "type": "object"
+      },
       "SimulatedFill": {
         "properties": {
           "cash_after": {
@@ -594,7 +944,7 @@
     }
   },
   "info": {
-    "description": "Server-only API for the Next.js BFF. Synthetic data and simulated fills only.",
+    "description": "Server-only API for public Binance Spot market data and virtual paper trading. Backtests remain SYNTH-only.",
     "title": "QuantTrading Private API",
     "version": "0.1.0"
   },
@@ -952,6 +1302,261 @@
         "summary": "Candles",
         "tags": [
           "candles"
+        ]
+      }
+    },
+    "/api/v1/markets": {
+      "get": {
+        "operationId": "list_markets_api_v1_markets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Markets",
+        "tags": [
+          "markets"
+        ]
+      }
+    },
+    "/api/v1/paper/account": {
+      "get": {
+        "operationId": "paper_account_api_v1_paper_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Paper Account",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/orders": {
+      "get": {
+        "operationId": "list_paper_orders_api_v1_paper_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "filled",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperTradeOrderList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Paper Orders",
+        "tags": [
+          "paper"
+        ]
+      },
+      "post": {
+        "operationId": "create_paper_order_api_v1_paper_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperTradeOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "409": {
+            "description": "Insufficient balance"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "title": "PaperOrderError",
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation error or minimum notional violation"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Paper Order",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/orders/{id}/cancel": {
+      "post": {
+        "operationId": "cancel_paper_order_api_v1_paper_orders__id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperTradeOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "409": {
+            "description": "Order is not open"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Paper Order",
+        "tags": [
+          "paper"
         ]
       }
     }
