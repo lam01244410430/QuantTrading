@@ -38,6 +38,15 @@ def test_openapi_matches_published_contract():
     assert app.openapi() == json.loads(schema.read_text())
 
 
+def test_paper_order_openapi_documents_both_422_shapes():
+    response_schema = app.openapi()["paths"]["/api/v1/paper/orders"]["post"]["responses"]["422"]
+    any_of = response_schema["content"]["application/json"]["schema"]["anyOf"]
+    assert any(item.get("$ref") == "#/components/schemas/HTTPValidationError" for item in any_of)
+    detail_error = next(item for item in any_of if item.get("title") == "PaperOrderError")
+    assert detail_error["properties"]["detail"]["type"] == "string"
+    assert "detail" in detail_error["required"]
+
+
 def test_canonical_fixture_adapter():
     rows = [SimpleNamespace(**row) for row in fixture_rows() if row["timeframe"] == "1d"]
     raw = source_bytes(rows)

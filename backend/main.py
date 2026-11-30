@@ -210,7 +210,21 @@ async def paper_account(request: Request, admin: CurrentAdmin) -> PaperAccount:
     "/paper/orders",
     tags=["paper"],
     status_code=201,
-    responses=UNAUTHORIZED | {409: {"description": "Insufficient balance"}},
+    responses=UNAUTHORIZED | {
+        409: {"description": "Insufficient balance"},
+        422: {
+            "description": "Validation error or minimum notional violation",
+            "content": {"application/json": {"schema": {"anyOf": [
+                {"$ref": "#/components/schemas/HTTPValidationError"},
+                {
+                    "title": "PaperOrderError",
+                    "type": "object",
+                    "properties": {"detail": {"type": "string"}},
+                    "required": ["detail"],
+                },
+            ]}}},
+        },
+    },
 )
 async def create_paper_order(
     body: PaperOrderRequest,
