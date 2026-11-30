@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/table";
 import { TradingCharts } from "@/components/trading-charts";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
+import { formatFee, formatMoney, formatPrice, formatQty } from "@/lib/format";
 
 interface DashboardClientProps {
   user: AuthUser;
@@ -58,8 +59,9 @@ const POLL_MAX_ELAPSED_MS = 20_000;
 
 function formatSigned(value: string): string {
   if (!value) return value;
-  if (value.startsWith("-") || value === "0" || value === "0.00") return value;
-  return `+${value}`;
+  const formatted = formatMoney(value);
+  if (value.startsWith("-") || Number(value) === 0) return formatted;
+  return `+${formatted}`;
 }
 
 function formatUtcSeconds(ts: number | null | undefined, includeTime = true): string {
@@ -745,7 +747,7 @@ export function DashboardClient({
                   Final Equity
                 </div>
                 <div className="mt-1 break-all font-mono text-figure font-semibold text-[var(--text)]">
-                  {summary ? summary.final_equity : "—"}
+                  {summary ? formatMoney(summary.final_equity) : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   Start {activeCapital}
@@ -781,7 +783,7 @@ export function DashboardClient({
                   Total Fees
                 </div>
                 <div className="mt-1 font-mono text-xl font-semibold text-[var(--text)]">
-                  {summary ? summary.total_fees : "—"}
+                  {summary ? formatMoney(summary.total_fees) : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   {summary ? `${summary.fills} simulated fills` : "No fills"}
@@ -796,12 +798,18 @@ export function DashboardClient({
                 </div>
                 <div
                   className="mt-1 font-mono text-xl font-semibold text-[var(--text)]"
-                  title={summary ? `${activeSymbol === "SYNTH" ? "Raw fraction" : "Absolute amount"}: ${summary.max_drawdown}` : undefined}
+                  title={summary
+                    ? `${activeSymbol === "SYNTH" ? "Raw fraction" : "Absolute amount"}: ${
+                        activeSymbol === "SYNTH"
+                          ? summary.max_drawdown
+                          : formatMoney(summary.max_drawdown)
+                      }`
+                    : undefined}
                 >
                   {summary
                     ? activeSymbol === "SYNTH"
                       ? formatDrawdownPercent(summary.max_drawdown)
-                      : summary.max_drawdown
+                      : formatMoney(summary.max_drawdown)
                     : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
@@ -824,7 +832,11 @@ export function DashboardClient({
               <Card key={label as string}><CardContent className="pt-3">
                 <div className="text-meta uppercase text-[var(--text-muted)]">{label}</div>
                 <div className="mt-1 font-mono text-lg font-semibold">
-                  {typeof value === "string" ? `${value}${percent ? "%" : ""}` : "—"}
+                  {typeof value === "number"
+                    ? value.toLocaleString("en-US")
+                    : typeof value === "string"
+                      ? `${value}${percent ? "%" : ""}`
+                      : "—"}
                 </div>
               </CardContent></Card>
             ))}
@@ -902,19 +914,19 @@ export function DashboardClient({
                             </Badge>
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.units}
+                            {formatQty(fill.units)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.price}
+                            {formatPrice(fill.price)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.notional}
+                            {formatMoney(fill.notional)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.fee}
+                            {formatFee(fill.fee)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {fill.cash_after}
+                            {formatMoney(fill.cash_after)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -946,25 +958,29 @@ export function DashboardClient({
                             {formatUtcSeconds(row.time, activeInterval === "15m")}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.close}
+                            {formatPrice(row.close)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.position_units}
+                            {formatQty(row.position_units)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.cash}
+                            {formatMoney(row.cash)}
                           </TableCell>
                           <TableCell className="text-right font-mono font-semibold">
-                            {row.equity}
+                            {formatMoney(row.equity)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
-                            {row.peak}
+                            {formatMoney(row.peak)}
                           </TableCell>
                           <TableCell
                             className="text-right font-mono"
-                            title={`Raw fraction: ${row.drawdown}`}
+                            title={activeSymbol === "SYNTH"
+                              ? `Raw fraction: ${row.drawdown}`
+                              : `Absolute amount: ${formatMoney(row.drawdown)}`}
                           >
-                            {formatDrawdownPercent(row.drawdown)}
+                            {activeSymbol === "SYNTH"
+                              ? formatDrawdownPercent(row.drawdown)
+                              : formatMoney(row.drawdown)}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -991,7 +1007,9 @@ export function DashboardClient({
                   </div>
                   <div>
                     <div className="text-[var(--text-muted)]">Final Position Units</div>
-                    <div className="font-mono">{summary?.final_position_units ?? "—"}</div>
+                    <div className="font-mono">
+                      {summary ? formatQty(summary.final_position_units) : "—"}
+                    </div>
                   </div>
                   <div>
                     <div className="text-[var(--text-muted)]">Drawdown Peak / Trough</div>

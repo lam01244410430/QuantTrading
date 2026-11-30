@@ -17,6 +17,21 @@ export function formatPrice(value: NumericInput): string {
   });
 }
 
+export function formatMoney(value: NumericInput): string {
+  const number = numericValue(value);
+  if (number === null) return "—";
+  return number.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function formatFee(value: NumericInput): string {
+  const number = numericValue(value);
+  if (number === null) return "—";
+  return number.toLocaleString("en-US", { maximumFractionDigits: 8 });
+}
+
 export function formatQty(value: NumericInput): string {
   const number = numericValue(value);
   if (number === null) return "—";

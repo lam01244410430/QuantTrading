@@ -65,7 +65,7 @@ export interface BacktestMetrics {
   return_pct: string | null;
   max_drawdown_pct: string | null;
   sharpe: string | null;
-  round_trips: string | null;
+  round_trips: number;
   win_rate: string | null;
   exposure_pct: string | null;
   buy_hold_return_pct: string | null;

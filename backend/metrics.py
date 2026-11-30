@@ -86,7 +86,7 @@ def compute_metrics(
             return_pct=_text((equities[-1] / capital - Decimal("1")) * Decimal("100")),
             max_drawdown_pct=_text(max_drawdown_pct),
             sharpe=_text(sharpe) if sharpe is not None else None,
-            round_trips=_text(Decimal(round_trips)),
+            round_trips=round_trips,
             win_rate=_text(Decimal(wins) / Decimal(round_trips) * Decimal("100"))
             if round_trips
             else None,

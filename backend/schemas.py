@@ -1,9 +1,16 @@
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Union
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 from quanttrading.validation import Rejected, parameters
 
@@ -383,10 +390,25 @@ class BacktestMetrics(BaseModel):
     return_pct: SignedDecimal | None
     max_drawdown_pct: SignedDecimal | None
     sharpe: SignedDecimal | None
-    round_trips: SignedDecimal | None
+    round_trips: int
     win_rate: SignedDecimal | None
     exposure_pct: SignedDecimal | None
     buy_hold_return_pct: SignedDecimal | None
+
+    @field_validator("round_trips", mode="before")
+    @classmethod
+    def normalize_legacy_round_trips(cls, value):
+        if isinstance(value, str):
+            try:
+                decimal_value = Decimal(value)
+            except InvalidOperation:
+                return value
+            if (
+                decimal_value.is_finite()
+                and decimal_value == decimal_value.to_integral_value()
+            ):
+                return int(decimal_value)
+        return value
 
 
 class EquityPoint(BaseModel):

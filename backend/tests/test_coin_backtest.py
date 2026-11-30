@@ -13,7 +13,7 @@ from backend import worker
 from backend.coin_backtest import simulate_coin
 from backend.database import backtests, candles, create_engine
 from backend.metrics import compute_metrics
-from backend.schemas import BacktestRequest, EquityPoint
+from backend.schemas import BacktestMetrics, BacktestRequest, EquityPoint
 from backend.synthetic import FIXTURE
 from backend.worker import run_backtest, simulate_result
 
@@ -104,10 +104,22 @@ def test_metrics_known_curve_and_round_trips():
 
     assert result.return_pct == "10.0000"
     assert result.max_drawdown_pct == "10.0000"
-    assert result.round_trips == "2.0000"
+    assert result.round_trips == 2
+    assert isinstance(result.round_trips, int)
     assert result.win_rate == "50.0000"
     assert result.exposure_pct == "50.0000"
     assert result.buy_hold_return_pct == "20.0000"
+
+    legacy = BacktestMetrics(
+        return_pct="10.0000",
+        max_drawdown_pct="10.0000",
+        sharpe=None,
+        round_trips="2.0000",
+        win_rate="50.0000",
+        exposure_pct="50.0000",
+        buy_hold_return_pct="20.0000",
+    )
+    assert legacy.round_trips == 2
 
 
 def test_sharpe_is_none_for_flat_curve_and_synth_metrics_are_additive():

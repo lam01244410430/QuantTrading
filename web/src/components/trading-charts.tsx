@@ -22,7 +22,7 @@ import type {
   PaperTradeOrder,
   SimulatedFill,
 } from "@/lib/types";
-import { formatPrice, formatQty } from "@/lib/format";
+import { formatMoney, formatPrice, formatQty } from "@/lib/format";
 import { mapFilledOrdersToCandles } from "@/lib/fill-candles";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -123,7 +123,7 @@ export function TradingCharts({
           position: fill.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
           color: fill.side === "BUY" ? positive : negative,
           shape: fill.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
-          text: `${fill.side} ${fill.units} @ ${fill.price}`,
+          text: `${fill.side} ${formatQty(fill.units)} @ ${formatPrice(fill.price)}`,
         }))
         .sort((a, b) => Number(a.time) - Number(b.time));
 
@@ -192,7 +192,11 @@ export function TradingCharts({
     const lineSeries = chart.addSeries(LineSeries, {
       color: equityMode === "equity" ? accent : isPositivePnl ? positive : negative,
       lineWidth: 2,
-      priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+      priceFormat: {
+        type: "custom",
+        minMove: 0.01,
+        formatter: (value: number) => formatMoney(value),
+      },
     });
 
     const seriesData = [...equityCurve]
@@ -286,7 +290,7 @@ export function TradingCharts({
               {equityMode === "equity" ? "Equity Curve" : "Cumulative Net PnL"}
             </CardTitle>
             <CardDescription>
-              Mark-to-market simulated equity vs starting capital ({startingCapital}).
+              Mark-to-market simulated equity vs starting capital ({formatMoney(startingCapital)}).
             </CardDescription>
           </div>
           <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">

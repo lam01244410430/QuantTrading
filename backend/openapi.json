@@ -145,16 +145,8 @@
             "title": "Return Pct"
           },
           "round_trips": {
-            "anyOf": [
-              {
-                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Round Trips"
+            "title": "Round Trips",
+            "type": "integer"
           },
           "sharpe": {
             "anyOf": [
