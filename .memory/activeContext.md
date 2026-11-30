@@ -1,5 +1,17 @@
 # Active context
 
+**2026-12-01 — Paper trading risk controls.** On
+`devin/1796053347-paper-risk-controls` from `main` at `e038a1d`, adding
+per-admin notional, position and daily-loss limits; UTC day-start equity
+snapshots; halt/resume that cancels and releases open paper orders; FastAPI
+and authenticated BFF endpoints; and a Risk tab in the Binance-style Trade
+view. The product boundary remains virtual balances, public Binance prices,
+no exchange keys and no live/testnet orders. Verification passed: 29 targeted
+Compose trading tests, 80 web tests, typecheck/build, migration upgrade and
+downgrade, and an authenticated Risk BFF request. OpenAPI is regenerated; the
+full-page Risk screenshot is `/home/ubuntu/qt-risk-screenshots/trade-risk-1440x900.png`.
+The branch is ready for commit and push; no PR or deployment.
+
 **2026-12-01 — Binance Spot-style paper-trading UI and market data.** Baseline:
 `main` at `0001e428`; working branch:
 `devin/1796048454-binance-style-trade-ui`. The owner-approved boundary is public

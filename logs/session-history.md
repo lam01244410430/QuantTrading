@@ -78,3 +78,24 @@ epsilon before flooring. The Buy overshoot guard remains after flooring.
 
 Verified `npm run typecheck` and `npm test` (77 tests across 15 files). The PR
 CI loop was paused at the owner's direction; no post-push checks were run.
+
+## 2026-12-01 — Devin (Paper-trading risk controls)
+
+Added per-admin paper risk limits, UTC day-start equity snapshots, ordered BUY
+gates, halt/resume with atomic open-order cancellation and reservation release,
+and halted-user matcher protection. Added authenticated FastAPI and BFF risk
+routes, validation, the Trade Risk tab, and updated API/database documentation
+and OpenAPI. Backtests remain SYNTH-only; no exchange keys, live/testnet orders,
+deployment, or PR.
+
+Verification: targeted Compose trading tests passed (29); web typecheck and
+build passed, with 80 Vitest tests across 16 files. Migration upgrade to head,
+downgrade to `0006_stop_limit`, and upgrade to `0007_paper_risk` passed. The
+session-authenticated Risk BFF GET returned 200. Captured the full Trade page
+with the Risk tab active at a 1440×900 viewport:
+`/home/ubuntu/qt-risk-screenshots/trade-risk-1440x900.png` (1440×1482).
+
+The host `.venv` uses Python 3.10 and could not import the Python 3.11+
+`asyncio.timeout`; OpenAPI generation succeeded in the Compose Python 3.12
+image instead. Docker Hub rate-limited the Node image, so the web Compose
+rebuild used `mirror.gcr.io`. Compose remains running.
