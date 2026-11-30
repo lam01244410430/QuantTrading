@@ -471,6 +471,12 @@ async def _release_order_reservation(connection, username: str, order, balances)
 async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
+        await connection.execute(
+            select(paper_bots.c.id)
+            .where(paper_bots.c.username == username)
+            .order_by(paper_bots.c.id)
+            .with_for_update()
+        )
         pending = (await connection.execute(
             select(paper_trade_orders).where(
                 paper_trade_orders.c.username == username,
