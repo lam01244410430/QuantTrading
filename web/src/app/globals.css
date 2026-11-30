@@ -40,6 +40,14 @@
     font-family: var(--font);
     font-variant-numeric: tabular-nums;
   }
+
+  /* Form controls reset font-variant in the browser stylesheet. */
+  input,
+  select,
+  textarea,
+  button {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 @media print {

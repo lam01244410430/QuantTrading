@@ -284,7 +284,7 @@ export function PaperTradingDesk() {
             >
               {markets.map((market) => (
                 <option key={market.symbol} value={market.symbol}>
-                  {market.symbol} · {market.last_price ? formatAmount(market.last_price) : "waiting for price"} · {formatChange(market.change_24h_pct)}
+                  {market.symbol} · {market.last_price ? formatAmount(market.last_price) : "waiting for price"}
                 </option>
               ))}
               {!markets.some((market) => market.symbol === symbol) ? (
