@@ -8,10 +8,10 @@ import pytest
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from backend import auth, market, trading
+from backend import auth, bots, market, trading
 from backend.database import (
-    candles, create_engine, paper_balances, paper_equity_snapshots, paper_risk_settings,
-    paper_trade_orders,
+    candles, create_engine, paper_balances, paper_bot_events, paper_bots,
+    paper_equity_snapshots, paper_risk_settings, paper_trade_orders,
 )
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
@@ -61,7 +61,10 @@ def reset_paper_data():
     )
 
     async def clear(connection):
+        bot_ids = select(paper_bots.c.id).where(paper_bots.c.username == username)
+        await connection.execute(delete(paper_bot_events).where(paper_bot_events.c.bot_id.in_(bot_ids)))
         await connection.execute(delete(paper_trade_orders).where(paper_trade_orders.c.username == username))
+        await connection.execute(delete(paper_bots).where(paper_bots.c.username == username))
         await connection.execute(delete(paper_equity_snapshots).where(paper_equity_snapshots.c.username == username))
         await connection.execute(delete(paper_risk_settings).where(paper_risk_settings.c.username == username))
         await connection.execute(delete(paper_balances).where(paper_balances.c.username == username))
@@ -88,24 +91,42 @@ def reset_paper_data():
                 select(paper_equity_snapshots).where(paper_equity_snapshots.c.username == username)
             )).mappings()
         ]
+        bot_rows = [
+            dict(row) for row in (await connection.execute(
+                select(paper_bots).where(paper_bots.c.username == username)
+            )).mappings()
+        ]
+        bot_events = [
+            dict(row) for row in (await connection.execute(
+                select(paper_bot_events).where(
+                    paper_bot_events.c.bot_id.in_(
+                        select(paper_bots.c.id).where(paper_bots.c.username == username)
+                    )
+                )
+            )).mappings()
+        ]
         btc_candles = [
             dict(row) for row in (await connection.execute(
                 select(candles).where(*btc_filter)
             )).mappings()
         ]
         await clear(connection)
-        return balances, orders, btc_candles, risk, snapshots
+        return balances, orders, btc_candles, risk, snapshots, bot_rows, bot_events
 
-    balances, orders, btc_candles, risk, snapshots = database(snapshot_and_clear)
+    balances, orders, btc_candles, risk, snapshots, bot_rows, bot_events = database(snapshot_and_clear)
     try:
         yield
     finally:
         async def restore(connection):
             await clear(connection)
+            if bot_rows:
+                await connection.execute(insert(paper_bots), bot_rows)
             if balances:
                 await connection.execute(insert(paper_balances), balances)
             if orders:
                 await connection.execute(insert(paper_trade_orders), orders)
+            if bot_events:
+                await connection.execute(insert(paper_bot_events), bot_events)
             if risk:
                 await connection.execute(insert(paper_risk_settings), risk)
             if snapshots:
@@ -188,6 +209,90 @@ def set_balance(username, asset, free):
         )
         await connection.execute(statement)
     database(upsert)
+
+
+def _create_sma_bot(client, headers, *, name="Runner bot", order_notional_usdt="100"):
+    response = client.post("/paper/bots", headers=headers, json={
+        "name": name,
+        "symbol": "BTCUSDT",
+        "interval": "15m",
+        "strategy": "sma_cross",
+        "params": {"fast": 2, "slow": 3},
+        "order_notional_usdt": order_notional_usdt,
+    })
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _insert_bot_series(closes, *, latest_open=None, one_minute_price="100"):
+    now = datetime.now(timezone.utc)
+    if latest_open is None:
+        boundary = now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0)
+        latest_open = boundary - timedelta(minutes=30)
+    interval = timedelta(minutes=15)
+    rows = []
+    for index, close in enumerate(closes):
+        price = Decimal(str(close))
+        open_ts = latest_open - interval * (len(closes) - index - 1)
+        rows.append({
+            "exchange": market.EXCHANGE,
+            "market": market.MARKET,
+            "symbol": "BTCUSDT",
+            "timeframe": "15m",
+            "open_ts": open_ts,
+            "open": format(price, "f"),
+            "high": format(price + Decimal("1"), "f"),
+            "low": format(max(Decimal("0.00000001"), price - Decimal("1")), "f"),
+            "close": format(price, "f"),
+            "volume": "10",
+            "is_closed": True,
+            "signal": 0,
+        })
+    price = Decimal(one_minute_price)
+    rows.append({
+        "exchange": market.EXCHANGE,
+        "market": market.MARKET,
+        "symbol": "BTCUSDT",
+        "timeframe": "1m",
+        "open_ts": now.replace(second=0, microsecond=0),
+        "open": format(price, "f"),
+        "high": format(price + Decimal("1"), "f"),
+        "low": format(max(Decimal("0.00000001"), price - Decimal("1")), "f"),
+        "close": format(price, "f"),
+        "volume": "10",
+        "is_closed": False,
+        "signal": 0,
+    })
+
+    async def add(connection):
+        statement = pg_insert(candles).values(rows)
+        await connection.execute(statement.on_conflict_do_update(
+            index_elements=[
+                candles.c.exchange,
+                candles.c.market,
+                candles.c.symbol,
+                candles.c.timeframe,
+                candles.c.open_ts,
+            ],
+            set_={name: getattr(statement.excluded, name) for name in (
+                "open", "high", "low", "close", "volume", "is_closed", "signal",
+            )},
+        ))
+
+    database(add)
+    return latest_open
+
+
+def _run_bot_cycle(now=None):
+    engine = create_engine()
+
+    async def run():
+        try:
+            return await bots.run_paper_bots(engine, now=now)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
 
 
 def test_market_buy_and_sell_apply_usdt_fee_and_base_asset_balance(client, headers):
@@ -722,3 +827,181 @@ def test_day_snapshot_is_idempotent_and_matcher_skips_halted_users(client, heade
             await engine.dispose()
     assert asyncio.run(match()) == 0
     assert client.get("/paper/orders?status=open", headers=headers).json()["orders"][0]["status"] == "open"
+
+
+def test_new_bot_does_not_trade_candles_that_predate_its_start(client, headers):
+    latest_open = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    assert bot["status"] == "running"
+    assert datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00")) == latest_open
+
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    latest_after_start = latest_open + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_after_start)
+    started = client.post(f"/paper/bots/{bot['id']}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert datetime.fromisoformat(
+        started.json()["last_candle_open_ts"].replace("Z", "+00:00")
+    ) == latest_after_start
+
+    assert _run_bot_cycle() == 0
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+    assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
+
+
+def test_bot_runner_places_a_risk_gated_buy_once_and_deletes_order_reference(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+
+    assert _run_bot_cycle() == 1
+    orders = client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+    assert len(orders) == 1
+    order = orders[0]
+    assert (order["side"], order["type"], order["status"], order["bot_id"]) == (
+        "BUY", "MARKET", "filled", bot["id"],
+    )
+    assert Decimal(order["quantity"]) == Decimal("1")
+    listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
+    assert Decimal(listed["position_qty"]) == Decimal("1")
+    assert listed["orders_count"] == 1
+    events = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"]
+    assert len(events) == 1
+    assert (events[0]["action"], events[0]["order_id"]) == ("BUY", order["id"])
+
+    assert _run_bot_cycle() == 0
+    assert len(client.get("/paper/orders?limit=50", headers=headers).json()["orders"]) == 1
+    assert client.delete(f"/paper/bots/{bot['id']}", headers=headers).status_code == 409
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    assert client.delete(f"/paper/bots/{bot['id']}", headers=headers).status_code == 204
+    order_after_delete = client.get("/paper/orders?limit=50", headers=headers).json()["orders"][0]
+    assert order_after_delete["bot_id"] is None
+
+
+def test_bot_runner_sells_the_position_quantity_on_a_cross_down(client, headers):
+    baseline = _insert_bot_series([1, 2, 4, 2])
+    bot = _create_sma_bot(client, headers)
+    set_balance(auth.admin_username(), "BTC", "1")
+
+    async def seed_position(connection):
+        await connection.execute(update(paper_bots).where(
+            paper_bots.c.id == bot["id"],
+        ).values(position_qty=Decimal("1")))
+
+    database(seed_position)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([1, 2, 4, 2, 1], latest_open=latest_open)
+
+    assert _run_bot_cycle() == 1
+    order = client.get("/paper/orders?limit=50", headers=headers).json()["orders"][0]
+    assert (order["side"], order["type"], order["bot_id"]) == ("SELL", "MARKET", bot["id"])
+    assert Decimal(order["quantity"]) == Decimal("1")
+    listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
+    assert Decimal(listed["position_qty"]) == Decimal("0")
+    event = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"][0]
+    assert (event["action"], event["order_id"]) == ("SELL", order["id"])
+
+
+def test_bot_risk_rejection_records_event_without_changing_balances(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    risk_limits(client, headers, order="50")
+    before = balance(headers, client)
+    _insert_bot_series(
+        [3, 2, 1, 3, 4],
+        latest_open=baseline + timedelta(minutes=15),
+    )
+
+    assert _run_bot_cycle() == 0
+    assert balance(headers, client) == before
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+    listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
+    assert listed["status"] == "running"
+    assert Decimal(listed["position_qty"]) == Decimal("0")
+    events = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"]
+    assert len(events) == 1
+    assert (events[0]["action"], events[0]["detail"]) == ("REJECTED", "risk_order_notional")
+
+
+def test_bot_price_unavailable_records_a_rejected_event(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+
+    async def remove_one_minute_prices(connection):
+        await connection.execute(delete(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == "BTCUSDT",
+            candles.c.timeframe == "1m",
+        ))
+
+    database(remove_one_minute_prices)
+    assert _run_bot_cycle() == 0
+    events = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"]
+    assert len(events) == 1
+    assert (events[0]["action"], events[0]["detail"]) == ("REJECTED", "price_unavailable")
+
+
+def test_stale_bot_candles_do_not_advance_the_baseline(client, headers):
+    bot = _create_sma_bot(client, headers)
+    assert bot["last_candle_open_ts"] is None
+    now = datetime.now(timezone.utc)
+    boundary = now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0)
+    stale_latest = boundary - timedelta(hours=1)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=stale_latest)
+
+    assert _run_bot_cycle(now=now) == 0
+    listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
+    assert listed["last_candle_open_ts"] is None
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+    assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
+
+
+def test_halt_stops_bots_and_prevents_create_or_start(client, headers):
+    bot = _create_sma_bot(client, headers)
+    halted = client.post("/paper/risk/halt", headers=headers)
+    assert halted.status_code == 200, halted.text
+    assert client.get("/paper/bots", headers=headers).json()["bots"][0]["status"] == "stopped"
+
+    started = client.post(f"/paper/bots/{bot['id']}/start", headers=headers)
+    assert started.status_code == 409
+    assert started.json() == {"detail": "risk_halted"}
+    created = client.post("/paper/bots", headers=headers, json={
+        "name": "Blocked while halted",
+        "symbol": "BTCUSDT",
+        "interval": "15m",
+        "strategy": "sma_cross",
+        "params": {"fast": 2, "slow": 3},
+        "order_notional_usdt": "100",
+    })
+    assert created.status_code == 409
+    assert created.json() == {"detail": "risk_halted"}
+    assert client.post("/paper/risk/resume", headers=headers).status_code == 200
+    assert client.get("/paper/bots", headers=headers).json()["bots"][0]["status"] == "stopped"
+
+
+def test_bot_limit_is_ten(client, headers):
+    for index in range(10):
+        response = client.post("/paper/bots", headers=headers, json={
+            "name": f"Limit bot {index}",
+            "symbol": "BTCUSDT",
+            "interval": "15m",
+            "strategy": "sma_cross",
+            "params": {"fast": 2, "slow": 3},
+            "order_notional_usdt": "100",
+        })
+        assert response.status_code == 201, response.text
+
+    response = client.post("/paper/bots", headers=headers, json={
+        "name": "Eleventh bot",
+        "symbol": "BTCUSDT",
+        "interval": "15m",
+        "strategy": "sma_cross",
+        "params": {"fast": 2, "slow": 3},
+        "order_notional_usdt": "100",
+    })
+    assert response.status_code == 409
+    assert response.json() == {"detail": "bot_limit"}

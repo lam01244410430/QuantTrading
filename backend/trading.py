@@ -10,7 +10,7 @@ from quanttrading.constants import DEFAULT_FEE_RATE
 from quanttrading.engine import ACCOUNTING
 
 from .database import (
-    candles, paper_balances, paper_equity_snapshots, paper_risk_settings, paper_trade_orders,
+    candles, paper_balances, paper_bots, paper_equity_snapshots, paper_risk_settings, paper_trade_orders,
 )
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, base_asset
 from .schemas import (
@@ -214,139 +214,106 @@ def _order_model(row) -> PaperTradeOrder:
     return PaperTradeOrder.model_validate(data)
 
 
-async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperTradeOrder:
+async def _place_order(connection, username: str, body: PaperOrderRequest, now: datetime, *, bot_id=None):
     base = base_asset(body.symbol)
     quantity = _quantize(Decimal(body.quantity))
     limit_price = _quantize(Decimal(body.limit_price)) if body.limit_price is not None else None
     stop_price = _quantize(Decimal(body.stop_price)) if body.stop_price is not None else None
-    now = datetime.now(timezone.utc)
-    async with engine.begin() as connection:
-        await _ensure_balances(connection, username, {base})
-        balances = await _lock_balances(connection, username)
-        await _ensure_risk_settings(connection, username)
-        settings = (await connection.execute(
-            select(paper_risk_settings).where(
-                paper_risk_settings.c.username == username,
-            ).with_for_update()
-        )).mappings().one()
-        if settings["halted"]:
-            raise HTTPException(409, detail="risk_halted")
-        fill_price = None
-        if body.type == "MARKET":
-            fill_price = await _required_price(connection, body.symbol, now)
-            price = fill_price
-        else:
-            price = limit_price
-            if price is None:
-                raise HTTPException(422, detail="invalid_order")
+    await _ensure_balances(connection, username, {base})
+    balances = await _lock_balances(connection, username)
+    await _ensure_risk_settings(connection, username)
+    settings = (await connection.execute(
+        select(paper_risk_settings).where(
+            paper_risk_settings.c.username == username,
+        ).with_for_update()
+    )).mappings().one()
+    if settings["halted"]:
+        raise HTTPException(409, detail="risk_halted")
+    fill_price = None
+    if body.type == "MARKET":
+        fill_price = await _required_price(connection, body.symbol, now)
+        price = fill_price
+    else:
+        price = limit_price
+        if price is None:
+            raise HTTPException(422, detail="invalid_order")
+    with localcontext(ACCOUNTING):
+        notional = quantity * price
+    with localcontext(ACCOUNTING):
+        notional = _quantize(notional)
+    usdt = balances[QUOTE_ASSET]
+    coin = balances[base]
+    buy_reservation = Decimal("0")
+    if body.side == "BUY":
+        if notional > Decimal(settings["max_order_notional_usdt"]):
+            raise HTTPException(409, detail="risk_order_notional")
+        current_equity = await _equity_usdt(connection, balances)
+        start_equity = await ensure_day_snapshot(connection, username, now)
+        if start_equity - current_equity >= Decimal(settings["daily_loss_limit_usdt"]):
+            raise HTTPException(409, detail="risk_daily_loss")
+        if current_equity <= 0:
+            raise HTTPException(409, detail="risk_position_limit")
         with localcontext(ACCOUNTING):
-            notional = quantity * price
-        with localcontext(ACCOUNTING):
-            notional = _quantize(notional)
-        usdt = balances[QUOTE_ASSET]
+            buy_reservation = _quantize(notional * (Decimal("1") + FEE_RATE))
+        if usdt["free"] < buy_reservation:
+            raise HTTPException(409, detail="insufficient_balance")
         coin = balances[base]
-        buy_reservation = Decimal("0")
-        if body.side == "BUY":
-            if notional > Decimal(settings["max_order_notional_usdt"]):
-                raise HTTPException(409, detail="risk_order_notional")
-            current_equity = await _equity_usdt(connection, balances)
-            start_equity = await ensure_day_snapshot(connection, username, now)
-            if start_equity - current_equity >= Decimal(settings["daily_loss_limit_usdt"]):
-                raise HTTPException(409, detail="risk_daily_loss")
-            if current_equity <= 0:
-                raise HTTPException(409, detail="risk_position_limit")
+        holding = Decimal(coin["free"]) + Decimal(coin["locked"])
+        holding_value = Decimal("0")
+        if holding:
+            current_price = fill_price or await _required_price(connection, body.symbol, now)
             with localcontext(ACCOUNTING):
-                buy_reservation = _quantize(notional * (Decimal("1") + FEE_RATE))
-            if usdt["free"] < buy_reservation:
-                raise HTTPException(409, detail="insufficient_balance")
-            coin = balances[base]
-            holding = Decimal(coin["free"]) + Decimal(coin["locked"])
-            holding_value = Decimal("0")
-            if holding:
-                current_price = fill_price or await _required_price(connection, body.symbol, now)
-                with localcontext(ACCOUNTING):
-                    holding_value = holding * current_price
-            open_buys = (await connection.execute(
-                select(paper_trade_orders.c.quantity, paper_trade_orders.c.limit_price).where(
-                    paper_trade_orders.c.username == username,
-                    paper_trade_orders.c.symbol == body.symbol,
-                    paper_trade_orders.c.side == "BUY",
-                    paper_trade_orders.c.type.in_(("LIMIT", "STOP_LIMIT")),
-                    paper_trade_orders.c.status == "open",
-                )
-            )).mappings().all()
-            open_buy_value = sum(
-                (Decimal(order["quantity"]) * Decimal(order["limit_price"]) for order in open_buys),
-                Decimal("0"),
+                holding_value = holding * current_price
+        open_buys = (await connection.execute(
+            select(paper_trade_orders.c.quantity, paper_trade_orders.c.limit_price).where(
+                paper_trade_orders.c.username == username,
+                paper_trade_orders.c.symbol == body.symbol,
+                paper_trade_orders.c.side == "BUY",
+                paper_trade_orders.c.type.in_(("LIMIT", "STOP_LIMIT")),
+                paper_trade_orders.c.status == "open",
             )
-            fee = buy_reservation - notional
-            position_equity = current_equity - fee
-            if position_equity <= 0:
-                raise HTTPException(409, detail="risk_position_limit")
-            with localcontext(ACCOUNTING):
-                position_pct = (holding_value + open_buy_value + notional) / position_equity * Decimal("100")
-            if position_pct > Decimal(settings["max_position_pct"]):
-                raise HTTPException(409, detail="risk_position_limit")
-        if notional < MIN_NOTIONAL_USDT:
-            raise HTTPException(422, detail="min_notional")
-        order_id = uuid4()
-        reserved = Decimal("0")
-        fee = None
-        filled_at = None
-        status = "open"
-        if body.type == "MARKET":
-            with localcontext(ACCOUNTING):
-                fee = _quantize(notional * FEE_RATE)
-                total = _quantize(notional + fee)
-            if body.side == "BUY":
-                if usdt["free"] < total:
-                    raise HTTPException(409, detail="insufficient_balance")
-                await _set_balance(
-                    connection,
-                    username,
-                    QUOTE_ASSET,
-                    usdt["free"] - total,
-                    usdt["locked"],
-                )
-                await _set_balance(
-                    connection,
-                    username,
-                    base,
-                    coin["free"] + quantity,
-                    coin["locked"],
-                )
-            else:
-                if coin["free"] < quantity:
-                    raise HTTPException(409, detail="insufficient_balance")
-                await _set_balance(
-                    connection,
-                    username,
-                    base,
-                    coin["free"] - quantity,
-                    coin["locked"],
-                )
-                await _set_balance(
-                    connection,
-                    username,
-                    QUOTE_ASSET,
-                    usdt["free"] + notional - fee,
-                    usdt["locked"],
-                )
-            status = "filled"
-            filled_at = now
-        elif body.side == "BUY":
-            reserved = buy_reservation
-            if usdt["free"] < reserved:
+        )).mappings().all()
+        open_buy_value = sum(
+            (Decimal(order["quantity"]) * Decimal(order["limit_price"]) for order in open_buys),
+            Decimal("0"),
+        )
+        fee = buy_reservation - notional
+        position_equity = current_equity - fee
+        if position_equity <= 0:
+            raise HTTPException(409, detail="risk_position_limit")
+        with localcontext(ACCOUNTING):
+            position_pct = (holding_value + open_buy_value + notional) / position_equity * Decimal("100")
+        if position_pct > Decimal(settings["max_position_pct"]):
+            raise HTTPException(409, detail="risk_position_limit")
+    if notional < MIN_NOTIONAL_USDT:
+        raise HTTPException(422, detail="min_notional")
+    order_id = uuid4()
+    reserved = Decimal("0")
+    fee = None
+    filled_at = None
+    status = "open"
+    if body.type == "MARKET":
+        with localcontext(ACCOUNTING):
+            fee = _quantize(notional * FEE_RATE)
+            total = _quantize(notional + fee)
+        if body.side == "BUY":
+            if usdt["free"] < total:
                 raise HTTPException(409, detail="insufficient_balance")
             await _set_balance(
                 connection,
                 username,
                 QUOTE_ASSET,
-                usdt["free"] - reserved,
-                usdt["locked"] + reserved,
+                usdt["free"] - total,
+                usdt["locked"],
+            )
+            await _set_balance(
+                connection,
+                username,
+                base,
+                coin["free"] + quantity,
+                coin["locked"],
             )
         else:
-            reserved = quantity
             if coin["free"] < quantity:
                 raise HTTPException(409, detail="insufficient_balance")
             await _set_balance(
@@ -354,32 +321,70 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
                 username,
                 base,
                 coin["free"] - quantity,
-                coin["locked"] + quantity,
+                coin["locked"],
             )
-        result = await connection.execute(
-            insert(paper_trade_orders)
-            .values(
-                id=order_id,
-                username=username,
-                symbol=body.symbol,
-                side=body.side,
-                type=body.type,
-                quantity=quantity,
-                limit_price=limit_price,
-                stop_price=stop_price,
-                triggered_at=None,
-                reserved=reserved,
-                status=status,
-                created_at=now,
-                updated_at=now,
-                fill_price=fill_price,
-                fee=fee,
-                filled_at=filled_at,
+            await _set_balance(
+                connection,
+                username,
+                QUOTE_ASSET,
+                usdt["free"] + notional - fee,
+                usdt["locked"],
             )
-            .returning(*paper_trade_orders.c)
+        status = "filled"
+        filled_at = now
+    elif body.side == "BUY":
+        reserved = buy_reservation
+        if usdt["free"] < reserved:
+            raise HTTPException(409, detail="insufficient_balance")
+        await _set_balance(
+            connection,
+            username,
+            QUOTE_ASSET,
+            usdt["free"] - reserved,
+            usdt["locked"] + reserved,
         )
-        order = result.mappings().one()
-    return _order_model(order)
+    else:
+        reserved = quantity
+        if coin["free"] < quantity:
+            raise HTTPException(409, detail="insufficient_balance")
+        await _set_balance(
+            connection,
+            username,
+            base,
+            coin["free"] - quantity,
+            coin["locked"] + quantity,
+        )
+    result = await connection.execute(
+        insert(paper_trade_orders)
+        .values(
+            id=order_id,
+            username=username,
+            symbol=body.symbol,
+            side=body.side,
+            type=body.type,
+            quantity=quantity,
+            limit_price=limit_price,
+            stop_price=stop_price,
+            triggered_at=None,
+            reserved=reserved,
+            status=status,
+            created_at=now,
+            updated_at=now,
+            fill_price=fill_price,
+            fee=fee,
+            filled_at=filled_at,
+            bot_id=bot_id,
+        )
+        .returning(*paper_trade_orders.c)
+    )
+    order = result.mappings().one()
+    return order
+
+
+async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperTradeOrder:
+    now = datetime.now(timezone.utc)
+    async with engine.begin() as connection:
+        return _order_model(await _place_order(connection, username, body, now))
 
 
 async def get_account(engine, username: str) -> PaperAccount:
@@ -478,6 +483,11 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
         await connection.execute(
             update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
                 halted=True, halted_at=now, updated_at=now,
+            )
+        )
+        await connection.execute(
+            update(paper_bots).where(paper_bots.c.username == username).values(
+                status="stopped", updated_at=now,
             )
         )
         orders = (await connection.execute(

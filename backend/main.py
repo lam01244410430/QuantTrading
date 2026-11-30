@@ -16,7 +16,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, market, runs, trading
+from . import auth, bots, market, runs, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
@@ -24,6 +24,7 @@ from .schemas import (
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
     PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
+    PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
 )
 from .synthetic import candle_series, decimal_text
 from quanttrading.engine import ACCOUNTING
@@ -306,6 +307,40 @@ async def halt_paper_risk(request: Request, admin: CurrentAdmin) -> PaperRiskHal
 @router.post("/paper/risk/resume", tags=["paper"], responses=UNAUTHORIZED)
 async def resume_paper_risk(request: Request, admin: CurrentAdmin) -> PaperRiskStatus:
     return await trading.resume_paper_trading(request.app.state.engine, admin.admin.username)
+
+
+@router.get("/paper/bots", tags=["paper"], responses=UNAUTHORIZED)
+async def list_paper_bots(request: Request, admin: CurrentAdmin) -> PaperBotList:
+    return PaperBotList(bots=await bots.list_bots(request.app.state.engine, admin.admin.username))
+
+
+@router.post("/paper/bots", tags=["paper"], status_code=201, responses=UNAUTHORIZED)
+async def create_paper_bot(body: PaperBotCreate, request: Request, admin: CurrentAdmin) -> PaperBot:
+    return await bots.create_bot(request.app.state.engine, admin.admin.username, body)
+
+
+@router.post("/paper/bots/{id}/start", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
+async def start_paper_bot(id: UUID, request: Request, admin: CurrentAdmin) -> PaperBot:
+    return await bots.set_bot_status(request.app.state.engine, admin.admin.username, id, "running")
+
+
+@router.post("/paper/bots/{id}/stop", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
+async def stop_paper_bot(id: UUID, request: Request, admin: CurrentAdmin) -> PaperBot:
+    return await bots.set_bot_status(request.app.state.engine, admin.admin.username, id, "stopped")
+
+
+@router.delete("/paper/bots/{id}", tags=["paper"], status_code=204, responses=UNAUTHORIZED | NOT_FOUND)
+async def delete_paper_bot(id: UUID, request: Request, admin: CurrentAdmin) -> Response:
+    await bots.remove_bot(request.app.state.engine, admin.admin.username, id)
+    return Response(status_code=204)
+
+
+@router.get("/paper/bots/{id}/events", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
+async def paper_bot_events(
+    id: UUID, request: Request, admin: CurrentAdmin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> PaperBotEventList:
+    return await bots.list_events(request.app.state.engine, admin.admin.username, id, limit)
 
 
 @router.post(

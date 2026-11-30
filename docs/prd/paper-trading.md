@@ -86,3 +86,14 @@ use virtual balances and public prices only; they never submit exchange orders.
   admin.
 - Compose tests run with sync disabled; one local smoke verifies public BTC
   candles with sync enabled.
+
+## Paper strategy bots
+
+Server-side SMA-cross and Wilder-RSI bots evaluate closed Binance Spot candles
+for the allowlisted markets and intervals. Creation and restart baseline the
+latest closed candle; only later candle closes can trigger an action. Each
+bot order uses the same MARKET paper-order function, virtual balances, fees,
+and risk gates as a manual order. A halt stops all owner bots; resume does not
+restart them. Rejected actions are recorded without stopping the bot. Bots
+never access exchange credentials or submit live/testnet orders. Backtests
+remain SYNTH-only.

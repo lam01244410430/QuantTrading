@@ -1,0 +1,33 @@
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from backend.schemas import PaperBotCreate, RsiReversionBotCreate, SmaCrossBotCreate
+
+
+BOT_REQUEST = TypeAdapter(PaperBotCreate)
+
+
+def test_bot_parameter_defaults_are_strategy_specific():
+    sma = BOT_REQUEST.validate_python({
+        "name": "BTC bot", "symbol": "BTCUSDT", "interval": "15m",
+        "strategy": "sma_cross", "order_notional_usdt": "100",
+    })
+    assert isinstance(sma, SmaCrossBotCreate)
+    assert sma.params.model_dump() == {"fast": 7, "slow": 25}
+    rsi = BOT_REQUEST.validate_python({
+        "name": "RSI bot", "symbol": "ETHUSDT", "interval": "1h",
+        "strategy": "rsi_reversion", "order_notional_usdt": "5",
+    })
+    assert isinstance(rsi, RsiReversionBotCreate)
+    assert rsi.params.model_dump() == {"period": 14, "oversold": 30, "overbought": 70}
+
+
+@pytest.mark.parametrize("body", [
+    {"name": "Bot", "symbol": "BTCUSDT", "interval": "1m", "strategy": "sma_cross", "params": {}, "order_notional_usdt": "100"},
+    {"name": "Bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "unknown", "params": {}, "order_notional_usdt": "100"},
+    {"name": "Bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross", "params": {"fast": 25, "slow": 25}, "order_notional_usdt": "100"},
+    {"name": "Bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross", "params": {}, "order_notional_usdt": "100", "extra": True},
+])
+def test_bot_create_rejects_invalid_strategy_contract(body):
+    with pytest.raises(ValidationError):
+        BOT_REQUEST.validate_python(body)
