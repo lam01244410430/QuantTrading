@@ -23,6 +23,7 @@ import type {
   SimulatedFill,
 } from "@/lib/types";
 import { formatPrice, formatQty } from "@/lib/format";
+import { mapFilledOrdersToCandles } from "@/lib/fill-candles";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface TradingChartsProps {
@@ -426,29 +427,15 @@ export function MarketCandleChart({
     })));
     chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
-    const times = data.map((point) => Number(point.time));
-    const firstTime = times[0];
-    const lastTime = times[times.length - 1];
-    const barSeconds = ({
-      "1m": 60, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800,
-    } as const)[interval];
-    const markers: SeriesMarker<Time>[] = orders
-      .filter((order) => order.symbol === symbol && order.status === "filled" && order.filled_at)
-      .flatMap((order) => {
-        const filledAt = Math.floor(Date.parse(order.filled_at!) / 1000);
-        const aligned = Math.floor(filledAt / barSeconds) * barSeconds;
-        if (!Number.isFinite(aligned) || aligned < firstTime || aligned > lastTime) return [];
-        const candidates = times.filter((time) => time <= aligned);
-        const markerTime = candidates[candidates.length - 1];
-        if (markerTime === undefined) return [];
-        return [{
-          time: markerTime as UTCTimestamp as Time,
-          position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
-          color: order.side === "BUY" ? positive : negative,
-          shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
-          text: `${order.side} ${formatQty(order.quantity)} @ ${formatPrice(order.fill_price)}`,
-        }];
-      })
+    const candleTimes = data.map((point) => Number(point.time));
+    const markers: SeriesMarker<Time>[] = mapFilledOrdersToCandles(orders, symbol, candleTimes)
+      .map(({ order, time }) => ({
+        time: time as UTCTimestamp as Time,
+        position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
+        color: order.side === "BUY" ? positive : negative,
+        shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
+        text: `${order.side} ${formatQty(order.quantity)} @ ${formatPrice(order.fill_price)}`,
+      }))
       .sort((a, b) => Number(a.time) - Number(b.time));
     if (markers.length > 0) createSeriesMarkers(series, markers);
     chart.timeScale().fitContent();
