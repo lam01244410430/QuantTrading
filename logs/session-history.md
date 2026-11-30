@@ -99,3 +99,7 @@ The host `.venv` uses Python 3.10 and could not import the Python 3.11+
 `asyncio.timeout`; OpenAPI generation succeeded in the Compose Python 3.12
 image instead. Docker Hub rate-limited the Node image, so the web Compose
 rebuild used `mirror.gcr.io`. Compose remains running.
+
+PR #14 review fixes: resting BUYs count toward position caps, fees reduce
+projected equity, daily-loss breaches pause BUY matching, snapshots precede
+matching, and Risk form polling preserves unsaved edits.

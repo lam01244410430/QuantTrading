@@ -4,6 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatPrice } from "@/lib/format";
+import { paperRiskSettingsFromServer, type PaperRiskSettingsValues } from "@/lib/paper-risk-form";
 import type { PaperRiskStatus } from "@/lib/types";
 
 export function RiskPanel({ risk, onRisk }: {
@@ -15,16 +16,22 @@ export function RiskPanel({ risk, onRisk }: {
     max_position_pct: risk?.max_position_pct ?? "50",
     daily_loss_limit_usdt: risk?.daily_loss_limit_usdt ?? "500",
   });
+  const [dirty, setDirty] = React.useState(false);
   const [confirmHalt, setConfirmHalt] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const maxOrderNotional = risk?.max_order_notional_usdt;
+  const maxPosition = risk?.max_position_pct;
+  const dailyLossLimit = risk?.daily_loss_limit_usdt;
   React.useEffect(() => {
-    if (risk) setValues({
-      max_order_notional_usdt: risk.max_order_notional_usdt,
-      max_position_pct: risk.max_position_pct,
-      daily_loss_limit_usdt: risk.daily_loss_limit_usdt,
-    });
-  }, [risk]);
+    if (maxOrderNotional === undefined || maxPosition === undefined || dailyLossLimit === undefined) return;
+    const serverValues: PaperRiskSettingsValues = {
+      max_order_notional_usdt: maxOrderNotional,
+      max_position_pct: maxPosition,
+      daily_loss_limit_usdt: dailyLossLimit,
+    };
+    setValues((current) => paperRiskSettingsFromServer(current, serverValues, dirty));
+  }, [maxOrderNotional, maxPosition, dailyLossLimit, dirty]);
 
   async function act(path: string, method: "PUT" | "POST") {
     setBusy(true); setError(null);
@@ -38,6 +45,7 @@ export function RiskPanel({ risk, onRisk }: {
       if (response.status === 401) { window.location.reload(); return; }
       if (!response.ok || !payload.risk) { setError(payload.error ?? "Risk settings request failed."); return; }
       onRisk(payload.risk);
+      if (method === "PUT") setDirty(false);
       setConfirmHalt(false);
     } catch {
       setError("Network error while updating risk controls.");
@@ -74,7 +82,10 @@ export function RiskPanel({ risk, onRisk }: {
         ["daily_loss_limit_usdt", "Daily loss (USDT)"],
       ] as const).map(([key, label]) => <label key={key} className="space-y-1 text-xs text-text-muted">
         {label}<Input value={values[key]} inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,8})?"
-          onChange={(event) => setValues((old) => ({ ...old, [key]: event.target.value }))} required />
+          onChange={(event) => {
+            setDirty(true);
+            setValues((old) => ({ ...old, [key]: event.target.value }));
+          }} required />
       </label>)}
       <div className="sm:col-span-3"><Button type="submit" disabled={busy}>Save risk limits</Button></div>
     </form>
