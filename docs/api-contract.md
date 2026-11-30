@@ -113,6 +113,10 @@ with no available price. Amounts are decimal strings.
 | Method and path | Contract |
 | --- | --- |
 | `GET /api/v1/paper/account` | `{balances:[{asset,free,locked}],equity_usdt,starting_usdt,pnl_usdt}`. |
+| `GET /api/v1/paper/risk` | Returns per-admin limits, halt state, UTC day-start equity, current equity, daily PnL and remaining loss allowance. |
+| `PUT /api/v1/paper/risk` | Strict decimal strings for `max_order_notional_usdt`, `max_position_pct`, and `daily_loss_limit_usdt`; all >0, notional/loss ≤1,000,000 and position ≤100. Unknown fields are rejected. |
+| `POST /api/v1/paper/risk/halt` | Sets halt state/time, cancels all open orders and releases reservations atomically; returns status and `cancelled_orders`. |
+| `POST /api/v1/paper/risk/resume` | Clears the halt state/time and returns risk status. |
 | `POST /api/v1/paper/orders` | Body `{symbol,side,type,quantity,limit_price?,stop_price?}`. MARKET forbids prices; LIMIT requires `limit_price`; STOP_LIMIT requires positive `stop_price` and `limit_price`. Quantity/stop price use `^[0-9]{1,10}(\.[0-9]{1,8})?$`. Notional must be ≥5 USDT or returns `422 min_notional`. Extra keys are rejected. |
 | `GET /api/v1/paper/orders?status=open&limit=50` | Returns `{orders:[...]}`; `status` may be `open`, `filled` or `cancelled`; limit is 1–100 and defaults to 50. |
 | `POST /api/v1/paper/orders/{id}/cancel` | Cancels an owned open order and releases its reservation. Unknown/not-owned is `404`; a non-open order is `409` with `order_not_open`. |
@@ -127,6 +131,13 @@ changes no state.
 MARKET, LIMIT and STOP_LIMIT order notional must be at least 5 USDT, using the latest
 1-minute close for MARKET orders and `limit_price` for LIMIT/STOP_LIMIT orders. Smaller
 orders return `422` with `{"detail":"min_notional"}` and do not change balances.
+
+Paper risk defaults are 5000 USDT maximum BUY notional, 50% maximum position
+and 500 USDT daily loss. The first snapshot per UTC day records day-start
+equity. BUY checks run in order: `risk_halted`, `risk_order_notional`,
+`risk_daily_loss`, then `risk_position_limit`. SELL skips BUY-only limits;
+halt blocks both sides. The worker snapshots after matching in its own
+transaction.
 
 LIMIT/STOP_LIMIT BUY reserves `quantity × limit_price × (1 + fee_rate)` USDT;
 SELL reserves the base quantity. The worker syncs first, then matches open

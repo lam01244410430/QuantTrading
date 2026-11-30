@@ -1,7 +1,7 @@
 from os import environ
 
 from sqlalchemy import (
-    UUID, BigInteger, Boolean, CheckConstraint, Column, DateTime, ForeignKey,
+    UUID, BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey,
     Index, Integer, MetaData, Numeric, SmallInteger, String, Table, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -107,6 +107,27 @@ paper_balances = Table(
     Column("locked", Numeric, nullable=False, server_default="0"),
     CheckConstraint("free >= 0"),
     CheckConstraint("locked >= 0"),
+)
+paper_risk_settings = Table(
+    "paper_risk_settings",
+    metadata,
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
+    Column("max_order_notional_usdt", Numeric, nullable=False, server_default="5000"),
+    Column("max_position_pct", Numeric, nullable=False, server_default="50"),
+    Column("daily_loss_limit_usdt", Numeric, nullable=False, server_default="500"),
+    Column("halted", Boolean, nullable=False, server_default="false"),
+    Column("halted_at", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    CheckConstraint("max_order_notional_usdt > 0 AND daily_loss_limit_usdt > 0"),
+    CheckConstraint("max_position_pct > 0 AND max_position_pct <= 100"),
+)
+paper_equity_snapshots = Table(
+    "paper_equity_snapshots",
+    metadata,
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
+    Column("day", Date, primary_key=True),
+    Column("equity_usdt", Numeric, nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )
 paper_trade_orders = Table(
     "paper_trade_orders",

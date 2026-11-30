@@ -23,7 +23,7 @@ from .schemas import (
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
-    PaperTradeOrderList, PaperAccount,
+    PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
 )
 from .synthetic import candle_series, decimal_text
 from quanttrading.engine import ACCOUNTING
@@ -286,12 +286,44 @@ async def paper_account(request: Request, admin: CurrentAdmin) -> PaperAccount:
     return await trading.get_account(request.app.state.engine, admin.admin.username)
 
 
+@router.get("/paper/risk", tags=["paper"], responses=UNAUTHORIZED)
+async def paper_risk(request: Request, admin: CurrentAdmin) -> PaperRiskStatus:
+    return await trading.get_risk_status(request.app.state.engine, admin.admin.username)
+
+
+@router.put("/paper/risk", tags=["paper"], responses=UNAUTHORIZED)
+async def update_paper_risk(
+    body: PaperRiskSettingsUpdate, request: Request, admin: CurrentAdmin,
+) -> PaperRiskStatus:
+    return await trading.update_risk_settings(request.app.state.engine, admin.admin.username, body)
+
+
+@router.post("/paper/risk/halt", tags=["paper"], responses=UNAUTHORIZED)
+async def halt_paper_risk(request: Request, admin: CurrentAdmin) -> PaperRiskHaltStatus:
+    return await trading.halt_paper_trading(request.app.state.engine, admin.admin.username)
+
+
+@router.post("/paper/risk/resume", tags=["paper"], responses=UNAUTHORIZED)
+async def resume_paper_risk(request: Request, admin: CurrentAdmin) -> PaperRiskStatus:
+    return await trading.resume_paper_trading(request.app.state.engine, admin.admin.username)
+
+
 @router.post(
     "/paper/orders",
     tags=["paper"],
     status_code=201,
     responses=UNAUTHORIZED | {
-        409: {"description": "Insufficient balance"},
+        409: {
+            "description": "Insufficient balance or paper risk limit reached",
+            "content": {"application/json": {"schema": {
+                "type": "object",
+                "properties": {"detail": {"type": "string", "enum": [
+                    "insufficient_balance", "risk_halted", "risk_order_notional",
+                    "risk_daily_loss", "risk_position_limit",
+                ]}},
+                "required": ["detail"],
+            }}},
+        },
         422: {
             "description": "Validation error or minimum notional violation",
             "content": {"application/json": {"schema": {"anyOf": [

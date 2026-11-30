@@ -5,13 +5,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { MarketQuote, PaperAccount, PaperTradeOrder } from "@/lib/types";
+import type { MarketQuote, PaperAccount, PaperRiskStatus, PaperTradeOrder } from "@/lib/types";
 import { formatPrice, formatQty } from "@/lib/format";
+import { RiskPanel } from "./risk-panel";
 
-type OrdersTab = "open" | "history" | "trades" | "holdings";
+type OrdersTab = "open" | "history" | "trades" | "holdings" | "risk";
 
 export function OrdersPanel({
-  openOrders, historyOrders, account, markets, cancellingId, onCancel,
+  openOrders, historyOrders, account, markets, cancellingId, onCancel, risk, onRisk,
 }: {
   openOrders: PaperTradeOrder[];
   historyOrders: PaperTradeOrder[];
@@ -19,11 +20,13 @@ export function OrdersPanel({
   markets: MarketQuote[];
   cancellingId: string | null;
   onCancel: (id: string) => void;
+  risk: PaperRiskStatus | null;
+  onRisk: (value: PaperRiskStatus) => void;
 }) {
   const [tab, setTab] = React.useState<OrdersTab>("open");
   const tabs: [OrdersTab, string][] = [
     ["open", `Open Orders (${openOrders.length})`], ["history", "Order History"],
-    ["trades", "Trade History"], ["holdings", "Holdings"],
+    ["trades", "Trade History"], ["holdings", "Holdings"], ["risk", "Risk"],
   ];
   return <Card>
     <CardHeader className="items-center">
@@ -88,6 +91,7 @@ export function OrdersPanel({
             <TableCell className="font-mono">{formatPrice(value)}</TableCell></TableRow>;
         })}
       </TableBody></Table>}
+      {tab === "risk" && <RiskPanel risk={risk} onRisk={onRisk} />}
     </CardContent>
   </Card>;
 }

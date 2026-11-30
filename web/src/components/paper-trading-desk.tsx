@@ -13,6 +13,7 @@ import type {
   PaperAccount,
   PaperOrderRequest,
   PaperOrderType,
+  PaperRiskStatus,
   PaperSide,
   PaperTradeOrder,
 } from "@/lib/types";
@@ -24,17 +25,9 @@ import { MarketList } from "@/components/trade/market-list";
 import { OrdersPanel } from "@/components/trade/orders-panel";
 import { OrderForm } from "@/components/trade/order-form";
 import { formatPrice } from "@/lib/format";
+import { paperOrderError } from "@/lib/paper-order-errors";
 
 const NO_STORE = { cache: "no-store" as const };
-
-function safeError(status: number, detail: unknown): string {
-  if (status === 409) return "409 — Insufficient available balance.";
-  if (status === 503) return "503 — Price unavailable. Wait for a recent Binance candle.";
-  if (status === 422 && detail === "min_notional") return "422 — Order notional must be at least 5 USDT.";
-  if (status === 422) return "422 — Check the symbol, quantity, and order fields.";
-  if (typeof detail === "string" && detail) return detail;
-  return `Request failed (${status}).`;
-}
 
 export function PaperTradingDesk() {
   const router = useRouter();
@@ -43,6 +36,7 @@ export function PaperTradingDesk() {
   const [interval, setInterval] = React.useState<MarketInterval>("15m");
   const [candles, setCandles] = React.useState<Candle[]>([]);
   const [account, setAccount] = React.useState<PaperAccount | null>(null);
+  const [riskStatus, setRiskStatus] = React.useState<PaperRiskStatus | null>(null);
   const [openOrders, setOpenOrders] = React.useState<PaperTradeOrder[]>([]);
   const [orders, setOrders] = React.useState<PaperTradeOrder[]>([]);
   const [orderType, setOrderType] = React.useState<PaperOrderType>("MARKET");
@@ -72,19 +66,22 @@ export function PaperTradingDesk() {
         openOrdersResponse,
         ordersResponse,
         candlesResponse,
+        riskResponse,
       ] = await Promise.all([
         fetch("/api/markets", { ...NO_STORE, signal }),
         fetch("/api/paper/account", { ...NO_STORE, signal }),
         fetch("/api/paper/orders?status=open&limit=100", { ...NO_STORE, signal }),
         fetch("/api/paper/orders?limit=50", { ...NO_STORE, signal }),
         fetch(`/api/candles?${query.toString()}`, { ...NO_STORE, signal }),
+        fetch("/api/paper/risk", { ...NO_STORE, signal }),
       ]);
       if (
         marketResponse.status === 401 ||
         accountResponse.status === 401 ||
         openOrdersResponse.status === 401 ||
         ordersResponse.status === 401 ||
-        candlesResponse.status === 401
+        candlesResponse.status === 401 ||
+        riskResponse.status === 401
       ) {
         router.refresh();
         return;
@@ -95,6 +92,7 @@ export function PaperTradingDesk() {
         openOrdersPayload,
         ordersPayload,
         candlesPayload,
+        riskPayload,
       ] = await Promise.all(
         [
           marketResponse,
@@ -102,6 +100,7 @@ export function PaperTradingDesk() {
           openOrdersResponse,
           ordersResponse,
           candlesResponse,
+          riskResponse,
         ].map((response) => response.json().catch(() => ({})))
       ) as Record<string, unknown>[];
       const responses = [
@@ -110,16 +109,18 @@ export function PaperTradingDesk() {
         openOrdersResponse,
         ordersResponse,
         candlesResponse.status === 404 ? null : candlesResponse,
+        riskResponse,
       ];
       const failedIndex = responses.findIndex((response) => response && !response.ok);
       if (failedIndex >= 0) {
         const failed = responses[failedIndex]!;
-        setRefreshErrorMessage(safeError(failed.status, ([
+        setRefreshErrorMessage(paperOrderError(failed.status, ([
           marketPayload,
           accountPayload,
           openOrdersPayload,
           ordersPayload,
           candlesPayload,
+          riskPayload,
         ][failedIndex] as Record<string, unknown>).error));
       } else {
         setRefreshErrorMessage(null);
@@ -132,6 +133,7 @@ export function PaperTradingDesk() {
         if (Array.isArray(orderRows)) setOrders(orderRows as PaperTradeOrder[]);
         const candleRows = candlesPayload.candles;
         setCandles(Array.isArray(candleRows) ? candleRows as Candle[] : []);
+        if (riskPayload.risk) setRiskStatus(riskPayload.risk as PaperRiskStatus);
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -207,7 +209,7 @@ export function PaperTradingDesk() {
         error?: string;
       };
       if (!response.ok || !payload.order) {
-        setOrderErrorMessage(safeError(response.status, payload.error));
+        setOrderErrorMessage(paperOrderError(response.status, payload.error));
         return;
       }
       setNoticeMessage(
@@ -240,7 +242,7 @@ export function PaperTradingDesk() {
         error?: string;
       };
       if (!response.ok || !payload.order) {
-        setOrderErrorMessage(safeError(response.status, payload.error));
+        setOrderErrorMessage(paperOrderError(response.status, payload.error));
         await refresh();
         return;
       }
@@ -292,7 +294,7 @@ export function PaperTradingDesk() {
             baseAvailable={baseFree}
             marketPrice={ticker?.last_price ?? ""}
             submitting={submitting}
-            disabled={!selectedMarket}
+            disabled={!selectedMarket || riskStatus?.halted === true}
             refreshError={refreshErrorMessage}
             orderError={orderErrorMessage}
             notice={noticeMessage}
@@ -317,6 +319,8 @@ export function PaperTradingDesk() {
         markets={markets}
         cancellingId={cancellingId}
         onCancel={(id) => void cancelOrder(id)}
+        risk={riskStatus}
+        onRisk={(value) => { setRiskStatus(value); void refresh(); }}
       />
     </section>
   );

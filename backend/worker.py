@@ -81,8 +81,12 @@ async def scheduled_market_tick(ctx) -> None:
     except Exception:
         logger.warning("Market sync failed; continuing with limit-order matching")
 
-    from .trading import match_limit_orders
+    from .trading import match_limit_orders, snapshot_day_equity
 
+    try:
+        await snapshot_day_equity(ctx["engine"])
+    except Exception:
+        logger.warning("Paper equity snapshot failed before limit-order matching")
     await match_limit_orders(ctx["engine"])
 
 

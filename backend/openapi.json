@@ -912,6 +912,174 @@
         "title": "PaperOrderRequest",
         "type": "object"
       },
+      "PaperRiskHaltStatus": {
+        "properties": {
+          "cancelled_orders": {
+            "title": "Cancelled Orders",
+            "type": "integer"
+          },
+          "daily_loss_limit_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Loss Limit Usdt",
+            "type": "string"
+          },
+          "daily_loss_remaining_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Loss Remaining Usdt",
+            "type": "string"
+          },
+          "daily_pnl_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Pnl Usdt",
+            "type": "string"
+          },
+          "day_start_equity_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Day Start Equity Usdt",
+            "type": "string"
+          },
+          "equity_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Equity Usdt",
+            "type": "string"
+          },
+          "halted": {
+            "title": "Halted",
+            "type": "boolean"
+          },
+          "halted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halted At"
+          },
+          "max_order_notional_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Order Notional Usdt",
+            "type": "string"
+          },
+          "max_position_pct": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Position Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_order_notional_usdt",
+          "max_position_pct",
+          "daily_loss_limit_usdt",
+          "halted",
+          "halted_at",
+          "day_start_equity_usdt",
+          "equity_usdt",
+          "daily_pnl_usdt",
+          "daily_loss_remaining_usdt",
+          "cancelled_orders"
+        ],
+        "title": "PaperRiskHaltStatus",
+        "type": "object"
+      },
+      "PaperRiskSettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "daily_loss_limit_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Daily Loss Limit Usdt",
+            "type": "string"
+          },
+          "max_order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Max Order Notional Usdt",
+            "type": "string"
+          },
+          "max_position_pct": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Max Position Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_order_notional_usdt",
+          "max_position_pct",
+          "daily_loss_limit_usdt"
+        ],
+        "title": "PaperRiskSettingsUpdate",
+        "type": "object"
+      },
+      "PaperRiskStatus": {
+        "properties": {
+          "daily_loss_limit_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Loss Limit Usdt",
+            "type": "string"
+          },
+          "daily_loss_remaining_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Loss Remaining Usdt",
+            "type": "string"
+          },
+          "daily_pnl_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Pnl Usdt",
+            "type": "string"
+          },
+          "day_start_equity_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Day Start Equity Usdt",
+            "type": "string"
+          },
+          "equity_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Equity Usdt",
+            "type": "string"
+          },
+          "halted": {
+            "title": "Halted",
+            "type": "boolean"
+          },
+          "halted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halted At"
+          },
+          "max_order_notional_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Order Notional Usdt",
+            "type": "string"
+          },
+          "max_position_pct": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Position Pct",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_order_notional_usdt",
+          "max_position_pct",
+          "daily_loss_limit_usdt",
+          "halted",
+          "halted_at",
+          "day_start_equity_usdt",
+          "equity_usdt",
+          "daily_pnl_usdt",
+          "daily_loss_remaining_usdt"
+        ],
+        "title": "PaperRiskStatus",
+        "type": "object"
+      },
       "PaperTradeOrder": {
         "properties": {
           "created_at": {
@@ -1918,7 +2086,29 @@
             "description": "Invalid credentials or expired, revoked, or missing session"
           },
           "409": {
-            "description": "Insufficient balance"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "enum": [
+                        "insufficient_balance",
+                        "risk_halted",
+                        "risk_order_notional",
+                        "risk_daily_loss",
+                        "risk_position_limit"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "detail"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Insufficient balance or paper risk limit reached"
           },
           "422": {
             "content": {
@@ -2010,6 +2200,140 @@
           }
         ],
         "summary": "Cancel Paper Order",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/risk": {
+      "get": {
+        "operationId": "paper_risk_api_v1_paper_risk_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperRiskStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Paper Risk",
+        "tags": [
+          "paper"
+        ]
+      },
+      "put": {
+        "operationId": "update_paper_risk_api_v1_paper_risk_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperRiskSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperRiskStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Paper Risk",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/risk/halt": {
+      "post": {
+        "operationId": "halt_paper_risk_api_v1_paper_risk_halt_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperRiskHaltStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Halt Paper Risk",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/risk/resume": {
+      "post": {
+        "operationId": "resume_paper_risk_api_v1_paper_risk_resume_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperRiskStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume Paper Risk",
         "tags": [
           "paper"
         ]
