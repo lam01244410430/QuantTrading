@@ -6,6 +6,7 @@ import { PAPER_SYMBOLS } from "@/lib/paper-contract";
 import type { MarketInterval } from "@/lib/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+const MAX_END_SECONDS = 253402300799;
 
 export async function GET(request: Request) {
   const cookieStore = await cookies();
@@ -41,7 +42,12 @@ export async function GET(request: Request) {
   const end = endRaw === null ? undefined : Number(endRaw);
   if (
     endRaw !== null &&
-    (!/^\d+$/.test(endRaw) || !Number.isSafeInteger(end))
+    (
+      !/^\d+$/.test(endRaw) ||
+      end === undefined ||
+      !Number.isSafeInteger(end) ||
+      end > MAX_END_SECONDS
+    )
   ) {
     return NextResponse.json(
       { ok: false, error: "Invalid end" },

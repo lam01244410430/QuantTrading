@@ -587,8 +587,12 @@ def test_candles_end_filters_to_closed_bars_at_or_before_timestamp(client, heade
     invalid_responses = [
         client.get("/candles?symbol=BTCUSDT&interval=1h&end=-1", headers=headers),
         client.get(f"/candles?symbol=BTCUSDT&interval=1h&end={end}.5", headers=headers),
+        client.get(
+            "/candles?symbol=BTCUSDT&interval=1h&end=253402300800",
+            headers=headers,
+        ),
     ]
-    assert [response.status_code for response in invalid_responses] == [422, 422]
+    assert [response.status_code for response in invalid_responses] == [422, 422, 422]
 
 
 def test_markets_fall_back_to_15m_price_when_no_1m_bar_exists(client, headers):

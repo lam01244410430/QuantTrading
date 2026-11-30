@@ -629,7 +629,7 @@ describe("BFF route handlers security, auth, and contract parity", () => {
     expect(forwarded.searchParams.get("end")).toBe("0");
     expect(forwarded.searchParams.get("limit")).toBe("5");
 
-    for (const value of ["-1", "1.5", "12suffix", "9007199254740992"]) {
+    for (const value of ["-1", "1.5", "12suffix", "9007199254740992", "253402300800"]) {
       vi.mocked(globalThis.fetch).mockClear();
       const invalid = await candlesGet(
         new Request(`https://app.example.com/api/candles?symbol=BTCUSDT&interval=1h&end=${value}`)

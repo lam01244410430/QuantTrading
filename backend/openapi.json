@@ -2239,6 +2239,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 253402300799,
                   "minimum": 0,
                   "type": "integer"
                 },

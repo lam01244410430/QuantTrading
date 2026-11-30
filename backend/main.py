@@ -150,7 +150,10 @@ async def candles(
     symbol: Annotated[str, Query(pattern=r"^[A-Z0-9._-]{1,16}$")] = "SYNTH",
     interval: MarketInterval = "15m",
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
-    end: Annotated[int | None, Query(ge=0, description="UTC Unix seconds")] = None,
+    end: Annotated[
+        int | None,
+        Query(ge=0, le=253402300799, description="UTC Unix seconds"),
+    ] = None,
 ) -> CandleList:
     if symbol != "SYNTH" and symbol not in market.SYMBOLS:
         raise HTTPException(404, detail="Candle series not found")
