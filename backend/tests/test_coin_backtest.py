@@ -137,6 +137,11 @@ def test_sharpe_is_none_for_flat_curve_and_synth_metrics_are_additive():
     assert result.summary.total_fees == "10.23"
     assert [fill.side for fill in result.fills] == ["BUY", "SELL"]
     assert result.metrics is not None
+    assert result.summary.max_drawdown == "0.004955"
+    assert result.metrics.max_drawdown_pct == "0.4955"
+    assert Decimal(result.metrics.max_drawdown_pct) == (
+        Decimal(result.summary.max_drawdown) * Decimal("100")
+    )
 
 
 @pytest.mark.parametrize("payload", [

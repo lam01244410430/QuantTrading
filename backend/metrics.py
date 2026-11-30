@@ -50,7 +50,10 @@ def compute_metrics(
 
         max_drawdown_pct = max(
             (
-                Decimal(_value(point, "drawdown"))
+                (
+                    Decimal(_value(point, "peak"))
+                    - Decimal(_value(point, "equity"))
+                )
                 / Decimal(_value(point, "peak"))
                 * Decimal("100")
                 for point in points
