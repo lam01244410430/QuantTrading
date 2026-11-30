@@ -12,7 +12,16 @@ describe("balance percentage order quantities", () => {
     expect(Number(quantity) * 1.001).toBeLessThanOrEqual(Number(balance));
   });
 
-  it("floors Sell quantities to eight decimal places", () => {
-    expect(quantityFromBalancePercentage("SELL", "0.987654329", "", 100)).toBe("0.98765432");
+  it("returns the exact available balance for a 100% Sell", () => {
+    expect(quantityFromBalancePercentage("SELL", "0.29", "", 100)).toBe("0.29");
+    expect(quantityFromBalancePercentage("SELL", "0.29000000", "", 100)).toBe("0.29");
+  });
+
+  it("keeps a partial Sell from losing quantity to floating-point dust", () => {
+    expect(quantityFromBalancePercentage("SELL", "0.58", "", 50)).toBe("0.29");
+  });
+
+  it("floors partial Sell quantities to eight decimal places", () => {
+    expect(quantityFromBalancePercentage("SELL", "1.975308658", "", 50)).toBe("0.98765432");
   });
 });

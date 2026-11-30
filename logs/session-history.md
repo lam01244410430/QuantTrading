@@ -68,3 +68,13 @@ changed, so OpenAPI was not regenerated.
 Verified web typecheck, 75 Vitest tests across 15 files, and the production
 build. The Compose `test_market.py` and `test_trading.py` files passed 29
 tests with market sync disabled. The existing Compose stack was reused.
+
+## 2026-12-01 — Devin (Sell quantity precision fix)
+
+Addressed the floating-point dust finding in percentage-based Sell quantities.
+At exactly 100%, the order quantity now uses the available-balance decimal
+string with trailing zeros trimmed; partial percentages use the requested
+epsilon before flooring. The Buy overshoot guard remains after flooring.
+
+Verified `npm run typecheck` and `npm test` (77 tests across 15 files). The PR
+CI loop was paused at the owner's direction; no post-push checks were run.

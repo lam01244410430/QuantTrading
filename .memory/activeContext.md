@@ -30,3 +30,8 @@ candle mapping, market quote consistency with 1m paper equity, and best-first
 ask depth accumulation. API documentation now describes newest-first trades
 and 1m market quotes with a 15m fallback. Web and targeted Compose verification
 passed; OpenAPI was unchanged because no response schema changed.
+
+Follow-up Devin Review fix: 100% Sell slider selection now preserves the
+available-balance decimal string, and partial Sell flooring tolerates binary
+floating-point dust. The Buy overshoot guard is unchanged. Web typecheck and
+Vitest pass with 77 tests across 15 files.
