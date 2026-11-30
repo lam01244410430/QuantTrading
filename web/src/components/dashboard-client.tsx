@@ -411,11 +411,11 @@ export function DashboardClient({
     <div className="min-h-screen bg-[var(--bg)]">
       <header className="border-b border-[var(--bar)] bg-[var(--bar)] text-[var(--bar-fg)]">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-6 py-3">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="font-sans text-xl font-semibold tracking-tight text-white">
               QuantTrading
             </h1>
-            <nav className="ml-5 flex items-center gap-1" aria-label="Dashboard views">
+            <nav className="ml-0 flex items-center gap-1 sm:ml-5" aria-label="Dashboard views">
               {(["trade", "backtest"] as const).map((view) => (
                 <button key={view} type="button" onClick={() => setActiveView(view)}
                   className={`border-b-2 px-4 py-2 text-sm font-medium capitalize ${

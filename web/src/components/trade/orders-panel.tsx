@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MarketQuote, PaperAccount, PaperTradeOrder } from "@/lib/types";
+import { formatPrice, formatQty } from "@/lib/format";
 
 type OrdersTab = "open" | "history" | "trades" | "holdings";
 
 export function OrdersPanel({
-  openOrders, historyOrders, account, markets, cancellingId, onCancel, formatAmount,
+  openOrders, historyOrders, account, markets, cancellingId, onCancel,
 }: {
   openOrders: PaperTradeOrder[];
   historyOrders: PaperTradeOrder[];
@@ -18,7 +19,6 @@ export function OrdersPanel({
   markets: MarketQuote[];
   cancellingId: string | null;
   onCancel: (id: string) => void;
-  formatAmount: (value: string | null | undefined) => string;
 }) {
   const [tab, setTab] = React.useState<OrdersTab>("open");
   const tabs: [OrdersTab, string][] = [
@@ -34,9 +34,9 @@ export function OrdersPanel({
         </button>)}
       </div>
       <div className="text-right text-xs">
-        <span className="mr-4 text-[var(--bar-muted)]">Equity <b className="font-mono text-white">{formatAmount(account?.equity_usdt)} USDT</b></span>
+        <span className="mr-4 text-[var(--bar-muted)]">Equity <b className="font-mono text-white">{formatPrice(account?.equity_usdt)} USDT</b></span>
         <span className={Number(account?.pnl_usdt ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}>
-          PnL {formatAmount(account?.pnl_usdt)} USDT
+          PnL {formatPrice(account?.pnl_usdt)} USDT
         </span>
       </div>
     </CardHeader>
@@ -47,10 +47,10 @@ export function OrdersPanel({
       </TableRow></TableHeader><TableBody>
         {openOrders.map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
-          <TableCell className="font-mono">{formatAmount(order.quantity)}</TableCell>
-          <TableCell className="font-mono">{formatAmount(order.limit_price)}</TableCell>
-          <TableCell className="font-mono">{formatAmount(order.stop_price)}{order.triggered_at && <Badge className="ml-2" variant="positive">Triggered</Badge>}</TableCell>
-          <TableCell className="font-mono">{formatAmount(order.reserved)}</TableCell>
+          <TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
+          <TableCell className="font-mono">{formatPrice(order.limit_price)}</TableCell>
+          <TableCell className="font-mono">{formatPrice(order.stop_price)}{order.triggered_at && <Badge className="ml-2" variant="positive">Triggered</Badge>}</TableCell>
+          <TableCell className="font-mono">{order.side === "BUY" ? formatPrice(order.reserved) : formatQty(order.reserved)}</TableCell>
           <TableCell><Button type="button" size="sm" variant="outline" disabled={cancellingId === order.id} onClick={() => onCancel(order.id)}>Cancel</Button></TableCell>
         </TableRow>)}
         {openOrders.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-xs text-text-muted">No open orders.</TableCell></TableRow>}
@@ -61,8 +61,8 @@ export function OrdersPanel({
       </TableRow></TableHeader><TableBody>
         {historyOrders.map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
-          <TableCell>{order.status}</TableCell><TableCell className="font-mono">{formatAmount(order.quantity)}</TableCell>
-          <TableCell className="font-mono">{formatAmount(order.fill_price)}</TableCell><TableCell className="font-mono">{formatAmount(order.fee)}</TableCell>
+          <TableCell>{order.status}</TableCell><TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
+          <TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
           <TableCell>{new Date(order.updated_at).toLocaleString()}</TableCell>
         </TableRow>)}
       </TableBody></Table>}
@@ -70,8 +70,8 @@ export function OrdersPanel({
         <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Fill price</TableHead><TableHead>Amount</TableHead><TableHead>Fee</TableHead><TableHead>Time</TableHead>
       </TableRow></TableHeader><TableBody>
         {historyOrders.filter((order) => order.status === "filled").map((order) => <TableRow key={order.id}>
-          <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell className="font-mono">{formatAmount(order.fill_price)}</TableCell>
-          <TableCell className="font-mono">{formatAmount(order.quantity)}</TableCell><TableCell className="font-mono">{formatAmount(order.fee)}</TableCell>
+          <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell>
+          <TableCell className="font-mono">{formatQty(order.quantity)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
           <TableCell>{order.filled_at ? new Date(order.filled_at).toLocaleString() : "—"}</TableCell>
         </TableRow>)}
       </TableBody></Table>}
@@ -83,8 +83,9 @@ export function OrdersPanel({
           const value = balance.asset === "USDT" ? Number(balance.free) + Number(balance.locked) :
             (Number(balance.free) + Number(balance.locked)) * Number(market?.last_price ?? 0);
           return <TableRow key={balance.asset}><TableCell>{balance.asset}</TableCell>
-            <TableCell className="font-mono">{formatAmount(balance.free)}</TableCell><TableCell className="font-mono">{formatAmount(balance.locked)}</TableCell>
-            <TableCell className="font-mono">{formatAmount(value.toFixed(8))}</TableCell></TableRow>;
+            <TableCell className="font-mono">{balance.asset === "USDT" ? formatPrice(balance.free) : formatQty(balance.free)}</TableCell>
+            <TableCell className="font-mono">{balance.asset === "USDT" ? formatPrice(balance.locked) : formatQty(balance.locked)}</TableCell>
+            <TableCell className="font-mono">{formatPrice(value)}</TableCell></TableRow>;
         })}
       </TableBody></Table>}
     </CardContent>

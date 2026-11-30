@@ -5,11 +5,7 @@ import type { PaperOrderType, PaperSide } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-
-function amount(value: string): string {
-  const number = Number(value);
-  return Number.isFinite(number) ? number.toLocaleString("en-US", { maximumFractionDigits: 8 }) : "—";
-}
+import { formatPrice, formatQty } from "@/lib/format";
 
 export function OrderForm({
   type, quantity, limitPrice, stopPrice, baseAsset, usdtAvailable, baseAvailable, marketPrice,
@@ -26,8 +22,16 @@ export function OrderForm({
   onSubmit: (event: React.FormEvent<HTMLFormElement>, side: PaperSide) => void;
 }) {
   const referencePrice = type === "MARKET" ? Number(marketPrice) : Number(limitPrice);
-  const notional = Number(quantity) * referencePrice;
-  const fee = notional * 0.001;
+  const quantityValue = Number(quantity);
+  const hasEstimate = quantity.trim() !== "" && Number.isFinite(quantityValue) &&
+    quantityValue > 0 && Number.isFinite(referencePrice) && referencePrice > 0;
+  const notional = hasEstimate ? quantityValue * referencePrice : null;
+  const fee = notional === null ? null : notional * 0.001;
+  const estimatedValue = (side: PaperSide) => {
+    if (notional === null || fee === null) return "—";
+    const value = side === "BUY" ? notional + fee : notional - fee;
+    return `${type === "MARKET" ? "≈ " : ""}${formatPrice(value)} USDT`;
+  };
   return <Card>
     <CardHeader><div><CardTitle>Spot Order</CardTitle>
       <CardDescription>Paper execution at Binance close prices · 0.1% fee in USDT</CardDescription></div></CardHeader>
@@ -40,7 +44,6 @@ export function OrderForm({
       <div className="grid grid-cols-2 gap-3">
         {(["BUY", "SELL"] as const).map((side) => {
           const available = side === "BUY" ? usdtAvailable : baseAvailable;
-          const estimate = side === "BUY" ? notional + fee : notional - fee;
           return <form key={side} className="space-y-3 rounded border border-border p-3"
             onFocus={() => onSideSelect(side)} onSubmit={(event) => onSubmit(event, side)}>
             {type === "STOP_LIMIT" && <label className="block space-y-1 text-xs text-text-muted">
@@ -73,9 +76,9 @@ export function OrderForm({
               <div className="flex justify-between text-[10px] text-text-muted"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
             </div>
             <div className="space-y-1 border-t border-border pt-2 text-xs">
-              <div className="flex justify-between text-text-muted"><span>Avbl</span><span className="font-mono">{amount(available)} {side === "BUY" ? "USDT" : baseAsset}</span></div>
-              <div className="flex justify-between"><span>Total</span><span className="font-mono">{Number.isFinite(estimate) ? `${amount(estimate.toFixed(8))} USDT` : "—"}</span></div>
-              <div className="flex justify-between text-text-muted"><span>Fee estimate</span><span className="font-mono">{Number.isFinite(fee) ? `${amount(fee.toFixed(8))} USDT` : "—"}</span></div>
+              <div className="flex justify-between text-text-muted"><span>Avbl</span><span className="font-mono">{side === "BUY" ? formatPrice(available) : formatQty(available)} {side === "BUY" ? "USDT" : baseAsset}</span></div>
+              <div className="flex justify-between"><span>Total</span><span className="font-mono">{estimatedValue(side)}</span></div>
+              <div className="flex justify-between text-text-muted"><span>Fee estimate</span><span className="font-mono">{fee === null ? "—" : `${type === "MARKET" ? "≈ " : ""}${formatPrice(fee)} USDT`}</span></div>
             </div>
             {refreshError && <div role="alert" className="rounded border border-negative/30 bg-negative-bg px-3 py-2 text-xs text-negative">{refreshError}</div>}
             {orderError && <div role="alert" className="rounded border border-negative/30 bg-negative-bg px-3 py-2 text-xs text-negative">{orderError}</div>}

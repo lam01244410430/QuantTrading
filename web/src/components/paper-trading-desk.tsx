@@ -2,18 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import type {
   Candle,
   MarketDepth,
@@ -34,23 +23,9 @@ import { MarketTradesPanel } from "@/components/trade/market-trades";
 import { MarketList } from "@/components/trade/market-list";
 import { OrdersPanel } from "@/components/trade/orders-panel";
 import { OrderForm } from "@/components/trade/order-form";
+import { formatPrice } from "@/lib/format";
 
 const NO_STORE = { cache: "no-store" as const };
-
-function formatAmount(value: string | null | undefined): string {
-  if (value === null || value === undefined || value === "") return "—";
-  const parsed = Number(value);
-  return Number.isFinite(parsed)
-    ? parsed.toLocaleString("en-US", { maximumFractionDigits: 8 })
-    : value;
-}
-
-function formatChange(value: string | null): string {
-  if (value === null) return "24h n/a";
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return "24h n/a";
-  return `24h ${parsed >= 0 ? "+" : ""}${parsed.toFixed(2)}%`;
-}
 
 function safeError(status: number, detail: unknown): string {
   if (status === 409) return "409 — Insufficient available balance.";
@@ -59,12 +34,6 @@ function safeError(status: number, detail: unknown): string {
   if (status === 422) return "422 — Check the symbol, quantity, and order fields.";
   if (typeof detail === "string" && detail) return detail;
   return `Request failed (${status}).`;
-}
-
-function statusVariant(status: PaperTradeOrder["status"]): "default" | "positive" | "negative" {
-  if (status === "filled") return "positive";
-  if (status === "cancelled") return "negative";
-  return "default";
 }
 
 export function PaperTradingDesk() {
@@ -81,13 +50,10 @@ export function PaperTradingDesk() {
   const [limitPrice, setLimitPrice] = React.useState("");
   const [stopPrice, setStopPrice] = React.useState("");
   const [ticker, setTicker] = React.useState<MarketTicker | null>(null);
-  const [executionPrice, setExecutionPrice] = React.useState<string | null>(null);
   const [depth, setDepth] = React.useState<MarketDepth | null>(null);
   const [trades, setTrades] = React.useState<MarketTrades | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [cancellingId, setCancellingId] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [updatedAt, setUpdatedAt] = React.useState<string | null>(null);
   const [refreshErrorMessage, setRefreshErrorMessage] = React.useState<string | null>(null);
   const [orderErrorMessage, setOrderErrorMessage] = React.useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = React.useState<string | null>(null);
@@ -166,13 +132,10 @@ export function PaperTradingDesk() {
         if (Array.isArray(orderRows)) setOrders(orderRows as PaperTradeOrder[]);
         const candleRows = candlesPayload.candles;
         setCandles(Array.isArray(candleRows) ? candleRows as Candle[] : []);
-        setUpdatedAt(new Date().toISOString());
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setRefreshErrorMessage("Network error while refreshing market and paper data.");
-    } finally {
-      setLoading(false);
     }
   }, [interval, router, symbol]);
 
@@ -195,18 +158,6 @@ export function PaperTradingDesk() {
     }
   }, [router, symbol]);
 
-  const refreshExecutionPrice = React.useCallback(async () => {
-    const response = await fetch(`/api/candles?symbol=${symbol}&interval=1m&limit=1`, NO_STORE);
-    if (response.status === 401) { router.refresh(); return; }
-    if (response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      const rows = payload.candles;
-      setExecutionPrice(Array.isArray(rows) && rows[0]?.close ? String(rows[0].close) : null);
-    } else {
-      setExecutionPrice(null);
-    }
-  }, [router, symbol]);
-
   const refreshBookAndTrades = React.useCallback(async () => {
     const [bookResponse, tradeResponse] = await Promise.all([
       fetch(`/api/markets/${symbol}/depth?limit=20`, NO_STORE),
@@ -221,15 +172,12 @@ export function PaperTradingDesk() {
     void refreshTicker();
     void refreshBookAndTrades();
     const tickerTimer = window.setInterval(() => void refreshTicker(), 5000);
-    void refreshExecutionPrice();
-    const priceTimer = window.setInterval(() => void refreshExecutionPrice(), 10_000);
     const depthTimer = window.setInterval(() => void refreshBookAndTrades(), 2000);
     return () => {
       window.clearInterval(tickerTimer);
-      window.clearInterval(priceTimer);
       window.clearInterval(depthTimer);
     };
-  }, [refreshBookAndTrades, refreshExecutionPrice, refreshTicker]);
+  }, [refreshBookAndTrades, refreshTicker]);
 
   const selectedMarket = markets.find((market) => market.symbol === symbol);
   const usdtFree = account?.balances.find((balance) => balance.asset === "USDT")?.free ?? "0";
@@ -264,7 +212,7 @@ export function PaperTradingDesk() {
       }
       setNoticeMessage(
         payload.order.status === "filled"
-          ? `${payload.order.side} market order filled at ${formatAmount(payload.order.fill_price)} USDT.`
+          ? `${payload.order.side} market order filled at ${formatPrice(payload.order.fill_price)} USDT.`
           : `${payload.order.side} ${payload.order.type} order is open.`
       );
       setQuantity("");
@@ -307,77 +255,29 @@ export function PaperTradingDesk() {
 
   return (
     <section className="space-y-4" aria-label="Manual paper trading desk">
-      <Card>
-        <CardHeader className="gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>Market &amp; Paper Trading</CardTitle>
-            <Badge className="border-transparent bg-[var(--accent)] font-bold text-[var(--accent-fg)]">PAPER TRADING — virtual funds, real Binance prices</Badge>
-          </div>
-          <CardDescription>
-            Public Binance Spot candles; all orders use virtual balances. No exchange keys or live orders.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-end gap-4">
-          <div className="min-w-[220px] flex-1 space-y-1.5">
-            <label htmlFor="market-symbol" className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              Market
-            </label>
-            <select
-              id="market-symbol"
-              value={symbol}
-              onChange={(event) => {
-                clearOrderFeedback();
-                setSymbol(event.target.value);
-              }}
-              className="h-9 w-full rounded border border-border-strong bg-surface px-3 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              {markets.map((market) => (
-                <option key={market.symbol} value={market.symbol}>
-                  {market.symbol} · {market.last_price ? formatAmount(market.last_price) : "waiting for price"} · {formatChange(market.change_24h_pct)}
-                </option>
-              ))}
-              {!markets.some((market) => market.symbol === symbol) ? (
-                <option value={symbol}>{symbol}</option>
-              ) : null}
-            </select>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">Interval</div>
-            {(["1m", "15m", "1h", "4h", "1d", "1w"] as const).map((value) => (
-              <Button
-                key={value}
-                type="button"
-                size="sm"
-                variant={interval === value ? "default" : "outline"}
-                onClick={() => setInterval(value)}
-              >
-                {value === "1d" ? "1D" : value === "1w" ? "1W" : value}
-              </Button>
-            ))}
-          </div>
-          <div className="min-w-[150px] text-right">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">Last price</div>
-            <div className="font-mono text-lg font-semibold">{formatAmount(selectedMarket?.last_price)}</div>
-            <div className={`font-mono text-xs ${Number(selectedMarket?.change_24h_pct ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
-              {formatChange(selectedMarket?.change_24h_pct ?? null)}
-            </div>
-          </div>
-          <div className="w-full text-right text-[11px] text-[var(--text-muted)]">
-            {loading ? "Loading market data…" : updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString()}` : "Waiting for market data"}
-          </div>
-        </CardContent>
-      </Card>
-
       <TickerBar symbol={symbol} ticker={ticker} />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[22fr_53fr_25fr]">
-        <div className="min-w-0 space-y-4">
-          <Card><CardHeader><CardTitle>Order Book</CardTitle></CardHeader>
-            <OrderBook depth={depth} lastPrice={ticker?.last_price ?? null} />
-          </Card>
-        </div>
-        <div className="min-w-0 space-y-4">
-          <TradeChart candles={candles} symbol={symbol} interval={interval} orders={orders} />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[22fr_53fr_25fr] xl:grid-rows-[480px_auto]">
+        <Card className="flex h-[480px] min-w-0 flex-col overflow-hidden xl:col-start-1 xl:row-start-1">
+          <CardHeader className="shrink-0"><CardTitle>Order Book</CardTitle></CardHeader>
+          <OrderBook depth={depth} lastPrice={ticker?.last_price ?? null} />
+        </Card>
+        <TradeChart
+          className="xl:col-start-2 xl:row-start-1 xl:h-[480px]"
+          candles={candles}
+          symbol={symbol}
+          interval={interval}
+          orders={orders}
+          onIntervalChange={setInterval}
+        />
+        <Card className="h-[480px] min-w-0 overflow-hidden xl:col-start-3 xl:row-start-1">
+          <CardHeader className="shrink-0"><CardTitle>Markets</CardTitle></CardHeader>
+          <MarketList markets={markets} selected={symbol} onSelect={(value) => {
+            clearOrderFeedback();
+            setSymbol(value);
+          }} />
+        </Card>
+        <div className="min-w-0 xl:col-start-2 xl:row-start-2">
           <OrderForm
             type={orderType}
             quantity={quantity}
@@ -386,7 +286,7 @@ export function PaperTradingDesk() {
             baseAsset={baseAsset}
             usdtAvailable={usdtFree}
             baseAvailable={baseFree}
-            marketPrice={executionPrice ?? ""}
+            marketPrice={ticker?.last_price ?? ""}
             submitting={submitting}
             disabled={!selectedMarket}
             refreshError={refreshErrorMessage}
@@ -400,16 +300,10 @@ export function PaperTradingDesk() {
             onSubmit={submitOrder}
           />
         </div>
-        <div className="min-w-0 space-y-4">
-          <Card><CardHeader><CardTitle>Markets</CardTitle></CardHeader>
-            <MarketList markets={markets} selected={symbol} onSelect={(value) => {
-              clearOrderFeedback(); setSymbol(value);
-            }} />
-          </Card>
-          <Card><CardHeader><CardTitle>Market Trades</CardTitle></CardHeader>
-            <MarketTradesPanel data={trades} />
-          </Card>
-        </div>
+        <Card className="flex h-[480px] min-w-0 flex-col overflow-hidden xl:col-start-3 xl:row-start-2">
+          <CardHeader className="shrink-0"><CardTitle>Market Trades</CardTitle></CardHeader>
+          <MarketTradesPanel data={trades} />
+        </Card>
       </div>
 
       <OrdersPanel
@@ -419,7 +313,6 @@ export function PaperTradingDesk() {
         markets={markets}
         cancellingId={cancellingId}
         onCancel={(id) => void cancelOrder(id)}
-        formatAmount={formatAmount}
       />
     </section>
   );

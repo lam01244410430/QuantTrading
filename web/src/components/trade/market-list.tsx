@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type { MarketQuote } from "@/lib/types";
+import { formatPct, formatPrice } from "@/lib/format";
 
 export function MarketList({ markets, selected, onSelect }: {
   markets: MarketQuote[]; selected: string; onSelect: (symbol: string) => void;
@@ -15,8 +16,8 @@ export function MarketList({ markets, selected, onSelect }: {
     {rows.map((market) => <button key={market.symbol} onClick={() => onSelect(market.symbol)}
       className={`grid w-full grid-cols-3 py-1.5 text-left text-xs ${selected === market.symbol ? "bg-surface-subtle" : ""}`}>
       <span className="font-semibold">{market.symbol.replace("USDT", "/USDT")}</span>
-      <span className="text-right font-mono">{market.last_price ?? "—"}</span>
-      <span className={`text-right font-mono ${Number(market.change_24h_pct ?? "0") >= 0 ? "text-positive" : "text-negative"}`}>{market.change_24h_pct ?? "—"}%</span>
+      <span className="text-right font-mono">{formatPrice(market.last_price)}</span>
+      <span className={`text-right font-mono ${Number(market.change_24h_pct ?? "0") >= 0 ? "text-positive" : "text-negative"}`}>{formatPct(market.change_24h_pct)}</span>
     </button>)}
   </div>;
 }

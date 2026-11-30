@@ -22,6 +22,7 @@ import type {
   PaperTradeOrder,
   SimulatedFill,
 } from "@/lib/types";
+import { formatPrice, formatQty } from "@/lib/format";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface TradingChartsProps {
@@ -322,11 +323,15 @@ export function MarketCandleChart({
   symbol,
   interval,
   orders,
+  className,
+  onIntervalChange,
 }: {
   candles: Candle[];
   symbol: string;
   interval: MarketInterval;
   orders: PaperTradeOrder[];
+  className?: string;
+  onIntervalChange: (interval: MarketInterval) => void;
 }) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [maValues, setMaValues] = React.useState<[string, string, string]>(["—", "—", "—"]);
@@ -385,7 +390,7 @@ export function MarketCandleChart({
         .reduce((sum, candle) => sum + candle.close, 0) / period;
       return [{ time: point.time, value }];
     }));
-    setMaValues(averages.map((rows) => rows.at(-1)?.value?.toFixed(2) ?? "—") as [string, string, string]);
+    setMaValues(averages.map((rows) => formatPrice(rows.at(-1)?.value)) as [string, string, string]);
     ["#F0B90B", "#6F42C1", "#1683D8"].forEach((color, index) => {
       const line = chart.addSeries(LineSeries, {
         color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
@@ -423,7 +428,7 @@ export function MarketCandleChart({
           position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
           color: order.side === "BUY" ? positive : negative,
           shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
-          text: `${order.side} ${order.quantity} @ ${order.fill_price ?? ""}`,
+          text: `${order.side} ${formatQty(order.quantity)} @ ${formatPrice(order.fill_price)}`,
         }];
       })
       .sort((a, b) => Number(a.time) - Number(b.time));
@@ -441,9 +446,9 @@ export function MarketCandleChart({
   }, [candles, interval, orders, symbol]);
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div>
+    <Card className={`h-[480px] overflow-hidden ${className ?? ""}`}>
+      <CardHeader className="gap-3">
+        <div className="min-w-0 flex-1">
           <CardTitle>{symbol} · {interval} Binance Spot candles</CardTitle>
           <CardDescription>Open bars refresh every {interval === "1m" ? 10 : 30} seconds. Volume and moving averages are calculated from visible candles.</CardDescription>
           <div className="mt-1 flex gap-3 font-mono text-[10px]">
@@ -451,6 +456,17 @@ export function MarketCandleChart({
             <span className="text-[#6F42C1]">MA(25) {maValues[1]}</span>
             <span className="text-[#1683D8]">MA(99) {maValues[2]}</span>
           </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-1" aria-label="Chart intervals">
+          {(["1m", "15m", "1h", "4h", "1d", "1w"] as const).map((value) => (
+            <button key={value} type="button" aria-pressed={interval === value}
+              onClick={() => onIntervalChange(value)}
+              className={`h-8 rounded px-2 text-xs font-medium ${interval === value
+                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                : "text-[var(--bar-muted)] hover:bg-white/10 hover:text-white"}`}>
+              {value === "1d" ? "1D" : value === "1w" ? "1W" : value}
+            </button>
+          ))}
         </div>
       </CardHeader>
       <CardContent>
