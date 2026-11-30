@@ -10,9 +10,9 @@ const badgeVariants = cva(
     variants: {
       variant: {
         default: "border-border-strong bg-surface-subtle text-text",
-        positive: "border-positive/30 bg-positive-bg text-positive",
-        negative: "border-negative/30 bg-negative-bg text-negative",
-        warning: "border-warning/30 bg-warning-bg text-warning",
+        positive: "border-positive bg-positive-bg text-positive",
+        negative: "border-negative bg-negative-bg text-negative",
+        warning: "border-warning bg-warning-bg text-warning",
       },
     },
     defaultVariants: {

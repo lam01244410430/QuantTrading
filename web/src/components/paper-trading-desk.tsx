@@ -269,7 +269,7 @@ export function PaperTradingDesk() {
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-4">
           <div className="min-w-[220px] flex-1 space-y-1.5">
-            <label htmlFor="market-symbol" className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            <label htmlFor="market-symbol" className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
               Market
             </label>
             <select
@@ -277,13 +277,16 @@ export function PaperTradingDesk() {
               value={symbol}
               onChange={(event) => {
                 clearOrderFeedback();
+                setCandles([]);
                 setSymbol(event.target.value);
               }}
-              className="h-9 w-full rounded border border-border-strong bg-surface px-3 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="h-9 w-full rounded border border-border-strong bg-surface px-3 font-mono text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {markets.map((market) => (
                 <option key={market.symbol} value={market.symbol}>
-                  {market.symbol} · {market.last_price ? formatAmount(market.last_price) : "waiting for price"} · {formatChange(market.change_24h_pct)}
+                  {market.symbol} · {market.last_price ? formatAmount(market.last_price) : "waiting for price"}
+                  {/* The selected option is the closed control's text and must fit at 360px; its change is shown beside the selector. */}
+                  {market.symbol === symbol ? "" : ` · ${formatChange(market.change_24h_pct)}`}
                 </option>
               ))}
               {!markets.some((market) => market.symbol === symbol) ? (
@@ -292,27 +295,30 @@ export function PaperTradingDesk() {
             </select>
           </div>
           <div className="flex items-center gap-2">
-            <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">Interval</div>
+            <div className="text-meta uppercase tracking-wider text-[var(--text-muted)]">Interval</div>
             {(["15m", "1d"] as const).map((value) => (
               <Button
                 key={value}
                 type="button"
                 size="sm"
                 variant={interval === value ? "default" : "outline"}
-                onClick={() => setInterval(value)}
+                onClick={() => {
+                  if (value !== interval) setCandles([]);
+                  setInterval(value);
+                }}
               >
                 {value}
               </Button>
             ))}
           </div>
           <div className="min-w-[150px] text-right">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">Latest 15m close</div>
+            <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Latest 15m close</div>
             <div className="font-mono text-lg font-semibold">{formatAmount(selectedMarket?.last_price)}</div>
-            <div className={`font-mono text-xs ${Number(selectedMarket?.change_24h_pct ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
+            <div className={`font-mono text-meta ${Number(selectedMarket?.change_24h_pct ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
               {formatChange(selectedMarket?.change_24h_pct ?? null)}
             </div>
           </div>
-          <div className="w-full text-right text-[11px] text-[var(--text-muted)]">
+          <div className="w-full text-right font-mono text-meta text-[var(--text-muted)]">
             {loading ? "Loading market data…" : updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString()}` : "Waiting for market data"}
           </div>
         </CardContent>
@@ -361,11 +367,12 @@ export function PaperTradingDesk() {
                   ))}
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="paper-quantity" className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  <label htmlFor="paper-quantity" className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                     Quantity ({baseAsset})
                   </label>
                   <Input
                     id="paper-quantity"
+                    className="font-mono"
                     value={quantity}
                     onChange={(event) => {
                       clearOrderFeedback();
@@ -379,11 +386,12 @@ export function PaperTradingDesk() {
                 </div>
                 {orderType === "LIMIT" ? (
                   <div className="space-y-1.5">
-                    <label htmlFor="paper-limit-price" className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    <label htmlFor="paper-limit-price" className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                       Limit price (USDT)
                     </label>
                     <Input
                       id="paper-limit-price"
+                      className="font-mono"
                       value={limitPrice}
                       onChange={(event) => {
                         clearOrderFeedback();
@@ -396,7 +404,7 @@ export function PaperTradingDesk() {
                     />
                   </div>
                 ) : null}
-                <div className="space-y-1 text-xs">
+                <div className="space-y-1 text-meta">
                   <div className="flex justify-between gap-2 text-[var(--text-muted)]">
                     <span>Available {side === "BUY" ? "USDT" : baseAsset}</span>
                     <span className="font-mono">{formatAmount(availableBalance)}</span>
@@ -407,17 +415,17 @@ export function PaperTradingDesk() {
                   </div>
                 </div>
                 {refreshErrorMessage ? (
-                  <div role="alert" className="rounded-sm border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
+                  <div role="alert" className="rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-meta text-[var(--negative)]">
                     {refreshErrorMessage}
                   </div>
                 ) : null}
                 {orderErrorMessage ? (
-                  <div role="alert" className="rounded-sm border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
+                  <div role="alert" className="rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-meta text-[var(--negative)]">
                     {orderErrorMessage}
                   </div>
                 ) : null}
                 {noticeMessage ? (
-                  <div role="status" className="rounded-sm border border-[var(--positive)]/30 bg-[var(--positive-bg)] px-3 py-2 text-xs text-[var(--positive)]">
+                  <div role="status" className="rounded border border-[var(--positive)] bg-[var(--positive-bg)] px-3 py-2 text-meta text-[var(--positive)]">
                     {noticeMessage}
                   </div>
                 ) : null}
@@ -434,14 +442,14 @@ export function PaperTradingDesk() {
               <CardDescription>Virtual funds seeded with 10,000 USDT.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">Equity (USDT)</div>
-                  <div className="font-mono text-lg font-semibold">{formatAmount(account?.equity_usdt)}</div>
+                  <div className="text-meta uppercase tracking-wider text-[var(--text-muted)]">Equity (USDT)</div>
+                  <div className="break-all font-mono text-figure font-semibold">{formatAmount(account?.equity_usdt)}</div>
                 </div>
                 <div>
-                  <div className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">PnL vs {formatAmount(account?.starting_usdt)} USDT</div>
-                  <div className={`font-mono text-lg font-semibold ${Number(account?.pnl_usdt ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
+                  <div className="text-meta uppercase tracking-wider text-[var(--text-muted)]">PnL vs {formatAmount(account?.starting_usdt)} USDT</div>
+                  <div className={`break-all font-mono text-figure font-semibold ${Number(account?.pnl_usdt ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
                     {account ? `${Number(account.pnl_usdt) >= 0 ? "+" : ""}${formatAmount(account.pnl_usdt)}` : "—"}
                   </div>
                 </div>
@@ -459,7 +467,7 @@ export function PaperTradingDesk() {
                     </TableRow>
                   ))}
                   {!account || account.balances.length === 0 ? (
-                    <TableRow><TableCell colSpan={3} className="text-center text-xs text-[var(--text-muted)]">Loading paper balances…</TableCell></TableRow>
+                    <TableRow><TableCell colSpan={3} className="text-center text-meta text-[var(--text-muted)]">Loading paper balances…</TableCell></TableRow>
                   ) : null}
                 </TableBody>
               </Table>
@@ -475,7 +483,7 @@ export function PaperTradingDesk() {
         </CardHeader>
         <CardContent className="space-y-5">
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">Open orders</h3>
+            <h3 className="mb-2 text-meta font-semibold uppercase tracking-wider text-[var(--text-muted)]">Open orders</h3>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -506,13 +514,13 @@ export function PaperTradingDesk() {
                   </TableRow>
                 ))}
                 {openOrders.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="text-center text-xs text-[var(--text-muted)]">No open paper orders.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="text-center text-meta text-[var(--text-muted)]">No open paper orders.</TableCell></TableRow>
                 ) : null}
               </TableBody>
             </Table>
           </div>
           <div>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">History</h3>
+            <h3 className="mb-2 text-meta font-semibold uppercase tracking-wider text-[var(--text-muted)]">History</h3>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -533,7 +541,7 @@ export function PaperTradingDesk() {
                   </TableRow>
                 ))}
                 {historyOrders.length === 0 ? (
-                  <TableRow><TableCell colSpan={7} className="text-center text-xs text-[var(--text-muted)]">Filled and cancelled orders appear here.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="text-center text-meta text-[var(--text-muted)]">Filled and cancelled orders appear here.</TableCell></TableRow>
                 ) : null}
               </TableBody>
             </Table>

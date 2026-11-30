@@ -21,9 +21,11 @@
   --warning: #8a5a14;
   --warning-bg: #fbf6eb;
   --radius: 4px;
-  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --text-meta: 13px;
+  --text-figure: 32px;
+  --font: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
   --font-heading: Georgia, "Iowan Old Style", "Times New Roman", serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -38,10 +40,28 @@
     font-family: var(--font);
     font-variant-numeric: tabular-nums;
   }
+
+  /* Form controls reset font-variant in the browser stylesheet. */
+  input,
+  select,
+  textarea,
+  button {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 @media print {
   body {
     background-color: var(--surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
