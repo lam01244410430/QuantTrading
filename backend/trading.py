@@ -3,18 +3,23 @@ from decimal import Decimal, localcontext
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import insert, select, update
+from sqlalchemy import distinct, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from quanttrading.constants import DEFAULT_FEE_RATE
 from quanttrading.engine import ACCOUNTING
 
-from .database import candles, paper_balances, paper_trade_orders
+from .database import (
+    candles, paper_balances, paper_equity_snapshots, paper_risk_settings, paper_trade_orders,
+)
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, base_asset
 from .schemas import (
     PaperAccount,
     PaperBalance,
     PaperOrderRequest,
+    PaperRiskHaltStatus,
+    PaperRiskSettingsUpdate,
+    PaperRiskStatus,
     PaperTradeOrder,
     PaperTradeOrderList,
 )
@@ -43,6 +48,108 @@ async def _ensure_balances(connection, username: str, assets: set[str]) -> None:
             locked=Decimal("0"),
         ).on_conflict_do_nothing(index_elements=[paper_balances.c.username, paper_balances.c.asset])
         await connection.execute(statement)
+
+
+async def _ensure_risk_settings(connection, username: str) -> None:
+    await connection.execute(
+        pg_insert(paper_risk_settings).values(username=username)
+        .on_conflict_do_nothing(index_elements=[paper_risk_settings.c.username])
+    )
+
+
+async def _account_balances(connection, username: str) -> dict[str, dict]:
+    await _ensure_balances(connection, username, set())
+    rows = await connection.execute(
+        select(paper_balances).where(paper_balances.c.username == username).order_by(paper_balances.c.asset)
+    )
+    return {row["asset"]: dict(row) for row in rows.mappings()}
+
+
+async def _equity_usdt(connection, balances: dict[str, dict]) -> Decimal:
+    equity = Decimal("0")
+    for asset, balance in balances.items():
+        holding = Decimal(balance["free"]) + Decimal(balance["locked"])
+        if asset == QUOTE_ASSET:
+            equity += holding
+        elif holding:
+            row = await _latest_candle(connection, f"{asset}{QUOTE_ASSET}")
+            if row is not None:
+                with localcontext(ACCOUNTING):
+                    equity += holding * Decimal(row.close)
+    return _quantize(equity)
+
+
+async def ensure_day_snapshot(connection, username: str, now: datetime) -> Decimal:
+    day = now.astimezone(timezone.utc).date()
+    balances = await _account_balances(connection, username)
+    equity = await _equity_usdt(connection, balances)
+    await connection.execute(
+        pg_insert(paper_equity_snapshots).values(
+            username=username, day=day, equity_usdt=equity,
+        ).on_conflict_do_nothing(
+            index_elements=[paper_equity_snapshots.c.username, paper_equity_snapshots.c.day],
+        )
+    )
+    result = await connection.execute(
+        select(paper_equity_snapshots.c.equity_usdt).where(
+            paper_equity_snapshots.c.username == username,
+            paper_equity_snapshots.c.day == day,
+        )
+    )
+    return Decimal(result.scalar_one())
+
+
+async def snapshot_day_equity(engine, now: datetime | None = None) -> None:
+    snapshot_time = now or datetime.now(timezone.utc)
+    async with engine.begin() as connection:
+        usernames = (await connection.execute(
+            select(distinct(paper_balances.c.username))
+        )).scalars().all()
+        for username in usernames:
+            await ensure_day_snapshot(connection, username, snapshot_time)
+
+
+async def _risk_status(connection, username: str, now: datetime) -> PaperRiskStatus:
+    await _ensure_risk_settings(connection, username)
+    settings = (await connection.execute(
+        select(paper_risk_settings).where(paper_risk_settings.c.username == username)
+    )).mappings().one()
+    balances = await _account_balances(connection, username)
+    equity = await _equity_usdt(connection, balances)
+    day_start = await ensure_day_snapshot(connection, username, now)
+    daily_pnl = _quantize(equity - day_start)
+    loss_used = max(Decimal("0"), day_start - equity)
+    remaining = _quantize(max(Decimal("0"), Decimal(settings["daily_loss_limit_usdt"]) - loss_used))
+    return PaperRiskStatus(
+        max_order_notional_usdt=_text(Decimal(settings["max_order_notional_usdt"])),
+        max_position_pct=_text(Decimal(settings["max_position_pct"])),
+        daily_loss_limit_usdt=_text(Decimal(settings["daily_loss_limit_usdt"])),
+        halted=settings["halted"], halted_at=settings["halted_at"],
+        day_start_equity_usdt=_text(day_start), equity_usdt=_text(equity),
+        daily_pnl_usdt=_text(daily_pnl), daily_loss_remaining_usdt=_text(remaining),
+    )
+
+
+async def get_risk_status(engine, username: str) -> PaperRiskStatus:
+    async with engine.begin() as connection:
+        return await _risk_status(connection, username, datetime.now(timezone.utc))
+
+
+async def update_risk_settings(
+    engine, username: str, body: PaperRiskSettingsUpdate,
+) -> PaperRiskStatus:
+    now = datetime.now(timezone.utc)
+    async with engine.begin() as connection:
+        await _ensure_risk_settings(connection, username)
+        await connection.execute(
+            update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
+                max_order_notional_usdt=Decimal(body.max_order_notional_usdt),
+                max_position_pct=Decimal(body.max_position_pct),
+                daily_loss_limit_usdt=Decimal(body.daily_loss_limit_usdt),
+                updated_at=now,
+            )
+        )
+        return await _risk_status(connection, username, now)
 
 
 async def _lock_balances(connection, username: str) -> dict[str, dict]:
@@ -105,6 +212,16 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
     stop_price = _quantize(Decimal(body.stop_price)) if body.stop_price is not None else None
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
+        await _ensure_balances(connection, username, {base})
+        balances = await _lock_balances(connection, username)
+        await _ensure_risk_settings(connection, username)
+        settings = (await connection.execute(
+            select(paper_risk_settings).where(
+                paper_risk_settings.c.username == username,
+            ).with_for_update()
+        )).mappings().one()
+        if settings["halted"]:
+            raise HTTPException(409, detail="risk_halted")
         fill_price = None
         if body.type == "MARKET":
             fill_price = await _required_price(connection, body.symbol, now)
@@ -115,15 +232,37 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
                 raise HTTPException(422, detail="invalid_order")
         with localcontext(ACCOUNTING):
             notional = quantity * price
-        if notional < MIN_NOTIONAL_USDT:
-            raise HTTPException(422, detail="min_notional")
         with localcontext(ACCOUNTING):
             notional = _quantize(notional)
-
-        await _ensure_balances(connection, username, {base})
-        balances = await _lock_balances(connection, username)
         usdt = balances[QUOTE_ASSET]
         coin = balances[base]
+        buy_reservation = Decimal("0")
+        if body.side == "BUY":
+            if notional > Decimal(settings["max_order_notional_usdt"]):
+                raise HTTPException(409, detail="risk_order_notional")
+            current_equity = await _equity_usdt(connection, balances)
+            start_equity = await ensure_day_snapshot(connection, username, now)
+            if start_equity - current_equity >= Decimal(settings["daily_loss_limit_usdt"]):
+                raise HTTPException(409, detail="risk_daily_loss")
+            if current_equity <= 0:
+                raise HTTPException(409, detail="risk_position_limit")
+            with localcontext(ACCOUNTING):
+                buy_reservation = _quantize(notional * (Decimal("1") + FEE_RATE))
+            if usdt["free"] < buy_reservation:
+                raise HTTPException(409, detail="insufficient_balance")
+            coin = balances[base]
+            holding = Decimal(coin["free"]) + Decimal(coin["locked"])
+            holding_value = Decimal("0")
+            if holding:
+                current_price = fill_price or await _required_price(connection, body.symbol, now)
+                with localcontext(ACCOUNTING):
+                    holding_value = holding * current_price
+            with localcontext(ACCOUNTING):
+                position_pct = (holding_value + notional) / current_equity * Decimal("100")
+            if position_pct > Decimal(settings["max_position_pct"]):
+                raise HTTPException(409, detail="risk_position_limit")
+        if notional < MIN_NOTIONAL_USDT:
+            raise HTTPException(422, detail="min_notional")
         order_id = uuid4()
         reserved = Decimal("0")
         fee = None
@@ -170,9 +309,7 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
             status = "filled"
             filled_at = now
         elif body.side == "BUY":
-            with localcontext(ACCOUNTING):
-                reserved_fee = _quantize(notional * FEE_RATE)
-                reserved = _quantize(notional + reserved_fee)
+            reserved = buy_reservation
             if usdt["free"] < reserved:
                 raise HTTPException(409, detail="insufficient_balance")
             await _set_balance(
@@ -221,26 +358,8 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
 
 async def get_account(engine, username: str) -> PaperAccount:
     async with engine.begin() as connection:
-        await _ensure_balances(connection, username, set())
-        result = await connection.execute(
-            select(paper_balances)
-            .where(paper_balances.c.username == username)
-            .order_by(paper_balances.c.asset)
-        )
-        balances = {row["asset"]: dict(row) for row in result.mappings()}
-        equity = Decimal("0")
-        for asset, balance in balances.items():
-            holding = Decimal(balance["free"]) + Decimal(balance["locked"])
-            if asset == QUOTE_ASSET:
-                equity += holding
-                continue
-            if holding == 0:
-                continue
-            row = await _latest_candle(connection, f"{asset}{QUOTE_ASSET}")
-            if row is not None:
-                with localcontext(ACCOUNTING):
-                    equity += holding * Decimal(row.close)
-        equity = _quantize(equity)
+        balances = await _account_balances(connection, username)
+        equity = await _equity_usdt(connection, balances)
         pnl = _quantize(equity - STARTING_USDT)
         response = PaperAccount(
             balances=[
@@ -293,26 +412,7 @@ async def cancel_order(engine, username: str, order_id: UUID) -> PaperTradeOrder
         base = base_asset(order["symbol"])
         await _ensure_balances(connection, username, {base})
         balances = await _lock_balances(connection, username)
-        if order["side"] == "BUY":
-            reserved = Decimal(order["reserved"])
-            usdt = balances[QUOTE_ASSET]
-            await _set_balance(
-                connection,
-                username,
-                QUOTE_ASSET,
-                usdt["free"] + reserved,
-                usdt["locked"] - reserved,
-            )
-        else:
-            quantity = Decimal(order["quantity"])
-            coin = balances[base]
-            await _set_balance(
-                connection,
-                username,
-                base,
-                coin["free"] + quantity,
-                coin["locked"] - quantity,
-            )
+        await _release_order_reservation(connection, username, order, balances)
         result = await connection.execute(
             update(paper_trade_orders)
             .where(paper_trade_orders.c.id == order_id, paper_trade_orders.c.username == username)
@@ -321,6 +421,66 @@ async def cancel_order(engine, username: str, order_id: UUID) -> PaperTradeOrder
         )
         cancelled = result.mappings().one()
     return _order_model(cancelled)
+
+
+async def _release_order_reservation(connection, username: str, order, balances) -> None:
+    base = base_asset(order["symbol"])
+    asset = QUOTE_ASSET if order["side"] == "BUY" else base
+    amount = Decimal(order["reserved"]) if order["side"] == "BUY" else Decimal(order["quantity"])
+    balance = balances[asset]
+    await _set_balance(
+        connection, username, asset,
+        Decimal(balance["free"]) + amount,
+        Decimal(balance["locked"]) - amount,
+    )
+    balance["free"] = Decimal(balance["free"]) + amount
+    balance["locked"] = Decimal(balance["locked"]) - amount
+
+
+async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
+    now = datetime.now(timezone.utc)
+    async with engine.begin() as connection:
+        pending = (await connection.execute(
+            select(paper_trade_orders).where(
+                paper_trade_orders.c.username == username,
+                paper_trade_orders.c.status == "open",
+            ).order_by(paper_trade_orders.c.created_at, paper_trade_orders.c.id).with_for_update()
+        )).mappings().all()
+        await _ensure_balances(connection, username, {base_asset(order["symbol"]) for order in pending})
+        balances = await _lock_balances(connection, username)
+        await _ensure_risk_settings(connection, username)
+        await connection.execute(
+            update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
+                halted=True, halted_at=now, updated_at=now,
+            )
+        )
+        orders = (await connection.execute(
+            select(paper_trade_orders).where(
+                paper_trade_orders.c.username == username,
+                paper_trade_orders.c.status == "open",
+            ).order_by(paper_trade_orders.c.created_at, paper_trade_orders.c.id).with_for_update()
+        )).mappings().all()
+        for order in orders:
+            await _release_order_reservation(connection, username, order, balances)
+            await connection.execute(
+                update(paper_trade_orders).where(paper_trade_orders.c.id == order["id"]).values(
+                    status="cancelled", reserved=Decimal("0"), updated_at=now,
+                )
+            )
+        status = await _risk_status(connection, username, now)
+        return PaperRiskHaltStatus(**status.model_dump(), cancelled_orders=len(orders))
+
+
+async def resume_paper_trading(engine, username: str) -> PaperRiskStatus:
+    now = datetime.now(timezone.utc)
+    async with engine.begin() as connection:
+        await _ensure_risk_settings(connection, username)
+        await connection.execute(
+            update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
+                halted=False, halted_at=None, updated_at=now,
+            )
+        )
+        return await _risk_status(connection, username, now)
 
 
 async def match_limit_orders(engine) -> int:
@@ -338,7 +498,18 @@ async def match_limit_orders(engine) -> int:
             .with_for_update(skip_locked=True)
         )
         orders = result.mappings().all()
+        usernames = {order["username"] for order in orders}
+        halted = set()
+        if usernames:
+            halted = set((await connection.execute(
+                select(paper_risk_settings.c.username).where(
+                    paper_risk_settings.c.username.in_(usernames),
+                    paper_risk_settings.c.halted.is_(True),
+                )
+            )).scalars().all())
         for order in orders:
+            if order["username"] in halted:
+                continue
             symbol = order["symbol"]
             if symbol not in price_cache:
                 price_cache[symbol] = await _latest_candle(connection, symbol)

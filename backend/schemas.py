@@ -153,6 +153,47 @@ class PaperAccount(BaseModel):
     pnl_usdt: SignedDecimal
 
 
+PaperRiskDecimal = Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
+
+
+class PaperRiskSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_order_notional_usdt: PaperRiskDecimal
+    max_position_pct: PaperRiskDecimal
+    daily_loss_limit_usdt: PaperRiskDecimal
+
+    @model_validator(mode="after")
+    def validate_limits(self) -> "PaperRiskSettingsUpdate":
+        if not Decimal(self.max_order_notional_usdt) <= Decimal("1000000") or Decimal(
+            self.max_order_notional_usdt
+        ) <= 0:
+            raise ValueError("max order notional must be positive and at most 1000000")
+        if not Decimal(self.daily_loss_limit_usdt) <= Decimal("1000000") or Decimal(
+            self.daily_loss_limit_usdt
+        ) <= 0:
+            raise ValueError("daily loss limit must be positive and at most 1000000")
+        if Decimal(self.max_position_pct) <= 0 or Decimal(self.max_position_pct) > 100:
+            raise ValueError("max position percentage must be positive and at most 100")
+        return self
+
+
+class PaperRiskStatus(BaseModel):
+    max_order_notional_usdt: Price
+    max_position_pct: Price
+    daily_loss_limit_usdt: Price
+    halted: bool
+    halted_at: datetime | None
+    day_start_equity_usdt: Price
+    equity_usdt: Price
+    daily_pnl_usdt: SignedDecimal
+    daily_loss_remaining_usdt: Price
+
+
+class PaperRiskHaltStatus(PaperRiskStatus):
+    cancelled_orders: int
+
+
 class PaperTradeOrder(BaseModel):
     id: UUID
     symbol: PaperSymbol

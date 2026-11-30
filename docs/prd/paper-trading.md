@@ -62,6 +62,16 @@ and candles every 10 seconds for 1m or 30 seconds otherwise.
 Equity values USDT and priced non-USDT holdings using the latest available
 price, skipping unpriced assets. No real or testnet order is submitted.
 
+## Paper risk controls
+
+Per-admin defaults are a 5000 USDT maximum BUY notional, 50% maximum
+position, and 500 USDT daily loss limit. UTC day-start equity is snapshotted
+once per day. BUY requests check halt, order notional, daily loss, then
+projected position; SELL remains available to reduce risk unless halted.
+Emergency halt cancels every open paper order and releases its reservation
+in the same transaction. Resume clears only the halt state. These controls
+use virtual balances and public prices only; they never submit exchange orders.
+
 ## Acceptance criteria
 
 - Market access uses only public unsigned klines and is isolated from

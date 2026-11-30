@@ -9,7 +9,10 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend import auth, market, trading
-from backend.database import candles, create_engine, paper_balances, paper_trade_orders
+from backend.database import (
+    candles, create_engine, paper_balances, paper_equity_snapshots, paper_risk_settings,
+    paper_trade_orders,
+)
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
 
@@ -59,6 +62,8 @@ def reset_paper_data():
 
     async def clear(connection):
         await connection.execute(delete(paper_trade_orders).where(paper_trade_orders.c.username == username))
+        await connection.execute(delete(paper_equity_snapshots).where(paper_equity_snapshots.c.username == username))
+        await connection.execute(delete(paper_risk_settings).where(paper_risk_settings.c.username == username))
         await connection.execute(delete(paper_balances).where(paper_balances.c.username == username))
         await connection.execute(delete(candles).where(*btc_filter))
 
@@ -73,15 +78,25 @@ def reset_paper_data():
                 select(paper_trade_orders).where(paper_trade_orders.c.username == username)
             )).mappings()
         ]
+        risk = [
+            dict(row) for row in (await connection.execute(
+                select(paper_risk_settings).where(paper_risk_settings.c.username == username)
+            )).mappings()
+        ]
+        snapshots = [
+            dict(row) for row in (await connection.execute(
+                select(paper_equity_snapshots).where(paper_equity_snapshots.c.username == username)
+            )).mappings()
+        ]
         btc_candles = [
             dict(row) for row in (await connection.execute(
                 select(candles).where(*btc_filter)
             )).mappings()
         ]
         await clear(connection)
-        return balances, orders, btc_candles
+        return balances, orders, btc_candles, risk, snapshots
 
-    balances, orders, btc_candles = database(snapshot_and_clear)
+    balances, orders, btc_candles, risk, snapshots = database(snapshot_and_clear)
     try:
         yield
     finally:
@@ -91,6 +106,10 @@ def reset_paper_data():
                 await connection.execute(insert(paper_balances), balances)
             if orders:
                 await connection.execute(insert(paper_trade_orders), orders)
+            if risk:
+                await connection.execute(insert(paper_risk_settings), risk)
+            if snapshots:
+                await connection.execute(insert(paper_equity_snapshots), snapshots)
             if btc_candles:
                 await connection.execute(insert(candles), btc_candles)
 
@@ -157,6 +176,18 @@ def balance(headers, client):
         row["asset"]: (row["free"], row["locked"])
         for row in response.json()["balances"]
     }
+
+
+def set_balance(username, asset, free):
+    async def upsert(connection):
+        statement = pg_insert(paper_balances).values(
+            username=username, asset=asset, free=free, locked="0",
+        ).on_conflict_do_update(
+            index_elements=[paper_balances.c.username, paper_balances.c.asset],
+            set_={"free": free, "locked": "0"},
+        )
+        await connection.execute(statement)
+    database(upsert)
 
 
 def test_market_buy_and_sell_apply_usdt_fee_and_base_asset_balance(client, headers):
@@ -447,3 +478,165 @@ def test_market_candles_support_six_intervals_but_synth_remains_backtest_only(cl
         response = client.get(f"/candles?symbol=BTCUSDT&interval={timeframe}", headers=headers)
         assert response.status_code == 200, (timeframe, response.text)
     assert client.get("/candles?symbol=SYNTH&interval=1m", headers=headers).status_code == 404
+
+
+def risk_limits(client, headers, *, order="5000", position="50", loss="500"):
+    response = client.put("/paper/risk", headers=headers, json={
+        "max_order_notional_usdt": order,
+        "max_position_pct": position,
+        "daily_loss_limit_usdt": loss,
+    })
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_paper_risk_defaults_and_update_validation(client, headers):
+    status = client.get("/paper/risk", headers=headers)
+    assert status.status_code == 200, status.text
+    assert status.json()["max_order_notional_usdt"] == "5000"
+    assert status.json()["max_position_pct"] == "50"
+    assert status.json()["daily_loss_limit_usdt"] == "500"
+    assert status.json()["halted"] is False
+    base = {
+        "max_order_notional_usdt": "5000",
+        "max_position_pct": "50",
+        "daily_loss_limit_usdt": "500",
+    }
+    for field, value in (("max_order_notional_usdt", "0"), ("daily_loss_limit_usdt", "-1"),
+                         ("max_position_pct", "101")):
+        invalid = {**base, field: value}
+        assert client.put("/paper/risk", headers=headers, json=invalid).status_code == 422
+    assert client.put("/paper/risk", headers=headers, json={**base, "unknown": "1"}).status_code == 422
+
+
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+def test_halted_account_rejects_both_order_sides(client, headers, side):
+    assert client.post("/paper/risk/halt", headers=headers).status_code == 200
+    response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": side, "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    assert response.status_code == 409
+    assert response.json() == {"detail": "risk_halted"}
+
+
+def test_halt_cancels_both_sides_and_resume_allows_orders(client, headers):
+    balance(headers, client)
+    username = auth.admin_username()
+    set_balance(username, "BTC", "1")
+    insert_btc_bars(price="100")
+    buy_response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    sell_response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT", "quantity": "0.5", "limit_price": "100",
+    })
+    assert buy_response.status_code == sell_response.status_code == 201
+    buy, sell = buy_response.json(), sell_response.json()
+    assert buy["status"] == sell["status"] == "open"
+    assert balance(headers, client)["USDT"] == ("9899.90000000", "100.10000000")
+    halted = client.post("/paper/risk/halt", headers=headers)
+    assert halted.status_code == 200, halted.text
+    assert halted.json()["cancelled_orders"] == 2
+    assert balance(headers, client)["USDT"] == ("10000.00000000", "0.00000000")
+    assert balance(headers, client)["BTC"] == ("1.00000000", "0.00000000")
+    cancelled = client.get("/paper/orders?status=cancelled", headers=headers)
+    assert cancelled.status_code == 200
+    cancelled_ids = {order["id"] for order in cancelled.json()["orders"]}
+    assert {buy["id"], sell["id"]} <= cancelled_ids
+    assert client.post("/paper/risk/resume", headers=headers).status_code == 200
+    insert_btc_bars(price="100")
+    accepted = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    assert accepted.status_code == 201, accepted.text
+
+
+def test_order_notional_limit_can_be_raised(client, headers):
+    risk_limits(client, headers, position="100")
+    request = {"symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "5001"}
+    rejected = client.post("/paper/orders", headers=headers, json=request)
+    assert rejected.status_code == 409 and rejected.json()["detail"] == "risk_order_notional"
+    risk_limits(client, headers, order="6000", position="100")
+    assert client.post("/paper/orders", headers=headers, json=request).status_code == 201
+
+
+def test_buy_position_limit_and_order_check_order(client, headers):
+    request = {"symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "6000"}
+    rejected = client.post("/paper/orders", headers=headers, json=request)
+    assert rejected.status_code == 409 and rejected.json()["detail"] == "risk_order_notional"
+    risk_limits(client, headers, order="10000")
+    rejected = client.post("/paper/orders", headers=headers, json=request)
+    assert rejected.status_code == 409 and rejected.json()["detail"] == "risk_position_limit"
+    accepted = client.post("/paper/orders", headers=headers, json={**request, "limit_price": "4000"})
+    assert accepted.status_code == 201, accepted.text
+
+
+def test_daily_loss_blocks_buys_but_allows_sells(client, headers):
+    insert_btc_bars(price="500", one_minute_price="500")
+    balance(headers, client)
+    username = auth.admin_username()
+    today = datetime.now(timezone.utc).date()
+
+    async def seed(connection):
+        await connection.execute(update(paper_balances).where(
+            paper_balances.c.username == username, paper_balances.c.asset == "USDT",
+        ).values(free="9000", locked="0"))
+        statement = pg_insert(paper_balances).values(
+            username=username, asset="BTC", free="1", locked="0",
+        ).on_conflict_do_update(
+            index_elements=[paper_balances.c.username, paper_balances.c.asset],
+            set_={"free": "1", "locked": "0"},
+        )
+        await connection.execute(statement)
+        await connection.execute(insert(paper_equity_snapshots).values(
+            username=username, day=today, equity_usdt="10000",
+        ))
+    database(seed)
+    buy = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    assert buy.status_code == 409 and buy.json()["detail"] == "risk_daily_loss"
+    sell = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "SELL", "type": "LIMIT", "quantity": "0.1", "limit_price": "500",
+    })
+    assert sell.status_code == 201, sell.text
+
+
+def test_day_snapshot_is_idempotent_and_matcher_skips_halted_users(client, headers):
+    username = auth.admin_username()
+    now = datetime.now(timezone.utc)
+
+    async def check_snapshot(connection):
+        first = await trading.ensure_day_snapshot(connection, username, now)
+        await connection.execute(update(paper_balances).where(
+            paper_balances.c.username == username, paper_balances.c.asset == "USDT",
+        ).values(free="9000"))
+        second = await trading.ensure_day_snapshot(connection, username, now)
+        return first, second
+    first, second = database(check_snapshot)
+    assert first == second == Decimal("10000")
+
+    async def reset_loss_state(connection):
+        await connection.execute(update(paper_balances).where(
+            paper_balances.c.username == username, paper_balances.c.asset == "USDT",
+        ).values(free="10000", locked="0"))
+        await connection.execute(delete(paper_equity_snapshots).where(
+            paper_equity_snapshots.c.username == username,
+        ))
+    database(reset_loss_state)
+    insert_btc_bars(price="90")
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    assert order.status_code == 201, order.text
+    database(lambda connection: connection.execute(update(paper_risk_settings).where(
+        paper_risk_settings.c.username == username,
+    ).values(halted=True)))
+    engine = create_engine()
+    async def match():
+        try:
+            return await trading.match_limit_orders(engine)
+        finally:
+            await engine.dispose()
+    assert asyncio.run(match()) == 0
+    assert client.get("/paper/orders?status=open", headers=headers).json()["orders"][0]["status"] == "open"
