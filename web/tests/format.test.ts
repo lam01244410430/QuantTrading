@@ -6,6 +6,7 @@ import {
   formatPct,
   formatPrice,
   formatQty,
+  formatUtcSeconds,
 } from "@/lib/format";
 
 describe("trade number formatting", () => {
@@ -31,6 +32,14 @@ describe("trade number formatting", () => {
     expect(formatFee("9.9900095887431000000")).toBe("9.99000959");
     expect(formatFee("0.0000000100")).toBe("0.00000001");
     expect(formatFee("10.00000000")).toBe("10");
+  });
+
+  it("shows intraday UTC times but only the date for daily bars", () => {
+    const timestamp = Date.UTC(2024, 1, 3, 4, 5) / 1000;
+    expect(formatUtcSeconds(timestamp, "1d")).toBe("2024-02-03");
+    for (const interval of ["15m", "1h", "4h"]) {
+      expect(formatUtcSeconds(timestamp, interval)).toBe("2024-02-03 04:05");
+    }
   });
 
   it("formats percentages to two signed decimals", () => {

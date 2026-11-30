@@ -42,7 +42,13 @@ import {
 } from "@/components/ui/table";
 import { TradingCharts } from "@/components/trading-charts";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
-import { formatFee, formatMoney, formatPrice, formatQty } from "@/lib/format";
+import {
+  formatFee,
+  formatMoney,
+  formatPrice,
+  formatQty,
+  formatUtcSeconds,
+} from "@/lib/format";
 
 interface DashboardClientProps {
   user: AuthUser;
@@ -62,14 +68,6 @@ function formatSigned(value: string): string {
   const formatted = formatMoney(value);
   if (value.startsWith("-") || Number(value) === 0) return formatted;
   return `+${formatted}`;
-}
-
-function formatUtcSeconds(ts: number | null | undefined, includeTime = true): string {
-  if (ts === null || ts === undefined) return "-";
-  const d = new Date(ts * 1000);
-  if (Number.isNaN(d.getTime())) return String(ts);
-  const iso = d.toISOString();
-  return includeTime ? iso.replace("T", " ").replace(".000Z", " UTC") : iso.slice(0, 10);
 }
 
 function statusBadgeVariant(status: RunStatus): "default" | "positive" | "negative" | "warning" {
@@ -914,10 +912,10 @@ export function DashboardClient({
                         <TableRow key={fill.id}>
                           <TableCell className="font-mono">{fill.id}</TableCell>
                           <TableCell className="font-mono">
-                            {formatUtcSeconds(fill.signal_time, activeInterval === "15m")}
+                            {formatUtcSeconds(fill.signal_time, activeInterval)}
                           </TableCell>
                           <TableCell className="font-mono">
-                            {formatUtcSeconds(fill.fill_time, activeInterval === "15m")}
+                            {formatUtcSeconds(fill.fill_time, activeInterval)}
                           </TableCell>
                           <TableCell>
                             <Badge variant={fill.side === "BUY" ? "positive" : "negative"}>
@@ -966,7 +964,7 @@ export function DashboardClient({
                       {equityCurve.map((row) => (
                         <TableRow key={row.time}>
                           <TableCell className="font-mono">
-                            {formatUtcSeconds(row.time, activeInterval === "15m")}
+                            {formatUtcSeconds(row.time, activeInterval)}
                           </TableCell>
                           <TableCell className="text-right font-mono">
                             {formatPrice(row.close)}
@@ -1025,11 +1023,11 @@ export function DashboardClient({
                   <div>
                     <div className="text-[var(--text-muted)]">Drawdown Peak / Trough</div>
                     <div className="font-mono">
-                      {formatUtcSeconds(summary?.max_drawdown_peak_time, activeInterval === "15m")}{" "}
+                      {formatUtcSeconds(summary?.max_drawdown_peak_time, activeInterval)}{" "}
                       →{" "}
                       {formatUtcSeconds(
                         summary?.max_drawdown_trough_time,
-                        activeInterval === "15m"
+                        activeInterval
                       )}
                     </div>
                   </div>

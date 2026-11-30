@@ -1,5 +1,18 @@
 type NumericInput = string | number | null | undefined;
 
+export function formatUtcSeconds(
+  ts: number | null | undefined,
+  interval: string
+): string {
+  if (ts === null || ts === undefined) return "-";
+  const date = new Date(ts * 1000);
+  if (Number.isNaN(date.getTime())) return String(ts);
+  const iso = date.toISOString();
+  return interval === "1d"
+    ? iso.slice(0, 10)
+    : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+}
+
 function numericValue(value: NumericInput): number | null {
   if (value === null || value === undefined || value === "") return null;
   const number = Number(value);
