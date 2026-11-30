@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { fetchCandles, SESSION_COOKIE_NAME } from "@/lib/backend";
 import { isSecureRequest } from "@/lib/csrf";
+import { PAPER_SYMBOLS } from "@/lib/paper-contract";
 import type { Interval } from "@/lib/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -18,6 +19,12 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const symbol = url.searchParams.get("symbol") ?? "SYNTH";
+  if (symbol !== "SYNTH" && !PAPER_SYMBOLS.some((allowed) => allowed === symbol)) {
+    return NextResponse.json(
+      { ok: false, error: "Candle series not found" },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
   const intervalRaw = url.searchParams.get("interval") ?? "1d";
   const interval: Interval = intervalRaw === "15m" ? "15m" : "1d";
   const limitRaw = url.searchParams.get("limit");

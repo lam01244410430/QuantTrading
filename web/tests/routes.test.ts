@@ -19,6 +19,10 @@ import { GET as meGet } from "@/app/api/auth/me/route";
 import { GET as runsGet, POST as runsPost } from "@/app/api/runs/route";
 import { GET as runDetailGet } from "@/app/api/runs/[id]/route";
 import { GET as candlesGet } from "@/app/api/candles/route";
+import { GET as marketsGet } from "@/app/api/markets/route";
+import { GET as paperAccountGet } from "@/app/api/paper/account/route";
+import { GET as paperOrdersGet, POST as paperOrdersPost } from "@/app/api/paper/orders/route";
+import { POST as cancelPaperOrderPost } from "@/app/api/paper/orders/[id]/cancel/route";
 import { GET as healthGet } from "@/app/api/health/route";
 
 const SAME_ORIGIN_HEADERS = {
@@ -561,5 +565,131 @@ describe("BFF route handlers security, auth, and contract parity", () => {
       ],
     });
     expect(forwardedBodies).toHaveLength(2);
+  });
+
+  it("allows only SYNTH and supported Binance candle symbols", async () => {
+    mockedCookieValue = "valid-token";
+    globalThis.fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ symbol: "BTCUSDT", interval: "15m", candles: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    ) as unknown as typeof fetch;
+    const allowed = await candlesGet(
+      new Request("https://app.example.com/api/candles?symbol=BTCUSDT&interval=15m")
+    );
+    expect(allowed.status).toBe(200);
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+
+    vi.mocked(globalThis.fetch).mockClear();
+    const rejected = await candlesGet(
+      new Request("https://app.example.com/api/candles?symbol=FAKEUSDT&interval=15m")
+    );
+    expect(rejected.status).toBe(404);
+    expect(rejected.headers.get("cache-control")).toBe("no-store");
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("proxies market and paper reads with bearer auth and no-store envelopes", async () => {
+    mockedCookieValue = "valid-token";
+    const seen: string[] = [];
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push(`${String(url)}|${(init?.headers as Record<string, string>).Authorization}`);
+      const path = new URL(String(url)).pathname;
+      const body = path.endsWith("/markets")
+        ? { markets: [{ symbol: "BTCUSDT", last_price: "100" }] }
+        : path.endsWith("/paper/account")
+        ? { balances: [], equity_usdt: "10000", starting_usdt: "10000", pnl_usdt: "0" }
+        : { orders: [] };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const [markets, account, orders] = await Promise.all([
+      marketsGet(new Request("https://app.example.com/api/markets")),
+      paperAccountGet(new Request("https://app.example.com/api/paper/account")),
+      paperOrdersGet(new Request("https://app.example.com/api/paper/orders?status=open&limit=10")),
+    ]);
+    expect(markets.headers.get("cache-control")).toBe("no-store");
+    expect((await markets.json()).markets[0].symbol).toBe("BTCUSDT");
+    expect(account.headers.get("cache-control")).toBe("no-store");
+    expect((await account.json()).account.equity_usdt).toBe("10000");
+    expect(orders.headers.get("cache-control")).toBe("no-store");
+    expect((await orders.json()).orders).toEqual([]);
+    expect(seen).toHaveLength(3);
+    expect(seen.every((call) => call.endsWith("Bearer valid-token"))).toBe(true);
+    expect(seen.some((call) => call.includes("/paper/orders?status=open&limit=10"))).toBe(true);
+  });
+
+  it("validates paper order bodies and enforces same-origin writes", async () => {
+    mockedCookieValue = "valid-token";
+    const forwarded: unknown[] = [];
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      forwarded.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ id: "11111111-1111-4111-8111-111111111111", status: "filled" }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const body = { symbol: "BTCUSDT", side: "BUY", type: "MARKET", quantity: "0.001" };
+    const valid = await paperOrdersPost(new Request("https://app.example.com/api/paper/orders", {
+      method: "POST", headers: SAME_ORIGIN_HEADERS, body: JSON.stringify(body),
+    }));
+    expect(valid.status).toBe(201);
+    expect(valid.headers.get("cache-control")).toBe("no-store");
+    expect(forwarded).toEqual([body]);
+
+    vi.mocked(globalThis.fetch).mockClear();
+    const secretKey = `unknown_${"x".repeat(2048)}`;
+    const invalid = await paperOrdersPost(new Request("https://app.example.com/api/paper/orders", {
+      method: "POST",
+      headers: SAME_ORIGIN_HEADERS,
+      body: JSON.stringify({ ...body, [secretKey]: "private" }),
+    }));
+    expect(invalid.status).toBe(422);
+    const invalidText = await invalid.text();
+    expect(invalidText).not.toContain(secretKey);
+    expect(invalidText).not.toContain("private");
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+
+    const crossOrigin = await paperOrdersPost(new Request("https://app.example.com/api/paper/orders", {
+      method: "POST",
+      headers: { ...SAME_ORIGIN_HEADERS, origin: "https://attacker.example" },
+      body: JSON.stringify(body),
+    }));
+    expect(crossOrigin.status).toBe(403);
+  });
+
+  it("cancels a paper order and clears an expired market-data session", async () => {
+    mockedCookieValue = "valid-token";
+    const orderId = "11111111-1111-4111-8111-111111111111";
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toContain(`/api/v1/paper/orders/${orderId}/cancel`);
+      expect(init?.method).toBe("POST");
+      return new Response(JSON.stringify({ id: orderId, status: "cancelled" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const response = await cancelPaperOrderPost(
+      new Request(`https://app.example.com/api/paper/orders/${orderId}/cancel`, {
+        method: "POST", headers: SAME_ORIGIN_HEADERS,
+      }),
+      { params: Promise.resolve({ id: orderId }) }
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: "expired" }), {
+      status: 401,
+    })) as unknown as typeof fetch;
+    const expired = await marketsGet(new Request("https://app.example.com/api/markets", {
+      headers: { "x-forwarded-proto": "https" },
+    }));
+    expect(expired.status).toBe(401);
+    expect(expired.headers.get("cache-control")).toBe("no-store");
+    expect(expired.headers.get("set-cookie")).toContain(`${SESSION_COOKIE_NAME}=;`);
   });
 });

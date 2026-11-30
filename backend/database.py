@@ -98,6 +98,49 @@ paper_fills = Table(
     Column("fee", Numeric, nullable=False),
     CheckConstraint("price > 0"),
 )
+paper_balances = Table(
+    "paper_balances",
+    metadata,
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
+    Column("asset", String(16), primary_key=True),
+    Column("free", Numeric, nullable=False, server_default="0"),
+    Column("locked", Numeric, nullable=False, server_default="0"),
+    CheckConstraint("free >= 0"),
+    CheckConstraint("locked >= 0"),
+)
+paper_trade_orders = Table(
+    "paper_trade_orders",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), nullable=False),
+    Column("symbol", String(16), nullable=False),
+    Column("side", String(4), nullable=False),
+    Column("type", String(8), nullable=False),
+    Column("quantity", Numeric, nullable=False),
+    Column("limit_price", Numeric),
+    Column("reserved", Numeric, nullable=False, server_default="0"),
+    Column("status", String(12), nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("fill_price", Numeric),
+    Column("fee", Numeric),
+    Column("filled_at", DateTime(timezone=True)),
+    CheckConstraint("side IN ('BUY', 'SELL')"),
+    CheckConstraint("type IN ('MARKET', 'LIMIT')"),
+    CheckConstraint("quantity > 0"),
+    CheckConstraint("limit_price IS NULL OR limit_price > 0"),
+    CheckConstraint(
+        "(type = 'LIMIT' AND limit_price IS NOT NULL) OR (type = 'MARKET' AND limit_price IS NULL)",
+    ),
+    CheckConstraint("reserved >= 0"),
+    CheckConstraint("status IN ('open', 'filled', 'cancelled')"),
+)
+Index(
+    "ix_paper_trade_orders_owner_created",
+    paper_trade_orders.c.username,
+    paper_trade_orders.c.created_at.desc(),
+    paper_trade_orders.c.id,
+)
 
 
 def database_url() -> str:

@@ -2,12 +2,13 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import false, select
 
 from quanttrading.constants import COLUMNS
 from quanttrading.validation import validate
 
 from .database import candles
+from .market import EXCHANGE as BINANCE_EXCHANGE, MARKET as BINANCE_MARKET, SYMBOLS
 
 EXCHANGE = "synthetic"
 MARKET = "fixture"
@@ -33,14 +34,27 @@ def fixture_rows():
             }
 
 
-def closed_series(symbol, interval):
-    return select(candles).where(
-        candles.c.exchange == EXCHANGE,
-        candles.c.market == MARKET,
+def candle_series(symbol, interval, *, include_open=False):
+    if symbol == "SYNTH":
+        exchange, market = EXCHANGE, MARKET
+        include_open = False
+    elif symbol in SYMBOLS:
+        exchange, market = BINANCE_EXCHANGE, BINANCE_MARKET
+    else:
+        return select(candles).where(false())
+    query = select(candles).where(
+        candles.c.exchange == exchange,
+        candles.c.market == market,
         candles.c.symbol == symbol,
         candles.c.timeframe == interval,
-        candles.c.is_closed.is_(True),
     )
+    if not include_open:
+        query = query.where(candles.c.is_closed.is_(True))
+    return query
+
+
+def closed_series(symbol, interval):
+    return candle_series(symbol, interval)
 
 
 def decimal_text(value: Decimal) -> str:

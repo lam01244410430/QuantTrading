@@ -1,7 +1,11 @@
 # Active context
 
-**2026-11-30 — memory setup.** Repository baseline: `main` at `f8f95ca`. This documentation change adds the root map, rules, working memory, specifications, workflows, ADRs and session log. The canonical engine, fixture and service code are unchanged.
+**2026-11-30 — owner-approved feature implementation.** Baseline: `main` at `fbe377f`; working branch: `devin/1796029040-binance-paper-trading`. The owner approved Binance Spot public market data and virtual-money manual paper trading; no exchange keys, signed endpoints, live/testnet orders, billing, or AWS deployment.
 
-The current product is the offline backtester, local synthetic dashboard and on-demand paper replay. The AWS Compose/Caddy files describe hosting; the owner reports moving the target instance to `ap-southeast-1` (Singapore). The app is not deployed; this is not a statement that the instance was inspected.
+Backtests remain `SYNTH`-only. The canonical offline engine and fixture stay unchanged. Market-data sync is worker-side; HTTP market summaries read the database. Manual paper orders are isolated from the synthetic replay tables.
 
-Next session: read the [progress list](progress.md), select the next owner-approved task, and plan by the layers in the [memory protocol](../.agent/rules/04-memory-protocol.md). No product implementation is in progress in this docs change.
+Implementation, OpenAPI, tests, and documentation are complete across the
+backend market-data worker, separate manual paper-trading tables/API,
+same-origin BFF, and dashboard desk/chart. Compose and web verification and
+the local public-data smoke have been run. Review, commit and push this
+feature branch; do not open a PR or deploy to AWS, and do not wait for CI.

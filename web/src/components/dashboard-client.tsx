@@ -39,6 +39,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { TradingCharts } from "@/components/trading-charts";
+import { PaperTradingDesk } from "@/components/paper-trading-desk";
 
 interface DashboardClientProps {
   user: AuthUser;
@@ -413,7 +414,7 @@ export function DashboardClient({
             <h1 className="font-serif text-xl font-semibold tracking-tight text-[var(--text)]">
               QuantTrading
             </h1>
-            <Badge variant="default">Synthetic Only</Badge>
+            <Badge variant="warning">Paper only</Badge>
             <Badge variant="default">{CONTRACT_VERSION}</Badge>
           </div>
           <div className="flex items-center gap-4 text-xs text-[var(--text-muted)]">
@@ -434,13 +435,15 @@ export function DashboardClient({
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-[1440px] grid-cols-1 gap-6 px-6 py-6 lg:grid-cols-12">
+      <main className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
+        <PaperTradingDesk />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <aside className="space-y-6 lg:col-span-4 xl:col-span-3">
           <Card>
             <CardHeader>
               <CardTitle>Backtest Parameters</CardTitle>
               <CardDescription>
-                Bundled synthetic fixture ({activeSymbol}). No live exchange execution.
+                Bundled SYNTH fixture ({activeSymbol}); backtests do not place orders.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -901,6 +904,7 @@ export function DashboardClient({
             </CardContent>
           </Card>
         </section>
+        </div>
       </main>
     </div>
   );

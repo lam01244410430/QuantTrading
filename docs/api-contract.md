@@ -49,11 +49,12 @@ connecting address or replace the incoming header. With no trusted
 proxies configured, all forwarded headers are ignored; requests from one
 BFF peer share that peer's limit.
 
-## Candles and backtest runs
+## Public market data, candles and backtest runs
 
 | Method and path (under `/api/v1`) | Contract |
 | --- | --- |
-| `GET /candles?symbol=SYNTH&interval=15m&limit=200` | Closed synthetic candles only; returns `{ symbol, interval, candles: [{time, open, high, low, close, volume}] }`. The most recent `limit` candles are returned oldest first. Limit 1–1000. Symbol defaults to `SYNTH`; interval defaults to `15m`. Unknown series returns `404`. |
+| `GET /markets` | Database-only snapshot for the ten supported Binance Spot `*USDT` symbols. Returns `{markets:[{symbol,base_asset,quote_asset,last_price,change_24h_pct,last_time}]}`; last price is the latest 15m close (including an open bar), 24h change compares with the open exactly 24 hours earlier, and unavailable values are `null`. |
+| `GET /candles?symbol=SYNTH&interval=15m&limit=200` | Accepts `SYNTH` or `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT`, `XRPUSDT`, `DOGEUSDT`, `ADAUSDT`, `TRXUSDT`, `LINKUSDT`, `AVAXUSDT`. Synthetic responses contain closed candles only; Binance responses include the latest open bar. Returns `{symbol,interval,candles:[{time,open,high,low,close,volume}]}`, oldest first. Limit 1–1000; symbol defaults to `SYNTH`; interval defaults to `15m`; unknown series returns `404`. |
 | `POST /backtests` | JSON object; defaults are `{"symbol":"SYNTH","interval":"1d","starting_capital":"10000.00","position_size":"50","fee_rate":"0.001"}`. Empty object uses defaults. Returns `202` and `{id,status,created_at,request}`; `id` is the run ID used to poll. Returns `503` if enqueue fails. |
 | `GET /backtests?limit=20` | `{runs:[...]}`, newest first, same run metadata as POST; limit 1–100. |
 | `GET /backtests/{id}` | Run metadata plus `result` and `error`, each nullable; `404` for an unknown run. |
@@ -77,6 +78,14 @@ running jobs after 60 seconds become `failed` with `job_expired` on worker
 reconciliation (every 15 seconds) or API reads. This is queue maintenance,
 not a backtest or market-data schedule.
 
+The worker fetches only unsigned public klines from `QT_BINANCE_API_URL`
+(default `https://data-api.binance.vision`), once per minute at second 5.
+Each supported symbol is synced for `15m` and `1d`; new series request 500
+rows and existing series request 3. Closed candles are immutable on conflict.
+`QT_MARKET_SYNC_ENABLED=0` disables network sync but still runs limit-order
+matching. Binance candles do not write synthetic outbox events. No keys,
+signed endpoints or order-submission endpoints are used.
+
 For the run chart, fetch candles with the run's `request.symbol` and
 `request.interval`. The `1d` series uses the canonical fixture unchanged;
 the `15m` series reuses its OHLCV and signal rows on a deterministic
@@ -89,18 +98,49 @@ PnL are **decimal strings**. Convert only at the chart display boundary;
 e.g. Lightweight Charts uses `{time, open: Number(open), ...}` for candles
 and `{time, value: Number(equity)}` for equity. Put BUY/SELL markers on
 `fill.fill_time` (execution at the next bar's open), not `fill.signal_time`
-(the signal bar). Unfilled signals produce no marker; no real orders are placed.
+(the signal bar). Unfilled signals produce no marker; backtests never place
+orders and remain SYNTH-only.
 
-## Planned, not implemented
+## Manual paper trading
 
-Drafts only; these are not routes in 0.1.0. Do not wire UI calls to them yet.
-The synthetic paper replay stores orders and fills internally and provides a
-local CLI report; it does not change this HTTP contract.
+All routes below require the authenticated admin session and scope records to
+that username. The account is lazily seeded with 10,000 virtual USDT on first
+account/order use. Balances include `free` and `locked`; equity includes USDT
+and priced non-USDT holdings using the latest 15m close, skipping holdings
+with no available price. Amounts are decimal strings.
+
+| Method and path | Contract |
+| --- | --- |
+| `GET /api/v1/paper/account` | `{balances:[{asset,free,locked}],equity_usdt,starting_usdt,pnl_usdt}`. |
+| `POST /api/v1/paper/orders` | Body `{symbol,side,type,quantity,limit_price?}`. Symbol must be in the supported allowlist. Quantity is a positive decimal string matching `^[0-9]{1,10}(\.[0-9]{1,8})?$`. LIMIT requires a positive `limit_price`; MARKET forbids it. Extra keys are rejected. Returns `201` and the order. |
+| `GET /api/v1/paper/orders?status=open&limit=50` | Returns `{orders:[...]}`; `status` may be `open`, `filled` or `cancelled`; limit is 1–100 and defaults to 50. |
+| `POST /api/v1/paper/orders/{id}/cancel` | Cancels an owned open order and releases its reservation. Unknown/not-owned is `404`; a non-open order is `409` with `order_not_open`. |
+
+Market orders execute at the latest 15m candle close. A missing or older-than-
+30-minute candle returns `503` with `{"detail":"price_unavailable"}`. The
+default fee is 0.1% of notional, charged in USDT on both sides. MARKET BUY
+requires free USDT for notional plus fee; MARKET SELL requires free base
+asset. Insufficient funds returns `409` with `insufficient_balance` and
+changes no state.
+
+LIMIT BUY reserves `quantity × limit_price × (1 + fee_rate)` USDT; LIMIT SELL
+reserves the base quantity. The worker syncs first, then matches open limits
+once per minute against the latest 15m close: BUY when close ≤ limit, SELL
+when close ≥ limit. Fills are recorded at the limit price, not at the candle
+close. This is close-based paper matching, not a live order book or execution
+guarantee. These orders use separate `paper_trade_orders` and `paper_balances`
+tables; synthetic replay continues using its existing tables.
+
+## Other planned surfaces, not implemented
+
+Only the drafts below are unimplemented; do not wire UI calls to them yet.
+The manual paper desk above is a separate feature from the synthetic replay
+CLI and does not expose replay orders.
 
 | Surface | Draft shape |
 | --- | --- |
-| `GET/POST /api/v1/bots`, `GET/PATCH/DELETE /api/v1/bots/{id}` | `{id, symbol, interval, strategy, params, enabled, mode:"paper"}`; patch `enabled` to start/stop. |
-| `GET /api/v1/orders`, `GET /api/v1/fills` | Order: `{id, bot_id, symbol, side, status, quantity, mode, created_at}`; fill: `{id, order_id, fill_time, price, quantity, fee}`. |
+| `GET/POST /api/v1/bots`, `GET/PATCH/DELETE /api/v1/bots/{id}` | Future strategy automation and configuration; not part of manual account-scoped paper orders. |
+| `GET /api/v1/bots/{id}/orders`, `GET /api/v1/bots/{id}/fills` | Future bot-scoped event and fill history. |
 | `GET /api/v1/pnl` | `{currency, realized, unrealized, total, as_of}` (separate from backtest summaries). |
 | `WS /ws/events` | Draft BFF-mediated envelope `{id, type, occurred_at, data}` with types `order.updated`, `fill.created`, `pnl.updated`; data uses the matching shape above. |
 | `GET/POST /api/v1/exchange-keys`, `DELETE /api/v1/exchange-keys/{id}` | Future write-only secret; return metadata only: `{id, exchange, label, masked_key, environment, created_at}`. Require Read + applicable Spot/Futures Trade, Withdraw disabled, fixed VPS IP allowlisted. |

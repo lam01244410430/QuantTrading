@@ -10,4 +10,4 @@
 | `execute` | Fill once at the next consecutive replayed closed bar's open. Leave the order unfilled if that bar is missing. Persist a fee of 0.001 of notional, rounded half up to cents. |
 | `report` | List orders with ID, side, quantity, signal time, fill time, price and fee. Numeric amounts are decimal strings; timestamps are UTC Unix seconds; the fill fields are null for unfilled orders. |
 
-Rerunning stages must not duplicate orders or fills. See the [CLI recipe](../../README.md#run-the-synthetic-paper-replay), [schema](../architecture/database.md), `backend/paper.py` and `backend/tests/test_paper.py`. No bots API, order/fill API or WebSocket stream is implemented.
+Rerunning stages must not duplicate orders or fills. See the [CLI recipe](../../README.md#run-the-synthetic-paper-replay), [schema](../architecture/database.md), `backend/paper.py` and `backend/tests/test_paper.py`. This CLI remains separate from the Binance manual paper desk and does not expose replay orders through its API. No bots API or WebSocket stream is implemented.

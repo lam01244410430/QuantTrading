@@ -1,13 +1,15 @@
 import asyncio
 from datetime import datetime
 from hashlib import sha256
+from os import environ
 from uuid import UUID
 
+import httpx
 from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
 
-from . import runs
+from . import market, runs
 from .database import candles, create_engine
 from .schemas import BacktestRequest, BacktestResult
 from .synthetic import FIXTURE, closed_series, source_bytes
@@ -66,6 +68,15 @@ async def run_backtest(ctx, run_id: str) -> None:
 
 async def reconcile(ctx) -> None:
     await runs.reap_runs(ctx["engine"])
+
+
+async def scheduled_market_tick(ctx) -> None:
+    if environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0":
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            await market.sync_market(ctx["engine"], client)
+    from .trading import match_limit_orders
+
+    await match_limit_orders(ctx["engine"])
 
 
 async def startup(ctx) -> None:

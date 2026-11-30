@@ -1,6 +1,6 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -12,6 +12,8 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_sy
 | `processed_candle_events` | `event_id uuid` PK and FK → `candle_outbox.id`. |
 | `paper_orders` | `event_id uuid` PK and FK → `candle_outbox.id`; `side varchar(4)` constrained to BUY/SELL; `signal_time timestamptz`; `quantity numeric` constrained > 0. |
 | `paper_fills` | `order_id uuid` PK and FK → `paper_orders.event_id`; `fill_time timestamptz`; `price numeric` constrained > 0; `fee numeric`, backfilled before enforcing non-null in `0004`. |
+| `paper_balances` | Composite PK `(username varchar(128), asset varchar(16))`; username → admins (cascade); `free numeric >= 0`, `locked numeric >= 0`. Lazily seeded with 10000 USDT. |
+| `paper_trade_orders` | `id uuid` PK; `username` → admins (cascade); `symbol varchar(16)`; `side BUY/SELL`; `type MARKET/LIMIT`; `quantity numeric > 0`; nullable positive `limit_price` (required for LIMIT); `reserved numeric >= 0`; status `open/filled/cancelled`; `created_at`, `updated_at`; nullable `fill_price`, `fee`, `filled_at`. Owner/time/id descending listing index. |
 | `candle_dead_letters` | Composite PK `stream varchar(128), message_id varchar(64)`; nullable, indexed `event_id uuid` (no FK); `error_code varchar(32)`; `deliveries integer`; `recorded_at timestamptz DEFAULT now()`. |
 
-An outbox event can be processed without generating an order; an order can exist without a fill. Redis carries delivery and job state, not the canonical record of a fill or a backtest result.
+The manual Binance paper desk's balance/order tables are independent from synthetic replay's `paper_orders` and `paper_fills`. Binance candles never enter the synthetic `candle_outbox`. An outbox event can be processed without generating a replay order; an order can exist without a fill. Redis carries delivery and job state, not the canonical record of a fill or a backtest result.

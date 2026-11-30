@@ -7,7 +7,10 @@ from . import runs, worker
 
 class WorkerSettings:
     functions = [worker.run_backtest]
-    cron_jobs = [cron(worker.reconcile, second=set(range(0, 60, runs.REAP_INTERVAL)))]
+    cron_jobs = [
+        cron(worker.reconcile, second=set(range(0, 60, runs.REAP_INTERVAL))),
+        cron(worker.scheduled_market_tick, second=5),
+    ]
     on_startup = worker.startup
     on_shutdown = worker.shutdown
     job_timeout = runs.JOB_TIMEOUT + 5
