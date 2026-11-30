@@ -283,6 +283,18 @@ def _insert_bot_series(closes, *, latest_open=None, one_minute_price="100"):
     return latest_open
 
 
+def _set_bot_candle_closed(open_ts, is_closed):
+    async def update_candle(connection):
+        await connection.execute(update(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == "BTCUSDT",
+            candles.c.timeframe == "15m",
+            candles.c.open_ts == open_ts,
+        ).values(is_closed=is_closed))
+    database(update_candle)
+
+
 def _run_bot_cycle(now=None):
     engine = create_engine()
 
@@ -847,6 +859,44 @@ def test_new_bot_does_not_trade_candles_that_predate_its_start(client, headers):
     assert _run_bot_cycle() == 0
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
     assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
+
+
+def test_create_baselines_an_unclosed_candle_that_already_ended(client, headers):
+    now = datetime.now(timezone.utc)
+    interval = timedelta(minutes=15)
+    floor = datetime.fromtimestamp(int(now.timestamp()) // 900 * 900, timezone.utc)
+    latest_open = floor - interval * 2
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    _set_bot_candle_closed(latest_open, False)
+
+    bot = _create_sma_bot(client, headers)
+    assert datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00")) >= latest_open
+
+    _set_bot_candle_closed(latest_open, True)
+    assert _run_bot_cycle(now=now + timedelta(seconds=1)) == 0
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+
+
+def test_start_baselines_an_unclosed_candle_that_already_ended(client, headers):
+    bot = _create_sma_bot(client, headers)
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+
+    now = datetime.now(timezone.utc)
+    interval = timedelta(minutes=15)
+    floor = datetime.fromtimestamp(int(now.timestamp()) // 900 * 900, timezone.utc)
+    latest_open = floor - interval * 2
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    _set_bot_candle_closed(latest_open, False)
+
+    started = client.post(f"/paper/bots/{bot['id']}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert datetime.fromisoformat(
+        started.json()["last_candle_open_ts"].replace("Z", "+00:00")
+    ) >= latest_open
+
+    _set_bot_candle_closed(latest_open, True)
+    assert _run_bot_cycle(now=now + timedelta(seconds=1)) == 0
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
 
 
 def test_bot_runner_places_a_risk_gated_buy_once_and_deletes_order_reference(client, headers):

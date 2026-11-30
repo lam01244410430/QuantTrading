@@ -139,6 +139,18 @@ async def _latest_open(connection, symbol, interval):
     )).scalar_one_or_none()
 
 
+def _floor_utc(now: datetime, interval: timedelta) -> datetime:
+    interval_seconds = int(interval.total_seconds())
+    floored_seconds = int(now.astimezone(timezone.utc).timestamp()) // interval_seconds * interval_seconds
+    return datetime.fromtimestamp(floored_seconds, timezone.utc)
+
+
+async def _baseline_open(connection, symbol, interval, now):
+    latest_closed = await _latest_open(connection, symbol, interval)
+    wall_clock_baseline = _floor_utc(now, INTERVALS[interval]) - INTERVALS[interval]
+    return max(latest_closed, wall_clock_baseline) if latest_closed else wall_clock_baseline
+
+
 async def _bot_models(connection, username, *, bot_id=None):
     query = select(
         paper_bots,
@@ -182,7 +194,9 @@ async def create_bot(engine, username, body: PaperBotCreate):
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",
             position_qty=Decimal("0"),
-            last_candle_open_ts=await _latest_open(connection, body.symbol, body.interval),
+            last_candle_open_ts=await _baseline_open(
+                connection, body.symbol, body.interval, now,
+            ),
             created_at=now, updated_at=now,
         ).returning(paper_bots.c.id))
         return (await _bot_models(connection, username, bot_id=result.scalar_one()))[0]
@@ -206,7 +220,9 @@ async def set_bot_status(engine, username, bot_id, status):
                 raise HTTPException(409, detail="risk_halted")
         await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
             status=status, updated_at=now,
-            **({"last_candle_open_ts": await _latest_open(connection, bot["symbol"], bot["interval"])}
+            **({"last_candle_open_ts": await _baseline_open(
+                connection, bot["symbol"], bot["interval"], now,
+            )}
                if status == "running" else {}),
         ))
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
