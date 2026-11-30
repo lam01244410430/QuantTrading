@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from . import market, trading
-from .database import candles, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import candles, paper_balances, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .strategies import signal
 
@@ -48,12 +48,17 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                 if bot is None:
                     continue
                 base = market.base_asset(bot["symbol"])
-                balances = await trading._lock_balances(connection, bot["username"])
-                base_balance = balances.get(base)
+                base_balance = (await connection.execute(
+                    select(paper_balances.c.free, paper_balances.c.locked).where(
+                        paper_balances.c.username == bot["username"],
+                        paper_balances.c.asset == base,
+                    )
+                )).mappings().first()
                 held_quantity = (
                     Decimal(base_balance["free"]) + Decimal(base_balance["locked"])
                     if base_balance else Decimal("0")
                 )
+                free_quantity = Decimal(base_balance["free"]) if base_balance else Decimal("0")
                 position_qty = min(
                     Decimal(bot["position_qty"]),
                     held_quantity,
@@ -102,8 +107,7 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                                      detail=str(error.detail)[:64], now=now)
                         continue
                 else:
-                    free = Decimal(balances[base]["free"])
-                    quantity = _floor8(min(position_qty, free))
+                    quantity = _floor8(min(position_qty, free_quantity))
                     if quantity <= 0:
                         await _event(
                             connection, bot_id, latest["open_ts"], "REJECTED",
