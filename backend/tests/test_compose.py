@@ -121,7 +121,7 @@ def test_timescale_candles(client, headers):
 
     assert database(hypertable) == 1
     assert client.get("/candles").status_code == 401
-    assert client.get("/candles?symbol=BTCUSDT", headers=headers).status_code == 404
+    assert client.get("/candles?symbol=FAKEUSDT", headers=headers).status_code == 404
     response = client.get("/candles?limit=2", headers=headers)
     assert response.status_code == 200
     data = response.json()

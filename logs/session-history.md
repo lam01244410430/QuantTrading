@@ -11,3 +11,22 @@ Verified with root pytest, web typecheck and Vitest, and the stubbed AWS deploy-
 Added the owner-provided `DESIGN.md` (v1.0.0) as the UI authority and linked it from `AGENT.md` and the short form. Brought `web/` into line with it: self-hosted IBM Plex Sans/Mono replace Inter and the system mono stack, chart colours and fonts come from CSS variables instead of hard-coded hex, the undefined `--surface-2` variable is replaced by `surface-subtle`, toggle shadows are removed, card titles use the sans stack, sign-in uses standard copy, and `prefers-reduced-motion` is respected.
 
 Verified with web typecheck, Vitest and `next build`, and a browser run against the local Compose stack at 360, 768 and 1440px. That run found off-token crosshair colours on the equity chart, 12px ledger figures and a chart that did not refit on resize; all three were then fixed and re-checked by typecheck, Vitest and build only. The AWS host was not exercised; nothing was deployed.
+## 2026-11-30 — Devin
+
+Implemented the owner-approved Binance public Spot market-data and virtual
+manual paper-trading feature on `devin/1796029040-binance-paper-trading`.
+Added worker-side 15m/1d kline sync, market and paper APIs, isolated balance
+and order tables, BFF routes/contracts, dashboard market chart and trading
+desk, tests, OpenAPI, ADR 005, and the paper-trading PRD. Backtests remain
+SYNTH-only. No exchange credentials, signed endpoints, testnet/live orders,
+PR, or AWS deployment.
+
+Verification: web typecheck passed, Vitest reported 54 tests passed, and
+`npm run build` passed. The Compose suite first reported 49 passed and one
+failure where the test expected a differently formatted zero reservation;
+after correcting that expectation, the affected test passed (1 passed). The
+Compose startup initially encountered an overlapping BFF subnet while the
+separate PR #6 stack was running; using an isolated local subnet resolved it.
+With worker market sync enabled, the local smoke returned 500 BTCUSDT candles
+for both 15m and 1d and `/api/v1/markets` returned a BTCUSDT price. Compose
+remains running; the dashboard was not visually inspected.

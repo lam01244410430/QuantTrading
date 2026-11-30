@@ -13,7 +13,13 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import type { Candle, EquityPoint, Interval, SimulatedFill } from "@/lib/types";
+import type {
+  Candle,
+  EquityPoint,
+  Interval,
+  PaperTradeOrder,
+  SimulatedFill,
+} from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface TradingChartsProps {
@@ -319,5 +325,132 @@ export function TradingCharts({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export function MarketCandleChart({
+  candles,
+  symbol,
+  interval,
+  orders,
+}: {
+  candles: Candle[];
+  symbol: string;
+  interval: Interval;
+  orders: PaperTradeOrder[];
+}) {
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el || candles.length === 0) return;
+
+    const positive = getCssVar("--positive");
+    const negative = getCssVar("--negative");
+    const textMuted = getCssVar("--text-muted");
+    const border = getCssVar("--border");
+    const borderStrong = getCssVar("--border-strong");
+    const surface = getCssVar("--surface");
+    const surfaceSubtle = getCssVar("--surface-subtle");
+    const fontMono = getCssVar("--font-mono");
+    const accent = getCssVar("--accent");
+    const chart: IChartApi = createChart(el, {
+      height: 360,
+      layout: {
+        background: { type: ColorType.Solid, color: surface },
+        textColor: textMuted,
+        fontFamily: fontMono,
+        fontSize: 11,
+      },
+      grid: {
+        vertLines: { color: surfaceSubtle },
+        horzLines: { color: surfaceSubtle },
+      },
+      rightPriceScale: { borderColor: border },
+      timeScale: {
+        borderColor: border,
+        timeVisible: interval === "15m",
+        secondsVisible: false,
+      },
+      crosshair: {
+        vertLine: { color: borderStrong, style: LineStyle.Dashed, labelBackgroundColor: accent },
+        horzLine: { color: borderStrong, style: LineStyle.Dashed, labelBackgroundColor: accent },
+      },
+    });
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: positive,
+      downColor: negative,
+      borderVisible: false,
+      wickUpColor: positive,
+      wickDownColor: negative,
+    });
+    const data = [...candles]
+      .sort((a, b) => a.time - b.time)
+      .map((candle) => ({
+        time: candle.time as UTCTimestamp,
+        open: toPlotNumber(candle.open),
+        high: toPlotNumber(candle.high),
+        low: toPlotNumber(candle.low),
+        close: toPlotNumber(candle.close),
+      }));
+    series.setData(data);
+
+    const times = data.map((point) => Number(point.time));
+    const firstTime = times[0];
+    const lastTime = times[times.length - 1];
+    const barSeconds = interval === "15m" ? 900 : 86_400;
+    const markers: SeriesMarker<Time>[] = orders
+      .filter((order) => order.symbol === symbol && order.status === "filled" && order.filled_at)
+      .flatMap((order) => {
+        const filledAt = Math.floor(Date.parse(order.filled_at!) / 1000);
+        const aligned = Math.floor(filledAt / barSeconds) * barSeconds;
+        if (!Number.isFinite(aligned) || aligned < firstTime || aligned > lastTime) return [];
+        const candidates = times.filter((time) => time <= aligned);
+        const markerTime = candidates[candidates.length - 1];
+        if (markerTime === undefined) return [];
+        return [{
+          time: markerTime as UTCTimestamp as Time,
+          position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
+          color: order.side === "BUY" ? positive : negative,
+          shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
+          text: `${order.side} ${order.quantity} @ ${order.fill_price ?? ""}`,
+        }];
+      })
+      .sort((a, b) => Number(a.time) - Number(b.time));
+    if (markers.length > 0) createSeriesMarkers(series, markers);
+    chart.timeScale().fitContent();
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (el.clientWidth > 0) chart.applyOptions({ width: el.clientWidth });
+    });
+    resizeObserver.observe(el);
+    return () => {
+      resizeObserver.disconnect();
+      chart.remove();
+    };
+  }, [candles, interval, orders, symbol]);
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <div>
+          <CardTitle>{symbol} · {interval} Binance Spot candles</CardTitle>
+          <CardDescription>Open bars refresh every 30 seconds. Filled paper orders are marked when visible.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {candles.length === 0 ? (
+          <div className="flex h-[360px] items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
+            Waiting for Binance candle data.
+          </div>
+        ) : (
+          <div
+            ref={containerRef}
+            className="w-full"
+            aria-label={`${symbol} ${interval} Binance Spot candlestick chart`}
+          />
+        )}
+      </CardContent>
+    </Card>
   );
 }

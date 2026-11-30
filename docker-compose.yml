@@ -13,6 +13,8 @@ x-database-env: &database-env
 x-worker-env: &worker-env
   <<: *database-env
   QT_REDIS_URL: redis://redis:6379/0
+  QT_MARKET_SYNC_ENABLED: ${QT_MARKET_SYNC_ENABLED:-1}
+  QT_BINANCE_API_URL: ${QT_BINANCE_API_URL:-https://data-api.binance.vision}
 
 x-admin-env: &admin-env
   QT_ADMIN_USERNAME: ${QT_ADMIN_USERNAME:-admin}
@@ -125,6 +127,7 @@ services:
       <<: [*worker-env, *admin-env]
       QT_ADMIN_PASSWORD: ${QT_ADMIN_PASSWORD:?set QT_ADMIN_PASSWORD}
       QT_TEST_API_URL: http://api:8000
+      QT_MARKET_SYNC_ENABLED: "0"
     depends_on:
       api:
         condition: service_healthy

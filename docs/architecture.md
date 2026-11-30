@@ -37,7 +37,34 @@ unfilled if that bar is absent; reruns cannot create a second fill.
 There is no external feed or order submission, user bot configuration,
 background schedule, or candle stream connection to the dashboard.
 
-## Later PRs: exchange data and configurable paper trading
+## Owner-approved addition: public Binance data and manual paper trading
+
+The current worker polls Binance's unsigned Spot kline endpoint via
+`QT_BINANCE_API_URL` (default `https://data-api.binance.vision`) for the
+allowlisted USDT symbols at 15m and 1d. A minute cron runs at second 5,
+syncing market data unless `QT_MARKET_SYNC_ENABLED=0`, then matching limit
+orders. New series request 500 bars and existing series request 3. Closed
+candles are immutable on conflict; exchange candles are stored as
+`binance/spot`, are visible with the latest open bar, and never enter the
+synthetic replay outbox. Market summaries and price reads use PostgreSQL; the
+HTTP request path does not call Binance.
+
+The browser uses the same-origin BFF for market selection, candles, virtual
+account-scoped MARKET/LIMIT orders, balances and history. The 0.1% fee is
+charged in USDT; math uses Decimal and 8-place quantization. MARKET orders use
+the latest 15m close and reject prices older than 30 minutes. Limit matching
+uses that close (BUY close ≤ limit; SELL close ≥ limit) and fills at the
+limit price. This is close-based virtual matching, not an order book or
+execution guarantee. `paper_balances` and `paper_trade_orders` are separate
+from replay's `paper_orders` and `paper_fills`.
+
+Backtests, engine position sizing and the fixture remain SYNTH-only and
+unchanged.
+
+## Later PRs: persistent exchange streams and automated strategies
+
+The following stream-and-bot design is future work; this feature uses REST
+polling and a manual paper desk only.
 
 Three independent processes: market-data collector → strategy worker →
 **paper executor**. The collector maintains one multiplexed WebSocket per
@@ -95,16 +122,7 @@ requests share the BFF's peer limit. The BFF must overwrite
 `X-Forwarded-For` with the real connecting peer address from its socket;
 it must not forward the incoming client's header.
 
-Paper first. Exchange testnet is a separate explicitly authorized stage;
-only after verification and explicit owner approval could a separate
-production live gate be designed and enabled. Keep live disabled by
-default; production access should require separate credentials and
-infrastructure, audited rollout, limits and an emergency stop. No exchange
-keys, orders (including testnet), or Stripe/payment activation now.
-
-Prefer AWS KMS or HashiCorp Vault for exchange credential envelope keys.
-An interim design may use versioned AES-256-GCM envelope encryption with
-the master key stored outside the database in a separate secret. Isolate
-decryption to the authorized executor. Accept only Read + required
-Spot/Futures Trade permissions, Withdraw disabled and fixed-IP
-allowlisting. Never log or return plaintext credential material.
+Virtual paper execution is the only order behavior in this feature. Exchange
+credentials, testnet/live orders, billing and automated strategies remain
+out of scope and require separate owner approval and design. This
+implementation is not an AWS deployment.
