@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import datetime
+from decimal import Decimal
 from hashlib import sha256
 from os import environ
 from uuid import UUID
@@ -11,7 +12,9 @@ from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
 
 from . import market, runs
+from .coin_backtest import simulate_coin
 from .database import candles, create_engine
+from .metrics import compute_metrics
 from .schemas import BacktestRequest, BacktestResult
 from .synthetic import FIXTURE, closed_series, source_bytes
 
@@ -46,7 +49,14 @@ def simulate_result(raw: bytes, request: BacktestRequest) -> BacktestResult:
         fill["signal_time"] = unix_time(fill.pop("signal_timestamp"))
         fill["fill_time"] = unix_time(fill.pop("fill_timestamp"))
         executions.append(fill)
-    return BacktestResult.model_validate({"summary": summary, "equity_curve": points, "fills": executions})
+    result = BacktestResult.model_validate({
+        "summary": summary, "equity_curve": points, "fills": executions,
+    })
+    return result.model_copy(update={
+        "metrics": compute_metrics(
+            result.equity_curve, result.fills, request.interval, Decimal(request.starting_capital),
+        ),
+    })
 
 
 async def run_backtest(ctx, run_id: str) -> None:
@@ -57,10 +67,37 @@ async def run_backtest(ctx, run_id: str) -> None:
         return
     try:
         async with asyncio.timeout(runs.JOB_TIMEOUT):
-            query = closed_series(request.symbol, request.interval).order_by(candles.c.open_ts)
-            async with engine.connect() as connection:
-                rows = (await connection.execute(query)).all()
-            result = await asyncio.to_thread(simulate_result, source_bytes(rows), request)
+            query = closed_series(request.symbol, request.interval)
+            if request.symbol == "SYNTH":
+                async with engine.connect() as connection:
+                    rows = (await connection.execute(
+                        query.order_by(candles.c.open_ts)
+                    )).all()
+                result = await asyncio.to_thread(simulate_result, source_bytes(rows), request)
+            else:
+                async with engine.connect() as connection:
+                    rows = list((await connection.execute(
+                        query.order_by(candles.c.open_ts.desc()).limit(1000)
+                    )).mappings().all())
+                rows.reverse()
+                params = request.params or {}
+                warmup = (
+                    params["slow"] if request.strategy == "sma_cross"
+                    else params["period"] + 1
+                )
+                if len(rows) < warmup + 2:
+                    await runs.finish_run(engine, rid, error="insufficient_data")
+                    return
+                result = await asyncio.to_thread(
+                    simulate_coin,
+                    rows,
+                    strategy=request.strategy,
+                    params=params,
+                    allocation_pct=Decimal(request.allocation_pct),
+                    fee_rate=Decimal(request.fee_rate),
+                    starting_capital=Decimal(request.starting_capital),
+                    source_label=f"binance-spot:{request.symbol}:{request.interval}",
+                )
     except Rejected as exc:
         await runs.finish_run(engine, rid, error=exc.issues[0].code)
     except TimeoutError:

@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="QuantTrading Private API",
     version="0.1.0",
-    description="Server-only API for public Binance Spot market data and virtual paper trading. Backtests remain SYNTH-only.",
+    description="Server-only API for public Binance Spot market data, historical Binance Spot coin backtests, and virtual paper trading.",
     lifespan=lifespan,
 )
 router = APIRouter(prefix="/api/v1")

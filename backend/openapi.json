@@ -94,9 +94,114 @@
         "title": "BacktestList",
         "type": "object"
       },
+      "BacktestMetrics": {
+        "properties": {
+          "buy_hold_return_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy Hold Return Pct"
+          },
+          "exposure_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure Pct"
+          },
+          "max_drawdown_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown Pct"
+          },
+          "return_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Pct"
+          },
+          "round_trips": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Trips"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          }
+        },
+        "required": [
+          "return_pct",
+          "max_drawdown_pct",
+          "sharpe",
+          "round_trips",
+          "win_rate",
+          "exposure_pct",
+          "buy_hold_return_pct"
+        ],
+        "title": "BacktestMetrics",
+        "type": "object"
+      },
       "BacktestRequest": {
         "additionalProperties": false,
         "properties": {
+          "allocation_pct": {
+            "default": "100",
+            "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+            "title": "Allocation Pct",
+            "type": "string"
+          },
           "fee_rate": {
             "default": "0.001",
             "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,8})?$",
@@ -107,14 +212,27 @@
             "default": "1d",
             "enum": [
               "15m",
+              "1h",
+              "4h",
               "1d"
             ],
             "title": "Interval",
             "type": "string"
           },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
           "position_size": {
             "default": "50",
-            "pattern": "^[1-9][0-9]{0,6}$",
             "title": "Position Size",
             "type": "string"
           },
@@ -124,11 +242,45 @@
             "title": "Starting Capital",
             "type": "string"
           },
+          "strategy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sma_cross",
+                  "rsi_reversion"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
           "symbol": {
-            "const": "SYNTH",
+            "anyOf": [
+              {
+                "const": "SYNTH",
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "BTCUSDT",
+                  "ETHUSDT",
+                  "BNBUSDT",
+                  "SOLUSDT",
+                  "XRPUSDT",
+                  "DOGEUSDT",
+                  "ADAUSDT",
+                  "TRXUSDT",
+                  "LINKUSDT",
+                  "AVAXUSDT"
+                ],
+                "type": "string"
+              }
+            ],
             "default": "SYNTH",
-            "title": "Symbol",
-            "type": "string"
+            "title": "Symbol"
           }
         },
         "title": "BacktestRequest",
@@ -149,6 +301,16 @@
             },
             "title": "Fills",
             "type": "array"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacktestMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "summary": {
             "$ref": "#/components/schemas/BacktestSummary"
@@ -1752,7 +1914,7 @@
     }
   },
   "info": {
-    "description": "Server-only API for public Binance Spot market data and virtual paper trading. Backtests remain SYNTH-only.",
+    "description": "Server-only API for public Binance Spot market data, historical Binance Spot coin backtests, and virtual paper trading.",
     "title": "QuantTrading Private API",
     "version": "0.1.0"
   },

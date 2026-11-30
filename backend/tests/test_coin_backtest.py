@@ -1,0 +1,247 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from os import environ
+from uuid import UUID
+
+import httpx
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import delete, insert
+
+from backend import worker
+from backend.coin_backtest import simulate_coin
+from backend.database import backtests, candles, create_engine
+from backend.metrics import compute_metrics
+from backend.schemas import BacktestRequest, EquityPoint
+from backend.synthetic import FIXTURE
+from backend.worker import run_backtest, simulate_result
+
+
+def bars(closes, opens=None):
+    start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    opens = opens or closes
+    return [
+        {
+            "open_ts": start + timedelta(hours=index),
+            "open": Decimal(str(opens[index])),
+            "high": Decimal(str(max(opens[index], close))),
+            "low": Decimal(str(min(opens[index], close))),
+            "close": Decimal(str(close)),
+            "volume": Decimal("1"),
+        }
+        for index, close in enumerate(closes)
+    ]
+
+
+def coin_run(series):
+    return simulate_coin(
+        series,
+        strategy="sma_cross",
+        params={"fast": 2, "slow": 3},
+        allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0.01"),
+        starting_capital=Decimal("1000"),
+        source_label="binance-spot:BTCUSDT:1h",
+    )
+
+
+def test_sma_cross_fills_next_open_with_fractional_accounting():
+    result = coin_run(bars([3, 2, 1, 4, 5], [3, 2, 1, 4, 100]))
+    fill = result.fills[0]
+
+    assert fill.signal_time == int(datetime(2024, 1, 1, 3, tzinfo=timezone.utc).timestamp())
+    assert fill.fill_time == int(datetime(2024, 1, 1, 4, tzinfo=timezone.utc).timestamp())
+    assert fill.price == "100"
+    assert fill.units == "9.90099009"
+    assert fill.notional == "990.09900900"
+    assert fill.fee == "9.9009900900"
+    assert fill.cash_after == "0.0000009100"
+    assert result.equity_curve[-1].equity == "49.5049513600"
+    assert result.summary.contract_id == "coin-strategy/v1"
+    assert result.summary.input_file == "binance-spot:BTCUSDT:1h"
+    assert len(result.equity_curve) == 5
+
+
+def test_future_bars_do_not_change_first_fill():
+    original = bars([3, 2, 1, 4, 5, 10, 10, 10], [3, 2, 1, 4, 100, 10, 10, 10])
+    changed = bars([3, 2, 1, 4, 5, 1, 1, 1], [3, 2, 1, 4, 100, 500, 500, 500])
+
+    assert coin_run(original).fills[0] == coin_run(changed).fills[0]
+
+
+def test_last_bar_signal_is_not_filled_and_sell_closes_fractional_position():
+    no_fill = coin_run(bars([3, 2, 1, 3, 4]))
+    assert no_fill.fills == []
+
+    result = coin_run(bars(
+        [3, 2, 1, 4, 4, 1, 2],
+        [3, 2, 1, 4, 100, 1, 110],
+    ))
+    assert [fill.side for fill in result.fills] == ["BUY", "SELL"]
+    assert result.fills[0].units == result.fills[1].units
+    assert result.summary.final_position_units == "0"
+
+
+def test_metrics_known_curve_and_round_trips():
+    curve = [
+        EquityPoint(time=index, cash="100", position_units=units, close=close,
+                    equity=equity, peak=peak, drawdown=drawdown)
+        for index, (units, close, equity, peak, drawdown) in enumerate([
+            ("0", "10", "100", "100", "0"),
+            ("1", "12", "120", "120", "0"),
+            ("1", "12", "108", "120", "12"),
+            ("0", "12", "110", "120", "10"),
+        ])
+    ]
+    fills = [
+        {"side": "BUY", "notional": "10", "fee": "0"},
+        {"side": "SELL", "notional": "12", "fee": "0"},
+        {"side": "BUY", "notional": "20", "fee": "0"},
+        {"side": "SELL", "notional": "18", "fee": "0"},
+    ]
+    result = compute_metrics(curve, fills, "1h", Decimal("100"))
+
+    assert result.return_pct == "10.0000"
+    assert result.max_drawdown_pct == "10.0000"
+    assert result.round_trips == "2.0000"
+    assert result.win_rate == "50.0000"
+    assert result.exposure_pct == "50.0000"
+    assert result.buy_hold_return_pct == "20.0000"
+
+
+def test_sharpe_is_none_for_flat_curve_and_synth_metrics_are_additive():
+    flat_curve = [
+        EquityPoint(
+            time=index, cash="100", position_units="0", close="10",
+            equity="100", peak="100", drawdown="0",
+        )
+        for index in range(3)
+    ]
+    assert compute_metrics(flat_curve, [], "1d", Decimal("100")).sharpe is None
+
+    result = simulate_result(FIXTURE.read_bytes(), BacktestRequest())
+    assert result.summary.final_equity == "10199.77"
+    assert result.summary.total_fees == "10.23"
+    assert [fill.side for fill in result.fills] == ["BUY", "SELL"]
+    assert result.metrics is not None
+
+
+@pytest.mark.parametrize("payload", [
+    {"symbol": "SYNTH", "strategy": "sma_cross"},
+    {"symbol": "BTCUSDT"},
+    {"symbol": "BTCUSDT", "strategy": "sma_cross", "params": {"fast": 25, "slow": 25}},
+    {"symbol": "BTCUSDT", "strategy": "sma_cross", "params": {"fast": None, "slow": 25}},
+    {"symbol": "BTCUSDT", "strategy": "sma_cross", "params": None},
+    {"symbol": "BTCUSDT", "interval": "1w", "strategy": "sma_cross"},
+    {"symbol": "BTCUSDT", "strategy": "sma_cross", "unknown": "value"},
+])
+def test_backtest_request_rejects_invalid_coin_combinations(payload):
+    with pytest.raises(ValidationError):
+        BacktestRequest.model_validate(payload)
+
+
+def test_legacy_synth_request_still_validates_and_coin_params_default():
+    legacy = BacktestRequest.model_validate({
+        "symbol": "SYNTH",
+        "interval": "1d",
+        "starting_capital": "10000.00",
+        "position_size": "50",
+        "fee_rate": "0.001",
+    })
+    coin = BacktestRequest.model_validate({
+        "symbol": "BTCUSDT",
+        "interval": "1h",
+        "strategy": "sma_cross",
+        "position_size": "ignored for coin simulations",
+    })
+
+    assert legacy.symbol == "SYNTH"
+    assert coin.params == {"fast": 7, "slow": 25}
+    assert coin.allocation_pct == "100"
+    assert coin.position_size == "ignored for coin simulations"
+
+
+@pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose API")
+def test_compose_coin_run_and_insufficient_data(monkeypatch):
+    base = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    rows = bars([3, 2, 1, 4, 5], [3, 2, 1, 4, 100])
+    for index, row in enumerate(rows):
+        row.update(exchange="binance", market="spot", symbol="BTCUSDT", timeframe="1h",
+                   signal=0, is_closed=True)
+        row["open_ts"] = base + timedelta(hours=index)
+
+    short = dict(rows[0])
+    short.update(symbol="AVAXUSDT", timeframe="4h", open_ts=base, open=Decimal("20"),
+                 high=Decimal("20"), low=Decimal("20"), close=Decimal("20"))
+
+    async def seed():
+        engine = create_engine()
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(insert(candles), [*rows, short])
+        finally:
+            await engine.dispose()
+
+    asyncio.run(seed())
+    original_closed_series = worker.closed_series
+    monkeypatch.setattr(
+        worker,
+        "closed_series",
+        lambda symbol, interval: (
+            original_closed_series(symbol, interval).where(candles.c.open_ts == base)
+            if symbol == "AVAXUSDT"
+            else original_closed_series(symbol, interval)
+        ),
+    )
+    client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
+    token_response = client.post("/auth/login", json={
+        "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
+    })
+    assert token_response.status_code == 200
+    headers = {"Authorization": f"Bearer {token_response.json()['access_token']}"}
+    run_ids = []
+    try:
+        for payload, expected in (
+            ({"symbol": "BTCUSDT", "interval": "1h", "strategy": "sma_cross",
+              "params": {"fast": 2, "slow": 3}}, "succeeded"),
+            ({"symbol": "AVAXUSDT", "interval": "4h", "strategy": "sma_cross",
+              "params": {"fast": 2, "slow": 3}}, "failed"),
+        ):
+            response = client.post("/backtests", headers=headers, json=payload)
+            assert response.status_code == 202
+            rid = response.json()["id"]
+            run_ids.append(UUID(rid))
+            async def run_job():
+                engine = create_engine()
+                try:
+                    await run_backtest({"engine": engine}, rid)
+                finally:
+                    await engine.dispose()
+            asyncio.run(run_job())
+            detail = client.get(f"/backtests/{rid}", headers=headers).json()
+            assert detail["status"] == expected
+            if expected == "succeeded":
+                assert detail["result"]["summary"]["contract_id"] == "coin-strategy/v1"
+                assert detail["result"]["metrics"]
+            else:
+                assert detail["error"] == "insufficient_data"
+    finally:
+        client.post("/auth/logout", headers=headers)
+        client.close()
+        async def cleanup():
+            engine = create_engine()
+            async with engine.begin() as connection:
+                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+                await connection.execute(delete(candles).where(
+                    candles.c.symbol == "BTCUSDT",
+                    candles.c.timeframe == "1h",
+                    candles.c.open_ts.in_([base + timedelta(hours=i) for i in range(5)]),
+                ))
+                await connection.execute(delete(candles).where(
+                    candles.c.symbol == "AVAXUSDT",
+                    candles.c.timeframe == "4h",
+                    candles.c.open_ts == base,
+                ))
+            await engine.dispose()
+        asyncio.run(cleanup())
