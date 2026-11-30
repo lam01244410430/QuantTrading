@@ -7,6 +7,7 @@
 - [x] On-demand synthetic paper replay, retries, dead letters, and fee-bearing simulated fills.
 - [x] AWS single-EC2 / Compose / Caddy hosting configuration and backup/restore instructions.
 - [x] Five-layer agent memory and same-PR update rule.
+- [x] Design system authority (`DESIGN.md` v1.0.0): IBM Plex fonts, token-only chart colours, standard sign-in copy.
 - [x] Owner-approved Binance Spot public candles and manual virtual-money paper trading (`devin/1796029040-binance-paper-trading`).
 - [x] Six-interval market data, cached public market endpoints, 1m paper pricing, STOP_LIMIT orders, Binance-style dashboard, OpenAPI and docs (`devin/1796048454-binance-style-trade-ui`).
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.

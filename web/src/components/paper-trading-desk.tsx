@@ -268,12 +268,16 @@ export function PaperTradingDesk() {
           symbol={symbol}
           interval={interval}
           orders={orders}
-          onIntervalChange={setInterval}
+          onIntervalChange={(value) => {
+            setCandles([]);
+            setInterval(value);
+          }}
         />
         <Card className="h-[480px] min-w-0 overflow-hidden xl:col-start-3 xl:row-start-1">
           <CardHeader className="shrink-0"><CardTitle>Markets</CardTitle></CardHeader>
           <MarketList markets={markets} selected={symbol} onSelect={(value) => {
             clearOrderFeedback();
+            setCandles([]);
             setSymbol(value);
           }} />
         </Card>

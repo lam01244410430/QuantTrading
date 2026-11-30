@@ -32,6 +32,10 @@ const config: Config = {
         md: "var(--radius)",
         lg: "var(--radius)",
       },
+      fontSize: {
+        meta: ["var(--text-meta)", { lineHeight: "1.4" }],
+        figure: ["var(--text-figure)", { lineHeight: "1.15" }],
+      },
       fontFamily: {
         sans: ["var(--font)"],
         mono: ["var(--font-mono)"],

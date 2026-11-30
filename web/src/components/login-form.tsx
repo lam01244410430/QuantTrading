@@ -62,7 +62,7 @@ export function LoginForm() {
             <h1 className="font-sans text-xl font-semibold leading-tight text-text">
               QuantTrading admin
             </h1>
-            <p className="text-xs text-text-muted">
+            <p className="text-meta text-text-muted">
               Single-admin sign-in · server-verified session
             </p>
           </div>
@@ -70,7 +70,7 @@ export function LoginForm() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Sign in to dashboard</CardTitle>
+            <CardTitle>Sign in</CardTitle>
             <CardDescription>
               Credentials are provisioned by the operator in the backend database.
             </CardDescription>
@@ -78,8 +78,8 @@ export function LoginForm() {
           <CardContent>
             <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate>
               <div className="space-y-1.5">
-                <label htmlFor="username" className="block text-xs font-semibold text-text">
-                  Admin username
+                <label htmlFor="username" className="block text-meta font-semibold text-text">
+                  Username
                 </label>
                 <Input
                   id="username"
@@ -94,7 +94,7 @@ export function LoginForm() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="password" className="block text-xs font-semibold text-text">
+                <label htmlFor="password" className="block text-meta font-semibold text-text">
                   Password
                 </label>
                 <Input
@@ -112,7 +112,7 @@ export function LoginForm() {
               {error ? (
                 <div
                   role="alert"
-                  className="rounded border border-negative bg-negative-bg px-3 py-2 text-xs text-negative"
+                  className="rounded border border-negative bg-negative-bg px-3 py-2 text-meta text-negative"
                 >
                   {error}
                 </div>
@@ -126,9 +126,9 @@ export function LoginForm() {
         </Card>
       </div>
 
-      <footer className="mt-8 border-t border-border pt-4 text-center text-xs text-text-muted">
+      <footer className="mt-8 border-t border-border pt-4 text-center text-meta text-text-muted">
         <p>
-          Simulated synthetic backtester · No live trading, orders, or external feeds.
+          Synthetic backtests and virtual paper trading. No live or testnet orders.
         </p>
         <p className="mt-1">
           Financial charts powered by{" "}

@@ -2,18 +2,24 @@
 
 **2026-12-01 — Binance Spot-style paper-trading UI and market data.** Baseline:
 `main` at `0001e428`; working branch:
-`devin/1796048454-binance-style-trade-ui`. Preserve public unsigned Binance
-data and virtual-only execution: no keys, signed/private endpoints, live or
-testnet orders, or AWS deployment. Backtests remain SYNTH-only.
+`devin/1796048454-binance-style-trade-ui`. The owner-approved boundary is public
+Binance Spot data with virtual-money paper execution only: no exchange keys,
+signed/private endpoints, live/testnet orders, billing, or AWS deployment.
+Backtests remain `SYNTH`-only; the canonical offline engine and fixture stay
+unchanged, market-data sync is worker-side, and manual paper orders use tables
+separate from synthetic replay.
 
-Implemented six candle intervals, 1m paper pricing and equity, cached public
-depth/trades/ticker APIs, STOP_LIMIT orders, authenticated same-origin BFF
-routes, and the responsive Trade view with a client-side Backtest tab.
-Background order feedback stays isolated from refresh errors; public
-depth/trades cache for 2 seconds and ticker for 5 seconds. API/UI contracts,
-ADR, PRD, OpenAPI, and session memory are updated. Web checks passed (64
-tests); the Compose backend suite passed (65 tests) with market sync disabled.
-With sync enabled, all six BTCUSDT intervals returned candle data and the BFF
-returned live depth, trades, and ticker. Full-page 1440×900-viewport screenshots
-are saved at `/home/ubuntu/qt-binance-screenshots/`. The local Compose stack
-remains running with market sync enabled.
+Implemented six candle intervals, latest-1m paper pricing and equity, cached
+public depth/trades/ticker APIs, STOP_LIMIT orders, authenticated same-origin
+BFF routes, and a responsive Trade view with a client-side Backtest tab.
+Background order feedback is isolated from refresh errors. API/UI contracts,
+OpenAPI, tests, ADR, PRD, and session memory are updated. Web and Compose
+verification and live public-data smoke checks have been run. Full-page
+screenshots are stored at `/home/ubuntu/qt-binance-screenshots/`.
+
+**2026-11-30 — design system.** [DESIGN.md](../DESIGN.md) is the UI authority;
+read it before any `web/` UI change. PR #11 introduced IBM Plex Sans/Mono and
+the `text-meta`/`text-figure` tokens. The owner's newer explicit direction is a
+Binance Spot-style trading terminal: white panels, black bars, yellow accent,
+and Binance green/red status colours. This branch merges `main` at `8efd6ba`;
+DESIGN.md is updated to v1.2.0 to match that direction.

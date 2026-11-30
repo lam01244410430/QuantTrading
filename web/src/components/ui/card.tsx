@@ -43,7 +43,7 @@ const CardDescription = React.forwardRef<
   HTMLParagraphElement,
   React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => (
-  <p ref={ref} className={cn("text-xs text-[var(--bar-muted)]", className)} {...props} />
+  <p ref={ref} className={cn("text-meta text-[var(--bar-muted)]", className)} {...props} />
 ));
 CardDescription.displayName = "CardDescription";
 
