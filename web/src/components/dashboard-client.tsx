@@ -774,11 +774,11 @@ export function DashboardClient({
                     <TableBody>
                       {fills.map((fill) => (
                         <TableRow key={fill.id}>
-                          <TableCell className="font-mono text-xs">{fill.id}</TableCell>
-                          <TableCell className="font-mono text-xs">
+                          <TableCell className="font-mono">{fill.id}</TableCell>
+                          <TableCell className="font-mono">
                             {formatUtcSeconds(fill.signal_time, activeInterval === "15m")}
                           </TableCell>
-                          <TableCell className="font-mono text-xs">
+                          <TableCell className="font-mono">
                             {formatUtcSeconds(fill.fill_time, activeInterval === "15m")}
                           </TableCell>
                           <TableCell>
@@ -786,19 +786,19 @@ export function DashboardClient({
                               {fill.side}
                             </Badge>
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {fill.units}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {fill.price}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {fill.notional}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {fill.fee}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {fill.cash_after}
                           </TableCell>
                         </TableRow>
@@ -827,22 +827,22 @@ export function DashboardClient({
                     <TableBody>
                       {equityCurve.map((row) => (
                         <TableRow key={row.time}>
-                          <TableCell className="font-mono text-xs">
+                          <TableCell className="font-mono">
                             {formatUtcSeconds(row.time, activeInterval === "15m")}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {row.close}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {row.position_units}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {row.cash}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs font-semibold">
+                          <TableCell className="text-right font-mono font-semibold">
                             {row.equity}
                           </TableCell>
-                          <TableCell className="text-right font-mono text-xs">
+                          <TableCell className="text-right font-mono">
                             {row.peak}
                           </TableCell>
                           <TableCell

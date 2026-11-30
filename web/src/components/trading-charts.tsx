@@ -51,6 +51,7 @@ export function TradingCharts({
     const el = ohlcContainerRef.current;
     if (!el || candles.length === 0) return;
 
+    const accent = getCssVar("--accent");
     const positive = getCssVar("--positive");
     const negative = getCssVar("--negative");
     const textMuted = getCssVar("--text-muted");
@@ -79,8 +80,8 @@ export function TradingCharts({
         secondsVisible: false,
       },
       crosshair: {
-        vertLine: { color: borderStrong, style: LineStyle.Dashed },
-        horzLine: { color: borderStrong, style: LineStyle.Dashed },
+        vertLine: { color: borderStrong, style: LineStyle.Dashed, labelBackgroundColor: accent },
+        horzLine: { color: borderStrong, style: LineStyle.Dashed, labelBackgroundColor: accent },
       },
     });
 
@@ -124,6 +125,7 @@ export function TradingCharts({
     const resizeObserver = new ResizeObserver(() => {
       if (el.clientWidth > 0) {
         chart.applyOptions({ width: el.clientWidth });
+        chart.timeScale().fitContent();
       }
     });
     resizeObserver.observe(el);
@@ -171,6 +173,10 @@ export function TradingCharts({
         timeVisible: interval === "15m",
         secondsVisible: false,
       },
+      crosshair: {
+        vertLine: { color: borderStrong, style: LineStyle.Dashed, labelBackgroundColor: accent },
+        horzLine: { color: borderStrong, style: LineStyle.Dashed, labelBackgroundColor: accent },
+      },
     });
 
     const lineSeries = chart.addSeries(LineSeries, {
@@ -216,6 +222,7 @@ export function TradingCharts({
     const resizeObserver = new ResizeObserver(() => {
       if (el.clientWidth > 0) {
         chart.applyOptions({ width: el.clientWidth });
+        chart.timeScale().fitContent();
       }
     });
     resizeObserver.observe(el);
