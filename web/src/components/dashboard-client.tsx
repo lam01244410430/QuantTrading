@@ -449,15 +449,15 @@ export function DashboardClient({
                   <label className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
                     Interval
                   </label>
-                  <div className="grid grid-cols-2 gap-1 rounded-sm border border-[var(--border)] bg-[var(--surface-2)] p-0.5 text-xs">
+                  <div className="grid grid-cols-2 gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-xs">
                     {(["1d", "15m"] as const).map((iv) => (
                       <button
                         key={iv}
                         type="button"
                         onClick={() => setInterval(iv)}
-                        className={`rounded-sm px-2.5 py-1.5 font-mono font-medium transition-colors ${
+                        className={`rounded px-2.5 py-1.5 font-mono font-medium transition-colors ${
                           interval === iv
-                            ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                            ? "bg-[var(--surface)] text-[var(--text)]"
                             : "text-[var(--text-muted)] hover:text-[var(--text)]"
                         }`}
                       >
@@ -530,7 +530,7 @@ export function DashboardClient({
                 {fieldIssues.length > 0 ? (
                   <div
                     role="alert"
-                    className="space-y-1 rounded-sm border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
+                    className="space-y-1 rounded border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
                   >
                     {fieldIssues.map((issue, idx) => (
                       <div key={`${issue.column}-${idx}`}>
@@ -544,7 +544,7 @@ export function DashboardClient({
                 {errorMessage ? (
                   <div
                     role="alert"
-                    className="rounded-sm border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
+                    className="rounded border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
                   >
                     {errorMessage}
                   </div>
@@ -595,8 +595,8 @@ export function DashboardClient({
                         <button
                           type="button"
                           onClick={() => handleSelectRun(run.id)}
-                          className={`w-full px-5 py-3 text-left transition-colors hover:bg-[var(--surface-2)] ${
-                            selected ? "bg-[var(--surface-2)]" : ""
+                          className={`w-full px-5 py-3 text-left transition-colors hover:bg-surface-subtle ${
+                            selected ? "bg-surface-subtle" : ""
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -629,7 +629,7 @@ export function DashboardClient({
 
         <section className="space-y-6 lg:col-span-8 xl:col-span-9">
           {activeRun && (activeRun.status === "queued" || activeRun.status === "running") ? (
-            <div className="flex items-center justify-between rounded-sm border border-[var(--warning)]/30 bg-[var(--warning-bg)] px-4 py-3 text-xs text-[var(--warning)]">
+            <div className="flex items-center justify-between rounded border border-[var(--warning)]/30 bg-[var(--warning-bg)] px-4 py-3 text-xs text-[var(--warning)]">
               <span className="inline-flex items-center gap-2 font-medium">
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                 Backtest {activeRun.id.slice(0, 8)} is {activeRun.status}
@@ -729,15 +729,15 @@ export function DashboardClient({
                 <Activity className="h-4 w-4 text-[var(--accent)]" />
                 <CardTitle>Run Ledger</CardTitle>
               </div>
-              <div className="flex items-center gap-1 rounded-sm border border-[var(--border)] bg-[var(--surface-2)] p-0.5 text-xs">
+              <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-xs">
                 {(["fills", "equity", "meta"] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
                     onClick={() => setActiveTab(tab)}
-                    className={`rounded-sm px-2.5 py-1 font-medium capitalize transition-colors ${
+                    className={`rounded px-2.5 py-1 font-medium capitalize transition-colors ${
                       activeTab === tab
-                        ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                        ? "bg-[var(--surface)] text-[var(--text)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text)]"
                     }`}
                   >

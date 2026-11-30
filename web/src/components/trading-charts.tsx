@@ -30,10 +30,8 @@ function toPlotNumber(decimalStr: string): number {
   return Number(decimalStr);
 }
 
-function getCssVar(name: string, fallback: string): string {
-  if (typeof window === "undefined") return fallback;
-  const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return val || fallback;
+function getCssVar(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 export function TradingCharts({
@@ -53,22 +51,26 @@ export function TradingCharts({
     const el = ohlcContainerRef.current;
     if (!el || candles.length === 0) return;
 
-    const positive = getCssVar("--positive", "#15803d");
-    const negative = getCssVar("--negative", "#b91c1c");
-    const textMuted = getCssVar("--text-muted", "#64748b");
-    const border = getCssVar("--border", "#e2e8f0");
+    const positive = getCssVar("--positive");
+    const negative = getCssVar("--negative");
+    const textMuted = getCssVar("--text-muted");
+    const border = getCssVar("--border");
+    const borderStrong = getCssVar("--border-strong");
+    const surface = getCssVar("--surface");
+    const surfaceSubtle = getCssVar("--surface-subtle");
+    const fontMono = getCssVar("--font-mono");
 
     const chart: IChartApi = createChart(el, {
       height: 320,
       layout: {
-        background: { type: ColorType.Solid, color: "#ffffff" },
+        background: { type: ColorType.Solid, color: surface },
         textColor: textMuted,
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        fontFamily: fontMono,
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "#f1f5f9" },
-        horzLines: { color: "#f1f5f9" },
+        vertLines: { color: surfaceSubtle },
+        horzLines: { color: surfaceSubtle },
       },
       rightPriceScale: { borderColor: border },
       timeScale: {
@@ -77,8 +79,8 @@ export function TradingCharts({
         secondsVisible: false,
       },
       crosshair: {
-        vertLine: { color: "#94a3b8", style: LineStyle.Dashed },
-        horzLine: { color: "#94a3b8", style: LineStyle.Dashed },
+        vertLine: { color: borderStrong, style: LineStyle.Dashed },
+        horzLine: { color: borderStrong, style: LineStyle.Dashed },
       },
     });
 
@@ -137,11 +139,15 @@ export function TradingCharts({
     const el = equityContainerRef.current;
     if (!el || equityCurve.length === 0) return;
 
-    const accent = getCssVar("--accent", "#1e3a5f");
-    const positive = getCssVar("--positive", "#15803d");
-    const negative = getCssVar("--negative", "#b91c1c");
-    const textMuted = getCssVar("--text-muted", "#64748b");
-    const border = getCssVar("--border", "#e2e8f0");
+    const accent = getCssVar("--accent");
+    const positive = getCssVar("--positive");
+    const negative = getCssVar("--negative");
+    const textMuted = getCssVar("--text-muted");
+    const border = getCssVar("--border");
+    const borderStrong = getCssVar("--border-strong");
+    const surface = getCssVar("--surface");
+    const surfaceSubtle = getCssVar("--surface-subtle");
+    const fontMono = getCssVar("--font-mono");
 
     const startCap = toPlotNumber(startingCapital);
     const lastEquity = toPlotNumber(equityCurve[equityCurve.length - 1].equity);
@@ -150,14 +156,14 @@ export function TradingCharts({
     const chart: IChartApi = createChart(el, {
       height: 260,
       layout: {
-        background: { type: ColorType.Solid, color: "#ffffff" },
+        background: { type: ColorType.Solid, color: surface },
         textColor: textMuted,
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        fontFamily: fontMono,
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "#f1f5f9" },
-        horzLines: { color: "#f1f5f9" },
+        vertLines: { color: surfaceSubtle },
+        horzLines: { color: surfaceSubtle },
       },
       rightPriceScale: { borderColor: border },
       timeScale: {
@@ -188,7 +194,7 @@ export function TradingCharts({
     if (equityMode === "equity") {
       lineSeries.createPriceLine({
         price: startCap,
-        color: "#94a3b8",
+        color: borderStrong,
         lineWidth: 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
@@ -197,7 +203,7 @@ export function TradingCharts({
     } else {
       lineSeries.createPriceLine({
         price: 0,
-        color: "#94a3b8",
+        color: borderStrong,
         lineWidth: 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
@@ -243,7 +249,7 @@ export function TradingCharts({
         </CardHeader>
         <CardContent>
           {candles.length === 0 ? (
-            <div className="flex h-[320px] items-center justify-center rounded-sm border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
+            <div className="flex h-[320px] items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
               No synthetic candle series loaded yet.
             </div>
           ) : (
@@ -266,13 +272,13 @@ export function TradingCharts({
               Mark-to-market simulated equity vs starting capital ({startingCapital}).
             </CardDescription>
           </div>
-          <div className="flex items-center gap-1 rounded-sm border border-[var(--border)] bg-[var(--surface-2)] p-0.5 text-xs">
+          <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setEquityMode("equity")}
-              className={`rounded-sm px-2.5 py-1 font-medium transition-colors ${
+              className={`rounded px-2.5 py-1 font-medium transition-colors ${
                 equityMode === "equity"
-                  ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                  ? "bg-[var(--surface)] text-[var(--text)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
             >
@@ -281,9 +287,9 @@ export function TradingCharts({
             <button
               type="button"
               onClick={() => setEquityMode("pnl")}
-              className={`rounded-sm px-2.5 py-1 font-medium transition-colors ${
+              className={`rounded px-2.5 py-1 font-medium transition-colors ${
                 equityMode === "pnl"
-                  ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                  ? "bg-[var(--surface)] text-[var(--text)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
             >
@@ -293,7 +299,7 @@ export function TradingCharts({
         </CardHeader>
         <CardContent>
           {equityCurve.length === 0 ? (
-            <div className="flex h-[260px] items-center justify-center rounded-sm border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
+            <div className="flex h-[260px] items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
               Run a backtest to render the equity curve.
             </div>
           ) : (
