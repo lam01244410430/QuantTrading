@@ -277,9 +277,10 @@ export function PaperTradingDesk() {
               value={symbol}
               onChange={(event) => {
                 clearOrderFeedback();
+                setCandles([]);
                 setSymbol(event.target.value);
               }}
-              className="h-9 w-full rounded border border-border-strong bg-surface px-3 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="h-9 w-full rounded border border-border-strong bg-surface px-3 font-mono text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {markets.map((market) => (
                 <option key={market.symbol} value={market.symbol}>
@@ -299,7 +300,10 @@ export function PaperTradingDesk() {
                 type="button"
                 size="sm"
                 variant={interval === value ? "default" : "outline"}
-                onClick={() => setInterval(value)}
+                onClick={() => {
+                  if (value !== interval) setCandles([]);
+                  setInterval(value);
+                }}
               >
                 {value}
               </Button>
@@ -312,7 +316,7 @@ export function PaperTradingDesk() {
               {formatChange(selectedMarket?.change_24h_pct ?? null)}
             </div>
           </div>
-          <div className="w-full text-right text-[11px] text-[var(--text-muted)]">
+          <div className="w-full text-right font-mono text-[11px] text-[var(--text-muted)]">
             {loading ? "Loading market data…" : updatedAt ? `Updated ${new Date(updatedAt).toLocaleTimeString()}` : "Waiting for market data"}
           </div>
         </CardContent>
@@ -366,6 +370,7 @@ export function PaperTradingDesk() {
                   </label>
                   <Input
                     id="paper-quantity"
+                    className="font-mono"
                     value={quantity}
                     onChange={(event) => {
                       clearOrderFeedback();
@@ -384,6 +389,7 @@ export function PaperTradingDesk() {
                     </label>
                     <Input
                       id="paper-limit-price"
+                      className="font-mono"
                       value={limitPrice}
                       onChange={(event) => {
                         clearOrderFeedback();
@@ -407,17 +413,17 @@ export function PaperTradingDesk() {
                   </div>
                 </div>
                 {refreshErrorMessage ? (
-                  <div role="alert" className="rounded border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
+                  <div role="alert" className="rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
                     {refreshErrorMessage}
                   </div>
                 ) : null}
                 {orderErrorMessage ? (
-                  <div role="alert" className="rounded border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
+                  <div role="alert" className="rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
                     {orderErrorMessage}
                   </div>
                 ) : null}
                 {noticeMessage ? (
-                  <div role="status" className="rounded border border-[var(--positive)]/30 bg-[var(--positive-bg)] px-3 py-2 text-xs text-[var(--positive)]">
+                  <div role="status" className="rounded border border-[var(--positive)] bg-[var(--positive-bg)] px-3 py-2 text-xs text-[var(--positive)]">
                     {noticeMessage}
                   </div>
                 ) : null}

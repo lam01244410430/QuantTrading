@@ -533,7 +533,7 @@ export function DashboardClient({
                 {fieldIssues.length > 0 ? (
                   <div
                     role="alert"
-                    className="space-y-1 rounded border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
+                    className="space-y-1 rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
                   >
                     {fieldIssues.map((issue, idx) => (
                       <div key={`${issue.column}-${idx}`}>
@@ -547,7 +547,7 @@ export function DashboardClient({
                 {errorMessage ? (
                   <div
                     role="alert"
-                    className="rounded border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
+                    className="rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
                   >
                     {errorMessage}
                   </div>
@@ -632,7 +632,7 @@ export function DashboardClient({
 
         <section className="space-y-6 lg:col-span-8 xl:col-span-9">
           {activeRun && (activeRun.status === "queued" || activeRun.status === "running") ? (
-            <div className="flex items-center justify-between rounded border border-[var(--warning)]/30 bg-[var(--warning-bg)] px-4 py-3 text-xs text-[var(--warning)]">
+            <div className="flex items-center justify-between rounded border border-[var(--warning)] bg-[var(--warning-bg)] px-4 py-3 text-xs text-[var(--warning)]">
               <span className="inline-flex items-center gap-2 font-medium">
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                 Backtest {activeRun.id.slice(0, 8)} is {activeRun.status}
@@ -849,7 +849,7 @@ export function DashboardClient({
                             {row.peak}
                           </TableCell>
                           <TableCell
-                            className="text-right font-mono text-xs"
+                            className="text-right font-mono"
                             title={`Raw fraction: ${row.drawdown}`}
                           >
                             {formatDrawdownPercent(row.drawdown)}

@@ -123,7 +123,7 @@ export function LoginForm() {
 
       <footer className="mt-8 border-t border-border pt-4 text-center text-xs text-text-muted">
         <p>
-          Simulated synthetic backtester · No live trading, orders, or external feeds.
+          Synthetic backtests and virtual paper trading. No live or testnet orders.
         </p>
         <p className="mt-1">
           Financial charts powered by{" "}
