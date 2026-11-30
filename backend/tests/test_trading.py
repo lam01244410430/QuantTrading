@@ -953,6 +953,40 @@ def test_bot_runner_sells_the_position_quantity_on_a_cross_down(client, headers)
     assert (event["action"], event["order_id"]) == ("SELL", order["id"])
 
 
+def test_bot_sell_with_reserved_holding_records_rejection_and_keeps_position(client, headers):
+    _insert_bot_series([1, 2, 4, 2])
+    bot = _create_sma_bot(client, headers)
+    set_balance(auth.admin_username(), "BTC", "1")
+
+    async def seed_position(connection):
+        await connection.execute(update(paper_bots).where(
+            paper_bots.c.id == bot["id"],
+        ).values(position_qty=Decimal("1")))
+
+    database(seed_position)
+    reserved = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT",
+        "side": "SELL",
+        "type": "LIMIT",
+        "quantity": "1",
+        "limit_price": "100",
+    })
+    assert reserved.status_code == 201, reserved.text
+
+    baseline = datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00"))
+    _insert_bot_series(
+        [1, 2, 4, 2, 1],
+        latest_open=baseline + timedelta(minutes=15),
+    )
+    assert _run_bot_cycle() == 0
+
+    listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
+    assert Decimal(listed["position_qty"]) == Decimal("1")
+    events = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"]
+    assert len(events) == 1
+    assert (events[0]["action"], events[0]["detail"]) == ("REJECTED", "insufficient_balance")
+
+
 def test_manual_sell_clamps_bot_position_before_a_cross_up(client, headers):
     _insert_bot_series([1, 1, 1, 1])
     bot = _create_sma_bot(client, headers)

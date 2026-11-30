@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from . import market, trading
-from .database import candles, paper_balances, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import candles, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .strategies import signal
 
@@ -98,17 +98,13 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                                      detail=str(error.detail)[:64], now=now)
                         continue
                 else:
-                    free = (await connection.execute(
-                        select(paper_balances.c.free).where(
-                            paper_balances.c.username == bot["username"],
-                            paper_balances.c.asset == base,
-                        )
-                    )).scalar_one_or_none() or Decimal("0")
-                    quantity = _floor8(min(Decimal(bot["position_qty"]), Decimal(free)))
+                    free = Decimal(balances[base]["free"])
+                    quantity = _floor8(min(position_qty, free))
                     if quantity <= 0:
-                        await connection.execute(update(paper_bots).where(
-                            paper_bots.c.id == bot_id,
-                        ).values(position_qty=0, updated_at=now))
+                        await _event(
+                            connection, bot_id, latest["open_ts"], "REJECTED",
+                            detail="insufficient_balance", now=now,
+                        )
                         continue
                 body = PaperOrderRequest(
                     symbol=bot["symbol"], side=action, type="MARKET",
