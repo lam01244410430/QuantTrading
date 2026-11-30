@@ -64,6 +64,7 @@ export function PaperTradingDesk() {
   const [interval, setInterval] = React.useState<Interval>("15m");
   const [candles, setCandles] = React.useState<Candle[]>([]);
   const [account, setAccount] = React.useState<PaperAccount | null>(null);
+  const [openOrders, setOpenOrders] = React.useState<PaperTradeOrder[]>([]);
   const [orders, setOrders] = React.useState<PaperTradeOrder[]>([]);
   const [side, setSide] = React.useState<PaperSide>("BUY");
   const [orderType, setOrderType] = React.useState<PaperOrderType>("MARKET");
@@ -79,31 +80,48 @@ export function PaperTradingDesk() {
   const refresh = React.useCallback(async (signal?: AbortSignal) => {
     try {
       const query = new URLSearchParams({ symbol, interval, limit: "200" });
-      const [marketResponse, accountResponse, ordersResponse, candlesResponse] =
-        await Promise.all([
-          fetch("/api/markets", { ...NO_STORE, signal }),
-          fetch("/api/paper/account", { ...NO_STORE, signal }),
-          fetch("/api/paper/orders?limit=50", { ...NO_STORE, signal }),
-          fetch(`/api/candles?${query.toString()}`, { ...NO_STORE, signal }),
-        ]);
+      const [
+        marketResponse,
+        accountResponse,
+        openOrdersResponse,
+        ordersResponse,
+        candlesResponse,
+      ] = await Promise.all([
+        fetch("/api/markets", { ...NO_STORE, signal }),
+        fetch("/api/paper/account", { ...NO_STORE, signal }),
+        fetch("/api/paper/orders?status=open&limit=100", { ...NO_STORE, signal }),
+        fetch("/api/paper/orders?limit=50", { ...NO_STORE, signal }),
+        fetch(`/api/candles?${query.toString()}`, { ...NO_STORE, signal }),
+      ]);
       if (
         marketResponse.status === 401 ||
         accountResponse.status === 401 ||
+        openOrdersResponse.status === 401 ||
         ordersResponse.status === 401 ||
         candlesResponse.status === 401
       ) {
         router.refresh();
         return;
       }
-      const [marketPayload, accountPayload, ordersPayload, candlesPayload] =
-        await Promise.all(
-          [marketResponse, accountResponse, ordersResponse, candlesResponse].map((response) =>
-            response.json().catch(() => ({}))
-          )
-        ) as Record<string, unknown>[];
+      const [
+        marketPayload,
+        accountPayload,
+        openOrdersPayload,
+        ordersPayload,
+        candlesPayload,
+      ] = await Promise.all(
+        [
+          marketResponse,
+          accountResponse,
+          openOrdersResponse,
+          ordersResponse,
+          candlesResponse,
+        ].map((response) => response.json().catch(() => ({})))
+      ) as Record<string, unknown>[];
       const responses = [
         marketResponse,
         accountResponse,
+        openOrdersResponse,
         ordersResponse,
         candlesResponse.status === 404 ? null : candlesResponse,
       ];
@@ -113,6 +131,7 @@ export function PaperTradingDesk() {
         setErrorMessage(safeError(failed.status, ([
           marketPayload,
           accountPayload,
+          openOrdersPayload,
           ordersPayload,
           candlesPayload,
         ][failedIndex] as Record<string, unknown>).error));
@@ -121,6 +140,8 @@ export function PaperTradingDesk() {
         const rows = marketPayload.markets;
         if (Array.isArray(rows)) setMarkets(rows as MarketQuote[]);
         if (accountPayload.account) setAccount(accountPayload.account as PaperAccount);
+        const openOrderRows = openOrdersPayload.orders;
+        if (Array.isArray(openOrderRows)) setOpenOrders(openOrderRows as PaperTradeOrder[]);
         const orderRows = ordersPayload.orders;
         if (Array.isArray(orderRows)) setOrders(orderRows as PaperTradeOrder[]);
         const candleRows = candlesPayload.candles;
@@ -158,7 +179,6 @@ export function PaperTradingDesk() {
     const notional = qty * price;
     return side === "BUY" ? notional * 1.001 : notional * 0.999;
   }, [estimatePrice, quantity, side]);
-  const openOrders = orders.filter((order) => order.status === "open");
   const historyOrders = orders.filter((order) => order.status !== "open");
 
   async function submitOrder(event: React.FormEvent<HTMLFormElement>) {
