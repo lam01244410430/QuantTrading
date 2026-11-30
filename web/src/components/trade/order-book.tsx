@@ -3,9 +3,10 @@
 import * as React from "react";
 import type { MarketDepth } from "@/lib/types";
 import { formatPrice, formatQty } from "@/lib/format";
+import { askRowsForDisplay } from "@/lib/order-book";
 
 export function OrderBook({ depth, lastPrice }: { depth: MarketDepth | null; lastPrice: string | null }) {
-  const asks = (depth?.asks ?? []).slice(0, 10).reverse();
+  const asks = askRowsForDisplay(depth?.asks ?? []);
   const bids = (depth?.bids ?? []).slice(0, 10);
   const previousPrice = React.useRef<number | null>(null);
   const [direction, setDirection] = React.useState<"up" | "down" | "same">("same");
@@ -22,12 +23,16 @@ export function OrderBook({ depth, lastPrice }: { depth: MarketDepth | null; las
     let cumulative = 0;
     return levels.map((row) => cumulative += Number(row[1]));
   };
-  const askTotals = totals(asks);
   const bidTotals = totals(bids);
-  const max = Math.max(...askTotals, ...bidTotals, 1);
+  const max = Math.max(...asks.map(({ cumulative }) => cumulative), ...bidTotals, 1);
   const rows = (levels: [string, string][], cumulative: number[], side: "ask" | "bid") =>
     levels.map((row, i) => ({ row, side, i, cumulative: cumulative[i] }));
-  const renderRow = ({ row, side, i, cumulative }: ReturnType<typeof rows>[number]) => (
+  const renderRow = ({ row, side, i, cumulative }: {
+    row: [string, string];
+    side: "ask" | "bid";
+    i: number;
+    cumulative: number;
+  }) => (
     <div key={`${side}-${i}`} className="relative grid grid-cols-3 font-mono">
       <span className={`absolute inset-y-0 right-0 ${side === "ask" ? "bg-[var(--negative-bg)]" : "bg-[var(--positive-bg)]"}`} style={{ width: `${(cumulative / max) * 65}%` }} />
       <span className={`relative ${side === "ask" ? "text-[var(--negative)]" : "text-[var(--positive)]"}`}>{formatPrice(row[0])}</span>
@@ -38,7 +43,7 @@ export function OrderBook({ depth, lastPrice }: { depth: MarketDepth | null; las
   const priceColor = direction === "up" ? "text-[var(--positive)]" : direction === "down" ? "text-[var(--negative)]" : "text-[var(--text)]";
   return <div className="min-h-0 flex-1 overflow-hidden p-3 text-xs">
     <div className="grid grid-cols-3 text-[10px] text-[var(--text-muted)]"><span>Price (USDT)</span><span className="text-right">Amount</span><span className="text-right">Total (USDT)</span></div>
-    {rows(asks, askTotals, "ask").map(renderRow)}
+    {asks.map(({ row, cumulative }, i) => renderRow({ row, side: "ask", i, cumulative }))}
     <div className={`border-y border-border py-1 text-center font-mono text-xl font-semibold ${priceColor}`}>{formatPrice(lastPrice)}</div>
     {rows(bids, bidTotals, "bid").map(renderRow)}
   </div>;

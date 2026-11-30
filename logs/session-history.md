@@ -52,3 +52,19 @@ returned live data. Captured full-page screenshots with a 1440×900 viewport:
 `/home/ubuntu/qt-binance-screenshots/trade-1440x900.png` and
 `/home/ubuntu/qt-binance-screenshots/backtest-1440x900.png`. Compose remains
 running with sync enabled.
+
+## 2026-12-01 — Devin (PR #13 review fixes)
+
+Fixed five confirmed defects on `devin/1796048454-binance-style-trade-ui`:
+Binance trade responses now retain the newest requested rows and the Trade
+view sorts them newest first; order-form slider quantities floor to eight
+decimals and Buy quantities remain within available USDT; filled-order
+markers map by binary search to the last candle open at or before fill time;
+market quotes use the latest 1m close with a 15m fallback while retaining the
+15m 24h baseline; and ask depth bars accumulate before display reversal.
+Updated the API/specification docs, memory and this log. No response schema
+changed, so OpenAPI was not regenerated.
+
+Verified web typecheck, 75 Vitest tests across 15 files, and the production
+build. The Compose `test_market.py` and `test_trading.py` files passed 29
+tests with market sync disabled. The existing Compose stack was reused.

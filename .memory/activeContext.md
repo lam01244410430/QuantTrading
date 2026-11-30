@@ -23,3 +23,10 @@ the `text-meta`/`text-figure` tokens. The owner's newer explicit direction is a
 Binance Spot-style trading terminal: white panels, black bars, yellow accent,
 and Binance green/red status colours. This branch merges `main` at `8efd6ba`;
 DESIGN.md is updated to v1.2.0 to match that direction.
+
+**PR #13 review fixes (2026-12-01).** On top of merge commit `87b491d`,
+corrected Binance trade recency/order, balance-safe slider precision, fill-to-
+candle mapping, market quote consistency with 1m paper equity, and best-first
+ask depth accumulation. API documentation now describes newest-first trades
+and 1m market quotes with a 15m fallback. Web and targeted Compose verification
+passed; OpenAPI was unchanged because no response schema changed.
