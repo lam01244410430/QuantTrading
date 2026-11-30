@@ -51,19 +51,50 @@ def database(operation):
 @pytest.fixture(autouse=True)
 def reset_paper_data():
     username = auth.admin_username()
+    btc_filter = (
+        candles.c.exchange == market.EXCHANGE,
+        candles.c.market == market.MARKET,
+        candles.c.symbol == "BTCUSDT",
+    )
 
     async def clear(connection):
         await connection.execute(delete(paper_trade_orders).where(paper_trade_orders.c.username == username))
         await connection.execute(delete(paper_balances).where(paper_balances.c.username == username))
-        await connection.execute(delete(candles).where(
-            candles.c.exchange == market.EXCHANGE,
-            candles.c.market == market.MARKET,
-            candles.c.symbol == "BTCUSDT",
-        ))
+        await connection.execute(delete(candles).where(*btc_filter))
 
-    database(clear)
-    yield
-    database(clear)
+    async def snapshot_and_clear(connection):
+        balances = [
+            dict(row) for row in (await connection.execute(
+                select(paper_balances).where(paper_balances.c.username == username)
+            )).mappings()
+        ]
+        orders = [
+            dict(row) for row in (await connection.execute(
+                select(paper_trade_orders).where(paper_trade_orders.c.username == username)
+            )).mappings()
+        ]
+        btc_candles = [
+            dict(row) for row in (await connection.execute(
+                select(candles).where(*btc_filter)
+            )).mappings()
+        ]
+        await clear(connection)
+        return balances, orders, btc_candles
+
+    balances, orders, btc_candles = database(snapshot_and_clear)
+    try:
+        yield
+    finally:
+        async def restore(connection):
+            await clear(connection)
+            if balances:
+                await connection.execute(insert(paper_balances), balances)
+            if orders:
+                await connection.execute(insert(paper_trade_orders), orders)
+            if btc_candles:
+                await connection.execute(insert(candles), btc_candles)
+
+        database(restore)
 
 
 def insert_btc_bars(*, price="100", age_minutes=0, include_day_open=False):
