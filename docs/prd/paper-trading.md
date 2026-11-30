@@ -16,7 +16,9 @@ prices. Do not collect exchange API keys or send live/testnet orders.
 
 ## Market data
 
-The worker polls `15m` and `1d` klines once per minute at second 5.
+The worker polls all six `1m`, `15m`, `1h`, `4h`, `1d`, and `1w` klines per
+supported symbol once per minute at second 5, with at most five concurrent
+series fetches. Empty series request 500 rows; populated series request 3.
 `QT_BINANCE_API_URL` may override the base URL; `QT_MARKET_SYNC_ENABLED=0`
 disables network sync while leaving order matching enabled. Empty series
 request 500 rows; populated series request 3. Malformed rows are skipped and
@@ -26,7 +28,9 @@ write to `candle_outbox`.
 `GET /api/v1/markets` reads PostgreSQL only and reports the latest 15m close,
 change relative to the open exactly 24 hours earlier (or null when missing),
 and latest bar open time. The candles API includes the latest open Binance
-bar; synthetic candles and backtests remain closed-only.
+bar; synthetic candles and backtests remain closed-only. Authenticated public
+depth, trades, and 24-hour ticker routes use Redis caches (2 seconds for
+depth/trades and 5 seconds for ticker).
 
 ## Virtual balances and orders
 
@@ -35,22 +39,25 @@ signed-in admin. Operations are transactional and lock that admin's balance
 rows in asset order. Amounts use Decimal under the engine accounting context
 and are quantized to 8 decimal places. The default fee is 0.1% in USDT.
 
-- MARKET orders fill at the latest 15m close. Missing or older-than-30-minute
+- MARKET orders fill at the latest 1m close. Missing or older-than-5-minute
   prices return `503 price_unavailable`.
-- MARKET and LIMIT order notional must be at least 5 USDT, using the latest
-  15m close or the limit price respectively. Smaller orders return
+- MARKET, LIMIT and STOP_LIMIT order notional must be at least 5 USDT, using
+  the latest 1m close or the limit price respectively. Smaller orders return
   `422 min_notional` without changing balances.
 - MARKET BUY spends notional plus fee from free USDT and credits base asset.
   MARKET SELL debits free base quantity and credits proceeds after fee.
-- LIMIT BUY reserves `quantity × limit × (1 + fee)` USDT. LIMIT SELL reserves
+- LIMIT and STOP_LIMIT BUY reserve `quantity × limit × (1 + fee)` USDT. SELL orders reserve
   base quantity; cancellation releases the reservation.
 - Once per minute, LIMIT BUY matches when close ≤ limit and LIMIT SELL when
-  close ≥ limit. Fills use the limit price, not the candle close.
+  close ≥ limit. STOP_LIMIT BUY triggers at close ≥ stop; SELL triggers at
+  close ≤ stop, then checks the limit in the same pass. Fills use the limit
+  price, not the candle close.
 - Insufficient free balance returns `409 insufficient_balance` without
   changing account state. Non-open cancellation returns `409 order_not_open`;
   unknown or other-owner orders return `404`.
 
-The dashboard refreshes prices, candles, balances and orders every 30 seconds.
+The dashboard refreshes ticker every 5 seconds, depth/trades every 2 seconds,
+and candles every 10 seconds for 1m or 30 seconds otherwise.
 Equity values USDT and priced non-USDT holdings using the latest available
 price, skipping unpriced assets. No real or testnet order is submitted.
 

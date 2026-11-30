@@ -125,6 +125,7 @@ export function DashboardClient({
   const [activeRun, setActiveRun] = React.useState<BacktestDetail | null>(initialDetail);
   const [candles, setCandles] = React.useState<Candle[]>(initialCandles);
   const [activeTab, setActiveTab] = React.useState<"fills" | "equity" | "meta">("fills");
+  const [activeView, setActiveView] = React.useState<"trade" | "backtest">("trade");
   const [running, setRunning] = React.useState(false);
   const [pollingRunId, setPollingRunId] = React.useState<string | null>(null);
   const [loggingOut, setLoggingOut] = React.useState(false);
@@ -408,16 +409,26 @@ export function DashboardClient({
 
   return (
     <div className="min-h-screen bg-[var(--bg)]">
-      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-4">
+      <header className="border-b border-[var(--bar)] bg-[var(--bar)] text-[var(--bar-fg)]">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-6 py-3">
           <div className="flex items-center gap-3">
-            <h1 className="font-serif text-xl font-semibold tracking-tight text-[var(--text)]">
+            <h1 className="font-sans text-xl font-semibold tracking-tight text-white">
               QuantTrading
             </h1>
-            <Badge variant="warning">Paper only</Badge>
-            <Badge variant="default">{CONTRACT_VERSION}</Badge>
+            <nav className="ml-5 flex items-center gap-1" aria-label="Dashboard views">
+              {(["trade", "backtest"] as const).map((view) => (
+                <button key={view} type="button" onClick={() => setActiveView(view)}
+                  className={`border-b-2 px-4 py-2 text-sm font-medium capitalize ${
+                    activeView === view ? "border-[var(--accent)] text-white" : "border-transparent text-[var(--bar-muted)] hover:text-white"
+                  }`}>
+                  {view}
+                </button>
+              ))}
+            </nav>
+            <Badge className="border-transparent bg-[var(--accent)] font-bold text-[var(--accent-fg)]">PAPER TRADING</Badge>
+            <span className="hidden text-[10px] text-[var(--bar-muted)] xl:inline">{CONTRACT_VERSION}</span>
           </div>
-          <div className="flex items-center gap-4 text-xs text-[var(--text-muted)]">
+          <div className="flex items-center gap-4 text-xs text-[var(--bar-muted)]">
             <span className="inline-flex items-center gap-1.5 font-mono">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
               {user.username}
@@ -435,8 +446,8 @@ export function DashboardClient({
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] space-y-6 px-6 py-6">
-        <PaperTradingDesk />
+      <main className="mx-auto max-w-[1600px] space-y-6 px-4 py-4">
+        {activeView === "trade" ? <PaperTradingDesk /> : <>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <aside className="space-y-6 lg:col-span-4 xl:col-span-3">
           <Card>
@@ -905,6 +916,7 @@ export function DashboardClient({
           </Card>
         </section>
         </div>
+        </>}
       </main>
     </div>
   );

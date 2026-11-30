@@ -6,6 +6,7 @@ import {
   ColorType,
   createChart,
   createSeriesMarkers,
+  HistogramSeries,
   LineSeries,
   LineStyle,
   type IChartApi,
@@ -17,6 +18,7 @@ import type {
   Candle,
   EquityPoint,
   Interval,
+  MarketInterval,
   PaperTradeOrder,
   SimulatedFill,
 } from "@/lib/types";
@@ -323,17 +325,18 @@ export function MarketCandleChart({
 }: {
   candles: Candle[];
   symbol: string;
-  interval: Interval;
+  interval: MarketInterval;
   orders: PaperTradeOrder[];
 }) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const [maValues, setMaValues] = React.useState<[string, string, string]>(["—", "—", "—"]);
 
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el || candles.length === 0) return;
 
-    const positive = getCssVar("--positive", "#15803d");
-    const negative = getCssVar("--negative", "#b91c1c");
+    const positive = getCssVar("--positive", "#0ECB81");
+    const negative = getCssVar("--negative", "#F6465D");
     const textMuted = getCssVar("--text-muted", "#64748b");
     const border = getCssVar("--border", "#e2e8f0");
     const chart: IChartApi = createChart(el, {
@@ -345,13 +348,13 @@ export function MarketCandleChart({
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "#f1f5f9" },
-        horzLines: { color: "#f1f5f9" },
+        vertLines: { color: "#EAECEF" },
+        horzLines: { color: "#EAECEF" },
       },
       rightPriceScale: { borderColor: border },
       timeScale: {
         borderColor: border,
-        timeVisible: interval === "15m",
+        timeVisible: interval !== "1d" && interval !== "1w",
         secondsVisible: false,
       },
       crosshair: {
@@ -376,11 +379,36 @@ export function MarketCandleChart({
         close: toPlotNumber(candle.close),
       }));
     series.setData(data);
+    const averages = [7, 25, 99].map((period) => data.flatMap((point, index) => {
+      if (index + 1 < period) return [];
+      const value = data.slice(index + 1 - period, index + 1)
+        .reduce((sum, candle) => sum + candle.close, 0) / period;
+      return [{ time: point.time, value }];
+    }));
+    setMaValues(averages.map((rows) => rows.at(-1)?.value?.toFixed(2) ?? "—") as [string, string, string]);
+    ["#F0B90B", "#6F42C1", "#1683D8"].forEach((color, index) => {
+      const line = chart.addSeries(LineSeries, {
+        color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+      });
+      line.setData(averages[index]);
+    });
+    const volume = chart.addSeries(HistogramSeries, {
+      priceScaleId: "volume",
+      priceFormat: { type: "volume" },
+    });
+    volume.setData([...candles].sort((a, b) => a.time - b.time).map((candle) => ({
+      time: candle.time as UTCTimestamp,
+      value: toPlotNumber(candle.volume),
+      color: Number(candle.close) >= Number(candle.open) ? positive : negative,
+    })));
+    chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
     const times = data.map((point) => Number(point.time));
     const firstTime = times[0];
     const lastTime = times[times.length - 1];
-    const barSeconds = interval === "15m" ? 900 : 86_400;
+    const barSeconds = ({
+      "1m": 60, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800,
+    } as const)[interval];
     const markers: SeriesMarker<Time>[] = orders
       .filter((order) => order.symbol === symbol && order.status === "filled" && order.filled_at)
       .flatMap((order) => {
@@ -417,7 +445,12 @@ export function MarketCandleChart({
       <CardHeader className="pb-3">
         <div>
           <CardTitle>{symbol} · {interval} Binance Spot candles</CardTitle>
-          <CardDescription>Open bars refresh every 30 seconds. Filled paper orders are marked when visible.</CardDescription>
+          <CardDescription>Open bars refresh every {interval === "1m" ? 10 : 30} seconds. Volume and moving averages are calculated from visible candles.</CardDescription>
+          <div className="mt-1 flex gap-3 font-mono text-[10px]">
+            <span className="text-[#F0B90B]">MA(7) {maValues[0]}</span>
+            <span className="text-[#6F42C1]">MA(25) {maValues[1]}</span>
+            <span className="text-[#1683D8]">MA(99) {maValues[2]}</span>
+          </div>
         </div>
       </CardHeader>
       <CardContent>

@@ -1,0 +1,92 @@
+"use client";
+
+import * as React from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { MarketQuote, PaperAccount, PaperTradeOrder } from "@/lib/types";
+
+type OrdersTab = "open" | "history" | "trades" | "holdings";
+
+export function OrdersPanel({
+  openOrders, historyOrders, account, markets, cancellingId, onCancel, formatAmount,
+}: {
+  openOrders: PaperTradeOrder[];
+  historyOrders: PaperTradeOrder[];
+  account: PaperAccount | null;
+  markets: MarketQuote[];
+  cancellingId: string | null;
+  onCancel: (id: string) => void;
+  formatAmount: (value: string | null | undefined) => string;
+}) {
+  const [tab, setTab] = React.useState<OrdersTab>("open");
+  const tabs: [OrdersTab, string][] = [
+    ["open", `Open Orders (${openOrders.length})`], ["history", "Order History"],
+    ["trades", "Trade History"], ["holdings", "Holdings"],
+  ];
+  return <Card>
+    <CardHeader className="items-center">
+      <div className="flex flex-wrap gap-1">
+        {tabs.map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)}
+          className={`border-b-2 px-3 py-2 text-xs font-medium ${tab === key ? "border-[var(--accent)] text-white" : "border-transparent text-[var(--bar-muted)]"}`}>
+          {label}
+        </button>)}
+      </div>
+      <div className="text-right text-xs">
+        <span className="mr-4 text-[var(--bar-muted)]">Equity <b className="font-mono text-white">{formatAmount(account?.equity_usdt)} USDT</b></span>
+        <span className={Number(account?.pnl_usdt ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}>
+          PnL {formatAmount(account?.pnl_usdt)} USDT
+        </span>
+      </div>
+    </CardHeader>
+    <CardContent className="p-0">
+      {tab === "open" && <Table><TableHeader><TableRow>
+        <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Type</TableHead><TableHead>Amount</TableHead>
+        <TableHead>Price</TableHead><TableHead>Stop / Trigger</TableHead><TableHead>Reserved</TableHead><TableHead />
+      </TableRow></TableHeader><TableBody>
+        {openOrders.map((order) => <TableRow key={order.id}>
+          <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
+          <TableCell className="font-mono">{formatAmount(order.quantity)}</TableCell>
+          <TableCell className="font-mono">{formatAmount(order.limit_price)}</TableCell>
+          <TableCell className="font-mono">{formatAmount(order.stop_price)}{order.triggered_at && <Badge className="ml-2" variant="positive">Triggered</Badge>}</TableCell>
+          <TableCell className="font-mono">{formatAmount(order.reserved)}</TableCell>
+          <TableCell><Button type="button" size="sm" variant="outline" disabled={cancellingId === order.id} onClick={() => onCancel(order.id)}>Cancel</Button></TableCell>
+        </TableRow>)}
+        {openOrders.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-xs text-text-muted">No open orders.</TableCell></TableRow>}
+      </TableBody></Table>}
+      {tab === "history" && <Table><TableHeader><TableRow>
+        <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead>
+        <TableHead>Amount</TableHead><TableHead>Fill price</TableHead><TableHead>Fee</TableHead><TableHead>Time</TableHead>
+      </TableRow></TableHeader><TableBody>
+        {historyOrders.map((order) => <TableRow key={order.id}>
+          <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
+          <TableCell>{order.status}</TableCell><TableCell className="font-mono">{formatAmount(order.quantity)}</TableCell>
+          <TableCell className="font-mono">{formatAmount(order.fill_price)}</TableCell><TableCell className="font-mono">{formatAmount(order.fee)}</TableCell>
+          <TableCell>{new Date(order.updated_at).toLocaleString()}</TableCell>
+        </TableRow>)}
+      </TableBody></Table>}
+      {tab === "trades" && <Table><TableHeader><TableRow>
+        <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Fill price</TableHead><TableHead>Amount</TableHead><TableHead>Fee</TableHead><TableHead>Time</TableHead>
+      </TableRow></TableHeader><TableBody>
+        {historyOrders.filter((order) => order.status === "filled").map((order) => <TableRow key={order.id}>
+          <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell className="font-mono">{formatAmount(order.fill_price)}</TableCell>
+          <TableCell className="font-mono">{formatAmount(order.quantity)}</TableCell><TableCell className="font-mono">{formatAmount(order.fee)}</TableCell>
+          <TableCell>{order.filled_at ? new Date(order.filled_at).toLocaleString() : "—"}</TableCell>
+        </TableRow>)}
+      </TableBody></Table>}
+      {tab === "holdings" && <Table><TableHeader><TableRow>
+        <TableHead>Asset</TableHead><TableHead>Free</TableHead><TableHead>Locked</TableHead><TableHead>USDT Value</TableHead>
+      </TableRow></TableHeader><TableBody>
+        {(account?.balances ?? []).map((balance) => {
+          const market = markets.find((item) => item.base_asset === balance.asset);
+          const value = balance.asset === "USDT" ? Number(balance.free) + Number(balance.locked) :
+            (Number(balance.free) + Number(balance.locked)) * Number(market?.last_price ?? 0);
+          return <TableRow key={balance.asset}><TableCell>{balance.asset}</TableCell>
+            <TableCell className="font-mono">{formatAmount(balance.free)}</TableCell><TableCell className="font-mono">{formatAmount(balance.locked)}</TableCell>
+            <TableCell className="font-mono">{formatAmount(value.toFixed(8))}</TableCell></TableRow>;
+        })}
+      </TableBody></Table>}
+    </CardContent>
+  </Card>;
+}

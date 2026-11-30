@@ -8,6 +8,15 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from quanttrading.validation import Rejected, parameters
 
 Interval = Literal["15m", "1d"]
+MarketInterval = Literal["1m", "15m", "1h", "4h", "1d", "1w"]
+DepthLimit = Annotated[
+    int,
+    Field(
+        ge=5,
+        le=50,
+        json_schema_extra={"enum": [5, 10, 20, 50]},
+    ),
+]
 Price = Annotated[str, Field(pattern=r"^[0-9]+(?:\.[0-9]+)?$")]
 SignedDecimal = Annotated[str, Field(pattern=r"^-?[0-9]+(?:\.[0-9]+)?$")]
 PaperSymbol = Literal[
@@ -15,10 +24,11 @@ PaperSymbol = Literal[
     "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT",
 ]
 PaperSide = Literal["BUY", "SELL"]
-PaperOrderType = Literal["MARKET", "LIMIT"]
+PaperOrderType = Literal["MARKET", "LIMIT", "STOP_LIMIT"]
 PaperOrderStatus = Literal["open", "filled", "cancelled"]
 PaperQuantity = Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
 PaperLimitPrice = Annotated[str, Field(pattern=r"^[0-9]{1,12}(?:\.[0-9]{1,8})?$")]
+PaperStopPrice = Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
 RunStatus = Literal["queued", "running", "succeeded", "failed"]
 ChartTime = Annotated[int, Field(description="UTC Unix seconds")]
 
@@ -53,7 +63,7 @@ class Candle(BaseModel):
 
 class CandleList(BaseModel):
     symbol: str
-    interval: Interval
+    interval: MarketInterval
     candles: list[Candle]
 
 
@@ -70,6 +80,37 @@ class MarketList(BaseModel):
     markets: list[MarketQuote]
 
 
+class MarketDepth(BaseModel):
+    symbol: PaperSymbol
+    last_update_id: int
+    bids: list[tuple[Price, Price]]
+    asks: list[tuple[Price, Price]]
+
+
+class MarketTrade(BaseModel):
+    id: int
+    price: Price
+    qty: Price
+    time: int
+    side: PaperSide
+
+
+class MarketTrades(BaseModel):
+    symbol: PaperSymbol
+    trades: list[MarketTrade]
+
+
+class MarketTicker(BaseModel):
+    symbol: PaperSymbol
+    last_price: Price
+    price_change: SignedDecimal
+    price_change_pct: SignedDecimal
+    high: Price
+    low: Price
+    volume: Price
+    quote_volume: Price
+
+
 class PaperOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -78,6 +119,7 @@ class PaperOrderRequest(BaseModel):
     type: PaperOrderType
     quantity: PaperQuantity
     limit_price: PaperLimitPrice | None = None
+    stop_price: PaperStopPrice | None = None
 
     @model_validator(mode="after")
     def validate_order(self) -> "PaperOrderRequest":
@@ -86,8 +128,15 @@ class PaperOrderRequest(BaseModel):
         if self.type == "LIMIT":
             if self.limit_price is None or Decimal(self.limit_price) <= 0:
                 raise ValueError("limit price is required and must be positive")
-        elif "limit_price" in self.model_fields_set:
-            raise ValueError("market orders cannot include a limit price")
+            if "stop_price" in self.model_fields_set:
+                raise ValueError("limit orders cannot include a stop price")
+        elif self.type == "STOP_LIMIT":
+            if self.limit_price is None or Decimal(self.limit_price) <= 0:
+                raise ValueError("limit price is required and must be positive")
+            if self.stop_price is None or Decimal(self.stop_price) <= 0:
+                raise ValueError("stop price is required and must be positive")
+        elif "limit_price" in self.model_fields_set or "stop_price" in self.model_fields_set:
+            raise ValueError("market orders cannot include limit or stop prices")
         return self
 
 
@@ -111,6 +160,8 @@ class PaperTradeOrder(BaseModel):
     type: PaperOrderType
     quantity: Price
     limit_price: Price | None
+    stop_price: Price | None
+    triggered_at: datetime | None
     reserved: Price
     status: PaperOrderStatus
     created_at: datetime

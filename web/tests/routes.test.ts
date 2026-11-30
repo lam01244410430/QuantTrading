@@ -582,6 +582,20 @@ describe("BFF route handlers security, auth, and contract parity", () => {
     expect(globalThis.fetch).toHaveBeenCalledOnce();
 
     vi.mocked(globalThis.fetch).mockClear();
+    const marketInterval = await candlesGet(
+      new Request("https://app.example.com/api/candles?symbol=BTCUSDT&interval=1h")
+    );
+    expect(marketInterval.status).toBe(200);
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+
+    vi.mocked(globalThis.fetch).mockClear();
+    const syntheticInterval = await candlesGet(
+      new Request("https://app.example.com/api/candles?symbol=SYNTH&interval=1h")
+    );
+    expect(syntheticInterval.status).toBe(404);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+
+    vi.mocked(globalThis.fetch).mockClear();
     const rejected = await candlesGet(
       new Request("https://app.example.com/api/candles?symbol=FAKEUSDT&interval=15m")
     );

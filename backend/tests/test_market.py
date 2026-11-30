@@ -1,8 +1,9 @@
 import asyncio
 
 import httpx
+import pytest
 
-from backend.market import DEFAULT_API_URL, fetch_klines, parse_klines
+from backend.market import DEFAULT_API_URL, MarketDataUnavailable, fetch_klines, live_market_data, parse_klines
 
 
 def _row(open_ms=1_000, close_ms=1_999, *, open_="1.0", high="2.0", low="0.5", close="1.5", volume="3"):
@@ -71,3 +72,94 @@ def test_fetch_klines_uses_public_kline_endpoint_with_mock_transport():
         "https://data-api.binance.vision/api/v3/klines"
         "?symbol=BTCUSDT&interval=15m&limit=500"
     )
+
+
+def test_live_market_data_normalizes_and_caches_public_payload():
+    seen = []
+    payload = {"lastUpdateId": 12, "bids": [["10.000", "2.50"]], "asks": [["11", "1"]]}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=payload)
+
+    class Redis:
+        values = {}
+
+        async def get(self, key):
+            return self.values.get(key)
+
+        async def set(self, key, value, ex=None):
+            self.values[key] = value
+            self.ttl = ex
+
+    async def run():
+        redis = Redis()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle), timeout=5) as client:
+            first = await live_market_data(client, redis, "depth", "BTCUSDT", 5)
+            second = await live_market_data(client, redis, "depth", "BTCUSDT", 20)
+        return redis, first, second
+
+    redis, first, second = asyncio.run(run())
+    assert first == {"symbol": "BTCUSDT", "last_update_id": 12, "bids": [["10.000", "2.50"]], "asks": [["11", "1"]]}
+    assert second["bids"] == [["10.000", "2.50"]]
+    assert len(seen) == 1
+    assert redis.ttl == 2
+    assert not any(name in seen[0].headers for name in ("authorization", "cookie", "x-forwarded-for"))
+
+
+def test_live_market_data_uses_cached_payload_when_upstream_fails():
+    class Redis:
+        async def get(self, key):
+            return b'{"symbol":"BTCUSDT","last_price":"10","price_change":"1","price_change_pct":"10","high":"11","low":"9","volume":"2","quote_volume":"20"}'
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _request: httpx.Response(503)
+        ), timeout=5) as client:
+            return await live_market_data(client, Redis(), "ticker", "BTCUSDT")
+
+    assert asyncio.run(run())["last_price"] == "10"
+
+
+def test_live_market_trades_map_buyer_maker_to_sell_and_keep_decimals_as_strings():
+    class Redis:
+        ttl = None
+
+        async def get(self, _key):
+            return None
+
+        async def set(self, _key, _value, ex=None):
+            self.ttl = ex
+
+    payload = [
+        {"id": 1, "price": "1.2500", "qty": "2.000", "time": 123, "isBuyerMaker": True},
+        {"id": 2, "price": "1.5", "qty": "3", "time": 124, "isBuyerMaker": False},
+    ]
+
+    async def run():
+        redis = Redis()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json=payload)
+        ), timeout=5) as client:
+            result = await live_market_data(client, redis, "trades", "BTCUSDT", 2)
+        return redis, result
+
+    redis, result = asyncio.run(run())
+    assert [row["side"] for row in result["trades"]] == ["SELL", "BUY"]
+    assert [row["price"] for row in result["trades"]] == ["1.2500", "1.5"]
+    assert redis.ttl == 2
+
+
+def test_live_market_data_without_cache_reports_unavailable():
+    class Redis:
+        async def get(self, _key):
+            return None
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _request: httpx.Response(503)
+        ), timeout=5) as client:
+            return await live_market_data(client, Redis(), "ticker", "BTCUSDT")
+
+    with pytest.raises(MarketDataUnavailable):
+        asyncio.run(run())

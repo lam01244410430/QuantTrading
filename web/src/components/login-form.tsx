@@ -59,7 +59,7 @@ export function LoginForm() {
             <Lock className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="font-serif text-xl font-semibold leading-tight text-text">
+            <h1 className="font-sans text-xl font-semibold leading-tight text-text">
               QuantTrading admin
             </h1>
             <p className="text-xs text-text-muted">

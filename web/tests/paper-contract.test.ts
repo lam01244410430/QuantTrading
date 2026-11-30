@@ -29,6 +29,20 @@ describe("manual paper order contract", () => {
     }).valid).toBe(false);
   });
 
+  it("requires both positive stop and limit prices for stop-limit orders", () => {
+    expect(validatePaperOrder({
+      symbol: "BTCUSDT", side: "BUY", type: "STOP_LIMIT",
+      quantity: "0.1", stop_price: "65000", limit_price: "64900",
+    }).valid).toBe(true);
+    expect(validatePaperOrder({
+      symbol: "BTCUSDT", side: "BUY", type: "STOP_LIMIT", quantity: "0.1", limit_price: "64900",
+    }).valid).toBe(false);
+    expect(validatePaperOrder({
+      symbol: "BTCUSDT", side: "BUY", type: "LIMIT",
+      quantity: "1", limit_price: "100", stop_price: "90",
+    }).valid).toBe(false);
+  });
+
   it("rejects invalid values and unknown keys without reflecting them", () => {
     for (const body of [
       { symbol: "FAKEUSDT", side: "BUY", type: "MARKET", quantity: "1" },
@@ -49,18 +63,18 @@ describe("manual paper order contract", () => {
 
   it("renders decimal quantity and limit-price patterns", () => {
     const component = readFileSync(
-      path.join(__dirname, "../src/components/paper-trading-desk.tsx"),
+      path.join(__dirname, "../src/components/trade/order-form.tsx"),
       "utf8"
     );
-    const inputPattern = (id: string) => {
-      const match = component.match(new RegExp(`id="${id}"[\\s\\S]*?pattern="([^"]+)"`));
-      if (!match?.[1]) throw new Error(`Missing input pattern for ${id}`);
-      return new RegExp(`^(?:${match[1]})$`);
-    };
+    const quantityMatch = component.match(/pattern="([^"]+)" placeholder="0\.001"/);
+    const limitMatch = component.match(/pattern="([^"]+)" placeholder="65000\.00"/);
+    if (!quantityMatch?.[1] || !limitMatch?.[1]) throw new Error("Missing decimal input pattern");
+    const quantityPattern = new RegExp(`^(?:${quantityMatch[1]})$`);
+    const limitPattern = new RegExp(`^(?:${limitMatch[1]})$`);
 
-    expect(inputPattern("paper-quantity").test("0.001")).toBe(true);
-    expect(inputPattern("paper-quantity").test("1e3")).toBe(false);
-    expect(inputPattern("paper-limit-price").test("65000.00")).toBe(true);
+    expect(quantityPattern.test("0.001")).toBe(true);
+    expect(quantityPattern.test("1e3")).toBe(false);
+    expect(limitPattern.test("65000.00")).toBe(true);
   });
 
 });

@@ -20,7 +20,7 @@ const TableHeader = React.forwardRef<
   HTMLTableSectionElement,
   React.HTMLAttributes<HTMLTableSectionElement>
 >(({ className, ...props }, ref) => (
-  <thead ref={ref} className={cn("border-b border-border-strong", className)} {...props} />
+  <thead ref={ref} className={cn("border-b border-[var(--bar)] bg-[var(--bar)] text-[var(--bar-fg)]", className)} {...props} />
 ));
 TableHeader.displayName = "TableHeader";
 
@@ -50,7 +50,7 @@ const TableHead = React.forwardRef<
   <th
     ref={ref}
     className={cn(
-      "whitespace-nowrap px-2.5 py-2 text-left text-xs font-semibold text-text-muted",
+      "whitespace-nowrap px-2.5 py-2 text-left text-xs font-semibold text-[var(--bar-fg)]",
       className
     )}
     {...props}

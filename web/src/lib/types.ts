@@ -1,4 +1,5 @@
 export type Interval = "1d" | "15m";
+export type MarketInterval = "1m" | "15m" | "1h" | "4h" | "1d" | "1w";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed";
 
 export interface BacktestRequest {
@@ -77,7 +78,7 @@ export interface Candle {
 
 export interface CandleList {
   symbol: string;
-  interval: Interval;
+  interval: MarketInterval;
   candles: Candle[];
 }
 
@@ -90,8 +91,39 @@ export interface MarketQuote {
   last_time: number | null;
 }
 
+export interface MarketDepth {
+  symbol: string;
+  last_update_id: number;
+  bids: [string, string][];
+  asks: [string, string][];
+}
+
+export interface MarketTrade {
+  id: number;
+  price: string;
+  qty: string;
+  time: number;
+  side: PaperSide;
+}
+
+export interface MarketTrades {
+  symbol: string;
+  trades: MarketTrade[];
+}
+
+export interface MarketTicker {
+  symbol: string;
+  last_price: string;
+  price_change: string;
+  price_change_pct: string;
+  high: string;
+  low: string;
+  volume: string;
+  quote_volume: string;
+}
+
 export type PaperSide = "BUY" | "SELL";
-export type PaperOrderType = "MARKET" | "LIMIT";
+export type PaperOrderType = "MARKET" | "LIMIT" | "STOP_LIMIT";
 export type PaperOrderStatus = "open" | "filled" | "cancelled";
 
 export interface PaperOrderRequest {
@@ -100,6 +132,7 @@ export interface PaperOrderRequest {
   type: PaperOrderType;
   quantity: string;
   limit_price?: string;
+  stop_price?: string;
 }
 
 export interface PaperBalance {
@@ -122,6 +155,8 @@ export interface PaperTradeOrder {
   type: PaperOrderType;
   quantity: string;
   limit_price: string | null;
+  stop_price: string | null;
+  triggered_at: string | null;
   reserved: string;
   status: PaperOrderStatus;
   created_at: string;

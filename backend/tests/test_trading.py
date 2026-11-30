@@ -97,26 +97,31 @@ def reset_paper_data():
         database(restore)
 
 
-def insert_btc_bars(*, price="100", age_minutes=0, include_day_open=False):
+def insert_btc_bars(*, price="100", one_minute_price=None, age_minutes=0, include_day_open=False):
     current = datetime.now(timezone.utc) - timedelta(minutes=age_minutes)
     open_ts = current.replace(minute=(current.minute // 15) * 15, second=0, microsecond=0)
-    rows = [{
-        "exchange": market.EXCHANGE,
-        "market": market.MARKET,
-        "symbol": "BTCUSDT",
-        "timeframe": "15m",
-        "open_ts": open_ts,
-        "open": price,
-        "high": str(Decimal(price) + 2),
-        "low": str(Decimal(price) - 2),
-        "close": price,
-        "volume": "10",
-        "is_closed": age_minutes > 0,
-        "signal": 0,
-    }]
+    rows = []
+    for timeframe, timestamp, candle_price in (
+        ("1m", current.replace(second=0, microsecond=0), one_minute_price or price),
+        ("15m", open_ts, price),
+    ):
+        rows.append({
+            "exchange": market.EXCHANGE,
+            "market": market.MARKET,
+            "symbol": "BTCUSDT",
+            "timeframe": timeframe,
+            "open_ts": timestamp,
+            "open": candle_price,
+            "high": str(Decimal(candle_price) + 2),
+            "low": str(Decimal(candle_price) - 2),
+            "close": candle_price,
+            "volume": "10",
+            "is_closed": age_minutes > 0,
+            "signal": 0,
+        })
     if include_day_open:
         rows.append({
-            **rows[0],
+            **rows[1],
             "open_ts": open_ts - timedelta(hours=24),
             "open": "90",
             "high": "95",
@@ -263,7 +268,7 @@ def test_cancel_non_open_order_returns_conflict(client, headers):
 
 
 def test_market_order_rejects_stale_price(client, headers):
-    insert_btc_bars(price="100", age_minutes=31)
+    insert_btc_bars(price="100", age_minutes=6)
     response = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "1",
     })
@@ -271,8 +276,106 @@ def test_market_order_rejects_stale_price(client, headers):
     assert response.json() == {"detail": "price_unavailable"}
 
 
+def test_limit_matcher_does_not_use_a_stale_one_minute_price(client, headers):
+    insert_btc_bars(price="100", age_minutes=6)
+    response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    assert response.status_code == 201, response.text
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 0
+    finally:
+        asyncio.run(engine.dispose())
+    assert client.get("/paper/orders?status=open", headers=headers).json()["orders"][0]["status"] == "open"
+
+
+def test_account_equity_uses_latest_one_minute_close(client, headers):
+    insert_btc_bars(price="100", one_minute_price="123")
+    balance(headers, client)
+    username = auth.admin_username()
+
+    async def add_bitcoin(connection):
+        await connection.execute(pg_insert(paper_balances).values(
+            username=username, asset="BTC", free="1", locked="0",
+        ))
+
+    database(add_bitcoin)
+    account = client.get("/paper/account", headers=headers).json()
+    assert account["equity_usdt"] == "10123.00000000"
+    assert account["pnl_usdt"] == "123.00000000"
+
+
+def test_stop_limit_triggers_without_fill_then_fills_after_price_reaches_limit(client, headers):
+    insert_btc_bars(price="100")
+    placed = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "STOP_LIMIT",
+        "quantity": "0.1", "stop_price": "110", "limit_price": "105",
+    })
+    assert placed.status_code == 201, placed.text
+    order_id = placed.json()["id"]
+    assert placed.json()["triggered_at"] is None
+
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 0
+    finally:
+        asyncio.run(engine.dispose())
+    pending = client.get("/paper/orders?status=open", headers=headers).json()["orders"][0]
+    assert pending["triggered_at"] is None
+
+    insert_btc_bars(price="110")
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 0
+    finally:
+        asyncio.run(engine.dispose())
+    triggered = client.get("/paper/orders?status=open", headers=headers).json()["orders"][0]
+    assert triggered["triggered_at"] is not None
+
+    insert_btc_bars(price="105")
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 1
+    finally:
+        asyncio.run(engine.dispose())
+    filled = next(
+        row for row in client.get("/paper/orders?status=filled", headers=headers).json()["orders"]
+        if row["id"] == order_id
+    )
+    assert filled["triggered_at"] is not None
+
+
+def test_stop_limit_triggers_and_fills_in_same_match_pass(client, headers):
+    insert_btc_bars(price="110")
+    response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "STOP_LIMIT",
+        "quantity": "0.1", "stop_price": "105", "limit_price": "110",
+    })
+    assert response.status_code == 201, response.text
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 1
+    finally:
+        asyncio.run(engine.dispose())
+    order = client.get("/paper/orders?status=filled", headers=headers).json()["orders"][0]
+    assert order["triggered_at"] is not None
+
+
+def test_stop_limit_cancel_releases_reservation_before_trigger(client, headers):
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "STOP_LIMIT",
+        "quantity": "0.1", "stop_price": "110", "limit_price": "100",
+    }).json()
+    assert balance(headers, client)["USDT"] == ("9989.99000000", "10.01000000")
+    assert client.post(f"/paper/orders/{order['id']}/cancel", headers=headers).status_code == 200
+    assert balance(headers, client)["USDT"] == ("10000.00000000", "0.00000000")
+
+
 @pytest.mark.parametrize("body", [
     {"symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1"},
+    {"symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100", "stop_price": "90"},
+    {"symbol": "BTCUSDT", "side": "BUY", "type": "STOP_LIMIT", "quantity": "1", "limit_price": "100"},
     {"symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "1", "limit_price": "100"},
     {"symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "1", "extra": "secret-key"},
     {"symbol": "FAKEUSDT", "side": "BUY", "type": "MARKET", "quantity": "1"},
@@ -297,3 +400,31 @@ def test_markets_calculate_24h_change_and_candles_include_open_bar(client, heade
     assert candles_response.status_code == 200, candles_response.text
     candles_json = candles_response.json()["candles"]
     assert candles_json[-1]["time"] == int(open_ts.timestamp())
+
+
+def test_market_candles_support_six_intervals_but_synth_remains_backtest_only(client, headers):
+    insert_btc_bars(price="100")
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    rows = [{
+        "exchange": market.EXCHANGE,
+        "market": market.MARKET,
+        "symbol": "BTCUSDT",
+        "timeframe": timeframe,
+        "open_ts": now,
+        "open": "100",
+        "high": "102",
+        "low": "99",
+        "close": "101",
+        "volume": "10",
+        "is_closed": False,
+        "signal": 0,
+    } for timeframe in market.TIMEFRAMES if timeframe not in ("1m", "15m")]
+
+    async def add(connection):
+        await connection.execute(insert(candles), rows)
+
+    database(add)
+    for timeframe in market.TIMEFRAMES:
+        response = client.get(f"/candles?symbol=BTCUSDT&interval={timeframe}", headers=headers)
+        assert response.status_code == 200, (timeframe, response.text)
+    assert client.get("/candles?symbol=SYNTH&interval=1m", headers=headers).status_code == 404

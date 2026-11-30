@@ -41,21 +41,24 @@ background schedule, or candle stream connection to the dashboard.
 
 The current worker polls Binance's unsigned Spot kline endpoint via
 `QT_BINANCE_API_URL` (default `https://data-api.binance.vision`) for the
-allowlisted USDT symbols at 15m and 1d. A minute cron runs at second 5,
-syncing market data unless `QT_MARKET_SYNC_ENABLED=0`, then matching limit
-orders. New series request 500 bars and existing series request 3. Closed
+allowlisted USDT symbols at 1m, 15m, 1h, 4h, 1d and 1w. A minute cron runs at
+second 5, syncs at most five series concurrently unless
+`QT_MARKET_SYNC_ENABLED=0`, then matches paper orders. New series request 500
+bars and existing series request 3. Closed
 candles are immutable on conflict; exchange candles are stored as
 `binance/spot`, are visible with the latest open bar, and never enter the
 synthetic replay outbox. Market summaries and price reads use PostgreSQL; the
 HTTP request path does not call Binance.
 
-The browser uses the same-origin BFF for market selection, candles, virtual
-account-scoped MARKET/LIMIT orders, balances and history. The 0.1% fee is
+The browser uses the same-origin BFF for market selection, candles, public
+depth/trades/ticker, virtual account-scoped MARKET/LIMIT/STOP_LIMIT orders,
+balances and history. The 0.1% fee is
 charged in USDT; math uses Decimal and 8-place quantization. MARKET orders use
-the latest 15m close and reject prices older than 30 minutes. Limit matching
-uses that close (BUY close ≤ limit; SELL close ≥ limit) and fills at the
-limit price. This is close-based virtual matching, not an order book or
-execution guarantee. `paper_balances` and `paper_trade_orders` are separate
+the latest 1m close and reject prices older than five minutes. LIMIT orders
+match against that close (BUY close ≤ limit; SELL close ≥ limit);
+STOP_LIMIT orders trigger at their stop and apply the limit rule in the same
+pass. Fills use the limit price. This is close-based virtual matching, not an
+order book or execution guarantee. `paper_balances` and `paper_trade_orders` are separate
 from replay's `paper_orders` and `paper_fills`.
 
 Backtests, engine position sizing and the fixture remain SYNTH-only and

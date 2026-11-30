@@ -17,6 +17,10 @@ describe("paper desk order refresh", () => {
       path.join(__dirname, "../src/components/paper-trading-desk.tsx"),
       "utf8"
     );
+    const orderForm = readFileSync(
+      path.join(__dirname, "../src/components/trade/order-form.tsx"),
+      "utf8"
+    );
     const refresh = component.match(
       /const refresh = React\.useCallback\([\s\S]*?}, \[interval, router, symbol\]\);/
     )?.[0];
@@ -26,6 +30,14 @@ describe("paper desk order refresh", () => {
     expect(refresh).toContain("setRefreshErrorMessage");
     expect(refresh).not.toContain("setOrderErrorMessage");
     expect(refresh).not.toContain("clearOrderFeedback");
-    expect(component.match(/clearOrderFeedback\(\);/g)).toHaveLength(7);
+    for (const [field, setter] of [
+      ["onType", "setOrderType"], ["onQuantity", "setQuantity"],
+      ["onLimitPrice", "setLimitPrice"], ["onStopPrice", "setStopPrice"],
+    ]) {
+      expect(orderForm).toContain(field);
+      expect(component).toContain(`clearOrderFeedback(); ${setter}`);
+    }
+    expect(orderForm).toContain("onFocus={() => onSideSelect(side)}");
+    expect(component).toContain("onSideSelect={() => clearOrderFeedback()}");
   });
 });

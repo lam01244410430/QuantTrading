@@ -34,7 +34,6 @@ const config: Config = {
       },
       fontFamily: {
         sans: ["var(--font)"],
-        serif: ["var(--font-heading)"],
         mono: ["var(--font-mono)"],
       },
     },
