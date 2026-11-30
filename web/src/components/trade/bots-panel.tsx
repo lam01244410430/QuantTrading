@@ -60,22 +60,58 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       event.preventDefault();
       void action("/api/paper/bots", "POST", { name, symbol, interval, strategy, params, order_notional_usdt: notional });
     }}>
-      <Input aria-label="Bot name" placeholder="Bot name" value={name} onChange={(e) => setName(e.target.value)} required />
-      <select className="h-9 rounded border bg-surface px-2 text-sm" value={symbol} onChange={(e) => setSymbol(e.target.value)}>{SYMBOLS.map((value) => <option key={value}>{value}</option>)}</select>
-      <select className="h-9 rounded border bg-surface px-2 text-sm" value={interval} onChange={(e) => setInterval(e.target.value)}>{["15m", "1h", "4h", "1d"].map((value) => <option key={value}>{value}</option>)}</select>
-      <select className="h-9 rounded border bg-surface px-2 text-sm" value={strategy} onChange={(e) => setStrategy(e.target.value)}><option value="sma_cross">SMA cross</option><option value="rsi_reversion">RSI reversion</option></select>
-      {strategy === "sma_cross" ? <><Input aria-label="Fast" value={fast} onChange={(e) => setFast(e.target.value)} /><Input aria-label="Slow" value={slow} onChange={(e) => setSlow(e.target.value)} /></> : <>
-        <Input aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value)} /><Input aria-label="Oversold" value={oversold} onChange={(e) => setOversold(e.target.value)} /><Input aria-label="Overbought" value={overbought} onChange={(e) => setOverbought(e.target.value)} />
+      <label className="space-y-1 text-xs text-text-muted">Name
+        <Input placeholder="Bot name" value={name} onChange={(e) => setName(e.target.value)} required />
+      </label>
+      <label className="space-y-1 text-xs text-text-muted">Pair
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
+          {SYMBOLS.map((value) => <option key={value}>{value}</option>)}
+        </select>
+      </label>
+      <label className="space-y-1 text-xs text-text-muted">Interval
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={interval} onChange={(e) => setInterval(e.target.value)}>
+          {["15m", "1h", "4h", "1d"].map((value) => <option key={value}>{value}</option>)}
+        </select>
+      </label>
+      <label className="space-y-1 text-xs text-text-muted">Strategy
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+          <option value="sma_cross">SMA cross</option><option value="rsi_reversion">RSI reversion</option>
+        </select>
+      </label>
+      {strategy === "sma_cross" ? <>
+        <label className="space-y-1 text-xs text-text-muted">Fast SMA
+          <Input inputMode="numeric" value={fast} onChange={(e) => setFast(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-xs text-text-muted">Slow SMA
+          <Input inputMode="numeric" value={slow} onChange={(e) => setSlow(e.target.value)} />
+        </label>
+      </> : <>
+        <label className="space-y-1 text-xs text-text-muted">Period
+          <Input inputMode="numeric" value={period} onChange={(e) => setPeriod(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-xs text-text-muted">Oversold
+          <Input inputMode="numeric" value={oversold} onChange={(e) => setOversold(e.target.value)} />
+        </label>
+        <label className="space-y-1 text-xs text-text-muted">Overbought
+          <Input inputMode="numeric" value={overbought} onChange={(e) => setOverbought(e.target.value)} />
+        </label>
       </>}
-      <Input aria-label="Order notional USDT" value={notional} onChange={(e) => setNotional(e.target.value)} />
+      <label className="space-y-1 text-xs text-text-muted">Order size (USDT)
+        <Input inputMode="decimal" value={notional} onChange={(e) => setNotional(e.target.value)} />
+      </label>
       <Button type="submit" disabled={busy}>Create bot</Button>
     </form>
     {error && <p role="alert" className="text-sm text-negative">{error}</p>}
     <div className="space-y-2">
-      {bots.map((bot) => <div key={bot.id} className="rounded border p-3">
+      {bots.map((bot) => {
+        const paramsSummary = bot.strategy === "sma_cross"
+          ? `SMA ${bot.params.fast}/${bot.params.slow}`
+          : `RSI ${bot.params.period} · ${bot.params.oversold}/${bot.params.overbought}`;
+        const baseAsset = bot.symbol.replace(/USDT$/, "");
+        return <div key={bot.id} className="rounded border p-3">
         <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setSelected(selected === bot.id ? null : bot.id)}>
-          <span><b>{bot.name}</b> · {bot.symbol} · {bot.interval} · {bot.strategy} {JSON.stringify(bot.params)}</span>
-          <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{bot.status}</Badge> <span className="ml-2 font-mono">{formatQty(bot.position_qty)} · {bot.orders_count} orders</span></span>
+          <span><b>{bot.name}</b> · {bot.symbol} · {bot.interval} · {paramsSummary}</span>
+          <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{bot.status}</Badge> <span className="ml-2 font-mono">Position {formatQty(bot.position_qty)} {baseAsset} · {bot.orders_count} orders</span></span>
         </button>
         <div className="mt-2 flex gap-2">
           {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>Stop</Button> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST")}>Start</Button>}
@@ -85,7 +121,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           {events.map((event) => <p key={event.id}>{new Date(event.created_at).toLocaleString()} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail)}` : ""}</p>)}
           {!events.length && <p className="text-text-muted">No bot events.</p>}
         </div>}
-      </div>)}
+        </div>;
+      })}
     </div>
   </section>;
 }

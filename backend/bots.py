@@ -64,6 +64,10 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                 if bot["last_candle_open_ts"] and latest["open_ts"] <= bot["last_candle_open_ts"]:
                     continue
                 if latest["open_ts"] + interval < now - interval * 2:
+                    logger.warning(
+                        "Skipping paper bot with stale candles bot_id=%s symbol=%s interval=%s latest_open_ts=%s",
+                        bot_id, bot["symbol"], bot["interval"], latest["open_ts"],
+                    )
                     continue
                 await connection.execute(update(paper_bots).where(
                     paper_bots.c.id == bot_id,
@@ -189,14 +193,12 @@ async def set_bot_status(engine, username, bot_id, status):
             paper_bots.c.id == bot_id, paper_bots.c.username == username,
         ).with_for_update())).mappings().first()
         if bot is None:
-            from fastapi import HTTPException
             raise HTTPException(404, detail="Not found")
         if status == "running":
             halted = await connection.scalar(select(paper_risk_settings.c.halted).where(
                 paper_risk_settings.c.username == username,
             ))
             if halted:
-                from fastapi import HTTPException
                 raise HTTPException(409, detail="risk_halted")
         await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
             status=status, updated_at=now,
@@ -207,7 +209,6 @@ async def set_bot_status(engine, username, bot_id, status):
 
 
 async def remove_bot(engine, username, bot_id):
-    from fastapi import HTTPException
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
             paper_bots.c.id == bot_id, paper_bots.c.username == username,
@@ -220,7 +221,6 @@ async def remove_bot(engine, username, bot_id):
 
 
 async def list_events(engine, username, bot_id, limit):
-    from fastapi import HTTPException
     async with engine.connect() as connection:
         exists = await connection.scalar(select(paper_bots.c.id).where(
             paper_bots.c.id == bot_id, paper_bots.c.username == username,
