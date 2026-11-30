@@ -409,16 +409,16 @@ export function DashboardClient({
   return (
     <div className="min-h-screen bg-[var(--bg)]">
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-6 py-4">
           <div className="flex items-center gap-3">
             <h1 className="font-serif text-xl font-semibold tracking-tight text-[var(--text)]">
               QuantTrading
             </h1>
             <Badge variant="warning">Paper only</Badge>
-            <Badge variant="default">{CONTRACT_VERSION}</Badge>
+            <Badge variant="default" className="hidden sm:inline-flex">{CONTRACT_VERSION}</Badge>
           </div>
-          <div className="flex items-center gap-4 text-xs text-[var(--text-muted)]">
-            <span className="inline-flex items-center gap-1.5 font-mono">
+          <div className="flex items-center gap-4 text-meta text-[var(--text-muted)]">
+            <span className="hidden items-center gap-1.5 font-mono sm:inline-flex">
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
               {user.username}
             </span>
@@ -428,8 +428,8 @@ export function DashboardClient({
               onClick={handleLogout}
               disabled={loggingOut}
             >
-              <LogOut className="mr-1.5 h-3.5 w-3.5" />
-              Sign out
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Sign out</span>
             </Button>
           </div>
         </div>
@@ -449,10 +449,10 @@ export function DashboardClient({
             <CardContent>
               <form onSubmit={handleRunBacktest} className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  <label className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                     Interval
                   </label>
-                  <div className="grid grid-cols-2 gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-xs">
+                  <div className="grid grid-cols-2 gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
                     {(["1d", "15m"] as const).map((iv) => (
                       <button
                         key={iv}
@@ -473,7 +473,7 @@ export function DashboardClient({
                 <div className="space-y-1.5">
                   <label
                     htmlFor="starting_capital"
-                    className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                    className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
                     Starting Capital
                   </label>
@@ -485,7 +485,7 @@ export function DashboardClient({
                     inputMode="decimal"
                     required
                   />
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-meta text-[var(--text-muted)]">
                     &gt; 0 to 1,000,000,000.00 (max 2 decimals)
                   </p>
                 </div>
@@ -493,7 +493,7 @@ export function DashboardClient({
                 <div className="space-y-1.5">
                   <label
                     htmlFor="position_size"
-                    className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                    className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
                     Position Size (units)
                   </label>
@@ -505,7 +505,7 @@ export function DashboardClient({
                     inputMode="numeric"
                     required
                   />
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-meta text-[var(--text-muted)]">
                     Integer 1 through 1,000,000
                   </p>
                 </div>
@@ -513,7 +513,7 @@ export function DashboardClient({
                 <div className="space-y-1.5">
                   <label
                     htmlFor="fee_rate"
-                    className="block text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                    className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
                     Fee Rate
                   </label>
@@ -525,7 +525,7 @@ export function DashboardClient({
                     inputMode="decimal"
                     required
                   />
-                  <p className="text-[11px] text-[var(--text-muted)]">
+                  <p className="text-meta text-[var(--text-muted)]">
                     0 through 0.01 inclusive (max 8 decimals)
                   </p>
                 </div>
@@ -533,7 +533,7 @@ export function DashboardClient({
                 {fieldIssues.length > 0 ? (
                   <div
                     role="alert"
-                    className="space-y-1 rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
+                    className="space-y-1 rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-meta text-[var(--negative)]"
                   >
                     {fieldIssues.map((issue, idx) => (
                       <div key={`${issue.column}-${idx}`}>
@@ -547,7 +547,7 @@ export function DashboardClient({
                 {errorMessage ? (
                   <div
                     role="alert"
-                    className="rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]"
+                    className="rounded border border-[var(--negative)] bg-[var(--negative-bg)] px-3 py-2 text-meta text-[var(--negative)]"
                   >
                     {errorMessage}
                   </div>
@@ -576,7 +576,7 @@ export function DashboardClient({
             <CardHeader className="pb-3">
               <div className="flex w-full items-center justify-between gap-2">
                 <CardTitle>Recent Runs</CardTitle>
-                <span className="font-mono text-xs text-[var(--text-muted)]">
+                <span className="font-mono text-meta text-[var(--text-muted)]">
                   {runs.length}
                 </span>
               </div>
@@ -586,7 +586,7 @@ export function DashboardClient({
             </CardHeader>
             <CardContent className="p-0">
               {runs.length === 0 ? (
-                <div className="px-5 py-6 text-center text-xs text-[var(--text-muted)]">
+                <div className="px-5 py-6 text-center text-meta text-[var(--text-muted)]">
                   No runs recorded yet. Submit a backtest above.
                 </div>
               ) : (
@@ -603,7 +603,7 @@ export function DashboardClient({
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-medium text-[var(--text)]">
+                            <span className="font-mono text-meta font-medium text-[var(--text)]">
                               {run.request.symbol} · {run.request.interval} ·{" "}
                               {run.request.starting_capital}
                             </span>
@@ -611,7 +611,7 @@ export function DashboardClient({
                               {run.status}
                             </Badge>
                           </div>
-                          <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                          <div className="mt-1 flex items-center justify-between text-meta text-[var(--text-muted)]">
                             <span className="font-mono">
                               qty {run.request.position_size} · fee {run.request.fee_rate}
                             </span>
@@ -632,7 +632,7 @@ export function DashboardClient({
 
         <section className="space-y-6 lg:col-span-8 xl:col-span-9">
           {activeRun && (activeRun.status === "queued" || activeRun.status === "running") ? (
-            <div className="flex items-center justify-between rounded border border-[var(--warning)] bg-[var(--warning-bg)] px-4 py-3 text-xs text-[var(--warning)]">
+            <div className="flex items-center justify-between rounded border border-[var(--warning)] bg-[var(--warning-bg)] px-4 py-3 text-meta text-[var(--warning)]">
               <span className="inline-flex items-center gap-2 font-medium">
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                 Backtest {activeRun.id.slice(0, 8)} is {activeRun.status}
@@ -648,16 +648,16 @@ export function DashboardClient({
             </div>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Card>
               <CardContent className="pt-4">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   Final Equity
                 </div>
-                <div className="mt-1 font-mono text-xl font-semibold text-[var(--text)]">
+                <div className="mt-1 break-all font-mono text-figure font-semibold text-[var(--text)]">
                   {summary ? summary.final_equity : "—"}
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   Start {activeCapital}
                 </div>
               </CardContent>
@@ -665,11 +665,11 @@ export function DashboardClient({
 
             <Card>
               <CardContent className="pt-4">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   Net PnL
                 </div>
                 <div
-                  className={`mt-1 font-mono text-xl font-semibold ${
+                  className={`mt-1 break-all font-mono text-figure font-semibold ${
                     summary
                       ? netPnlPositive
                         ? "text-[var(--positive)]"
@@ -679,7 +679,7 @@ export function DashboardClient({
                 >
                   {summary ? formatSigned(summary.net_pnl) : "—"}
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   Gross {summary ? formatSigned(summary.gross_pnl) : "—"}
                 </div>
               </CardContent>
@@ -687,13 +687,13 @@ export function DashboardClient({
 
             <Card>
               <CardContent className="pt-4">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   Total Fees
                 </div>
                 <div className="mt-1 font-mono text-xl font-semibold text-[var(--text)]">
                   {summary ? summary.total_fees : "—"}
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   {summary ? `${summary.fills} simulated fills` : "No fills"}
                 </div>
               </CardContent>
@@ -701,7 +701,7 @@ export function DashboardClient({
 
             <Card>
               <CardContent className="pt-4">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   Max Drawdown
                 </div>
                 <div
@@ -710,7 +710,7 @@ export function DashboardClient({
                 >
                   {summary ? formatDrawdownPercent(summary.max_drawdown) : "—"}
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
                   {summary ? `${summary.bars} bars` : "—"}
                 </div>
               </CardContent>
@@ -732,7 +732,7 @@ export function DashboardClient({
                 <Activity className="h-4 w-4 text-[var(--accent)]" />
                 <CardTitle>Run Ledger</CardTitle>
               </div>
-              <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-xs">
+              <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
                 {(["fills", "equity", "meta"] as const).map((tab) => (
                   <button
                     key={tab}
@@ -756,7 +756,7 @@ export function DashboardClient({
             <CardContent className="p-0">
               {activeTab === "fills" ? (
                 fills.length === 0 ? (
-                  <div className="px-5 py-8 text-center text-xs text-[var(--text-muted)]">
+                  <div className="px-5 py-8 text-center text-meta text-[var(--text-muted)]">
                     No simulated fills for this run.
                   </div>
                 ) : (
@@ -811,7 +811,7 @@ export function DashboardClient({
                 )
               ) : activeTab === "equity" ? (
                 equityCurve.length === 0 ? (
-                  <div className="px-5 py-8 text-center text-xs text-[var(--text-muted)]">
+                  <div className="px-5 py-8 text-center text-meta text-[var(--text-muted)]">
                     No equity curve rows for this run.
                   </div>
                 ) : (
@@ -860,7 +860,7 @@ export function DashboardClient({
                   </Table>
                 )
               ) : (
-                <div className="grid grid-cols-1 gap-3 px-5 py-4 text-xs sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 px-5 py-4 text-meta sm:grid-cols-2">
                   <div>
                     <div className="text-[var(--text-muted)]">Contract</div>
                     <div className="font-mono">{summary?.contract_id ?? CONTRACT_VERSION}</div>

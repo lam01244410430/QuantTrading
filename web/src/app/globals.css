@@ -21,6 +21,8 @@
   --warning: #8a5a14;
   --warning-bg: #fbf6eb;
   --radius: 4px;
+  --text-meta: 13px;
+  --text-figure: 32px;
   --font: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
   --font-heading: Georgia, "Iowan Old Style", "Times New Roman", serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;

@@ -255,7 +255,7 @@ export function TradingCharts({
             href="https://www.tradingview.com/"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-xs text-[var(--text-muted)] underline decoration-[var(--border)] underline-offset-4 hover:text-[var(--text)]"
+            className="text-meta text-[var(--text-muted)] underline decoration-[var(--border)] underline-offset-4 hover:text-[var(--text)]"
           >
             Charts by TradingView
           </a>
@@ -285,7 +285,7 @@ export function TradingCharts({
               Mark-to-market simulated equity vs starting capital ({startingCapital}).
             </CardDescription>
           </div>
-          <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-xs">
+          <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
             <button
               type="button"
               onClick={() => setEquityMode("equity")}

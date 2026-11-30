@@ -73,7 +73,7 @@ export function LoginForm() {
           <CardContent>
             <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate>
               <div className="space-y-1.5">
-                <label htmlFor="username" className="block text-xs font-semibold text-text">
+                <label htmlFor="username" className="block text-meta font-semibold text-text">
                   Username
                 </label>
                 <Input
@@ -89,7 +89,7 @@ export function LoginForm() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="password" className="block text-xs font-semibold text-text">
+                <label htmlFor="password" className="block text-meta font-semibold text-text">
                   Password
                 </label>
                 <Input
@@ -107,7 +107,7 @@ export function LoginForm() {
               {error ? (
                 <div
                   role="alert"
-                  className="rounded border border-negative bg-negative-bg px-3 py-2 text-xs text-negative"
+                  className="rounded border border-negative bg-negative-bg px-3 py-2 text-meta text-negative"
                 >
                   {error}
                 </div>
@@ -121,7 +121,7 @@ export function LoginForm() {
         </Card>
       </div>
 
-      <footer className="mt-8 border-t border-border pt-4 text-center text-xs text-text-muted">
+      <footer className="mt-8 border-t border-border pt-4 text-center text-meta text-text-muted">
         <p>
           Synthetic backtests and virtual paper trading. No live or testnet orders.
         </p>

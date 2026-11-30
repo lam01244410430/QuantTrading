@@ -1,6 +1,6 @@
 # QuantTrading — System UI Prompt (DESIGN.md)
 
-> **Version:** 1.0.0 — 2026-11-30
+> **Version:** 1.1.0 — 2026-11-30
 > **Scope:** the QuantTrading SaaS has exactly **one dashboard**. This file is the single source of truth for its interface. It is both a system prompt for AI coding agents and a handover document for a human developer.
 > **Source of truth in code:** `web/src/app/globals.css` (CSS variables), `web/tailwind.config.ts` (Tailwind mappings), `web/src/components/ui/` (primitives). `docs/ui-ux/design-system.md` in the repo is the short form of this document; this file is the complete form.
 > **Rule:** read this file before touching any UI. Do not rediscover taste every session. If a decision is not in this file, it is not decided — ask, do not invent.
@@ -101,6 +101,8 @@ Tokens live in `web/src/app/globals.css` as CSS variables and are mapped in `web
 - Metadata / labels: 13px, sans, weight 500, `text-muted`.
 - Figure (equity / PnL): 32px, mono, tabular, weight 600.
 - Table figures: 14px, mono, tabular.
+
+The metadata and figure sizes are tokens: `--text-meta` (`13px`, Tailwind `text-meta`) and `--text-figure` (`32px`, Tailwind `text-figure`). Badges and small buttons stay at 12px.
 
 **Rules:**
 - One font per role. Do not mix Plex Sans and Plex Mono in the same line except where a label (sans) sits next to a figure (mono) — that pairing is intentional.
@@ -297,6 +299,7 @@ The system has one dashboard. Adding a page requires an explicit decision: recor
 | Version | Date | Change |
 |---|---|---|
 | 1.0.0 | 2026-11-30 | Initial complete system prompt. Locks in the live tokens (warm paper `#f8f7f4`, navy `#1c3d5a`, radius `4px`), replaces Inter with IBM Plex Sans / IBM Plex Mono, adds anti-slop rules, component inventory, states, and handover rules. Supersedes the short `docs/ui-ux/design-system.md` as the authority. |
+| 1.1.0 | 2026-11-30 | New tokens `--text-meta` (13px) and `--text-figure` (32px). Equity and Net PnL figures use the figure token; labels and metadata use the meta token. Below `sm` the header hides the contract badge and username and shows an icon-only Sign out button so it stays on one row. |
 
 ---
 
