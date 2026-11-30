@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Union
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
@@ -194,6 +194,94 @@ class PaperRiskHaltStatus(PaperRiskStatus):
     cancelled_orders: int
 
 
+BotInterval = Literal["15m", "1h", "4h", "1d"]
+
+
+class SmaCrossParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fast: Annotated[int, Field(ge=2, le=200)] = 7
+    slow: Annotated[int, Field(ge=3, le=400)] = 25
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        if self.fast >= self.slow:
+            raise ValueError("fast must be less than slow")
+        return self
+
+
+class RsiReversionParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    period: Annotated[int, Field(ge=2, le=100)] = 14
+    oversold: Annotated[int, Field(ge=1, le=49)] = 30
+    overbought: Annotated[int, Field(ge=51, le=99)] = 70
+
+
+class PaperBotBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Annotated[str, Field(min_length=1, max_length=64)]
+    symbol: PaperSymbol
+    interval: BotInterval
+    order_notional_usdt: Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
+
+    @model_validator(mode="after")
+    def validate_values(self):
+        if not self.name.isprintable() or not self.name.strip():
+            raise ValueError("name must contain printable characters")
+        amount = Decimal(self.order_notional_usdt)
+        if amount < 10 or amount > 1_000_000:
+            raise ValueError("order notional must be between 10 and 1000000")
+        return self
+
+
+class SmaCrossBotCreate(PaperBotBase):
+    strategy: Literal["sma_cross"]
+    params: SmaCrossParams = Field(default_factory=SmaCrossParams)
+
+
+class RsiReversionBotCreate(PaperBotBase):
+    strategy: Literal["rsi_reversion"]
+    params: RsiReversionParams = Field(default_factory=RsiReversionParams)
+
+
+PaperBotCreate = Annotated[
+    Union[SmaCrossBotCreate, RsiReversionBotCreate],
+    Field(discriminator="strategy"),
+]
+
+
+class PaperBot(BaseModel):
+    id: UUID
+    name: str
+    symbol: PaperSymbol
+    interval: BotInterval
+    strategy: Literal["sma_cross", "rsi_reversion"]
+    params: dict[str, int]
+    order_notional_usdt: Price
+    status: Literal["running", "stopped"]
+    position_qty: Price
+    last_candle_open_ts: datetime | None
+    created_at: datetime
+    orders_count: int
+
+
+class PaperBotList(BaseModel):
+    bots: list[PaperBot]
+
+
+class PaperBotEvent(BaseModel):
+    id: UUID
+    bot_id: UUID
+    candle_open_ts: datetime
+    action: Literal["BUY", "SELL", "REJECTED"]
+    order_id: UUID | None
+    detail: str | None
+    created_at: datetime
+
+
+class PaperBotEventList(BaseModel):
+    events: list[PaperBotEvent]
+
+
 class PaperTradeOrder(BaseModel):
     id: UUID
     symbol: PaperSymbol
@@ -210,6 +298,7 @@ class PaperTradeOrder(BaseModel):
     fill_price: Price | None
     fee: Price | None
     filled_at: datetime | None
+    bot_id: UUID | None = None
 
 
 class PaperTradeOrderList(BaseModel):

@@ -16,6 +16,9 @@ import type {
   PaperRiskSettingsUpdate,
   PaperRiskStatus,
   PaperTradeOrder,
+  PaperBot,
+  PaperBotRequest,
+  PaperBotEvent,
 } from "./types";
 import { normalizePeerAddress } from "./peer";
 
@@ -324,4 +327,31 @@ export async function resumePaperTrading(sessionToken: string, fetchImpl?: typeo
   return backendFetch<PaperRiskStatus>("/api/v1/paper/risk/resume", {
     method: "POST", sessionToken, fetchImpl,
   });
+}
+
+export async function listPaperBots(sessionToken: string, fetchImpl?: typeof fetch) {
+  return backendFetch<{ bots: PaperBot[] }>("/api/v1/paper/bots", { sessionToken, fetchImpl });
+}
+
+export async function createPaperBot(sessionToken: string, body: PaperBotRequest, fetchImpl?: typeof fetch) {
+  return backendFetch<PaperBot>("/api/v1/paper/bots", { method: "POST", sessionToken, body, fetchImpl });
+}
+
+export async function setPaperBotStatus(sessionToken: string, id: string, action: "start" | "stop", fetchImpl?: typeof fetch) {
+  return backendFetch<PaperBot>(`/api/v1/paper/bots/${encodeURIComponent(id)}/${action}`, {
+    method: "POST", sessionToken, fetchImpl,
+  });
+}
+
+export async function deletePaperBot(sessionToken: string, id: string, fetchImpl?: typeof fetch) {
+  return backendFetch<void>(`/api/v1/paper/bots/${encodeURIComponent(id)}`, {
+    method: "DELETE", sessionToken, fetchImpl,
+  });
+}
+
+export async function listPaperBotEvents(sessionToken: string, id: string, limit = 50, fetchImpl?: typeof fetch) {
+  return backendFetch<{ events: PaperBotEvent[] }>(
+    `/api/v1/paper/bots/${encodeURIComponent(id)}/events?limit=${Math.max(1, Math.min(100, limit))}`,
+    { sessionToken, fetchImpl },
+  );
 }

@@ -47,3 +47,14 @@ Follow-up Devin Review fix: 100% Sell slider selection now preserves the
 available-balance decimal string, and partial Sell flooring tolerates binary
 floating-point dust. The Buy overshoot guard is unchanged. Web typecheck and
 Vitest pass with 77 tests across 15 files.
+
+**Paper strategy bots (2026-12-02).** Implemented server-side SMA-cross and
+Wilder-RSI bots on `devin/1796055941-paper-strategy-bots`, including migration
+`0008_paper_bots`, independent candle-driven execution, shared risk-gated
+paper order placement, owner-scoped API/BFF routes, and the Trade Bots tab.
+Compose tests passed (49); web typecheck/build and 84 Vitest tests passed;
+migration downgrade to `0007_paper_risk` and re-upgrade passed; authenticated
+BFF create/list/stop/delete smoke passed. The 1440×900 screenshot is
+`/home/ubuntu/qt-bots-screenshots/trade-bots-1440x900.png`. Public market data
+and virtual execution only; no exchange credentials, live/testnet orders, or
+SYNTH backtest changes. Ready for commit and push; no PR or deployment.

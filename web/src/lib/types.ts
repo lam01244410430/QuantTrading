@@ -166,6 +166,40 @@ export interface PaperRiskSettingsUpdate {
   daily_loss_limit_usdt: string;
 }
 
+export type PaperBotInterval = "15m" | "1h" | "4h" | "1d";
+export type PaperBotStrategy = "sma_cross" | "rsi_reversion";
+export interface PaperBotRequest {
+  name: string;
+  symbol: string;
+  interval: PaperBotInterval;
+  strategy: PaperBotStrategy;
+  params: Record<string, number>;
+  order_notional_usdt: string;
+}
+export interface PaperBot {
+  id: string;
+  name: string;
+  symbol: string;
+  interval: PaperBotInterval;
+  strategy: PaperBotStrategy;
+  params: Record<string, number>;
+  order_notional_usdt: string;
+  status: "running" | "stopped";
+  position_qty: string;
+  last_candle_open_ts: string | null;
+  created_at: string;
+  orders_count: number;
+}
+export interface PaperBotEvent {
+  id: string;
+  bot_id: string;
+  candle_open_ts: string;
+  action: "BUY" | "SELL" | "REJECTED";
+  order_id: string | null;
+  detail: string | null;
+  created_at: string;
+}
+
 export interface PaperTradeOrder {
   id: string;
   symbol: string;
@@ -182,6 +216,7 @@ export interface PaperTradeOrder {
   fill_price: string | null;
   fee: string | null;
   filled_at: string | null;
+  bot_id?: string | null;
 }
 
 export interface ContractIssue {

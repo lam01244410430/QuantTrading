@@ -8,11 +8,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { MarketQuote, PaperAccount, PaperRiskStatus, PaperTradeOrder } from "@/lib/types";
 import { formatPrice, formatQty } from "@/lib/format";
 import { RiskPanel } from "./risk-panel";
+import { BotsPanel } from "./bots-panel";
 
-type OrdersTab = "open" | "history" | "trades" | "holdings" | "risk";
+type OrdersTab = "open" | "history" | "trades" | "holdings" | "bots" | "risk";
 
 export function OrdersPanel({
-  openOrders, historyOrders, account, markets, cancellingId, onCancel, risk, onRisk,
+  openOrders, historyOrders, account, markets, cancellingId, onCancel, risk, onRisk, pollMs,
 }: {
   openOrders: PaperTradeOrder[];
   historyOrders: PaperTradeOrder[];
@@ -22,11 +23,12 @@ export function OrdersPanel({
   onCancel: (id: string) => void;
   risk: PaperRiskStatus | null;
   onRisk: (value: PaperRiskStatus) => void;
+  pollMs: number;
 }) {
   const [tab, setTab] = React.useState<OrdersTab>("open");
   const tabs: [OrdersTab, string][] = [
     ["open", `Open Orders (${openOrders.length})`], ["history", "Order History"],
-    ["trades", "Trade History"], ["holdings", "Holdings"], ["risk", "Risk"],
+    ["trades", "Trade History"], ["holdings", "Holdings"], ["bots", "Bots"], ["risk", "Risk"],
   ];
   return <Card>
     <CardHeader className="items-center">
@@ -66,7 +68,7 @@ export function OrdersPanel({
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
           <TableCell>{order.status}</TableCell><TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
           <TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
-          <TableCell>{new Date(order.updated_at).toLocaleString()}</TableCell>
+          <TableCell>{new Date(order.updated_at).toLocaleString()} {order.bot_id && <Badge className="ml-1">Bot</Badge>}</TableCell>
         </TableRow>)}
       </TableBody></Table>}
       {tab === "trades" && <Table><TableHeader><TableRow>
@@ -92,6 +94,7 @@ export function OrdersPanel({
         })}
       </TableBody></Table>}
       {tab === "risk" && <RiskPanel risk={risk} onRisk={onRisk} />}
+      {tab === "bots" && <BotsPanel pollMs={pollMs} />}
     </CardContent>
   </Card>;
 }

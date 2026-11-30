@@ -1,6 +1,6 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading` → `0006_stop_limit` → `0007_paper_risk`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading` → `0006_stop_limit` → `0007_paper_risk` → `0008_paper_bots`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -13,9 +13,14 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_sy
 | `paper_orders` | `event_id uuid` PK and FK → `candle_outbox.id`; `side varchar(4)` constrained to BUY/SELL; `signal_time timestamptz`; `quantity numeric` constrained > 0. |
 | `paper_fills` | `order_id uuid` PK and FK → `paper_orders.event_id`; `fill_time timestamptz`; `price numeric` constrained > 0; `fee numeric`, backfilled before enforcing non-null in `0004`. |
 | `paper_balances` | Composite PK `(username varchar(128), asset varchar(16))`; username → admins (cascade); `free numeric >= 0`, `locked numeric >= 0`. Lazily seeded with 10000 USDT. |
-| `paper_trade_orders` | `id uuid` PK; `username` → admins (cascade); `symbol varchar(16)`; `side BUY/SELL`; `type MARKET/LIMIT/STOP_LIMIT`; `quantity numeric > 0`; nullable positive `limit_price`, `stop_price`, and `triggered_at`; prices required by order type; reservation/status/fill fields. Owner/time/id descending listing index. |
+| `paper_trade_orders` | `id uuid` PK; `username` → admins (cascade); `symbol varchar(16)`; `side BUY/SELL`; `type MARKET/LIMIT/STOP_LIMIT`; `quantity numeric > 0`; nullable positive `limit_price`, `stop_price`, and `triggered_at`; nullable `bot_id` → `paper_bots.id` (`SET NULL`); prices required by order type; reservation/status/fill fields. Owner/time/id descending listing index. |
 | `paper_risk_settings` | `username` PK → admins (cascade); `max_order_notional_usdt numeric > 0 DEFAULT 5000`; `max_position_pct numeric` in `(0,100] DEFAULT 50`; `daily_loss_limit_usdt numeric > 0 DEFAULT 500`; `halted boolean DEFAULT false`; nullable `halted_at`; `updated_at timestamptz DEFAULT now()`. Lazily created per paper account. |
 | `paper_equity_snapshots` | Composite PK `(username, day)`; username → admins (cascade); `day date` is the UTC calendar day; `equity_usdt numeric`; `created_at timestamptz DEFAULT now()`. One immutable day-start equity snapshot per user and UTC day. |
+| `paper_bots` | `id uuid` PK; `username` → admins (cascade); name, allowlisted symbol, interval, strategy, JSONB params, positive order notional, running/stopped status, nonnegative position quantity, nullable candle baseline, and timestamps. Index `(username, created_at)`. |
+| `paper_bot_events` | `id uuid` PK; `bot_id` → `paper_bots.id` (cascade); candle open time; action BUY/SELL/REJECTED; nullable order ID → `paper_trade_orders.id` (`SET NULL`); nullable detail; creation time. Unique `(bot_id, candle_open_ts)`. |
 | `candle_dead_letters` | Composite PK `stream varchar(128), message_id varchar(64)`; nullable, indexed `event_id uuid` (no FK); `error_code varchar(32)`; `deliveries integer`; `recorded_at timestamptz DEFAULT now()`. |
 
 The manual Binance paper desk's balance/order tables are independent from synthetic replay's `paper_orders` and `paper_fills`. Binance candles never enter the synthetic `candle_outbox`. An outbox event can be processed without generating a replay order; an order can exist without a fill. Redis carries delivery and job state, not the canonical record of a fill or a backtest result.
+
+Migration `0008_paper_bots` adds the bot and event tables, plus nullable
+`paper_trade_orders.bot_id` with `ON DELETE SET NULL`.

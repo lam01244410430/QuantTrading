@@ -129,6 +129,30 @@ paper_equity_snapshots = Table(
     Column("equity_usdt", Numeric, nullable=False),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )
+paper_bots = Table(
+    "paper_bots",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), nullable=False),
+    Column("name", String(64), nullable=False),
+    Column("symbol", String(16), nullable=False),
+    Column("interval", String(8), nullable=False),
+    Column("strategy", String(32), nullable=False),
+    Column("params", JSONB, nullable=False),
+    Column("order_notional_usdt", Numeric, nullable=False),
+    Column("status", String(12), nullable=False),
+    Column("position_qty", Numeric, nullable=False, server_default="0"),
+    Column("last_candle_open_ts", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    CheckConstraint("interval IN ('15m', '1h', '4h', '1d')"),
+    CheckConstraint("strategy IN ('sma_cross', 'rsi_reversion')"),
+    CheckConstraint("order_notional_usdt > 0"),
+    CheckConstraint("status IN ('running', 'stopped')"),
+    CheckConstraint("position_qty >= 0"),
+)
+Index("ix_paper_bots_owner_created", paper_bots.c.username, paper_bots.c.created_at)
+
 paper_trade_orders = Table(
     "paper_trade_orders",
     metadata,
@@ -148,6 +172,7 @@ paper_trade_orders = Table(
     Column("fill_price", Numeric),
     Column("fee", Numeric),
     Column("filled_at", DateTime(timezone=True)),
+    Column("bot_id", ForeignKey("paper_bots.id", ondelete="SET NULL")),
     CheckConstraint("side IN ('BUY', 'SELL')"),
     CheckConstraint("type IN ('MARKET', 'LIMIT', 'STOP_LIMIT')"),
     CheckConstraint("quantity > 0"),
@@ -166,6 +191,19 @@ Index(
     paper_trade_orders.c.username,
     paper_trade_orders.c.created_at.desc(),
     paper_trade_orders.c.id,
+)
+paper_bot_events = Table(
+    "paper_bot_events",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("bot_id", ForeignKey("paper_bots.id", ondelete="CASCADE"), nullable=False),
+    Column("candle_open_ts", DateTime(timezone=True), nullable=False),
+    Column("action", String(12), nullable=False),
+    Column("order_id", ForeignKey("paper_trade_orders.id", ondelete="SET NULL")),
+    Column("detail", String(64)),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    CheckConstraint("action IN ('BUY', 'SELL', 'REJECTED')"),
+    UniqueConstraint("bot_id", "candle_open_ts"),
 )
 
 

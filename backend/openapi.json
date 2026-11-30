@@ -837,6 +837,214 @@
         "title": "PaperBalance",
         "type": "object"
       },
+      "PaperBot": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "last_candle_open_ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Candle Open Ts"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "orders_count": {
+            "title": "Orders Count",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "position_qty": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Position Qty",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "sma_cross",
+              "rsi_reversion"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "symbol",
+          "interval",
+          "strategy",
+          "params",
+          "order_notional_usdt",
+          "status",
+          "position_qty",
+          "last_candle_open_ts",
+          "created_at",
+          "orders_count"
+        ],
+        "title": "PaperBot",
+        "type": "object"
+      },
+      "PaperBotEvent": {
+        "properties": {
+          "action": {
+            "enum": [
+              "BUY",
+              "SELL",
+              "REJECTED"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "bot_id": {
+            "format": "uuid",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "candle_open_ts": {
+            "format": "date-time",
+            "title": "Candle Open Ts",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          }
+        },
+        "required": [
+          "id",
+          "bot_id",
+          "candle_open_ts",
+          "action",
+          "order_id",
+          "detail",
+          "created_at"
+        ],
+        "title": "PaperBotEvent",
+        "type": "object"
+      },
+      "PaperBotEventList": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/PaperBotEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "PaperBotEventList",
+        "type": "object"
+      },
+      "PaperBotList": {
+        "properties": {
+          "bots": {
+            "items": {
+              "$ref": "#/components/schemas/PaperBot"
+            },
+            "title": "Bots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bots"
+        ],
+        "title": "PaperBotList",
+        "type": "object"
+      },
       "PaperOrderRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1082,6 +1290,18 @@
       },
       "PaperTradeOrder": {
         "properties": {
+          "bot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1258,6 +1478,93 @@
         "title": "PaperTradeOrderList",
         "type": "object"
       },
+      "RsiReversionBotCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/RsiReversionParams"
+          },
+          "strategy": {
+            "const": "rsi_reversion",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "strategy"
+        ],
+        "title": "RsiReversionBotCreate",
+        "type": "object"
+      },
+      "RsiReversionParams": {
+        "additionalProperties": false,
+        "properties": {
+          "overbought": {
+            "default": 70,
+            "maximum": 99.0,
+            "minimum": 51.0,
+            "title": "Overbought",
+            "type": "integer"
+          },
+          "oversold": {
+            "default": 30,
+            "maximum": 49.0,
+            "minimum": 1.0,
+            "title": "Oversold",
+            "type": "integer"
+          },
+          "period": {
+            "default": 14,
+            "maximum": 100.0,
+            "minimum": 2.0,
+            "title": "Period",
+            "type": "integer"
+          }
+        },
+        "title": "RsiReversionParams",
+        "type": "object"
+      },
       "SimulatedFill": {
         "properties": {
           "cash_after": {
@@ -1320,6 +1627,86 @@
           "cash_after"
         ],
         "title": "SimulatedFill",
+        "type": "object"
+      },
+      "SmaCrossBotCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/SmaCrossParams"
+          },
+          "strategy": {
+            "const": "sma_cross",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "strategy"
+        ],
+        "title": "SmaCrossBotCreate",
+        "type": "object"
+      },
+      "SmaCrossParams": {
+        "additionalProperties": false,
+        "properties": {
+          "fast": {
+            "default": 7,
+            "maximum": 200.0,
+            "minimum": 2.0,
+            "title": "Fast",
+            "type": "integer"
+          },
+          "slow": {
+            "default": 25,
+            "maximum": 400.0,
+            "minimum": 3.0,
+            "title": "Slow",
+            "type": "integer"
+          }
+        },
+        "title": "SmaCrossParams",
         "type": "object"
       },
       "ValidationError": {
@@ -1981,6 +2368,318 @@
           }
         ],
         "summary": "Paper Account",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/bots": {
+      "get": {
+        "operationId": "list_paper_bots_api_v1_paper_bots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperBotList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Paper Bots",
+        "tags": [
+          "paper"
+        ]
+      },
+      "post": {
+        "operationId": "create_paper_bot_api_v1_paper_bots_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "rsi_reversion": "#/components/schemas/RsiReversionBotCreate",
+                    "sma_cross": "#/components/schemas/SmaCrossBotCreate"
+                  },
+                  "propertyName": "strategy"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SmaCrossBotCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RsiReversionBotCreate"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperBot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Paper Bot",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/bots/{id}": {
+      "delete": {
+        "operationId": "delete_paper_bot_api_v1_paper_bots__id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Paper Bot",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/bots/{id}/events": {
+      "get": {
+        "operationId": "paper_bot_events_api_v1_paper_bots__id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperBotEventList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Paper Bot Events",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/bots/{id}/start": {
+      "post": {
+        "operationId": "start_paper_bot_api_v1_paper_bots__id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperBot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Paper Bot",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/bots/{id}/stop": {
+      "post": {
+        "operationId": "stop_paper_bot_api_v1_paper_bots__id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperBot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stop Paper Bot",
         "tags": [
           "paper"
         ]

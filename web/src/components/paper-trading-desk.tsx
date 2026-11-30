@@ -320,6 +320,7 @@ export function PaperTradingDesk() {
         cancellingId={cancellingId}
         onCancel={(id) => void cancelOrder(id)}
         risk={riskStatus}
+        pollMs={interval === "1m" ? 10_000 : 30_000}
         onRisk={(value) => { setRiskStatus(value); void refresh(); }}
       />
     </section>
