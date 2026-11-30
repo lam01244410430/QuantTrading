@@ -1,0 +1,18 @@
+# API surface reference
+
+The [API contract](../api-contract.md) and [OpenAPI snapshot](../../backend/openapi.json) are authoritative for FastAPI. The table maps that interface to the browser-facing [BFF handlers](../../web/src/app/api); their paths, envelopes and some defaults differ intentionally.
+
+| Browser → BFF | BFF → FastAPI | Input and successful response |
+| --- | --- | --- |
+| `POST /api/auth/login` | `POST /api/v1/auth/login` | JSON `{username, password}`. FastAPI returns a bearer, expiry and user. BFF sets `qt_session` and returns 200 `{ok:true,user}`, never the bearer. |
+| `POST /api/auth/logout` | `POST /api/v1/auth/logout` | No body. FastAPI revokes the session and returns 204. BFF clears the cookie and returns 200 `{ok:true}`. |
+| `GET /api/auth/me` | `GET /api/v1/auth/me` | FastAPI returns the admin identity; BFF returns 200 `{ok:true,user}`. |
+| `GET /api/candles` | `GET /api/v1/candles` | `symbol` defaults to SYNTH, `limit` to 200 (FastAPI bounds 1–1000). BFF uses 1d unless the query interval is 15m; direct FastAPI defaults to 15m. Returns 200 `{ok:true,symbol,interval,candles}` at BFF (FastAPI omits `ok`). |
+| `GET /api/runs` | `GET /api/v1/backtests` | `limit` defaults to 20 (FastAPI bounds 1–100); newest owned runs first. BFF returns 200 `{ok:true,runs}`; FastAPI returns `{runs}`. |
+| `POST /api/runs` | `POST /api/v1/backtests` | JSON object with optional `symbol, interval, starting_capital, position_size, fee_rate`. Empty object uses contract defaults. FastAPI returns 202 `{id,status,created_at,request}`; BFF wraps that as `{ok:true,run}`. |
+| `GET /api/runs/{id}` | `GET /api/v1/backtests/{id}` | UUID of an owned run. FastAPI returns 200 run metadata with nullable `result` and `error`; BFF wraps it as `{ok:true,run}`. |
+| `GET /api/health` | None | BFF liveness: 200 `{status:"ok",layer:"layer-1-bff",contract_version}`. Private `GET /healthz` checks database and Redis; it is not part of OpenAPI. |
+
+- BFF writes require same-origin CSRF checks (403 on rejection). Protected calls authenticate with the cookie at the BFF and a bearer at FastAPI. Authenticated BFF responses are not cached.
+- FastAPI returns 401 for missing/invalid auth, 404 for unknown series or missing/other-owner runs, sanitized 422 for invalid input, 429 with `Retry-After` for exhausted login limits, and 503 for unavailable login or enqueue. BFF errors use `{ok:false,error}`; invalid run parameters can add `errors`. Malformed run JSON/non-object bodies and malformed run IDs are BFF 400s.
+- Use UTC Unix seconds for candle and chart timestamps, ISO 8601 for run creation, and decimal strings for amounts. See the contract for fields, bounds and run states. Paper replay and roadmap endpoints are not exposed here.
