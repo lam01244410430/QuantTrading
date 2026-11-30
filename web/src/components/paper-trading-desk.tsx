@@ -75,8 +75,14 @@ export function PaperTradingDesk() {
   const [cancellingId, setCancellingId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [updatedAt, setUpdatedAt] = React.useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [refreshErrorMessage, setRefreshErrorMessage] = React.useState<string | null>(null);
+  const [orderErrorMessage, setOrderErrorMessage] = React.useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = React.useState<string | null>(null);
+
+  const clearOrderFeedback = () => {
+    setOrderErrorMessage(null);
+    setNoticeMessage(null);
+  };
 
   const refresh = React.useCallback(async (signal?: AbortSignal) => {
     try {
@@ -129,7 +135,7 @@ export function PaperTradingDesk() {
       const failedIndex = responses.findIndex((response) => response && !response.ok);
       if (failedIndex >= 0) {
         const failed = responses[failedIndex]!;
-        setErrorMessage(safeError(failed.status, ([
+        setRefreshErrorMessage(safeError(failed.status, ([
           marketPayload,
           accountPayload,
           openOrdersPayload,
@@ -137,7 +143,7 @@ export function PaperTradingDesk() {
           candlesPayload,
         ][failedIndex] as Record<string, unknown>).error));
       } else {
-        setErrorMessage(null);
+        setRefreshErrorMessage(null);
         const rows = marketPayload.markets;
         if (Array.isArray(rows)) setMarkets(rows as MarketQuote[]);
         if (accountPayload.account) setAccount(accountPayload.account as PaperAccount);
@@ -151,7 +157,7 @@ export function PaperTradingDesk() {
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      setErrorMessage("Network error while refreshing market and paper data.");
+      setRefreshErrorMessage("Network error while refreshing market and paper data.");
     } finally {
       setLoading(false);
     }
@@ -184,8 +190,7 @@ export function PaperTradingDesk() {
 
   async function submitOrder(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setErrorMessage(null);
-    setNoticeMessage(null);
+    clearOrderFeedback();
     setSubmitting(true);
     const body: PaperOrderRequest = { symbol, side, type: orderType, quantity: quantity.trim() };
     if (orderType === "LIMIT") body.limit_price = limitPrice.trim();
@@ -204,7 +209,7 @@ export function PaperTradingDesk() {
         error?: string;
       };
       if (!response.ok || !payload.order) {
-        setErrorMessage(safeError(response.status, payload.error));
+        setOrderErrorMessage(safeError(response.status, payload.error));
         return;
       }
       setNoticeMessage(
@@ -215,15 +220,14 @@ export function PaperTradingDesk() {
       setQuantity("");
       await refresh();
     } catch {
-      setErrorMessage("Network error while submitting paper order.");
+      setOrderErrorMessage("Network error while submitting paper order.");
     } finally {
       setSubmitting(false);
     }
   }
 
   async function cancelOrder(orderId: string) {
-    setErrorMessage(null);
-    setNoticeMessage(null);
+    clearOrderFeedback();
     setCancellingId(orderId);
     try {
       const response = await fetch(`/api/paper/orders/${encodeURIComponent(orderId)}/cancel`, {
@@ -238,14 +242,14 @@ export function PaperTradingDesk() {
         error?: string;
       };
       if (!response.ok || !payload.order) {
-        setErrorMessage(safeError(response.status, payload.error));
+        setOrderErrorMessage(safeError(response.status, payload.error));
         await refresh();
         return;
       }
       setNoticeMessage("Paper order cancelled and its reservation released.");
       await refresh();
     } catch {
-      setErrorMessage("Network error while cancelling paper order.");
+      setOrderErrorMessage("Network error while cancelling paper order.");
     } finally {
       setCancellingId(null);
     }
@@ -271,7 +275,10 @@ export function PaperTradingDesk() {
             <select
               id="market-symbol"
               value={symbol}
-              onChange={(event) => setSymbol(event.target.value)}
+              onChange={(event) => {
+                clearOrderFeedback();
+                setSymbol(event.target.value);
+              }}
               className="h-9 w-full rounded border border-border-strong bg-surface px-3 text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {markets.map((market) => (
@@ -329,7 +336,10 @@ export function PaperTradingDesk() {
                       key={value}
                       type="button"
                       variant={side === value ? "default" : "outline"}
-                      onClick={() => setSide(value)}
+                      onClick={() => {
+                        clearOrderFeedback();
+                        setSide(value);
+                      }}
                     >
                       {value}
                     </Button>
@@ -341,7 +351,10 @@ export function PaperTradingDesk() {
                       key={value}
                       type="button"
                       variant={orderType === value ? "default" : "outline"}
-                      onClick={() => setOrderType(value)}
+                      onClick={() => {
+                        clearOrderFeedback();
+                        setOrderType(value);
+                      }}
                     >
                       {value}
                     </Button>
@@ -354,7 +367,10 @@ export function PaperTradingDesk() {
                   <Input
                     id="paper-quantity"
                     value={quantity}
-                    onChange={(event) => setQuantity(event.target.value)}
+                    onChange={(event) => {
+                      clearOrderFeedback();
+                      setQuantity(event.target.value);
+                    }}
                     inputMode="decimal"
                     pattern="[0-9]{1,10}(\.[0-9]{1,8})?"
                     placeholder="0.001"
@@ -369,7 +385,10 @@ export function PaperTradingDesk() {
                     <Input
                       id="paper-limit-price"
                       value={limitPrice}
-                      onChange={(event) => setLimitPrice(event.target.value)}
+                      onChange={(event) => {
+                        clearOrderFeedback();
+                        setLimitPrice(event.target.value);
+                      }}
                       inputMode="decimal"
                       pattern="[0-9]{1,12}(\.[0-9]{1,8})?"
                       placeholder="65000.00"
@@ -387,9 +406,14 @@ export function PaperTradingDesk() {
                     <span className="font-mono">{estimate === null ? "—" : `${formatAmount(estimate.toFixed(8))} USDT`}</span>
                   </div>
                 </div>
-                {errorMessage ? (
+                {refreshErrorMessage ? (
                   <div role="alert" className="rounded-sm border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
-                    {errorMessage}
+                    {refreshErrorMessage}
+                  </div>
+                ) : null}
+                {orderErrorMessage ? (
+                  <div role="alert" className="rounded-sm border border-[var(--negative)]/30 bg-[var(--negative-bg)] px-3 py-2 text-xs text-[var(--negative)]">
+                    {orderErrorMessage}
                   </div>
                 ) : null}
                 {noticeMessage ? (
