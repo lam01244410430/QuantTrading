@@ -1,5 +1,7 @@
 # QuantTrading
 
+For maintainers and agents, see the [project rules and memory map](AGENT.md).
+
 QuantTrading is an offline Python backtester for local OHLC and target-position
 signals (`ohlc-signal/v2`, amendment 2.1.1). It requires Python 3.10 or newer and
 has no runtime dependencies beyond the standard library.
