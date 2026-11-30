@@ -150,6 +150,29 @@ def test_live_market_trades_map_buyer_maker_to_sell_and_keep_decimals_as_strings
     assert redis.ttl == 2
 
 
+def test_live_market_data_returns_latest_requested_trades_from_oldest_first_payload():
+    payload = [
+        {"id": trade_id, "price": "1.25", "qty": "0.5", "time": trade_id, "isBuyerMaker": False}
+        for trade_id in range(1, 101)
+    ]
+
+    class Redis:
+        async def get(self, _key):
+            return None
+
+        async def set(self, _key, _value, ex=None):
+            pass
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json=payload)
+        ), timeout=5) as client:
+            return await live_market_data(client, Redis(), "trades", "BTCUSDT", 30)
+
+    trades = asyncio.run(run())["trades"]
+    assert [trade["id"] for trade in trades] == list(range(71, 101))
+
+
 def test_live_market_data_without_cache_reports_unavailable():
     class Redis:
         async def get(self, _key):

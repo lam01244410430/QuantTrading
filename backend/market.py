@@ -223,5 +223,5 @@ async def live_market_data(client: httpx.AsyncClient, redis, kind: str, symbol: 
     if kind == "depth" and limit is not None:
         return {**data, "bids": data["bids"][:limit], "asks": data["asks"][:limit]}
     if kind == "trades" and limit is not None:
-        return {**data, "trades": data["trades"][:limit]}
+        return {**data, "trades": data["trades"][-limit:]}
     return data
