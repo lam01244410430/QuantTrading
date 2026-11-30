@@ -123,6 +123,10 @@ requires free USDT for notional plus fee; MARKET SELL requires free base
 asset. Insufficient funds returns `409` with `insufficient_balance` and
 changes no state.
 
+MARKET and LIMIT order notional must be at least 5 USDT, using the latest
+15-minute close for MARKET orders and `limit_price` for LIMIT orders. Smaller
+orders return `422` with `{"detail":"min_notional"}` and do not change balances.
+
 LIMIT BUY reserves `quantity × limit_price × (1 + fee_rate)` USDT; LIMIT SELL
 reserves the base quantity. The worker syncs first, then matches open limits
 once per minute against the latest 15m close: BUY when close ≤ limit, SELL

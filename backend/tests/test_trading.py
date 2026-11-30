@@ -167,6 +167,17 @@ def test_insufficient_balance_returns_conflict_without_changing_balances(client,
     assert balance(headers, client) == before
 
 
+def test_order_below_minimum_notional_returns_422_without_changing_balances(client, headers):
+    insert_btc_bars(price="100")
+    before = balance(headers, client)
+    response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "0.00000001",
+    })
+    assert response.status_code == 422
+    assert response.json() == {"detail": "min_notional"}
+    assert balance(headers, client) == before
+
+
 def test_limit_buy_reserves_then_cancel_releases_exactly(client, headers):
     order_response = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",

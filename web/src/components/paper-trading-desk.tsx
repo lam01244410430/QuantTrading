@@ -46,6 +46,7 @@ function formatChange(value: string | null): string {
 function safeError(status: number, detail: unknown): string {
   if (status === 409) return "409 — Insufficient available balance.";
   if (status === 503) return "503 — Price unavailable. Wait for a recent Binance candle.";
+  if (status === 422 && detail === "min_notional") return "422 — Order notional must be at least 5 USDT.";
   if (status === 422) return "422 — Check the symbol, quantity, and order fields.";
   if (typeof detail === "string" && detail) return detail;
   return `Request failed (${status}).`;

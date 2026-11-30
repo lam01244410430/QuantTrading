@@ -21,6 +21,7 @@ from .schemas import (
 
 STARTING_USDT = Decimal("10000")
 FEE_RATE = Decimal(DEFAULT_FEE_RATE)
+MIN_NOTIONAL_USDT = Decimal("5")
 QUANTUM = Decimal("0.00000001")
 
 
@@ -103,20 +104,32 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
     limit_price = _quantize(Decimal(body.limit_price)) if body.limit_price is not None else None
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
+        fill_price = None
+        if body.type == "MARKET":
+            fill_price = await _required_price(connection, body.symbol, now)
+            price = fill_price
+        else:
+            price = limit_price
+            if price is None:
+                raise HTTPException(422, detail="invalid_order")
+        with localcontext(ACCOUNTING):
+            notional = quantity * price
+        if notional < MIN_NOTIONAL_USDT:
+            raise HTTPException(422, detail="min_notional")
+        with localcontext(ACCOUNTING):
+            notional = _quantize(notional)
+
         await _ensure_balances(connection, username, {base})
         balances = await _lock_balances(connection, username)
         usdt = balances[QUOTE_ASSET]
         coin = balances[base]
         order_id = uuid4()
         reserved = Decimal("0")
-        fill_price = None
         fee = None
         filled_at = None
         status = "open"
         if body.type == "MARKET":
-            fill_price = await _required_price(connection, body.symbol, now)
             with localcontext(ACCOUNTING):
-                notional = _quantize(quantity * fill_price)
                 fee = _quantize(notional * FEE_RATE)
                 total = _quantize(notional + fee)
             if body.side == "BUY":
@@ -157,7 +170,6 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
             filled_at = now
         elif body.side == "BUY":
             with localcontext(ACCOUNTING):
-                notional = _quantize(quantity * limit_price)
                 reserved_fee = _quantize(notional * FEE_RATE)
                 reserved = _quantize(notional + reserved_fee)
             if usdt["free"] < reserved:

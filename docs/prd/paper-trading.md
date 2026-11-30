@@ -37,6 +37,9 @@ and are quantized to 8 decimal places. The default fee is 0.1% in USDT.
 
 - MARKET orders fill at the latest 15m close. Missing or older-than-30-minute
   prices return `503 price_unavailable`.
+- MARKET and LIMIT order notional must be at least 5 USDT, using the latest
+  15m close or the limit price respectively. Smaller orders return
+  `422 min_notional` without changing balances.
 - MARKET BUY spends notional plus fee from free USDT and credits base asset.
   MARKET SELL debits free base quantity and credits proceeds after fee.
 - LIMIT BUY reserves `quantity × limit × (1 + fee)` USDT. LIMIT SELL reserves
