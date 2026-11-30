@@ -9,7 +9,7 @@ class WorkerSettings:
     functions = [worker.run_backtest]
     cron_jobs = [
         cron(worker.reconcile, second=set(range(0, 60, runs.REAP_INTERVAL))),
-        cron(worker.scheduled_market_tick, second=5),
+        cron(worker.scheduled_market_tick, second=5, timeout=55),
     ]
     on_startup = worker.startup
     on_shutdown = worker.shutdown

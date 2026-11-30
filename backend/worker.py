@@ -71,12 +71,14 @@ async def reconcile(ctx) -> None:
 
 
 async def scheduled_market_tick(ctx) -> None:
-    if environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0":
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            await market.sync_market(ctx["engine"], client)
-    from .trading import match_limit_orders
+    try:
+        if environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0":
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await market.sync_market(ctx["engine"], client)
+    finally:
+        from .trading import match_limit_orders
 
-    await match_limit_orders(ctx["engine"])
+        await match_limit_orders(ctx["engine"])
 
 
 async def startup(ctx) -> None:

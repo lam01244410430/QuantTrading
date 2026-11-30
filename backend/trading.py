@@ -207,7 +207,12 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
 async def get_account(engine, username: str) -> PaperAccount:
     async with engine.begin() as connection:
         await _ensure_balances(connection, username, set())
-        balances = await _lock_balances(connection, username)
+        result = await connection.execute(
+            select(paper_balances)
+            .where(paper_balances.c.username == username)
+            .order_by(paper_balances.c.asset)
+        )
+        balances = {row["asset"]: dict(row) for row in result.mappings()}
         equity = Decimal("0")
         for asset, balance in balances.items():
             holding = Decimal(balance["free"]) + Decimal(balance["locked"])
@@ -247,7 +252,6 @@ async def list_orders(
 ) -> PaperTradeOrderList:
     async with engine.begin() as connection:
         await _ensure_balances(connection, username, set())
-        await _lock_balances(connection, username)
         query = select(paper_trade_orders).where(paper_trade_orders.c.username == username)
         if status is not None:
             query = query.where(paper_trade_orders.c.status == status)

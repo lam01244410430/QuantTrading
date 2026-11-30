@@ -127,8 +127,14 @@ async def _sync_series(engine, client: httpx.AsyncClient, symbol: str, interval:
 
 
 async def sync_market(engine, client: httpx.AsyncClient, *, now_ms: int | None = None) -> int:
+    semaphore = asyncio.Semaphore(5)
+
+    async def sync_one(symbol: str, interval: str) -> int:
+        async with semaphore:
+            return await _sync_series(engine, client, symbol, interval, now_ms)
+
     results = await asyncio.gather(*(
-        _sync_series(engine, client, symbol, interval, now_ms)
+        sync_one(symbol, interval)
         for symbol in SYMBOLS
         for interval in TIMEFRAMES
     ))
