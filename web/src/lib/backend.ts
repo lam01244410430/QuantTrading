@@ -5,7 +5,11 @@ import type {
   BacktestRun,
   CandleList,
   Interval,
+  MarketDepth,
   MarketQuote,
+  MarketTicker,
+  MarketTrades,
+  MarketInterval,
   PaperAccount,
   PaperOrderRequest,
   PaperOrderStatus,
@@ -209,7 +213,7 @@ export async function getBacktestRun(
 
 export async function fetchCandles(
   sessionToken: string,
-  query: { symbol?: string; interval?: Interval; limit?: number } = {},
+  query: { symbol?: string; interval?: MarketInterval; limit?: number } = {},
   fetchImpl?: typeof fetch
 ): Promise<BackendResult<CandleList>> {
   const params = new URLSearchParams();
@@ -224,6 +228,22 @@ export async function fetchCandles(
     sessionToken,
     fetchImpl,
   });
+}
+
+export async function fetchLiveMarketData(
+  sessionToken: string,
+  symbol: string,
+  kind: "depth" | "trades" | "ticker",
+  limit?: number,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<MarketDepth | MarketTrades | MarketTicker>> {
+  const params = new URLSearchParams();
+  if (limit !== undefined) params.set("limit", String(limit));
+  const query = params.size ? `?${params.toString()}` : "";
+  return backendFetch(
+    `/api/v1/markets/${encodeURIComponent(symbol)}/${kind}${query}`,
+    { sessionToken, fetchImpl }
+  );
 }
 
 export async function listMarkets(

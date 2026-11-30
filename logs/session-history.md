@@ -30,3 +30,51 @@ separate PR #6 stack was running; using an isolated local subnet resolved it.
 With worker market sync enabled, the local smoke returned 500 BTCUSDT candles
 for both 15m and 1d and `/api/v1/markets` returned a BTCUSDT price. Compose
 remains running; the dashboard was not visually inspected.
+
+## 2026-12-01 — Devin
+
+Implemented the Binance Spot-style paper-trading view on
+`devin/1796048454-binance-style-trade-ui` from the merged `0001e42` baseline.
+Added `1m/15m/1h/4h/1d/1w` public candle sync and charting, 1m paper execution
+and equity pricing, STOP_LIMIT orders, cached public depth/trades/ticker APIs,
+same-origin authenticated BFF routes, and the three-column Trade UI with
+separate order feedback. Backtests remain SYNTH-only. Updated OpenAPI, API and
+architecture contracts, database documentation, PRD, design system, ADR 005,
+and repository memory. No exchange keys/private APIs, real or testnet orders,
+AWS deployment, or PR creation.
+
+Verification: web typecheck and build passed; Vitest passed 64 tests across 9
+files. The full Compose backend suite passed 65 tests with one Starlette
+deprecation warning while market sync was disabled. With sync enabled, the
+worker ingested all six BTCUSDT intervals (486–509 candles each, as returned
+by the API); authenticated BFF depth (20 levels), trades (30), and ticker
+returned live data. Captured full-page screenshots with a 1440×900 viewport:
+`/home/ubuntu/qt-binance-screenshots/trade-1440x900.png` and
+`/home/ubuntu/qt-binance-screenshots/backtest-1440x900.png`. Compose remains
+running with sync enabled.
+
+## 2026-12-01 — Devin (PR #13 review fixes)
+
+Fixed five confirmed defects on `devin/1796048454-binance-style-trade-ui`:
+Binance trade responses now retain the newest requested rows and the Trade
+view sorts them newest first; order-form slider quantities floor to eight
+decimals and Buy quantities remain within available USDT; filled-order
+markers map by binary search to the last candle open at or before fill time;
+market quotes use the latest 1m close with a 15m fallback while retaining the
+15m 24h baseline; and ask depth bars accumulate before display reversal.
+Updated the API/specification docs, memory and this log. No response schema
+changed, so OpenAPI was not regenerated.
+
+Verified web typecheck, 75 Vitest tests across 15 files, and the production
+build. The Compose `test_market.py` and `test_trading.py` files passed 29
+tests with market sync disabled. The existing Compose stack was reused.
+
+## 2026-12-01 — Devin (Sell quantity precision fix)
+
+Addressed the floating-point dust finding in percentage-based Sell quantities.
+At exactly 100%, the order quantity now uses the available-balance decimal
+string with trailing zeros trimmed; partial percentages use the requested
+epsilon before flooring. The Buy overshoot guard remains after flooring.
+
+Verified `npm run typecheck` and `npm test` (77 tests across 15 files). The PR
+CI loop was paused at the owner's direction; no post-push checks were run.

@@ -115,9 +115,11 @@ paper_trade_orders = Table(
     Column("username", ForeignKey("admins.username", ondelete="CASCADE"), nullable=False),
     Column("symbol", String(16), nullable=False),
     Column("side", String(4), nullable=False),
-    Column("type", String(8), nullable=False),
+    Column("type", String(16), nullable=False),
     Column("quantity", Numeric, nullable=False),
     Column("limit_price", Numeric),
+    Column("stop_price", Numeric),
+    Column("triggered_at", DateTime(timezone=True)),
     Column("reserved", Numeric, nullable=False, server_default="0"),
     Column("status", String(12), nullable=False),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
@@ -126,12 +128,15 @@ paper_trade_orders = Table(
     Column("fee", Numeric),
     Column("filled_at", DateTime(timezone=True)),
     CheckConstraint("side IN ('BUY', 'SELL')"),
-    CheckConstraint("type IN ('MARKET', 'LIMIT')"),
+    CheckConstraint("type IN ('MARKET', 'LIMIT', 'STOP_LIMIT')"),
     CheckConstraint("quantity > 0"),
     CheckConstraint("limit_price IS NULL OR limit_price > 0"),
     CheckConstraint(
-        "(type = 'LIMIT' AND limit_price IS NOT NULL) OR (type = 'MARKET' AND limit_price IS NULL)",
+        "(type = 'MARKET' AND limit_price IS NULL AND stop_price IS NULL) OR "
+        "(type = 'LIMIT' AND limit_price IS NOT NULL AND stop_price IS NULL) OR "
+        "(type = 'STOP_LIMIT' AND limit_price IS NOT NULL AND stop_price IS NOT NULL)",
     ),
+    CheckConstraint("stop_price IS NULL OR stop_price > 0"),
     CheckConstraint("reserved >= 0"),
     CheckConstraint("status IN ('open', 'filled', 'cancelled')"),
 )

@@ -1,13 +1,37 @@
 # Active context
 
-**2026-11-30 — owner-approved feature implementation.** Baseline: `main` at `fbe377f`; working branch: `devin/1796029040-binance-paper-trading`. The owner approved Binance Spot public market data and virtual-money manual paper trading; no exchange keys, signed endpoints, live/testnet orders, billing, or AWS deployment.
+**2026-12-01 — Binance Spot-style paper-trading UI and market data.** Baseline:
+`main` at `0001e428`; working branch:
+`devin/1796048454-binance-style-trade-ui`. The owner-approved boundary is public
+Binance Spot data with virtual-money paper execution only: no exchange keys,
+signed/private endpoints, live/testnet orders, billing, or AWS deployment.
+Backtests remain `SYNTH`-only; the canonical offline engine and fixture stay
+unchanged, market-data sync is worker-side, and manual paper orders use tables
+separate from synthetic replay.
 
-Backtests remain `SYNTH`-only. The canonical offline engine and fixture stay unchanged. Market-data sync is worker-side; HTTP market summaries read the database. Manual paper orders are isolated from the synthetic replay tables.
+Implemented six candle intervals, latest-1m paper pricing and equity, cached
+public depth/trades/ticker APIs, STOP_LIMIT orders, authenticated same-origin
+BFF routes, and a responsive Trade view with a client-side Backtest tab.
+Background order feedback is isolated from refresh errors. API/UI contracts,
+OpenAPI, tests, ADR, PRD, and session memory are updated. Web and Compose
+verification and live public-data smoke checks have been run. Full-page
+screenshots are stored at `/home/ubuntu/qt-binance-screenshots/`.
 
-Implementation, OpenAPI, tests, and documentation are complete across the
-backend market-data worker, separate manual paper-trading tables/API,
-same-origin BFF, and dashboard desk/chart. Compose and web verification and
-the local public-data smoke have been run. Review, commit and push this
-feature branch; do not open a PR or deploy to AWS, and do not wait for CI.
+**2026-11-30 — design system.** [DESIGN.md](../DESIGN.md) is the UI authority;
+read it before any `web/` UI change. PR #11 introduced IBM Plex Sans/Mono and
+the `text-meta`/`text-figure` tokens. The owner's newer explicit direction is a
+Binance Spot-style trading terminal: white panels, black bars, yellow accent,
+and Binance green/red status colours. This branch merges `main` at `8efd6ba`;
+DESIGN.md is updated to v1.2.0 to match that direction.
 
-**2026-11-30 — design system.** [DESIGN.md](../DESIGN.md) is the UI authority; read it before any `web/` UI change. The dashboard uses IBM Plex Sans/Mono and token-only colours. DESIGN.md is at v1.1.0 (adds `text-meta` 13px and `text-figure` 32px).
+**PR #13 review fixes (2026-12-01).** On top of merge commit `87b491d`,
+corrected Binance trade recency/order, balance-safe slider precision, fill-to-
+candle mapping, market quote consistency with 1m paper equity, and best-first
+ask depth accumulation. API documentation now describes newest-first trades
+and 1m market quotes with a 15m fallback. Web and targeted Compose verification
+passed; OpenAPI was unchanged because no response schema changed.
+
+Follow-up Devin Review fix: 100% Sell slider selection now preserves the
+available-balance decimal string, and partial Sell flooring tolerates binary
+floating-point dust. The Buy overshoot guard is unchanged. Web typecheck and
+Vitest pass with 77 tests across 15 files.

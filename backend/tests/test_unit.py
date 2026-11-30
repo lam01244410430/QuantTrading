@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend import auth, runs, worker
-from backend.main import app, create_backtest
+from backend import auth, market, runs, worker
+from backend.main import app, create_backtest, session
 from backend.schemas import Admin, BacktestRequest
 from backend.synthetic import FIXTURE, fixture_rows, source_bytes
 
@@ -45,6 +45,36 @@ def test_paper_order_openapi_documents_both_422_shapes():
     detail_error = next(item for item in any_of if item.get("title") == "PaperOrderError")
     assert detail_error["properties"]["detail"]["type"] == "string"
     assert "detail" in detail_error["required"]
+
+
+def test_depth_limit_query_accepts_allowed_integers_and_rejects_other_values(monkeypatch):
+    live_data = AsyncMock(return_value={
+        "symbol": "BTCUSDT",
+        "last_update_id": 1,
+        "bids": [["100", "1"]],
+        "asks": [["101", "1"]],
+    })
+    monkeypatch.setattr(market, "live_market_data", live_data)
+    monkeypatch.setattr(app.state, "market_client", object(), raising=False)
+    monkeypatch.setattr(app.state, "redis", object(), raising=False)
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        session,
+        lambda: auth.Session(id="test-session", admin=Admin(username="unit_admin")),
+    )
+
+    client = TestClient(app)
+    response = client.get("/api/v1/markets/BTCUSDT/depth?limit=20")
+    invalid = client.get("/api/v1/markets/BTCUSDT/depth?limit=15")
+
+    assert response.status_code == 200
+    assert live_data.await_args.args[-1] == 20
+    assert invalid.status_code == 422
+    parameter = next(
+        item for item in app.openapi()["paths"]["/api/v1/markets/{symbol}/depth"]["get"]["parameters"]
+        if item["name"] == "limit"
+    )
+    assert parameter["schema"]["enum"] == [5, 10, 20, 50]
 
 
 def test_canonical_fixture_adapter():

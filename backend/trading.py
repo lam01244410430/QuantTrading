@@ -70,7 +70,7 @@ async def _latest_candle(connection, symbol: str):
             candles.c.exchange == EXCHANGE,
             candles.c.market == MARKET,
             candles.c.symbol == symbol,
-            candles.c.timeframe == "15m",
+            candles.c.timeframe == "1m",
         )
         .order_by(candles.c.open_ts.desc())
         .limit(1)
@@ -82,7 +82,7 @@ async def _required_price(connection, symbol: str, now: datetime) -> Decimal:
     row = await _latest_candle(connection, symbol)
     if (
         row is None
-        or row.open_ts < now - timedelta(minutes=30)
+        or row.open_ts < now - timedelta(minutes=5)
         or row.close <= 0
     ):
         raise HTTPException(503, detail="price_unavailable")
@@ -92,7 +92,7 @@ async def _required_price(connection, symbol: str, now: datetime) -> Decimal:
 def _order_model(row) -> PaperTradeOrder:
     data = dict(row)
     data.pop("username", None)
-    for field in ("quantity", "limit_price", "reserved", "fill_price", "fee"):
+    for field in ("quantity", "limit_price", "stop_price", "reserved", "fill_price", "fee"):
         if data[field] is not None:
             data[field] = _text(Decimal(data[field]))
     return PaperTradeOrder.model_validate(data)
@@ -102,6 +102,7 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
     base = base_asset(body.symbol)
     quantity = _quantize(Decimal(body.quantity))
     limit_price = _quantize(Decimal(body.limit_price)) if body.limit_price is not None else None
+    stop_price = _quantize(Decimal(body.stop_price)) if body.stop_price is not None else None
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         fill_price = None
@@ -202,6 +203,8 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
                 type=body.type,
                 quantity=quantity,
                 limit_price=limit_price,
+                stop_price=stop_price,
+                triggered_at=None,
                 reserved=reserved,
                 status=status,
                 created_at=now,
@@ -327,7 +330,10 @@ async def match_limit_orders(engine) -> int:
     async with engine.begin() as connection:
         result = await connection.execute(
             select(paper_trade_orders)
-            .where(paper_trade_orders.c.status == "open", paper_trade_orders.c.type == "LIMIT")
+            .where(
+                paper_trade_orders.c.status == "open",
+                paper_trade_orders.c.type.in_(("LIMIT", "STOP_LIMIT")),
+            )
             .order_by(paper_trade_orders.c.created_at, paper_trade_orders.c.id)
             .with_for_update(skip_locked=True)
         )
@@ -337,9 +343,23 @@ async def match_limit_orders(engine) -> int:
             if symbol not in price_cache:
                 price_cache[symbol] = await _latest_candle(connection, symbol)
             candle = price_cache[symbol]
-            if candle is None or candle.open_ts < now - timedelta(minutes=30) or candle.close <= 0:
+            if candle is None or candle.open_ts < now - timedelta(minutes=5) or candle.close <= 0:
                 continue
             market_price = Decimal(candle.close)
+            if order["type"] == "STOP_LIMIT" and order["triggered_at"] is None:
+                stop_price = Decimal(order["stop_price"])
+                triggered = (
+                    market_price >= stop_price
+                    if order["side"] == "BUY"
+                    else market_price <= stop_price
+                )
+                if not triggered:
+                    continue
+                await connection.execute(
+                    update(paper_trade_orders)
+                    .where(paper_trade_orders.c.id == order["id"])
+                    .values(triggered_at=now, updated_at=now)
+                )
             limit_price = Decimal(order["limit_price"])
             if order["side"] == "BUY" and market_price > limit_price:
                 continue

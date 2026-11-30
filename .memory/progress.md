@@ -9,6 +9,9 @@
 - [x] Five-layer agent memory and same-PR update rule.
 - [x] Design system authority (`DESIGN.md` v1.0.0): IBM Plex fonts, token-only chart colours, standard sign-in copy.
 - [x] Owner-approved Binance Spot public candles and manual virtual-money paper trading (`devin/1796029040-binance-paper-trading`).
+- [x] Six-interval market data, cached public market endpoints, 1m paper pricing, STOP_LIMIT orders, Binance-style dashboard, OpenAPI and docs (`devin/1796048454-binance-style-trade-ui`).
+- [x] Fixed five confirmed PR #13 review defects: newest-first market trades, floored balance slider quantities, candle-aligned fill markers, 1m market quote consistency, and best-first ask depth totals; web and targeted Compose tests pass.
+- [x] Fixed floating-point dust in percentage-based Sell quantities, preserving the exact available balance at 100%; web typecheck and Vitest pass.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 
 Live trading, exchange keys, testnet orders, and billing remain outside scope.

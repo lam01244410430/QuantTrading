@@ -5,6 +5,7 @@ from decimal import Decimal, localcontext
 from typing import Annotated
 from uuid import UUID, uuid4
 
+import httpx
 from anyio import CapacityLimiter, WouldBlock
 from arq import create_pool
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
@@ -20,8 +21,9 @@ from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
-    Candle, CandleList, Interval, LoginRequest, LoginResponse, MarketList,
-    PaperOrderRequest, PaperOrderStatus, PaperTradeOrder, PaperTradeOrderList, PaperAccount,
+    Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
+    MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
+    PaperTradeOrderList, PaperAccount,
 )
 from .synthetic import candle_series, decimal_text
 from quanttrading.engine import ACCOUNTING
@@ -34,6 +36,7 @@ async def lifespan(app: FastAPI):
     app.state.login_throttle = LoginThrottle.from_env()
     app.state.login_capacity = CapacityLimiter(HASH_CONCURRENCY)
     engine = app.state.engine = create_engine()
+    market_client = app.state.market_client = httpx.AsyncClient(timeout=5.0)
     try:
         redis = app.state.redis = await create_pool(
             runs.redis_settings(), job_serializer=runs.serialize_job, job_deserializer=json.loads,
@@ -43,6 +46,7 @@ async def lifespan(app: FastAPI):
         finally:
             await redis.aclose()
     finally:
+        await market_client.aclose()
         await engine.dispose()
 
 
@@ -56,6 +60,7 @@ router = APIRouter(prefix="/api/v1")
 bearer = HTTPBearer(bearerFormat="JWT", auto_error=False)
 UNAUTHORIZED = {401: {"description": "Invalid credentials or expired, revoked, or missing session"}}
 NOT_FOUND = {404: {"description": "Resource not found"}}
+MARKET_UNAVAILABLE = {503: {"description": "Public market data unavailable"}}
 LOGIN_RESPONSES = UNAUTHORIZED | {
     429: {
         "description": "Login rate limit exceeded",
@@ -142,10 +147,12 @@ async def candles(
     request: Request,
     _admin: CurrentAdmin,
     symbol: Annotated[str, Query(pattern=r"^[A-Z0-9._-]{1,16}$")] = "SYNTH",
-    interval: Interval = "15m",
+    interval: MarketInterval = "15m",
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> CandleList:
     if symbol != "SYNTH" and symbol not in market.SYMBOLS:
+        raise HTTPException(404, detail="Candle series not found")
+    if symbol == "SYNTH" and interval not in ("15m", "1d"):
         raise HTTPException(404, detail="Candle series not found")
     query = candle_series(symbol, interval, include_open=symbol != "SYNTH")
     query = query.order_by(candle_table.c.open_ts.desc()).limit(limit)
@@ -162,6 +169,70 @@ async def candles(
     ])
 
 
+def _live_market_data(request: Request, kind: str, symbol: str, limit: int | None = None):
+    if symbol not in market.SYMBOLS:
+        raise HTTPException(404, detail="Market not found")
+    return market.live_market_data(
+        request.app.state.market_client,
+        request.app.state.redis,
+        kind,
+        symbol,
+        limit,
+    )
+
+
+@router.get(
+    "/markets/{symbol}/depth",
+    tags=["markets"],
+    responses=UNAUTHORIZED | NOT_FOUND | MARKET_UNAVAILABLE,
+)
+async def market_depth(
+    symbol: str,
+    request: Request,
+    _admin: CurrentAdmin,
+    limit: DepthLimit = 20,
+) -> MarketDepth:
+    if limit not in (5, 10, 20, 50):
+        raise HTTPException(422, detail="Invalid depth limit")
+    try:
+        return await _live_market_data(request, "depth", symbol, limit)
+    except market.MarketDataUnavailable:
+        raise HTTPException(503, detail="market_data_unavailable") from None
+
+
+@router.get(
+    "/markets/{symbol}/trades",
+    tags=["markets"],
+    responses=UNAUTHORIZED | NOT_FOUND | MARKET_UNAVAILABLE,
+)
+async def market_trades(
+    symbol: str,
+    request: Request,
+    _admin: CurrentAdmin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> MarketTrades:
+    try:
+        return await _live_market_data(request, "trades", symbol, limit)
+    except market.MarketDataUnavailable:
+        raise HTTPException(503, detail="market_data_unavailable") from None
+
+
+@router.get(
+    "/markets/{symbol}/ticker",
+    tags=["markets"],
+    responses=UNAUTHORIZED | NOT_FOUND | MARKET_UNAVAILABLE,
+)
+async def market_ticker(
+    symbol: str,
+    request: Request,
+    _admin: CurrentAdmin,
+) -> MarketTicker:
+    try:
+        return await _live_market_data(request, "ticker", symbol)
+    except market.MarketDataUnavailable:
+        raise HTTPException(503, detail="market_data_unavailable") from None
+
+
 @router.get("/markets", tags=["markets"], responses=UNAUTHORIZED)
 async def list_markets(request: Request, _admin: CurrentAdmin) -> MarketList:
     markets = []
@@ -175,6 +246,15 @@ async def list_markets(request: Request, _admin: CurrentAdmin) -> MarketList:
                     candle_table.c.timeframe == "15m",
                 ).order_by(candle_table.c.open_ts.desc()).limit(1)
             )).first()
+            latest_1m_price = (await connection.execute(
+                select(candle_table.c.close).where(
+                    candle_table.c.exchange == market.EXCHANGE,
+                    candle_table.c.market == market.MARKET,
+                    candle_table.c.symbol == symbol,
+                    candle_table.c.timeframe == "1m",
+                ).order_by(candle_table.c.open_ts.desc()).limit(1)
+            )).scalar_one_or_none()
+            last_price = latest_1m_price if latest_1m_price is not None else latest.close if latest else None
             previous = None
             if latest is not None:
                 previous = (await connection.execute(
@@ -187,14 +267,14 @@ async def list_markets(request: Request, _admin: CurrentAdmin) -> MarketList:
                     )
                 )).scalar_one_or_none()
             change = None
-            if previous is not None and previous != 0:
+            if last_price is not None and previous is not None and previous != 0:
                 with localcontext(ACCOUNTING):
-                    change = ((latest.close - previous) / previous * Decimal("100")).quantize(Decimal("0.00000001"))
+                    change = ((last_price - previous) / previous * Decimal("100")).quantize(Decimal("0.00000001"))
             markets.append({
                 "symbol": symbol,
                 "base_asset": market.base_asset(symbol),
                 "quote_asset": market.QUOTE_ASSET,
-                "last_price": decimal_text(latest.close) if latest else None,
+                "last_price": decimal_text(last_price) if last_price is not None else None,
                 "change_24h_pct": decimal_text(change) if change is not None else None,
                 "last_time": int(latest.open_ts.timestamp()) if latest else None,
             })

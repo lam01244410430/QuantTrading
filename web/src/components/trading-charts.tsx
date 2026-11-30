@@ -6,6 +6,7 @@ import {
   ColorType,
   createChart,
   createSeriesMarkers,
+  HistogramSeries,
   LineSeries,
   LineStyle,
   type IChartApi,
@@ -17,9 +18,12 @@ import type {
   Candle,
   EquityPoint,
   Interval,
+  MarketInterval,
   PaperTradeOrder,
   SimulatedFill,
 } from "@/lib/types";
+import { formatPrice, formatQty } from "@/lib/format";
+import { mapFilledOrdersToCandles } from "@/lib/fill-candles";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface TradingChartsProps {
@@ -333,13 +337,18 @@ export function MarketCandleChart({
   symbol,
   interval,
   orders,
+  className,
+  onIntervalChange,
 }: {
   candles: Candle[];
   symbol: string;
-  interval: Interval;
+  interval: MarketInterval;
   orders: PaperTradeOrder[];
+  className?: string;
+  onIntervalChange: (interval: MarketInterval) => void;
 }) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const [maValues, setMaValues] = React.useState<[string, string, string]>(["—", "—", "—"]);
 
   React.useEffect(() => {
     const el = containerRef.current;
@@ -369,7 +378,7 @@ export function MarketCandleChart({
       rightPriceScale: { borderColor: border },
       timeScale: {
         borderColor: border,
-        timeVisible: interval === "15m",
+        timeVisible: interval !== "1d" && interval !== "1w",
         secondsVisible: false,
       },
       crosshair: {
@@ -394,34 +403,48 @@ export function MarketCandleChart({
         close: toPlotNumber(candle.close),
       }));
     series.setData(data);
+    const averages = [7, 25, 99].map((period) => data.flatMap((point, index) => {
+      if (index + 1 < period) return [];
+      const value = data.slice(index + 1 - period, index + 1)
+        .reduce((sum, candle) => sum + candle.close, 0) / period;
+      return [{ time: point.time, value }];
+    }));
+    setMaValues(averages.map((rows) => formatPrice(rows.at(-1)?.value)) as [string, string, string]);
+    [accent, textMuted, getCssVar("--text")].forEach((color, index) => {
+      const line = chart.addSeries(LineSeries, {
+        color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+      });
+      line.setData(averages[index]);
+    });
+    const volume = chart.addSeries(HistogramSeries, {
+      priceScaleId: "volume",
+      priceFormat: { type: "volume" },
+    });
+    volume.setData([...candles].sort((a, b) => a.time - b.time).map((candle) => ({
+      time: candle.time as UTCTimestamp,
+      value: toPlotNumber(candle.volume),
+      color: Number(candle.close) >= Number(candle.open) ? positive : negative,
+    })));
+    chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
-    const times = data.map((point) => Number(point.time));
-    const firstTime = times[0];
-    const lastTime = times[times.length - 1];
-    const barSeconds = interval === "15m" ? 900 : 86_400;
-    const markers: SeriesMarker<Time>[] = orders
-      .filter((order) => order.symbol === symbol && order.status === "filled" && order.filled_at)
-      .flatMap((order) => {
-        const filledAt = Math.floor(Date.parse(order.filled_at!) / 1000);
-        const aligned = Math.floor(filledAt / barSeconds) * barSeconds;
-        if (!Number.isFinite(aligned) || aligned < firstTime || aligned > lastTime) return [];
-        const candidates = times.filter((time) => time <= aligned);
-        const markerTime = candidates[candidates.length - 1];
-        if (markerTime === undefined) return [];
-        return [{
-          time: markerTime as UTCTimestamp as Time,
-          position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
-          color: order.side === "BUY" ? positive : negative,
-          shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
-          text: `${order.side} ${order.quantity} @ ${order.fill_price ?? ""}`,
-        }];
-      })
+    const candleTimes = data.map((point) => Number(point.time));
+    const markers: SeriesMarker<Time>[] = mapFilledOrdersToCandles(orders, symbol, candleTimes)
+      .map(({ order, time }) => ({
+        time: time as UTCTimestamp as Time,
+        position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
+        color: order.side === "BUY" ? positive : negative,
+        shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
+        text: `${order.side} ${formatQty(order.quantity)} @ ${formatPrice(order.fill_price)}`,
+      }))
       .sort((a, b) => Number(a.time) - Number(b.time));
     if (markers.length > 0) createSeriesMarkers(series, markers);
     chart.timeScale().fitContent();
 
     const resizeObserver = new ResizeObserver(() => {
-      if (el.clientWidth > 0) chart.applyOptions({ width: el.clientWidth });
+      if (el.clientWidth > 0) {
+        chart.applyOptions({ width: el.clientWidth });
+        chart.timeScale().fitContent();
+      }
     });
     resizeObserver.observe(el);
     return () => {
@@ -431,11 +454,27 @@ export function MarketCandleChart({
   }, [candles, interval, orders, symbol]);
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div>
+    <Card className={`h-[480px] overflow-hidden ${className ?? ""}`}>
+      <CardHeader className="gap-3">
+        <div className="min-w-0 flex-1">
           <CardTitle>{symbol} · {interval} Binance Spot candles</CardTitle>
-          <CardDescription>Open bars refresh every 30 seconds. Filled paper orders are marked when visible.</CardDescription>
+          <CardDescription>Open bars refresh every {interval === "1m" ? 10 : 30} seconds. Volume and moving averages are calculated from visible candles.</CardDescription>
+          <div className="mt-1 flex gap-3 font-mono text-[10px]">
+            <span className="text-accent">MA(7) {maValues[0]}</span>
+            <span className="text-text-muted">MA(25) {maValues[1]}</span>
+            <span className="text-text">MA(99) {maValues[2]}</span>
+          </div>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-1" aria-label="Chart intervals">
+          {(["1m", "15m", "1h", "4h", "1d", "1w"] as const).map((value) => (
+            <button key={value} type="button" aria-pressed={interval === value}
+              onClick={() => onIntervalChange(value)}
+              className={`h-8 rounded px-2 text-xs font-medium ${interval === value
+                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                : "text-[var(--bar-muted)] hover:bg-white/10 hover:text-white"}`}>
+              {value === "1d" ? "1D" : value === "1w" ? "1W" : value}
+            </button>
+          ))}
         </div>
       </CardHeader>
       <CardContent>

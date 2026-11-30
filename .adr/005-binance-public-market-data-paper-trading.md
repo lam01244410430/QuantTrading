@@ -14,14 +14,16 @@ must remain isolated to `SYNTH`.
 
 - Poll only the unsigned public Binance Spot kline endpoint on
   `data-api.binance.vision`, configurable through `QT_BINANCE_API_URL`.
-- Store supported 15m/1d candles as `binance/spot`; closed bars are immutable
+- Store supported 1m/15m/1h/4h/1d/1w candles as `binance/spot`; closed bars are immutable
   and do not enter the synthetic replay outbox.
 - Keep manual virtual balances and orders in new `paper_balances` and
   `paper_trade_orders` tables, separate from synthetic replay tables.
-- Execute MARKET orders at the latest 15m close. Match LIMIT orders against
+- Execute MARKET orders at the latest 1m close. Match LIMIT and STOP_LIMIT orders against
   that close and fill at the limit price; stale prices are not executable.
 - Expose data and paper routes through the authenticated API and same-origin
   BFF. Use Decimal accounting and the existing default fee rate.
+- Cache public depth/trades/ticker data briefly in Redis. STOP_LIMIT orders
+  trigger against close prices, without a private exchange API.
 - Leave backtests SYNTH-only and unchanged.
 
 ## Consequences

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { fetchCandles, SESSION_COOKIE_NAME } from "@/lib/backend";
 import { isSecureRequest } from "@/lib/csrf";
 import { PAPER_SYMBOLS } from "@/lib/paper-contract";
-import type { Interval } from "@/lib/types";
+import type { MarketInterval } from "@/lib/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
@@ -26,7 +26,15 @@ export async function GET(request: Request) {
     );
   }
   const intervalRaw = url.searchParams.get("interval") ?? "1d";
-  const interval: Interval = intervalRaw === "15m" ? "15m" : "1d";
+  const intervals: MarketInterval[] = ["1m", "15m", "1h", "4h", "1d", "1w"];
+  if (!intervals.includes(intervalRaw as MarketInterval) ||
+    (symbol === "SYNTH" && intervalRaw !== "15m" && intervalRaw !== "1d")) {
+    return NextResponse.json(
+      { ok: false, error: "Candle series not found" },
+      { status: 404, headers: NO_STORE_HEADERS }
+    );
+  }
+  const interval = intervalRaw as MarketInterval;
   const limitRaw = url.searchParams.get("limit");
   const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 200;
 

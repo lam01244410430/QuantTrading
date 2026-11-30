@@ -3,28 +3,30 @@
 @tailwind utilities;
 
 :root {
-  --bg: #f8f7f4;
-  --surface: #ffffff;
-  --surface-subtle: #f3f1ec;
-  --text: #1c1e21;
-  --text-muted: #5a626b;
-  --border: #d9d6ce;
-  --border-strong: #b9b4a9;
-  --accent: #1c3d5a;
-  --accent-fg: #ffffff;
-  --primary-action: #1c3d5a;
-  --primary-action-fg: #ffffff;
-  --positive: #1f6b48;
-  --positive-bg: #edf7f1;
-  --negative: #a62b2b;
-  --negative-bg: #fdf1f1;
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-subtle: #F5F5F5;
+  --text: #1E2329;
+  --text-muted: #707A8A;
+  --border: #EAECEF;
+  --border-strong: #D5D9DE;
+  --bar: #181A20;
+  --bar-fg: #FFFFFF;
+  --bar-muted: #848E9C;
+  --accent: #FCD535;
+  --accent-fg: #181A20;
+  --primary-action: #FCD535;
+  --primary-action-fg: #181A20;
+  --positive: #0ECB81;
+  --positive-bg: #E6FFF5;
+  --negative: #F6465D;
+  --negative-bg: #FFF1F2;
   --warning: #8a5a14;
   --warning-bg: #fbf6eb;
   --radius: 4px;
   --text-meta: 13px;
   --text-figure: 32px;
   --font: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
-  --font-heading: Georgia, "Iowan Old Style", "Times New Roman", serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 

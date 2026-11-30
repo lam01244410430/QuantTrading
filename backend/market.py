@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -19,8 +20,14 @@ QUOTE_ASSET = "USDT"
 EXCHANGE = "binance"
 MARKET = "spot"
 DEFAULT_API_URL = "https://data-api.binance.vision"
-TIMEFRAMES = ("15m", "1d")
+TIMEFRAMES = ("1m", "15m", "1h", "4h", "1d", "1w")
+LIVE_TTLS = {"depth": 2, "trades": 2, "ticker": 5}
+LIVE_ENDPOINTS = {"depth": "depth", "trades": "trades", "ticker": "ticker/24hr"}
 logger = logging.getLogger(__name__)
+
+
+class MarketDataUnavailable(Exception):
+    pass
 
 
 def base_asset(symbol: str) -> str:
@@ -139,3 +146,82 @@ async def sync_market(engine, client: httpx.AsyncClient, *, now_ms: int | None =
         for interval in TIMEFRAMES
     ))
     return sum(results)
+
+
+def _plain_decimal(value) -> str:
+    number = Decimal(str(value))
+    if not number.is_finite():
+        raise ValueError("invalid decimal")
+    return format(number, "f")
+
+
+def _normalize_live_data(kind: str, symbol: str, payload):
+    if kind == "depth":
+        bids = [[_plain_decimal(row[0]), _plain_decimal(row[1])] for row in payload["bids"]]
+        asks = [[_plain_decimal(row[0]), _plain_decimal(row[1])] for row in payload["asks"]]
+        return {"symbol": symbol, "last_update_id": int(payload["lastUpdateId"]), "bids": bids, "asks": asks}
+    if kind == "trades":
+        return {
+            "symbol": symbol,
+            "trades": [
+                {
+                    "id": int(row["id"]),
+                    "price": _plain_decimal(row["price"]),
+                    "qty": _plain_decimal(row["qty"]),
+                    "time": int(row["time"]),
+                    "side": "SELL" if row["isBuyerMaker"] else "BUY",
+                }
+                for row in payload
+            ],
+        }
+    return {
+        "symbol": symbol,
+        "last_price": _plain_decimal(payload["lastPrice"]),
+        "price_change": _plain_decimal(payload["priceChange"]),
+        "price_change_pct": _plain_decimal(payload["priceChangePercent"]),
+        "high": _plain_decimal(payload["highPrice"]),
+        "low": _plain_decimal(payload["lowPrice"]),
+        "volume": _plain_decimal(payload["volume"]),
+        "quote_volume": _plain_decimal(payload["quoteVolume"]),
+    }
+
+
+async def _cached_market_data(redis, key: str):
+    try:
+        value = await redis.get(key)
+        return json.loads(value) if value is not None else None
+    except Exception:
+        return None
+
+
+async def live_market_data(client: httpx.AsyncClient, redis, kind: str, symbol: str, limit: int | None = None):
+    key = f"qt:mkt:{kind}:{symbol}"
+    cached = await _cached_market_data(redis, key)
+    if cached is not None:
+        data = cached
+    else:
+        root = environ.get("QT_BINANCE_API_URL", DEFAULT_API_URL).rstrip("/")
+        params = {"symbol": symbol}
+        if kind == "depth":
+            params["limit"] = 50
+        elif kind == "trades":
+            params["limit"] = 100
+        try:
+            response = await client.get(f"{root}/api/v3/{LIVE_ENDPOINTS[kind]}", params=params)
+            response.raise_for_status()
+            data = _normalize_live_data(kind, symbol, response.json())
+        except (httpx.HTTPError, InvalidOperation, KeyError, TypeError, ValueError, IndexError):
+            cached = await _cached_market_data(redis, key)
+            if cached is None:
+                raise MarketDataUnavailable from None
+            data = cached
+        else:
+            try:
+                await redis.set(key, json.dumps(data, separators=(",", ":")), ex=LIVE_TTLS[kind])
+            except Exception:
+                pass
+    if kind == "depth" and limit is not None:
+        return {**data, "bids": data["bids"][:limit], "asks": data["asks"][:limit]}
+    if kind == "trades" and limit is not None:
+        return {**data, "trades": data["trades"][-limit:]}
+    return data

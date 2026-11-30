@@ -352,8 +352,12 @@
           },
           "interval": {
             "enum": [
+              "1m",
               "15m",
-              "1d"
+              "1h",
+              "4h",
+              "1d",
+              "1w"
             ],
             "title": "Interval",
             "type": "string"
@@ -487,6 +491,76 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "MarketDepth": {
+        "properties": {
+          "asks": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                  "type": "string"
+                },
+                {
+                  "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
+          "bids": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                  "type": "string"
+                },
+                {
+                  "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Bids",
+            "type": "array"
+          },
+          "last_update_id": {
+            "title": "Last Update Id",
+            "type": "integer"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "last_update_id",
+          "bids",
+          "asks"
+        ],
+        "title": "MarketDepth",
+        "type": "object"
+      },
       "MarketList": {
         "properties": {
           "markets": {
@@ -563,6 +637,145 @@
           "last_time"
         ],
         "title": "MarketQuote",
+        "type": "object"
+      },
+      "MarketTicker": {
+        "properties": {
+          "high": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "High",
+            "type": "string"
+          },
+          "last_price": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Last Price",
+            "type": "string"
+          },
+          "low": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Low",
+            "type": "string"
+          },
+          "price_change": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Price Change",
+            "type": "string"
+          },
+          "price_change_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Price Change Pct",
+            "type": "string"
+          },
+          "quote_volume": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Quote Volume",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "volume": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "last_price",
+          "price_change",
+          "price_change_pct",
+          "high",
+          "low",
+          "volume",
+          "quote_volume"
+        ],
+        "title": "MarketTicker",
+        "type": "object"
+      },
+      "MarketTrade": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "price": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Price",
+            "type": "string"
+          },
+          "qty": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Qty",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "price",
+          "qty",
+          "time",
+          "side"
+        ],
+        "title": "MarketTrade",
+        "type": "object"
+      },
+      "MarketTrades": {
+        "properties": {
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/MarketTrade"
+            },
+            "title": "Trades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbol",
+          "trades"
+        ],
+        "title": "MarketTrades",
         "type": "object"
       },
       "PaperAccount": {
@@ -652,6 +865,18 @@
             "title": "Side",
             "type": "string"
           },
+          "stop_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Price"
+          },
           "symbol": {
             "enum": [
               "BTCUSDT",
@@ -671,7 +896,8 @@
           "type": {
             "enum": [
               "MARKET",
-              "LIMIT"
+              "LIMIT",
+              "STOP_LIMIT"
             ],
             "title": "Type",
             "type": "string"
@@ -773,6 +999,18 @@
             "title": "Status",
             "type": "string"
           },
+          "stop_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Price"
+          },
           "symbol": {
             "enum": [
               "BTCUSDT",
@@ -789,10 +1027,23 @@
             "title": "Symbol",
             "type": "string"
           },
+          "triggered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggered At"
+          },
           "type": {
             "enum": [
               "MARKET",
-              "LIMIT"
+              "LIMIT",
+              "STOP_LIMIT"
             ],
             "title": "Type",
             "type": "string"
@@ -810,6 +1061,8 @@
           "type",
           "quantity",
           "limit_price",
+          "stop_price",
+          "triggered_at",
           "reserved",
           "status",
           "created_at",
@@ -1246,8 +1499,12 @@
             "schema": {
               "default": "15m",
               "enum": [
+                "1m",
                 "15m",
-                "1d"
+                "1h",
+                "4h",
+                "1d",
+                "1w"
               ],
               "title": "Interval",
               "type": "string"
@@ -1329,6 +1586,204 @@
           }
         ],
         "summary": "List Markets",
+        "tags": [
+          "markets"
+        ]
+      }
+    },
+    "/api/v1/markets/{symbol}/depth": {
+      "get": {
+        "operationId": "market_depth_api_v1_markets__symbol__depth_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "enum": [
+                5,
+                10,
+                20,
+                50
+              ],
+              "maximum": 50,
+              "minimum": 5,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketDepth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Public market data unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Market Depth",
+        "tags": [
+          "markets"
+        ]
+      }
+    },
+    "/api/v1/markets/{symbol}/ticker": {
+      "get": {
+        "operationId": "market_ticker_api_v1_markets__symbol__ticker_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketTicker"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Public market data unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Market Ticker",
+        "tags": [
+          "markets"
+        ]
+      }
+    },
+    "/api/v1/markets/{symbol}/trades": {
+      "get": {
+        "operationId": "market_trades_api_v1_markets__symbol__trades_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketTrades"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Public market data unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Market Trades",
         "tags": [
           "markets"
         ]

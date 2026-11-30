@@ -53,8 +53,9 @@ BFF peer share that peer's limit.
 
 | Method and path (under `/api/v1`) | Contract |
 | --- | --- |
-| `GET /markets` | Database-only snapshot for the ten supported Binance Spot `*USDT` symbols. Returns `{markets:[{symbol,base_asset,quote_asset,last_price,change_24h_pct,last_time}]}`; last price is the latest 15m close (including an open bar), 24h change compares with the open exactly 24 hours earlier, and unavailable values are `null`. |
-| `GET /candles?symbol=SYNTH&interval=15m&limit=200` | Accepts `SYNTH` or `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `SOLUSDT`, `XRPUSDT`, `DOGEUSDT`, `ADAUSDT`, `TRXUSDT`, `LINKUSDT`, `AVAXUSDT`. Synthetic responses contain closed candles only; Binance responses include the latest open bar. Returns `{symbol,interval,candles:[{time,open,high,low,close,volume}]}`, oldest first. Limit 1–1000; symbol defaults to `SYNTH`; interval defaults to `15m`; unknown series returns `404`. |
+| `GET /markets` | Database-only snapshot for the ten supported Binance Spot `*USDT` symbols. Returns `{markets:[{symbol,base_asset,quote_asset,last_price,change_24h_pct,last_time}]}`; last price is the latest 1m close, falling back to 15m when unavailable. The 24h change compares this price with the 15m open exactly 24 hours earlier, and `last_time` is the latest 15m bar's open time; unavailable values are `null`. |
+| `GET /candles?symbol=SYNTH&interval=15m&limit=200` | Accepts `SYNTH` or the ten supported Binance Spot symbols. Binance intervals are `1m`, `15m`, `1h`, `4h`, `1d`, `1w`; SYNTH supports only `15m` and `1d` (other valid intervals return `404`). Binance includes its latest open bar; SYNTH is closed-only. Limit 1–1000; default symbol is `SYNTH`, interval `15m`. |
+| `GET /markets/{symbol}/depth?limit=20`, `/trades?limit=30`, `/ticker` | Authenticated unsigned Binance Spot data for the ten supported symbols. Depth returns `{symbol,last_update_id,bids,asks}`; trades returns `{symbol,trades:[{id,price,qty,time,side}]}` newest first (`side` is SELL for buyer-maker trades); ticker returns `{symbol,last_price,price_change,price_change_pct,high,low,volume,quote_volume}`. Depth limits are 5/10/20/50; trade limits are 1–100. Decimal values are strings. Redis TTLs are 2 seconds for depth/trades and 5 seconds for ticker; upstream failure without cache returns `503 market_data_unavailable`. |
 | `POST /backtests` | JSON object; defaults are `{"symbol":"SYNTH","interval":"1d","starting_capital":"10000.00","position_size":"50","fee_rate":"0.001"}`. Empty object uses defaults. Returns `202` and `{id,status,created_at,request}`; `id` is the run ID used to poll. Returns `503` if enqueue fails. |
 | `GET /backtests?limit=20` | `{runs:[...]}`, newest first, same run metadata as POST; limit 1–100. |
 | `GET /backtests/{id}` | Run metadata plus `result` and `error`, each nullable; `404` for an unknown run. |
@@ -80,7 +81,7 @@ not a backtest or market-data schedule.
 
 The worker fetches only unsigned public klines from `QT_BINANCE_API_URL`
 (default `https://data-api.binance.vision`), once per minute at second 5.
-Each supported symbol is synced for `15m` and `1d`; new series request 500
+Each supported symbol is synced for `1m`, `15m`, `1h`, `4h`, `1d`, and `1w`; new series request 500
 rows and existing series request 3. Closed candles are immutable on conflict.
 `QT_MARKET_SYNC_ENABLED=0` disables network sync but still runs limit-order
 matching. Binance candles do not write synthetic outbox events. No keys,
@@ -106,32 +107,33 @@ orders and remain SYNTH-only.
 All routes below require the authenticated admin session and scope records to
 that username. The account is lazily seeded with 10,000 virtual USDT on first
 account/order use. Balances include `free` and `locked`; equity includes USDT
-and priced non-USDT holdings using the latest 15m close, skipping holdings
+and priced non-USDT holdings using the latest 1m close, skipping holdings
 with no available price. Amounts are decimal strings.
 
 | Method and path | Contract |
 | --- | --- |
 | `GET /api/v1/paper/account` | `{balances:[{asset,free,locked}],equity_usdt,starting_usdt,pnl_usdt}`. |
-| `POST /api/v1/paper/orders` | Body `{symbol,side,type,quantity,limit_price?}`. Symbol must be in the supported allowlist. Quantity is a positive decimal string matching `^[0-9]{1,10}(\.[0-9]{1,8})?$`. LIMIT requires a positive `limit_price`; MARKET forbids it. Extra keys are rejected. Returns `201` and the order. |
+| `POST /api/v1/paper/orders` | Body `{symbol,side,type,quantity,limit_price?,stop_price?}`. MARKET forbids prices; LIMIT requires `limit_price`; STOP_LIMIT requires positive `stop_price` and `limit_price`. Quantity/stop price use `^[0-9]{1,10}(\.[0-9]{1,8})?$`. Notional must be ≥5 USDT or returns `422 min_notional`. Extra keys are rejected. |
 | `GET /api/v1/paper/orders?status=open&limit=50` | Returns `{orders:[...]}`; `status` may be `open`, `filled` or `cancelled`; limit is 1–100 and defaults to 50. |
 | `POST /api/v1/paper/orders/{id}/cancel` | Cancels an owned open order and releases its reservation. Unknown/not-owned is `404`; a non-open order is `409` with `order_not_open`. |
 
-Market orders execute at the latest 15m candle close. A missing or older-than-
-30-minute candle returns `503` with `{"detail":"price_unavailable"}`. The
+Market orders execute at the latest 1m candle close. A missing or older-than-
+5-minute candle returns `503` with `{"detail":"price_unavailable"}`. The
 default fee is 0.1% of notional, charged in USDT on both sides. MARKET BUY
 requires free USDT for notional plus fee; MARKET SELL requires free base
 asset. Insufficient funds returns `409` with `insufficient_balance` and
 changes no state.
 
-MARKET and LIMIT order notional must be at least 5 USDT, using the latest
-15-minute close for MARKET orders and `limit_price` for LIMIT orders. Smaller
+MARKET, LIMIT and STOP_LIMIT order notional must be at least 5 USDT, using the latest
+1-minute close for MARKET orders and `limit_price` for LIMIT/STOP_LIMIT orders. Smaller
 orders return `422` with `{"detail":"min_notional"}` and do not change balances.
 
-LIMIT BUY reserves `quantity × limit_price × (1 + fee_rate)` USDT; LIMIT SELL
-reserves the base quantity. The worker syncs first, then matches open limits
-once per minute against the latest 15m close: BUY when close ≤ limit, SELL
-when close ≥ limit. Fills are recorded at the limit price, not at the candle
-close. This is close-based paper matching, not a live order book or execution
+LIMIT/STOP_LIMIT BUY reserves `quantity × limit_price × (1 + fee_rate)` USDT;
+SELL reserves the base quantity. The worker syncs first, then matches open
+limits once per minute against the latest 1m close. A STOP_LIMIT BUY triggers
+at close ≥ stop; a SELL triggers at close ≤ stop. Matching checks its limit
+rule in that same pass. Fills use the limit price, not the candle close. This
+is close-based paper matching, not a live order book or execution
 guarantee. These orders use separate `paper_trade_orders` and `paper_balances`
 tables; synthetic replay continues using its existing tables.
 

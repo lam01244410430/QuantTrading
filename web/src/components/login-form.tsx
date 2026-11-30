@@ -58,9 +58,14 @@ export function LoginForm() {
           <div className="flex h-8 w-8 items-center justify-center rounded bg-accent text-accent-fg">
             <Lock className="h-4 w-4" aria-hidden="true" />
           </div>
-          <h1 className="font-serif text-xl font-semibold leading-tight text-text">
-            QuantTrading
-          </h1>
+          <div>
+            <h1 className="font-sans text-xl font-semibold leading-tight text-text">
+              QuantTrading admin
+            </h1>
+            <p className="text-meta text-text-muted">
+              Single-admin sign-in · server-verified session
+            </p>
+          </div>
         </div>
 
         <Card>
