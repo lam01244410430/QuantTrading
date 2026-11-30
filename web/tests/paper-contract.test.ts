@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { PAPER_SYMBOLS, validatePaperOrder } from "@/lib/paper-contract";
 
@@ -44,4 +46,21 @@ describe("manual paper order contract", () => {
     expect(JSON.stringify(result)).not.toContain(key);
     expect(JSON.stringify(result)).not.toContain("secret");
   });
+
+  it("renders decimal quantity and limit-price patterns", () => {
+    const component = readFileSync(
+      path.join(__dirname, "../src/components/paper-trading-desk.tsx"),
+      "utf8"
+    );
+    const inputPattern = (id: string) => {
+      const match = component.match(new RegExp(`id="${id}"[\\s\\S]*?pattern="([^"]+)"`));
+      if (!match?.[1]) throw new Error(`Missing input pattern for ${id}`);
+      return new RegExp(`^(?:${match[1]})$`);
+    };
+
+    expect(inputPattern("paper-quantity").test("0.001")).toBe(true);
+    expect(inputPattern("paper-quantity").test("1e3")).toBe(false);
+    expect(inputPattern("paper-limit-price").test("65000.00")).toBe(true);
+  });
+
 });

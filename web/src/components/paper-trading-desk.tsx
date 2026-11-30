@@ -335,7 +335,7 @@ export function PaperTradingDesk() {
                     value={quantity}
                     onChange={(event) => setQuantity(event.target.value)}
                     inputMode="decimal"
-                    pattern="[0-9]{1,10}(\\.[0-9]{1,8})?"
+                    pattern="[0-9]{1,10}(\.[0-9]{1,8})?"
                     placeholder="0.001"
                     required
                   />
@@ -350,7 +350,7 @@ export function PaperTradingDesk() {
                       value={limitPrice}
                       onChange={(event) => setLimitPrice(event.target.value)}
                       inputMode="decimal"
-                      pattern="[0-9]{1,12}(\\.[0-9]{1,8})?"
+                      pattern="[0-9]{1,12}(\.[0-9]{1,8})?"
                       placeholder="65000.00"
                       required
                     />
