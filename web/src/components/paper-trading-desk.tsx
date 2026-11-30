@@ -285,6 +285,8 @@ export function PaperTradingDesk() {
               {markets.map((market) => (
                 <option key={market.symbol} value={market.symbol}>
                   {market.symbol} · {market.last_price ? formatAmount(market.last_price) : "waiting for price"}
+                  {/* The selected option is the closed control's text and must fit at 360px; its change is shown beside the selector. */}
+                  {market.symbol === symbol ? "" : ` · ${formatChange(market.change_24h_pct)}`}
                 </option>
               ))}
               {!markets.some((market) => market.symbol === symbol) ? (
