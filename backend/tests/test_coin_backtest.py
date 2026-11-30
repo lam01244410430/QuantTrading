@@ -182,11 +182,17 @@ def test_legacy_synth_request_still_validates_and_coin_params_default():
 @pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose API")
 def test_compose_coin_run_and_insufficient_data(monkeypatch):
     base = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    older_rows = bars([8, 7])
     rows = bars([3, 2, 1, 4, 5], [3, 2, 1, 4, 100])
-    for index, row in enumerate(rows):
+    for index, row in enumerate(older_rows):
         row.update(exchange="binance", market="spot", symbol="BTCUSDT", timeframe="1h",
                    signal=0, is_closed=True)
         row["open_ts"] = base + timedelta(hours=index)
+    for index, row in enumerate(rows):
+        row.update(exchange="binance", market="spot", symbol="BTCUSDT", timeframe="1h",
+                   signal=0, is_closed=True)
+        row["open_ts"] = base + timedelta(hours=index + 4)
+    btc_rows = [*older_rows, *rows]
 
     short = dict(rows[0])
     short.update(symbol="AVAXUSDT", timeframe="4h", open_ts=base, open=Decimal("20"),
@@ -196,20 +202,25 @@ def test_compose_coin_run_and_insufficient_data(monkeypatch):
         engine = create_engine()
         try:
             async with engine.begin() as connection:
-                await connection.execute(insert(candles), [*rows, short])
+                await connection.execute(insert(candles), [*btc_rows, short])
         finally:
             await engine.dispose()
 
     asyncio.run(seed())
     original_closed_series = worker.closed_series
+
+    def test_closed_series(symbol, interval):
+        query = original_closed_series(symbol, interval)
+        if symbol == "BTCUSDT":
+            return query.where(candles.c.open_ts.in_([row["open_ts"] for row in btc_rows]))
+        if symbol == "AVAXUSDT":
+            return query.where(candles.c.open_ts == base)
+        return query
+
     monkeypatch.setattr(
         worker,
         "closed_series",
-        lambda symbol, interval: (
-            original_closed_series(symbol, interval).where(candles.c.open_ts == base)
-            if symbol == "AVAXUSDT"
-            else original_closed_series(symbol, interval)
-        ),
+        test_closed_series,
     )
     client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
     token_response = client.post("/auth/login", json={
@@ -241,6 +252,7 @@ def test_compose_coin_run_and_insufficient_data(monkeypatch):
             if expected == "succeeded":
                 assert detail["result"]["summary"]["contract_id"] == "coin-strategy/v1"
                 assert detail["result"]["metrics"]
+                assert detail["result"]["summary"]["bars"] == len(rows)
             else:
                 assert detail["error"] == "insufficient_data"
     finally:
@@ -253,7 +265,7 @@ def test_compose_coin_run_and_insufficient_data(monkeypatch):
                 await connection.execute(delete(candles).where(
                     candles.c.symbol == "BTCUSDT",
                     candles.c.timeframe == "1h",
-                    candles.c.open_ts.in_([base + timedelta(hours=i) for i in range(5)]),
+                    candles.c.open_ts.in_([row["open_ts"] for row in btc_rows]),
                 ))
                 await connection.execute(delete(candles).where(
                     candles.c.symbol == "AVAXUSDT",

@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 from os import environ
@@ -80,6 +80,20 @@ async def run_backtest(ctx, run_id: str) -> None:
                         query.order_by(candles.c.open_ts.desc()).limit(1000)
                     )).mappings().all())
                 rows.reverse()
+                interval_delta = {
+                    "15m": timedelta(minutes=15),
+                    "1h": timedelta(hours=1),
+                    "4h": timedelta(hours=4),
+                    "1d": timedelta(days=1),
+                }[request.interval]
+                segment_start = len(rows) - 1
+                while (
+                    segment_start > 0
+                    and rows[segment_start]["open_ts"] - rows[segment_start - 1]["open_ts"]
+                    == interval_delta
+                ):
+                    segment_start -= 1
+                rows = rows[segment_start:]
                 params = request.params or {}
                 warmup = (
                     params["slow"] if request.strategy == "sma_cross"
