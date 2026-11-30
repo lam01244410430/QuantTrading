@@ -503,6 +503,9 @@ describe("BFF route handlers security, auth, and contract parity", () => {
       starting_capital: "10000.00",
       position_size: "50",
       fee_rate: "0.001",
+      strategy: null,
+      params: null,
+      allocation_pct: "100",
     });
 
     const partialRes = await runsPost(
@@ -519,6 +522,9 @@ describe("BFF route handlers security, auth, and contract parity", () => {
       starting_capital: "10000.00",
       position_size: "50",
       fee_rate: "0.001",
+      strategy: null,
+      params: null,
+      allocation_pct: "100",
     });
 
     const badBoundsRes = await runsPost(

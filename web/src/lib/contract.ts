@@ -1,4 +1,9 @@
-import type { BacktestRequest, ContractIssue, Interval } from "./types";
+import type {
+  BacktestRequest,
+  BacktestStrategy,
+  ContractIssue,
+  Interval,
+} from "./types";
 
 export const CONTRACT_VERSION = "ohlc-signal/v2.1.1";
 export const API_CONTRACT_VERSION = "0.1.0";
@@ -9,12 +14,21 @@ export const DEFAULT_BACKTEST_REQUEST: BacktestRequest = {
   starting_capital: "10000.00",
   position_size: "50",
   fee_rate: "0.001",
+  strategy: null,
+  params: null,
+  allocation_pct: "100",
 };
 
 const CAPITAL_RE = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
 const SIZE_RE = /^[1-9][0-9]{0,6}$/;
 const FEE_RE = /^[0-9]{1,2}(\.[0-9]{1,8})?$/;
+const ALLOCATION_RE = /^[0-9]{1,3}(\.[0-9]{1,2})?$/;
 const VALID_INTERVALS: ReadonlySet<string> = new Set<Interval>(["1d", "15m"]);
+const COIN_INTERVALS: ReadonlySet<string> = new Set(["15m", "1h", "4h", "1d"]);
+const COIN_SYMBOLS: ReadonlySet<string> = new Set([
+  "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
+  "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT",
+]);
 
 function parseScaledDecimal(value: string, scale: number): bigint {
   const [intPart, fracPart = ""] = value.split(".");
@@ -30,6 +44,9 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "starting_capital",
   "position_size",
   "fee_rate",
+  "strategy",
+  "params",
+  "allocation_pct",
 ]);
 
 export function validateBacktestRequest(
@@ -53,9 +70,12 @@ export function validateBacktestRequest(
       break;
     }
   }
-
   const rawSymbol =
     record.symbol === undefined ? DEFAULT_BACKTEST_REQUEST.symbol : record.symbol;
+  if (rawSymbol !== "SYNTH") {
+    return validateCoinBacktestRequest(record, rawSymbol, issues);
+  }
+
   const rawInterval =
     record.interval === undefined ? DEFAULT_BACKTEST_REQUEST.interval : record.interval;
   const rawCapital =
@@ -82,6 +102,12 @@ export function validateBacktestRequest(
       column: "symbol",
       message: "Only bundled synthetic symbol SYNTH is supported in this slice.",
     });
+  }
+  if (record.strategy !== undefined && record.strategy !== null) {
+    issues.push(issue("strategy", "SYNTH does not accept a strategy."));
+  }
+  if (record.params !== undefined && record.params !== null) {
+    issues.push(issue("params", "SYNTH does not accept strategy parameters."));
   }
 
   if (!VALID_INTERVALS.has(interval)) {
@@ -153,6 +179,18 @@ export function validateBacktestRequest(
   if (issues.length > 0) {
     return { valid: false, issues };
   }
+  const allocation = record.allocation_pct === undefined
+    ? DEFAULT_BACKTEST_REQUEST.allocation_pct!
+    : record.allocation_pct;
+  if (
+    typeof allocation !== "string" ||
+    !ALLOCATION_RE.test(allocation) ||
+    Number(allocation) < 1 ||
+    Number(allocation) > 100
+  ) {
+    issues.push(issue("allocation_pct", "Must be between 1 and 100 with at most 2 decimals."));
+  }
+  if (issues.length > 0) return { valid: false, issues };
 
   return {
     valid: true,
@@ -162,6 +200,99 @@ export function validateBacktestRequest(
       starting_capital,
       position_size,
       fee_rate,
+      strategy: null,
+      params: null,
+      allocation_pct: allocation as string,
+    },
+    issues: [],
+  };
+}
+
+function issue(column: string, message: string): ContractIssue {
+  return { code: "E102_BAD_PARAMETER", row: 0, column, message };
+}
+
+function validateCoinBacktestRequest(
+  record: Record<string, unknown>,
+  rawSymbol: unknown,
+  issues: ContractIssue[]
+): { valid: boolean; request?: BacktestRequest; issues: ContractIssue[] } {
+  const symbol = typeof rawSymbol === "string" ? rawSymbol : "";
+  const interval = record.interval === undefined ? "1d" : record.interval;
+  const strategy = record.strategy;
+  const allocation = record.allocation_pct === undefined
+    ? DEFAULT_BACKTEST_REQUEST.allocation_pct!
+    : record.allocation_pct;
+  if (!COIN_SYMBOLS.has(symbol)) issues.push(issue("symbol", "Select a supported Binance Spot pair."));
+  if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
+    issues.push(issue("interval", "Select a supported candle interval."));
+  }
+  if (strategy !== "sma_cross" && strategy !== "rsi_reversion") {
+    issues.push(issue("strategy", "Select a strategy."));
+  }
+  if (
+    typeof allocation !== "string" ||
+    !ALLOCATION_RE.test(allocation) ||
+    Number(allocation) < 1 ||
+    Number(allocation) > 100
+  ) {
+    issues.push(issue("allocation_pct", "Must be between 1 and 100 with at most 2 decimals."));
+  }
+  const defaults = strategy === "rsi_reversion"
+    ? { period: 14, oversold: 30, overbought: 70 }
+    : { fast: 7, slow: 25 };
+  let params: Record<string, number> | null = null;
+  if (record.params === null || (Object.hasOwn(record, "params") && record.params === undefined)) {
+    issues.push(issue("params", "Strategy parameters cannot be null."));
+  } else {
+    const input = record.params === undefined ? {} : record.params;
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      issues.push(issue("params", "Strategy parameters must be an object."));
+    } else {
+      const supplied = input as Record<string, unknown>;
+      const keys = Object.keys(defaults);
+      for (const key of Object.keys(supplied)) {
+        if (!keys.includes(key)) issues.push(issue("params", "Unexpected strategy parameter."));
+      }
+      const normalized: Record<string, number> = {};
+      for (const key of keys) {
+        const value = Object.hasOwn(supplied, key) ? supplied[key] : defaults[key as keyof typeof defaults];
+        if (typeof value !== "number" || !Number.isInteger(value)) {
+          issues.push(issue("params", "Strategy parameters must be integers."));
+        } else {
+          normalized[key] = value;
+        }
+      }
+      if (strategy === "sma_cross") {
+        if (normalized.fast < 2 || normalized.fast > 200 || normalized.slow < 3 || normalized.slow > 400 || normalized.fast >= normalized.slow) {
+          issues.push(issue("params", "Fast SMA must be 2–200 and less than slow SMA (3–400)."));
+        }
+      } else if (strategy === "rsi_reversion") {
+        if (normalized.period < 2 || normalized.period > 100 || normalized.oversold < 1 || normalized.oversold > 49 || normalized.overbought < 51 || normalized.overbought > 99) {
+          issues.push(issue("params", "RSI parameters are outside their allowed ranges."));
+        }
+      }
+      params = normalized;
+    }
+  }
+
+  const base = validateBacktestRequest({
+    interval: "1d",
+    starting_capital: record.starting_capital,
+    position_size: DEFAULT_BACKTEST_REQUEST.position_size,
+    fee_rate: record.fee_rate,
+  });
+  if (!base.valid || !base.request) return { valid: false, issues: [...issues, ...base.issues] };
+  if (issues.length > 0 || !params) return { valid: false, issues };
+  return {
+    valid: true,
+    request: {
+      ...base.request,
+      symbol: symbol as BacktestRequest["symbol"],
+      interval: interval as Interval,
+      strategy: strategy as BacktestStrategy,
+      params,
+      allocation_pct: allocation as string,
     },
     issues: [],
   };
