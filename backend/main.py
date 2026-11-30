@@ -246,6 +246,15 @@ async def list_markets(request: Request, _admin: CurrentAdmin) -> MarketList:
                     candle_table.c.timeframe == "15m",
                 ).order_by(candle_table.c.open_ts.desc()).limit(1)
             )).first()
+            latest_1m_price = (await connection.execute(
+                select(candle_table.c.close).where(
+                    candle_table.c.exchange == market.EXCHANGE,
+                    candle_table.c.market == market.MARKET,
+                    candle_table.c.symbol == symbol,
+                    candle_table.c.timeframe == "1m",
+                ).order_by(candle_table.c.open_ts.desc()).limit(1)
+            )).scalar_one_or_none()
+            last_price = latest_1m_price if latest_1m_price is not None else latest.close if latest else None
             previous = None
             if latest is not None:
                 previous = (await connection.execute(
@@ -258,14 +267,14 @@ async def list_markets(request: Request, _admin: CurrentAdmin) -> MarketList:
                     )
                 )).scalar_one_or_none()
             change = None
-            if previous is not None and previous != 0:
+            if last_price is not None and previous is not None and previous != 0:
                 with localcontext(ACCOUNTING):
-                    change = ((latest.close - previous) / previous * Decimal("100")).quantize(Decimal("0.00000001"))
+                    change = ((last_price - previous) / previous * Decimal("100")).quantize(Decimal("0.00000001"))
             markets.append({
                 "symbol": symbol,
                 "base_asset": market.base_asset(symbol),
                 "quote_asset": market.QUOTE_ASSET,
-                "last_price": decimal_text(latest.close) if latest else None,
+                "last_price": decimal_text(last_price) if last_price is not None else None,
                 "change_24h_pct": decimal_text(change) if change is not None else None,
                 "last_time": int(latest.open_ts.timestamp()) if latest else None,
             })

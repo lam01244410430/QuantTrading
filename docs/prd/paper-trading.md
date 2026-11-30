@@ -25,12 +25,13 @@ request 500 rows; populated series request 3. Malformed rows are skipped and
 counted. Closed candles are immutable on conflict; exchange candles never
 write to `candle_outbox`.
 
-`GET /api/v1/markets` reads PostgreSQL only and reports the latest 15m close,
-change relative to the open exactly 24 hours earlier (or null when missing),
-and latest bar open time. The candles API includes the latest open Binance
-bar; synthetic candles and backtests remain closed-only. Authenticated public
-depth, trades, and 24-hour ticker routes use Redis caches (2 seconds for
-depth/trades and 5 seconds for ticker).
+`GET /api/v1/markets` reads PostgreSQL only and reports the latest 1m close
+(falling back to 15m when no 1m row exists), change relative to the 15m open
+exactly 24 hours earlier (or null when missing), and the latest 15m bar open
+time. The candles API includes the latest open Binance bar; synthetic candles
+and backtests remain closed-only. Authenticated public depth, trades, and
+24-hour ticker routes use Redis caches (2 seconds for depth/trades and
+5 seconds for ticker); trade rows are returned newest first.
 
 ## Virtual balances and orders
 

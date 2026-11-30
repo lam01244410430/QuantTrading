@@ -388,18 +388,37 @@ def test_invalid_order_bodies_are_sanitized_422(client, headers, body):
 
 
 def test_markets_calculate_24h_change_and_candles_include_open_bar(client, headers):
-    open_ts = insert_btc_bars(price="110", include_day_open=True)
+    open_ts = insert_btc_bars(price="110", one_minute_price="120", include_day_open=True)
     markets_response = client.get("/markets", headers=headers)
     assert markets_response.status_code == 200, markets_response.text
     btc = next(row for row in markets_response.json()["markets"] if row["symbol"] == "BTCUSDT")
-    assert btc["last_price"] == "110"
-    assert btc["change_24h_pct"] == "22.22222222"
+    assert btc["last_price"] == "120"
+    assert btc["change_24h_pct"] == "33.33333333"
     assert btc["last_time"] == int(open_ts.timestamp())
 
     candles_response = client.get("/candles?symbol=BTCUSDT&interval=15m", headers=headers)
     assert candles_response.status_code == 200, candles_response.text
     candles_json = candles_response.json()["candles"]
     assert candles_json[-1]["time"] == int(open_ts.timestamp())
+
+
+def test_markets_fall_back_to_15m_price_when_no_1m_bar_exists(client, headers):
+    insert_btc_bars(price="110", include_day_open=True)
+
+    async def remove_one_minute(connection):
+        await connection.execute(delete(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == "BTCUSDT",
+            candles.c.timeframe == "1m",
+        ))
+
+    database(remove_one_minute)
+    response = client.get("/markets", headers=headers)
+    assert response.status_code == 200, response.text
+    btc = next(row for row in response.json()["markets"] if row["symbol"] == "BTCUSDT")
+    assert btc["last_price"] == "110"
+    assert btc["change_24h_pct"] == "22.22222222"
 
 
 def test_market_candles_support_six_intervals_but_synth_remains_backtest_only(client, headers):
