@@ -37,11 +37,23 @@ export async function GET(request: Request) {
   const interval = intervalRaw as MarketInterval;
   const limitRaw = url.searchParams.get("limit");
   const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 200;
+  const endRaw = url.searchParams.get("end");
+  const end = endRaw === null ? undefined : Number(endRaw);
+  if (
+    endRaw !== null &&
+    (!/^\d+$/.test(endRaw) || !Number.isSafeInteger(end))
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Invalid end" },
+      { status: 400, headers: NO_STORE_HEADERS }
+    );
+  }
 
   const result = await fetchCandles(token, {
     symbol,
     interval,
     limit: Number.isFinite(limit) ? limit : 200,
+    end,
   });
 
   if (result.status === 401) {

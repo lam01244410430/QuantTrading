@@ -2230,6 +2230,25 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "UTC Unix seconds",
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "UTC Unix seconds",
+              "title": "End"
+            }
           }
         ],
         "responses": {

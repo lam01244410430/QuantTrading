@@ -610,6 +610,36 @@ describe("BFF route handlers security, auth, and contract parity", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  it("validates and forwards the optional candle end timestamp", async () => {
+    mockedCookieValue = "valid-token";
+    const urls: string[] = [];
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ symbol: "BTCUSDT", interval: "1h", candles: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const valid = await candlesGet(
+      new Request("https://app.example.com/api/candles?symbol=BTCUSDT&interval=1h&limit=5&end=0")
+    );
+    expect(valid.status).toBe(200);
+    const forwarded = new URL(urls[0]);
+    expect(forwarded.searchParams.get("end")).toBe("0");
+    expect(forwarded.searchParams.get("limit")).toBe("5");
+
+    for (const value of ["-1", "1.5", "12suffix", "9007199254740992"]) {
+      vi.mocked(globalThis.fetch).mockClear();
+      const invalid = await candlesGet(
+        new Request(`https://app.example.com/api/candles?symbol=BTCUSDT&interval=1h&end=${value}`)
+      );
+      expect(invalid.status).toBe(400);
+      expect(invalid.headers.get("cache-control")).toBe("no-store");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    }
+  });
+
   it("proxies market and paper reads with bearer auth and no-store envelopes", async () => {
     mockedCookieValue = "valid-token";
     const seen: string[] = [];
