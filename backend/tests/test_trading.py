@@ -571,6 +571,15 @@ def test_buy_position_limit_and_order_check_order(client, headers):
     assert accepted.status_code == 201, accepted.text
 
 
+def test_open_buy_orders_count_toward_position_limit(client, headers):
+    request = {"symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "4000"}
+    first = client.post("/paper/orders", headers=headers, json=request)
+    assert first.status_code == 201, first.text
+    second = client.post("/paper/orders", headers=headers, json=request)
+    assert second.status_code == 409
+    assert second.json()["detail"] == "risk_position_limit"
+
+
 def test_daily_loss_blocks_buys_but_allows_sells(client, headers):
     insert_btc_bars(price="500", one_minute_price="500")
     balance(headers, client)

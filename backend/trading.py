@@ -257,8 +257,21 @@ async def create_order(engine, username: str, body: PaperOrderRequest) -> PaperT
                 current_price = fill_price or await _required_price(connection, body.symbol, now)
                 with localcontext(ACCOUNTING):
                     holding_value = holding * current_price
+            open_buys = (await connection.execute(
+                select(paper_trade_orders.c.quantity, paper_trade_orders.c.limit_price).where(
+                    paper_trade_orders.c.username == username,
+                    paper_trade_orders.c.symbol == body.symbol,
+                    paper_trade_orders.c.side == "BUY",
+                    paper_trade_orders.c.type.in_(("LIMIT", "STOP_LIMIT")),
+                    paper_trade_orders.c.status == "open",
+                )
+            )).mappings().all()
+            open_buy_value = sum(
+                (Decimal(order["quantity"]) * Decimal(order["limit_price"]) for order in open_buys),
+                Decimal("0"),
+            )
             with localcontext(ACCOUNTING):
-                position_pct = (holding_value + notional) / current_equity * Decimal("100")
+                position_pct = (holding_value + open_buy_value + notional) / current_equity * Decimal("100")
             if position_pct > Decimal(settings["max_position_pct"]):
                 raise HTTPException(409, detail="risk_position_limit")
         if notional < MIN_NOTIONAL_USDT:
