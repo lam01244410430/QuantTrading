@@ -90,10 +90,13 @@ use virtual balances and public prices only; they never submit exchange orders.
 ## Paper strategy bots
 
 Server-side SMA-cross and Wilder-RSI bots evaluate closed Binance Spot candles
-for the allowlisted markets and intervals. Creation and restart baseline the
-latest closed candle; only later candle closes can trigger an action. Each
-bot order uses the same MARKET paper-order function, virtual balances, fees,
-and risk gates as a manual order. A halt stops all owner bots; resume does not
-restart them. Rejected actions are recorded without stopping the bot. Bots
-never access exchange credentials or submit live/testnet orders. Backtests
-remain SYNTH-only.
+for the allowlisted markets and intervals. Creation and restart baseline to the
+later of the latest closed candle and the last wall-clock interval open, so
+only later candle closes can trigger an action. Before each signal, the bot's
+virtual position is clamped to its shared free-plus-locked base holdings, so
+manual sales are reflected. Bot order size is 10–1,000,000 USDT. Each bot order
+uses the same MARKET paper-order function, virtual balances, fees, and risk
+gates as a manual order. A halt stops all owner bots; resume does not restart
+them. Rejected actions are recorded without stopping the bot. Bots never
+access exchange credentials or submit live/testnet orders. Backtests remain
+SYNTH-only.

@@ -120,3 +120,9 @@ fix for bot parameter serialization. A live worker market-sync tick raced a
 STOP_LIMIT test; rerunning with the worker stopped passed, and the worker was
 restored with market sync enabled. No exchange keys, live/testnet orders, PR,
 or deployment.
+
+2026-12-02: Implemented seven paper-bot review follow-ups: ordered halt locks,
+serialized lifecycle checks, wall-clock candle baselines, shared-balance
+position clamps, reserved-SELL rejection handling, strict BFF parameter
+validation, and a 10 USDT bot minimum. See the handoff for verification results;
+paper-only boundaries remain unchanged.

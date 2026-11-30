@@ -39,7 +39,7 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
     normalized = { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
   }
   const amount = body.order_notional_usdt;
-  if (typeof amount !== "string" || !/^[0-9]{1,10}(\.[0-9]{1,8})?$/.test(amount) || Number(amount) < 5 || Number(amount) > 1_000_000) {
+  if (typeof amount !== "string" || !/^[0-9]{1,10}(\.[0-9]{1,8})?$/.test(amount) || Number(amount) < 10 || Number(amount) > 1_000_000) {
     return { valid: false, error: "Invalid order size" };
   }
   return { valid: true, request: {

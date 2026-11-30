@@ -16,10 +16,20 @@ def test_bot_parameter_defaults_are_strategy_specific():
     assert sma.params.model_dump() == {"fast": 7, "slow": 25}
     rsi = BOT_REQUEST.validate_python({
         "name": "RSI bot", "symbol": "ETHUSDT", "interval": "1h",
-        "strategy": "rsi_reversion", "order_notional_usdt": "5",
+        "strategy": "rsi_reversion", "order_notional_usdt": "10",
     })
     assert isinstance(rsi, RsiReversionBotCreate)
     assert rsi.params.model_dump() == {"period": 14, "oversold": 30, "overbought": 70}
+
+
+def test_bot_order_notional_minimum_is_ten_usdt():
+    body = {
+        "name": "Minimum size bot", "symbol": "BTCUSDT", "interval": "15m",
+        "strategy": "sma_cross", "order_notional_usdt": "10",
+    }
+    assert isinstance(BOT_REQUEST.validate_python(body), SmaCrossBotCreate)
+    with pytest.raises(ValidationError):
+        BOT_REQUEST.validate_python({**body, "order_notional_usdt": "9"})
 
 
 @pytest.mark.parametrize("body", [

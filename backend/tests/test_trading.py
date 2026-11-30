@@ -929,6 +929,24 @@ def test_bot_runner_places_a_risk_gated_buy_once_and_deletes_order_reference(cli
     assert order_after_delete["bot_id"] is None
 
 
+def test_bot_buy_at_10_usdt_minimum_is_accepted(client, headers):
+    _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers, order_notional_usdt="10")
+    baseline = datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00"))
+    _insert_bot_series(
+        [3, 2, 1, 3, 4],
+        latest_open=baseline + timedelta(minutes=15),
+    )
+
+    assert _run_bot_cycle() == 1
+    orders = client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+    assert len(orders) == 1
+    assert (orders[0]["side"], orders[0]["status"], orders[0]["bot_id"]) == (
+        "BUY", "filled", bot["id"],
+    )
+    assert Decimal(orders[0]["quantity"]) == Decimal("0.1")
+
+
 def test_bot_runner_sells_the_position_quantity_on_a_cross_down(client, headers):
     baseline = _insert_bot_series([1, 2, 4, 2])
     bot = _create_sma_bot(client, headers)

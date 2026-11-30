@@ -228,8 +228,8 @@ class PaperBotBase(BaseModel):
         if not self.name.isprintable() or not self.name.strip():
             raise ValueError("name must contain printable characters")
         amount = Decimal(self.order_notional_usdt)
-        if amount < 5 or amount > 1_000_000:
-            raise ValueError("order notional must be between 5 and 1000000")
+        if amount < 10 or amount > 1_000_000:
+            raise ValueError("order notional must be between 10 and 1000000")
         return self
 
 

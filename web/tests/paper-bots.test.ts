@@ -26,6 +26,10 @@ describe("paper bot request contract", () => {
       { ...valid, params: { fast: undefined, slow: 25 } },
     ]) expect(validatePaperBot(body).valid).toBe(false);
   });
+  it("requires a minimum bot order size of 10 USDT", () => {
+    expect(validatePaperBot({ ...valid, order_notional_usdt: "10" }).valid).toBe(true);
+    expect(validatePaperBot({ ...valid, order_notional_usdt: "9" }).valid).toBe(false);
+  });
   it("rejects invalid strategy, intervals, params, amount, and unknown fields", () => {
     for (const body of [
       { ...valid, strategy: "other" },

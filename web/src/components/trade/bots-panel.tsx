@@ -103,6 +103,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       </>}
       <label className="space-y-1 text-xs text-text-muted">Order size (USDT)
         <Input inputMode="decimal" value={notional} onChange={(e) => setNotional(e.target.value)} />
+        <span className="block text-[10px] text-text-muted">Minimum 10 USDT</span>
       </label>
       <Button type="submit" disabled={busy || !createValidation.valid}>Create bot</Button>
     </form>
