@@ -60,8 +60,8 @@ backtest execution path.
 | --- | --- |
 | `QT_FIRECRAWL_API_KEY` | Optional. Source addition/recrawl returns `firecrawl_unavailable` when absent. |
 | `QT_GCP_PROJECT` | Optional. Vertex is unavailable until configured. |
-| `QT_VERTEX_LOCATION` | `asia-southeast1` |
-| `QT_GEMINI_MODEL` | `gemini-2.5-flash` |
+| `QT_VERTEX_LOCATION` | `global` |
+| `QT_GEMINI_MODEL` | `gemini-3-flash-preview` |
 | `QT_EMBEDDING_MODEL` | `text-multilingual-embedding-002` (768 dimensions) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Workload Identity Federation credential-config JSON path; never a service-account key. Production mounts `deploy/gcp-wif.json` read-only only if it exists. |
 

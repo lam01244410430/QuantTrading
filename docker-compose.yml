@@ -16,8 +16,8 @@ x-worker-env: &worker-env
   QT_MARKET_SYNC_ENABLED: ${QT_MARKET_SYNC_ENABLED:-1}
   QT_BINANCE_API_URL: ${QT_BINANCE_API_URL:-https://data-api.binance.vision}
   QT_FIRECRAWL_API_KEY: ${QT_FIRECRAWL_API_KEY:-}
-  QT_VERTEX_LOCATION: ${QT_VERTEX_LOCATION:-asia-southeast1}
-  QT_GEMINI_MODEL: ${QT_GEMINI_MODEL:-gemini-2.5-flash}
+  QT_VERTEX_LOCATION: ${QT_VERTEX_LOCATION:-global}
+  QT_GEMINI_MODEL: ${QT_GEMINI_MODEL:-gemini-3-flash-preview}
   QT_EMBEDDING_MODEL: ${QT_EMBEDDING_MODEL:-text-multilingual-embedding-002}
 
 x-admin-env: &admin-env
