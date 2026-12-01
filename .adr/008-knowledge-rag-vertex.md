@@ -25,7 +25,8 @@ in the initial implementation environment.
 - Record the embedding model per source. A matching Markdown hash can reuse
   chunks only while the configured embedding model is unchanged; retrieval
   excludes vectors from older models.
-- Run ingestion and sequential weekly recrawls through ARQ. Serve authenticated
+- Run ingestion and weekly recrawls through ARQ with per-source generations so
+  stale overlapping jobs cannot overwrite newer results. Serve authenticated
   source management, query, status and history endpoints.
 - Keep the system prompt read-only: it receives numbered untrusted passages,
   answers only from them, cites its evidence, and explicitly rejects trading

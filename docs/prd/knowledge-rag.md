@@ -36,8 +36,9 @@ backtest execution path.
   budget. The source stores the embedding model; unchanged Markdown reuses
   embeddings only when that model still matches. Retrieval and status counts
   exclude sources embedded with a different model.
-- A weekly ARQ job re-crawls ready sources older than seven days in sequence,
-  Sunday at 03:00 UTC.
+- A weekly ARQ job enqueues recrawls for eligible ready sources, Sunday at
+  03:00 UTC. Per-source ingestion generations prevent older overlapping jobs
+  from overwriting newer results.
 - Asking retrieves at most six ready-source chunks by cosine distance. The
   model receives the exact system policy in the backend module, numbered
   context, and question. Citations include one-based number, source ID, URL,

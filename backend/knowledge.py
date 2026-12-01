@@ -136,6 +136,15 @@ def _valid_embeddings(embeddings: list[list[float]], expected: int):
         raise ValueError("invalid_embedding")
 
 
+async def _lock_ingest_generation(connection, source_id: UUID, generation: int) -> bool:
+    current = await connection.scalar(
+        select(knowledge_sources.c.ingest_generation)
+        .where(knowledge_sources.c.id == source_id)
+        .with_for_update()
+    )
+    return current == generation
+
+
 async def add_source(engine, redis, username: str, url: str) -> dict:
     settings = Settings.from_env()
     if not settings.firecrawl_api_key:
@@ -159,6 +168,7 @@ async def add_source(engine, redis, username: str, url: str) -> dict:
                     url=normalized,
                     status="pending",
                     created_by=username,
+                    ingest_generation=1,
                 ).returning(knowledge_sources)
             )
             source = dict(result.mappings().one())
@@ -168,12 +178,16 @@ async def add_source(engine, redis, username: str, url: str) -> dict:
         await redis.enqueue_job(
             "ingest_source",
             str(source_id),
+            source["ingest_generation"],
         )
     except Exception:
         async with engine.begin() as connection:
             await connection.execute(
                 update(knowledge_sources)
-                .where(knowledge_sources.c.id == source_id)
+                .where(
+                    knowledge_sources.c.id == source_id,
+                    knowledge_sources.c.ingest_generation == source["ingest_generation"],
+                )
                 .values(status="failed", error="queue_unavailable")
             )
         raise HTTPException(503, detail="queue_unavailable") from None
@@ -187,21 +201,30 @@ async def recrawl_source(engine, redis, source_id: UUID) -> bool:
         result = await connection.execute(
             update(knowledge_sources)
             .where(knowledge_sources.c.id == source_id)
-            .values(status="pending", error=None)
-            .returning(knowledge_sources.c.id)
+            .values(
+                status="pending",
+                error=None,
+                ingest_generation=knowledge_sources.c.ingest_generation + 1,
+            )
+            .returning(knowledge_sources.c.ingest_generation)
         )
-        if result.scalar_one_or_none() is None:
+        generation = result.scalar_one_or_none()
+        if generation is None:
             return False
     try:
         await redis.enqueue_job(
             "ingest_source",
             str(source_id),
+            generation,
         )
     except Exception:
         async with engine.begin() as connection:
             await connection.execute(
                 update(knowledge_sources)
-                .where(knowledge_sources.c.id == source_id)
+                .where(
+                    knowledge_sources.c.id == source_id,
+                    knowledge_sources.c.ingest_generation == generation,
+                )
                 .values(status="failed", error="queue_unavailable")
             )
         raise HTTPException(503, detail="queue_unavailable") from None
@@ -370,16 +393,16 @@ async def ask(
     return {"answer": answer, "citations": citations, "model": model}
 
 
-async def ingest_source(ctx, source_id: str) -> None:
+async def ingest_source(ctx, source_id: str, generation: int) -> None:
     engine = ctx["engine"]
     sid = UUID(source_id)
     embedding_model = Settings.from_env().embedding_model
     async with engine.begin() as connection:
         source = await connection.execute(
-            select(knowledge_sources).where(knowledge_sources.c.id == sid)
+            select(knowledge_sources).where(knowledge_sources.c.id == sid).with_for_update()
         )
         source_row = source.mappings().one_or_none()
-        if source_row is None:
+        if source_row is None or source_row["ingest_generation"] != generation:
             return
         url = source_row["url"]
         old_hash = source_row["content_sha256"]
@@ -396,6 +419,8 @@ async def ingest_source(ctx, source_id: str) -> None:
         now = datetime.now(timezone.utc)
         if old_hash == content_hash and old_embedding_model == embedding_model:
             async with engine.begin() as connection:
+                if not await _lock_ingest_generation(connection, sid, generation):
+                    return
                 await connection.execute(
                     update(knowledge_sources).where(knowledge_sources.c.id == sid)
                     .values(status="ready", last_crawled_at=now)
@@ -410,6 +435,8 @@ async def ingest_source(ctx, source_id: str) -> None:
         embeddings = await asyncio.to_thread(vertex.embed, chunks, "RETRIEVAL_DOCUMENT")
         _valid_embeddings(embeddings, len(chunks))
         async with engine.begin() as connection:
+            if not await _lock_ingest_generation(connection, sid, generation):
+                return
             await connection.execute(delete(knowledge_chunks).where(knowledge_chunks.c.source_id == sid))
             await connection.execute(insert(knowledge_chunks), [
                 {
@@ -434,12 +461,16 @@ async def ingest_source(ctx, source_id: str) -> None:
             )
     except HTTPException as error:
         async with engine.begin() as connection:
+            if not await _lock_ingest_generation(connection, sid, generation):
+                return
             await connection.execute(
                 update(knowledge_sources).where(knowledge_sources.c.id == sid)
                 .values(status="failed", error=error.detail if isinstance(error.detail, str) else "ingest_failed")
             )
     except Exception:
         async with engine.begin() as connection:
+            if not await _lock_ingest_generation(connection, sid, generation):
+                return
             await connection.execute(
                 update(knowledge_sources).where(knowledge_sources.c.id == sid)
                 .values(status="failed", error="ingest_failed")
@@ -461,4 +492,4 @@ async def weekly_recrawl(ctx) -> None:
         )
         source_ids = [row.id for row in result]
     for source_id in source_ids:
-        await ingest_source(ctx, str(source_id))
+        await recrawl_source(ctx["engine"], ctx["redis"], source_id)

@@ -1,6 +1,7 @@
 import asyncio
+import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from os import environ
 from pathlib import Path
 from uuid import uuid4
@@ -236,12 +237,13 @@ def test_source_duplicate_is_rejected_after_fragment_normalization(monkeypatch):
     redis = FakeRedis()
 
     async def operation(engine, username):
-        await knowledge.add_source(engine, redis, username, "https://knowledge.example/source#one")
+        source = await knowledge.add_source(engine, redis, username, "https://knowledge.example/source#one")
         with pytest.raises(HTTPException) as error:
             await knowledge.add_source(engine, redis, username, "https://knowledge.example/source#two")
         assert error.value.status_code == 409
         assert error.value.detail == "source_exists"
         assert len(redis.jobs) == 1
+        assert redis.jobs[0][0] == ("ingest_source", str(source["id"]), 1)
 
     run_with_database(operation)
 
@@ -284,7 +286,7 @@ def test_ingest_success_unchanged_hash_failure_and_rag_prompt(monkeypatch):
                 ))
 
         for source_id in source_ids[:2]:
-            await knowledge.ingest_source({"engine": engine}, str(source_id))
+            await knowledge.ingest_source({"engine": engine}, str(source_id), 0)
         async with engine.connect() as connection:
             before = (await connection.execute(
                 select(knowledge_chunks.c.id, knowledge_chunks.c.source_id)
@@ -299,7 +301,7 @@ def test_ingest_success_unchanged_hash_failure_and_rag_prompt(monkeypatch):
         assert len(before) == 2
 
         embed_calls = len(vertex.embeddings)
-        await knowledge.ingest_source({"engine": engine}, str(source_ids[0]))
+        await knowledge.ingest_source({"engine": engine}, str(source_ids[0]), 0)
         assert len(vertex.embeddings) == embed_calls
         async with engine.connect() as connection:
             after = (await connection.execute(
@@ -308,7 +310,7 @@ def test_ingest_success_unchanged_hash_failure_and_rag_prompt(monkeypatch):
             )).scalars().all()
         assert after == [row.id for row in before if row.source_id == source_ids[0]]
 
-        await knowledge.ingest_source({"engine": engine}, str(source_ids[2]))
+        await knowledge.ingest_source({"engine": engine}, str(source_ids[2]), 0)
         async with engine.connect() as connection:
             failed = (await connection.execute(
                 select(knowledge_sources.c.status, knowledge_sources.c.error)
@@ -368,7 +370,7 @@ def test_reingest_unchanged_content_when_embedding_model_changes(monkeypatch):
                 created_by=username,
             ))
 
-        await knowledge.ingest_source({"engine": engine}, str(source_id))
+        await knowledge.ingest_source({"engine": engine}, str(source_id), 0)
         async with engine.connect() as connection:
             old_chunk_id = await connection.scalar(
                 select(knowledge_chunks.c.id).where(knowledge_chunks.c.source_id == source_id)
@@ -389,7 +391,7 @@ def test_reingest_unchanged_content_when_embedding_model_changes(monkeypatch):
         assert vertex.generated == []
         assert len(vertex.embeddings) == 1
 
-        await knowledge.ingest_source({"engine": engine}, str(source_id))
+        await knowledge.ingest_source({"engine": engine}, str(source_id), 0)
         async with engine.connect() as connection:
             new_chunk_id = await connection.scalar(
                 select(knowledge_chunks.c.id).where(knowledge_chunks.c.source_id == source_id)
@@ -408,6 +410,101 @@ def test_reingest_unchanged_content_when_embedding_model_changes(monkeypatch):
         result = await knowledge.ask(engine, redis, username, "Explain the reference", vertex)
         assert result["answer"] == "Grounded answer [1]."
         assert len(vertex.generated) == 1
+
+    run_with_database(operation)
+
+
+def test_stale_ingest_generation_cannot_overwrite_newer_recrawl(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    monkeypatch.setenv("QT_GCP_PROJECT", "test-project")
+    redis = FakeRedis()
+    vertex = FakeVertex()
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    scrape_count = 0
+
+    async def fake_scrape(_client, _url):
+        nonlocal scrape_count
+        scrape_count += 1
+        if scrape_count == 1:
+            first_started.set()
+            await release_first.wait()
+            return {"title": "Stale", "markdown": "Stale passage " * 8}
+        return {"title": "Current", "markdown": "Current passage " * 8}
+
+    monkeypatch.setattr(knowledge, "scrape", fake_scrape)
+    monkeypatch.setattr(knowledge, "get_vertex", lambda: vertex)
+
+    async def operation(engine, username):
+        source_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(knowledge_sources).values(
+                id=source_id,
+                url="https://knowledge.example/generation",
+                status="pending",
+                ingest_generation=1,
+                created_by=username,
+            ))
+
+        ctx = {"engine": engine}
+        stale_job = asyncio.create_task(knowledge.ingest_source(ctx, str(source_id), 1))
+        await first_started.wait()
+        assert await knowledge.recrawl_source(engine, redis, source_id)
+        assert redis.jobs[-1][0] == ("ingest_source", str(source_id), 2)
+        await knowledge.ingest_source(ctx, str(source_id), 2)
+        release_first.set()
+        await stale_job
+
+        async with engine.connect() as connection:
+            source = (await connection.execute(
+                select(
+                    knowledge_sources.c.status,
+                    knowledge_sources.c.ingest_generation,
+                    knowledge_sources.c.embedding_model,
+                    knowledge_sources.c.content_sha256,
+                ).where(knowledge_sources.c.id == source_id)
+            )).one()
+            chunks = (await connection.execute(
+                select(knowledge_chunks.c.text)
+                .where(knowledge_chunks.c.source_id == source_id)
+            )).scalars().all()
+        assert source.status == "ready"
+        assert source.ingest_generation == 2
+        assert source.embedding_model == Settings.from_env().embedding_model
+        assert source.content_sha256 == hashlib.sha256(
+            ("Current passage " * 8).encode()
+        ).hexdigest()
+        assert len(chunks) == 1
+        assert chunks[0].startswith("Current passage")
+
+    run_with_database(operation)
+
+
+def test_weekly_recrawl_enqueues_generation_jobs(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    redis = FakeRedis()
+
+    async def operation(engine, username):
+        source_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(knowledge_sources).values(
+                id=source_id,
+                url="https://knowledge.example/weekly",
+                status="ready",
+                ingest_generation=4,
+                last_crawled_at=datetime.now(timezone.utc) - timedelta(days=8),
+                created_by=username,
+            ))
+
+        await knowledge.weekly_recrawl({"engine": engine, "redis": redis})
+        assert redis.jobs == [(("ingest_source", str(source_id), 5), {})]
+        async with engine.connect() as connection:
+            source = (await connection.execute(
+                select(knowledge_sources.c.status, knowledge_sources.c.ingest_generation)
+                .where(knowledge_sources.c.id == source_id)
+            )).one()
+        assert source.status == "pending"
+        assert source.ingest_generation == 5
 
     run_with_database(operation)
 
