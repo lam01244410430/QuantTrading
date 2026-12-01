@@ -16,6 +16,11 @@
 - [x] Add per-admin paper risk limits, UTC equity snapshots, halt/resume controls and Trade Risk panel (`devin/1796053347-paper-risk-controls`).
 - [x] Implement paper-only SMA/RSI strategy bots with candle baselines, risk-gated paper orders, owner-scoped APIs, and Trade Bots UI (`devin/1796055941-paper-strategy-bots`).
 - [x] Add authenticated public-source knowledge ingestion and cited, advisory-only Vertex RAG with optional credentials (`devin/1796138119-knowledge-rag`).
+- [x] Plan the stream/parity/bots/live sequence in [docs/roadmap-live.md](../docs/roadmap-live.md) (`devin/1796142651-roadmap-live`).
+- [ ] Phase 1 (Third PR): persistent Binance WebSocket collector, REST gap backfill, outbox routing, stream retention and lag monitoring.
+- [ ] Phase 2 (Fourth PR): shared execution model, depth-aware paper matching, slippage, `reject` mode, Sortino, backtest/paper parity.
+- [ ] Phase 3 (Fifth PR): stream-driven paper bots with idempotent intents and authenticated dashboard events.
+- [ ] Phase 4 (Sixth PR, owner approval required): exchange adapter, testnet, live guardrails, kill switches, reconciliation.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 
 Live trading, exchange keys, testnet orders, and billing remain outside scope.

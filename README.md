@@ -57,6 +57,14 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
+## Roadmap
+
+The [live roadmap](docs/roadmap-live.md) plans the next PRs: persistent
+Binance market streams, depth-aware paper matching with backtest parity,
+stream-driven paper bots, and (only after separate owner approval) testnet and
+then live trading behind risk guardrails. None of it is implemented; the
+disclaimers above and below still apply.
+
 ## Local synthetic dashboard backend
 
 The optional dashboard stack is separate from the offline CLI. Docker Compose
