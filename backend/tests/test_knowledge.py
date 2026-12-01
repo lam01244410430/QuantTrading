@@ -201,7 +201,7 @@ def test_knowledge_request_bodies_forbid_extra_fields():
         KnowledgeAskRequest.model_validate({"question": "Explain risk", "extra": True})
 
 
-def test_vertex_adapter_batches_embeddings_by_one_hundred():
+def test_vertex_adapter_batches_embeddings_by_sixteen():
     class Models:
         def __init__(self):
             self.embed_batches = []
@@ -221,9 +221,9 @@ def test_vertex_adapter_batches_embeddings_by_one_hundred():
     adapter.client = type("Client", (), {"models": models})()
     adapter.embedding_model = "text-multilingual-embedding-002"
     adapter.gemini_model = "gemini-2.5-flash"
-    result = adapter.embed(["passage"] * 205, "RETRIEVAL_DOCUMENT")
-    assert len(result) == 205
-    assert [len(batch[1]) for batch in models.embed_batches] == [100, 100, 5]
+    result = adapter.embed(["passage"] * 40, "RETRIEVAL_DOCUMENT")
+    assert len(result) == 40
+    assert [len(batch[1]) for batch in models.embed_batches] == [16, 16, 8]
     assert all(batch[2].task_type == "RETRIEVAL_DOCUMENT" for batch in models.embed_batches)
     assert all(batch[2].output_dimensionality == 768 for batch in models.embed_batches)
     assert adapter.generate("system", "prompt") == "Grounded"

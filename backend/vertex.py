@@ -4,7 +4,7 @@ from typing import Protocol
 from .settings import Settings
 
 EMBEDDING_DIMENSIONS = 768
-EMBEDDING_BATCH_SIZE = 100
+EMBEDDING_BATCH_SIZE = 16
 
 
 class VertexClient(Protocol):
