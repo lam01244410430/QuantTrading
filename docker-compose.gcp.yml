@@ -1,0 +1,13 @@
+services:
+  api:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/gcp/wif.json
+      QT_GCP_PROJECT: ${QT_GCP_PROJECT:-project-2e2064d3-b8ed-4494-aed}
+    volumes:
+      - ./deploy/gcp-wif.json:/run/gcp/wif.json:ro
+  worker:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/gcp/wif.json
+      QT_GCP_PROJECT: ${QT_GCP_PROJECT:-project-2e2064d3-b8ed-4494-aed}
+    volumes:
+      - ./deploy/gcp-wif.json:/run/gcp/wif.json:ro

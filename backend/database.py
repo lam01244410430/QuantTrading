@@ -2,10 +2,11 @@ from os import environ
 
 from sqlalchemy import (
     UUID, BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey,
-    Index, Integer, MetaData, Numeric, SmallInteger, String, Table, UniqueConstraint, func,
+    Index, Integer, MetaData, Numeric, SmallInteger, String, Table, Text, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import create_async_engine
+from pgvector.sqlalchemy import Vector
 
 metadata = MetaData()
 admins = Table(
@@ -205,6 +206,53 @@ paper_bot_events = Table(
     CheckConstraint("action IN ('BUY', 'SELL', 'REJECTED')"),
     UniqueConstraint("bot_id", "candle_open_ts"),
 )
+
+knowledge_sources = Table(
+    "knowledge_sources",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("url", Text, nullable=False, unique=True),
+    Column("title", Text),
+    Column("status", String(16), nullable=False),
+    Column("error", String(64)),
+    Column("content_sha256", String(64)),
+    Column("chunks_count", Integer, nullable=False, server_default="0"),
+    Column("last_crawled_at", DateTime(timezone=True)),
+    Column("created_by", ForeignKey("admins.username"), nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    CheckConstraint("status IN ('pending', 'ingesting', 'ready', 'failed')"),
+)
+Index("ix_knowledge_sources_status_crawled", knowledge_sources.c.status, knowledge_sources.c.last_crawled_at)
+
+knowledge_chunks = Table(
+    "knowledge_chunks",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("source_id", ForeignKey("knowledge_sources.id", ondelete="CASCADE"), nullable=False),
+    Column("ord", Integer, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("embedding", Vector(768), nullable=False),
+    UniqueConstraint("source_id", "ord"),
+)
+Index(
+    "ix_knowledge_chunks_embedding",
+    knowledge_chunks.c.embedding,
+    postgresql_using="hnsw",
+    postgresql_ops={"embedding": "vector_cosine_ops"},
+)
+
+knowledge_queries = Table(
+    "knowledge_queries",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), nullable=False),
+    Column("question", Text, nullable=False),
+    Column("answer", Text, nullable=False),
+    Column("citations", JSONB, nullable=False),
+    Column("model", String(128), nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+)
+Index("ix_knowledge_queries_owner_created", knowledge_queries.c.username, knowledge_queries.c.created_at)
 
 
 def database_url() -> str:

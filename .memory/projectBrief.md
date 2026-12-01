@@ -6,5 +6,6 @@ QuantTrading lets maintainers and users evaluate target-position strategies and 
 2. [Synthetic paper replay](../docs/prd/synthetic-paper.md): exercise durable candle-event delivery, idempotent strategy processing and paper execution with fixture-derived data.
 3. [Admin dashboard](../docs/prd/dashboard-auth.md): sign in and inspect SYNTH and historical Binance Spot coin backtests through a same-origin web interface.
 4. [Market data and manual paper trading](../docs/prd/paper-trading.md): read Binance Spot public candles and submit virtual MARKET/LIMIT orders against real prices.
+5. [Knowledge library and advisory RAG](../docs/prd/knowledge-rag.md): ingest public research pages with Firecrawl and answer from cited pgvector/Vertex retrieval.
 
-The canonical offline engine remains SYNTH-only; dashboard coin backtests simulate public historical candles without exchange execution. No exchange API keys, signed endpoints, live/testnet orders, billing or public account registration are implemented. The AWS hosting recipe is not a deployment.
+The canonical offline engine remains SYNTH-only; dashboard coin backtests simulate public historical candles without exchange execution. Knowledge answers are read-only and cannot affect paper orders, bots, or risk controls. No exchange API keys, signed endpoints, live/testnet orders, billing or public account registration are implemented. The AWS hosting recipe is not a deployment.

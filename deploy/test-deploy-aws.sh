@@ -38,6 +38,7 @@ print(json.dumps({
     "QT_ADMIN_USERNAME": "admin",
     "QT_ADMIN_PASSWORD": sys.argv[2],
     "QT_JWT_SECRET": sys.argv[3],
+    "QT_FIRECRAWL_API_KEY": "fc-test-optional-key",
     "QT_BACKUP_S3_BUCKET": "qt-backups",
     "QT_BACKUP_KMS_KEY_ID": "arn:aws:kms:ap-southeast-1:111122223333:key/abc",
 }))
@@ -53,7 +54,7 @@ if [[ "${MODE}" != "600" ]]; then
   exit 1
 fi
 
-for secret in "${PG_HEX}" "${ADMIN_B64}" "${JWT_B64}"; do
+for secret in "${PG_HEX}" "${ADMIN_B64}" "${JWT_B64}" "fc-test-optional-key"; do
   if printf '%s' "${OUT}" | grep -Fq "${secret}"; then
     echo "FAIL: secret value was echoed to stdout/stderr" >&2
     exit 1
@@ -71,6 +72,7 @@ with open(path, "r", encoding="utf-8") as fh:
 assert parsed["QT_POSTGRES_PASSWORD"] == expected_pg, "PG password mismatch"
 assert parsed["QT_ADMIN_PASSWORD"] == expected_admin, "Admin password mismatch"
 assert parsed["QT_JWT_SECRET"] == expected_jwt, "JWT secret mismatch"
+assert parsed["QT_FIRECRAWL_API_KEY"] == "fc-test-optional-key", "Firecrawl optional key mismatch"
 assert parsed["QT_DOMAIN"] == "quant.example.com", "Domain mismatch"
 ' "${ENV_OUT}" "${PG_HEX}" "${ADMIN_B64}" "${JWT_B64}"
 
@@ -176,5 +178,24 @@ if [[ "${MISSING_RC}" -eq 0 ]]; then
   exit 1
 fi
 printf '%s' "${MISSING_OUT}" | grep -Fq "QT_POSTGRES_PASSWORD"
+
+echo "Test 6: Firecrawl key is optional"
+PAYLOAD_NO_FIRECRAWL="$(python3 -c '
+import json
+print(json.dumps({
+    "QT_DOMAIN": "quant.example.com",
+    "QT_POSTGRES_PASSWORD": "safeHexPassword0123456789abcdef",
+    "QT_ADMIN_USERNAME": "admin",
+    "QT_ADMIN_PASSWORD": "safeAdminBase64Value+/==",
+    "QT_JWT_SECRET": "safeJwtBase64Value+/==",
+}))
+')"
+write_stub_aws "${PAYLOAD_NO_FIRECRAWL}"
+ENV_NO_FIRECRAWL="${TMPDIR_TEST}/etc/no-firecrawl.env"
+PATH="${TMPDIR_TEST}:${PATH}" QT_ENV_FILE="${ENV_NO_FIRECRAWL}" "${DEPLOY_SCRIPT}" --render-env-only >/dev/null
+if grep -q '^QT_FIRECRAWL_API_KEY=' "${ENV_NO_FIRECRAWL}"; then
+  echo "FAIL: absent Firecrawl key was rendered" >&2
+  exit 1
+fi
 
 echo "All deploy-aws.sh tests passed!"

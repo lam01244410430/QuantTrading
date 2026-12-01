@@ -290,6 +290,71 @@ class PaperBotEventList(BaseModel):
     events: list[PaperBotEvent]
 
 
+class KnowledgeSourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: Annotated[str, Field(min_length=1, max_length=2048)]
+
+
+class KnowledgeAskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: Annotated[str, Field(min_length=3, max_length=1000)]
+
+
+class KnowledgeCitation(BaseModel):
+    n: Annotated[int, Field(ge=1)]
+    source_id: UUID
+    url: str
+    title: str | None
+    snippet: str
+
+
+class KnowledgeAnswer(BaseModel):
+    answer: str
+    citations: list[KnowledgeCitation]
+    model: str
+
+
+class KnowledgeSource(BaseModel):
+    id: UUID
+    url: str
+    title: str | None
+    status: Literal["pending", "ingesting", "ready", "failed"]
+    error: str | None
+    chunks_count: int
+    last_crawled_at: datetime | None
+    created_at: datetime
+
+
+class KnowledgeSourceList(BaseModel):
+    sources: list[KnowledgeSource]
+
+
+class KnowledgeRecrawlResponse(BaseModel):
+    status: Literal["queued"] = "queued"
+
+
+class KnowledgeQuery(BaseModel):
+    id: UUID
+    question: str
+    answer: str
+    citations: list[KnowledgeCitation]
+    model: str
+    created_at: datetime
+
+
+class KnowledgeQueryHistory(BaseModel):
+    queries: list[KnowledgeQuery]
+
+
+class KnowledgeStatus(BaseModel):
+    firecrawl_configured: bool
+    vertex_configured: bool
+    sources_ready: int
+    chunks: int
+
+
 class PaperTradeOrder(BaseModel):
     id: UUID
     symbol: PaperSymbol

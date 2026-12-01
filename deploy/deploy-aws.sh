@@ -62,6 +62,11 @@ REQUIRED_KEYS = (
 )
 
 OPTIONAL_KEYS = (
+    "QT_FIRECRAWL_API_KEY",
+    "QT_GCP_PROJECT",
+    "QT_VERTEX_LOCATION",
+    "QT_GEMINI_MODEL",
+    "QT_EMBEDDING_MODEL",
     "QT_LOGIN_LIMIT",
     "QT_LOGIN_WINDOW_SECONDS",
     "QT_TRUSTED_PROXY_CIDRS",
@@ -131,10 +136,10 @@ if [[ "${RENDER_ONLY}" -eq 1 ]]; then
 fi
 
 cd "${REPO_ROOT}"
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.prod.yml \
-  --env-file "${ENV_FILE}" \
-  up --build -d --wait
+COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.prod.yml)
+if [[ -f "${REPO_ROOT}/deploy/gcp-wif.json" ]]; then
+  COMPOSE_ARGS+=(-f docker-compose.gcp.yml)
+fi
+docker compose "${COMPOSE_ARGS[@]}" --env-file "${ENV_FILE}" up --build -d --wait
 
 echo "Production Compose stack is up and healthy."

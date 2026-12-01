@@ -98,6 +98,47 @@ export interface CandleList {
   candles: Candle[];
 }
 
+export interface KnowledgeCitation {
+  n: number;
+  source_id: string;
+  url: string;
+  title: string | null;
+  snippet: string;
+}
+
+export interface KnowledgeAnswer {
+  answer: string;
+  citations: KnowledgeCitation[];
+  model: string;
+}
+
+export interface KnowledgeSource {
+  id: string;
+  url: string;
+  title: string | null;
+  status: "pending" | "ingesting" | "ready" | "failed";
+  error: string | null;
+  chunks_count: number;
+  last_crawled_at: string | null;
+  created_at: string;
+}
+
+export interface KnowledgeStatus {
+  firecrawl_configured: boolean;
+  vertex_configured: boolean;
+  sources_ready: number;
+  chunks: number;
+}
+
+export interface KnowledgeQuery {
+  id: string;
+  question: string;
+  answer: string;
+  citations: KnowledgeCitation[];
+  model: string;
+  created_at: string;
+}
+
 export interface MarketQuote {
   symbol: string;
   base_asset: string;

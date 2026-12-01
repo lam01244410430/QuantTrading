@@ -70,3 +70,11 @@ migration downgrade to `0007_paper_risk` and re-upgrade passed; authenticated
 BFF create/list/stop/delete smoke passed. The 1440×900 screenshot is
 `/home/ubuntu/qt-bots-screenshots/trade-bots-1440x900.png`. Public market data
 and virtual execution only; no exchange credentials or live/testnet orders.
+
+**Knowledge RAG (2026-12-02).** The current branch
+`devin/1796138119-knowledge-rag` adds an authenticated public-source library,
+Firecrawl ingestion, pgvector/Vertex retrieval, and cited Gemini answers. The
+LLM is advisory only and has no path to paper orders, bots, or risk settings.
+Credentials are optional. Compose/backend and deployment checks passed; web
+typecheck, 91 Vitest tests and build passed. The unconfigured 1440×900
+full-page screenshot is `/home/ubuntu/qt-knowledge-screenshots/knowledge-unconfigured.png`.

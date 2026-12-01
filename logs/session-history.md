@@ -136,3 +136,18 @@ succeeded with `coin-strategy/v1` and all seven metrics; its full-page 1440×220
 screenshot is `/home/ubuntu/qt-coin-backtest-screenshots/binance-btcusdt-1h-sma-cross.png`.
 The canonical SYNTH engine and synthetic semantics remain unchanged; no
 exchange credentials or live/testnet execution were introduced.
+
+2026-12-02: Implemented the Knowledge/RAG feature on
+`devin/1796138119-knowledge-rag`: migration `0009_knowledge`, optional
+Firecrawl/Vertex settings, fake-friendly ingestion and retrieval, authenticated
+API/CLI, BFF routes, and the Knowledge dashboard. Added deployment wiring that
+only mounts an existing WIF config and does not create the file. OpenAPI was
+regenerated with Compose Python 3.12; migration upgrade → downgrade to `0008`
+→ upgrade passed; Compose knowledge/OpenAPI tests passed (29); deployment
+script tests passed (6); web typecheck/build passed and Vitest passed (91 across
+18 files). The unconfigured Knowledge tab was visually checked in a 1440×900
+full-page screenshot at
+`/home/ubuntu/qt-knowledge-screenshots/knowledge-unconfigured.png`. Compose
+services were left running. The first backend test pass exposed a chunk-overlap
+bug and an outdated test image for OpenAPI; the chunker was fixed and the test
+image rebuilt before the passing rerun.
