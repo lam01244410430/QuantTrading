@@ -3,7 +3,7 @@
 **2026-12-02 — Phase 2 review fixes.** On `devin/1796153522-review-fixes`:
 the `0011_paper_fills` downgrade unlocks partial-fill reservations, resting
 BUY fills waive per-fill fee rounding dust (`ROUNDING_DUST`), and bot BUY
-orders are sized from the best ask. Next: Phase 4 on Binance testnet only
+orders are sized by walking the asks (`trading.buy_quantity_for`). Next: Phase 4 on Binance testnet only
 (owner approved testnet; live orders still need separate approval).
 
 **2026-12-02 — Phase 3 stream bots (Fifth PR).** On

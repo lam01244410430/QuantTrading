@@ -232,5 +232,6 @@ from the roadmap. Phase 4 has not been started.
 unlocks the reservation of each partially filled order before cancelling
 it. `_apply_fills` waives up to 100 quanta of per-fill fee rounding so a
 resting BUY can always finish inside its reservation. Bot BUY orders are
-sized from the best ask instead of the last 1m close. Phase 4 has not been
+sized by walking the asks (`trading.buy_quantity_for`) instead of dividing
+by the last 1m close. Phase 4 has not been
 started.

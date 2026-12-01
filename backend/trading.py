@@ -104,6 +104,19 @@ def _taker_fills(side: str, quantity: Decimal, book, limit: Decimal | None = Non
         return slipped
 
 
+def buy_quantity_for(notional: Decimal, book) -> Decimal:
+    """Largest MARKET BUY quantity whose walk of the asks costs at most `notional` before fees."""
+    with localcontext(ACCOUNTING):
+        quantity, budget = Decimal("0"), notional
+        for level in _taker_fills("BUY", Decimal("Infinity"), book):
+            taken = min(level.quantity, budget / level.price)
+            quantity += taken
+            budget -= taken * level.price
+            if taken < level.quantity:
+                break
+        return quantity.quantize(QUANTUM, rounding=ROUND_DOWN)
+
+
 def _maker_fills(side: str, quantity: Decimal, book, limit: Decimal) -> list[Fill]:
     with localcontext(ACCOUNTING):
         return resting_fill(

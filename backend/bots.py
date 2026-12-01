@@ -212,12 +212,13 @@ async def _execute(connection, intent, now, books) -> int | None:
             await trading._required_price(connection, bot["symbol"], now)
         except HTTPException as error:
             return await reject(str(error.detail)[:64])
-        # Size from the price the order will pay (best ask), not the last close.
+        # Size from the asks the order will walk, not the last close.
         book = await books.get(bot["symbol"])
         if book is None:
             return await reject("depth_unavailable")
-        price = book["asks"][0][0]
-        quantity = _floor8(Decimal(bot["order_notional_usdt"]) / price)
+        quantity = trading.buy_quantity_for(Decimal(bot["order_notional_usdt"]), book)
+        if quantity <= 0:
+            return await reject("insufficient_liquidity")
     else:
         free_quantity, _ = await _balance(connection, bot)
         quantity = _floor8(min(position_qty, free_quantity))

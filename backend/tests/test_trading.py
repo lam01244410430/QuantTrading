@@ -1506,3 +1506,17 @@ def test_bot_buy_is_sized_from_the_best_ask(client, headers):
     assert _run_bot_cycle() == 1
     order = client.get("/paper/orders?limit=1", headers=headers).json()["orders"][0]
     assert (order["quantity"], order["fill_price"]) == ("0.80000000", "125.00000000")
+
+
+def test_bot_buy_that_walks_several_asks_stays_inside_its_budget(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    _create_sma_bot(client, headers)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=baseline + timedelta(minutes=15))
+    # A quarter of each level is usable: 0.4 at 100 (40 USDT), then 0.48 at 125 (60 USDT).
+    set_book(bids=[["99", "8"]], asks=[["100", "1.6"], ["125", "8"]])
+    assert _run_bot_cycle() == 1
+    order = client.get("/paper/orders?limit=1", headers=headers).json()["orders"][0]
+    assert (order["quantity"], order["status"]) == ("0.88000000", "filled")
+    spent = Decimal(order["quantity"]) * Decimal(order["fill_price"])
+    # fill_price is the rounded average, so allow rounding noise around the 100 USDT budget.
+    assert abs(spent - Decimal("100")) < Decimal("0.0001")
