@@ -244,11 +244,15 @@ class Collector:
             rows = await self.fetch(series, SEED_BARS)
             for row in rows[:-1]:
                 row["is_closed"] = True
-            async with self.engine.begin() as connection:
-                await save_history(connection, rows)
-                if len(rows) > 1:
-                    series.cursor = rows[-2]["open_ts"]
-                await self.set_state(connection, series, "backfilling")
+            try:
+                async with self.engine.begin() as connection:
+                    await save_history(connection, rows)
+                    if len(rows) > 1:
+                        series.cursor = rows[-2]["open_ts"]
+                    await self.set_state(connection, series, "backfilling")
+            except BaseException:
+                series.cursor = None
+                raise
         else:
             while True:
                 rows = await self.fetch(series, PAGE_BARS, series.cursor + step)
