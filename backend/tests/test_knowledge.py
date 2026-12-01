@@ -11,9 +11,9 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete, insert, select
 
-from backend import firecrawl, knowledge
+from backend import knowledge
 from backend.database import create_engine, knowledge_chunks, knowledge_queries, knowledge_sources
-from backend.firecrawl import SCRAPE_URL, scrape
+from backend.firecrawl import SCRAPE_URL, ScrapeRetryable, scrape
 from backend.schemas import KnowledgeAskRequest, KnowledgeSourceCreate
 from backend.settings import Settings
 from backend.vertex import GoogleVertexClient, get_vertex
@@ -121,16 +121,6 @@ def test_url_normalization_removes_fragment():
     assert knowledge.normalize_url("https://example.com/path#section") == "https://example.com/path"
 
 
-def _record_firecrawl_sleeps(monkeypatch):
-    delays = []
-
-    async def sleep(seconds):
-        delays.append(seconds)
-
-    monkeypatch.setattr(firecrawl.asyncio, "sleep", sleep)
-    return delays
-
-
 def _run_firecrawl_scrape(handler):
     async def execute():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -163,48 +153,19 @@ def test_firecrawl_scrape_uses_v1_shape(monkeypatch):
     }
 
 
-def test_firecrawl_retries_429_then_succeeds(monkeypatch):
+@pytest.mark.parametrize("status_code", [429, 503])
+def test_firecrawl_transient_status_raises_retryable(monkeypatch, status_code):
     monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
-    sleeps = _record_firecrawl_sleeps(monkeypatch)
-    responses = [httpx.Response(429), _successful_scrape_response()]
     requests = []
 
     def handler(request):
         requests.append(request)
-        return responses.pop(0)
+        return httpx.Response(status_code)
 
-    result = _run_firecrawl_scrape(handler)
-    assert result["title"] == "Reference"
-    assert len(requests) == 2
-    assert sleeps == [2.0]
-
-
-def test_firecrawl_retries_5xx_then_succeeds(monkeypatch):
-    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
-    sleeps = _record_firecrawl_sleeps(monkeypatch)
-    responses = [httpx.Response(503), _successful_scrape_response()]
-
-    def handler(_request):
-        return responses.pop(0)
-
-    assert _run_firecrawl_scrape(handler)["title"] == "Reference"
-    assert sleeps == [2.0]
-
-
-def test_four_firecrawl_429_responses_fail(monkeypatch):
-    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
-    sleeps = _record_firecrawl_sleeps(monkeypatch)
-    requests = []
-
-    def handler(request):
-        requests.append(request)
-        return httpx.Response(429)
-
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(ScrapeRetryable) as error:
         _run_firecrawl_scrape(handler)
-    assert len(requests) == 4
-    assert sleeps == [2.0, 4.0, 8.0]
-    assert error.value.detail == "scrape_failed"
+    assert len(requests) == 1
+    assert error.value.retry_after is None
 
 
 def test_firecrawl_403_is_source_blocked(monkeypatch):
@@ -222,16 +183,13 @@ def test_firecrawl_403_is_source_blocked(monkeypatch):
     assert error.value.detail == "source_blocked"
 
 
-def test_firecrawl_retry_after_seconds_are_used(monkeypatch):
+def test_firecrawl_retry_after_seconds_are_exposed(monkeypatch):
     monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
-    sleeps = _record_firecrawl_sleeps(monkeypatch)
-    responses = [
-        httpx.Response(429, headers={"Retry-After": "5"}),
-        _successful_scrape_response(),
-    ]
-
-    assert _run_firecrawl_scrape(lambda _request: responses.pop(0))["title"] == "Reference"
-    assert sleeps == [5.0]
+    with pytest.raises(ScrapeRetryable) as error:
+        _run_firecrawl_scrape(
+            lambda _request: httpx.Response(429, headers={"Retry-After": "5"}),
+        )
+    assert error.value.retry_after == 5
 
 
 def test_firecrawl_missing_key_is_unavailable(monkeypatch):
@@ -448,6 +406,102 @@ def test_ingest_success_unchanged_hash_failure_and_rag_prompt(monkeypatch):
     run_with_database(operation)
 
 
+def test_ingest_retryable_scrapes_requeue_with_deferred_backoff(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    redis = FakeRedis()
+    cases = [(0, 5, 5), (0, None, 2), (1, None, 4), (2, None, 8)]
+    retry_after_by_url = {}
+
+    async def fake_scrape(_client, url):
+        raise ScrapeRetryable(retry_after_by_url[url])
+
+    monkeypatch.setattr(knowledge, "scrape", fake_scrape)
+
+    async def operation(engine, username):
+        sources = []
+        async with engine.begin() as connection:
+            for index, (attempt, retry_after, delay) in enumerate(cases):
+                source_id = uuid4()
+                generation = index + 1
+                url = f"https://knowledge.example/retry-{index}"
+                retry_after_by_url[url] = retry_after
+                sources.append((source_id, generation, attempt, delay))
+                await connection.execute(insert(knowledge_sources).values(
+                    id=source_id,
+                    url=url,
+                    status="pending",
+                    ingest_generation=generation,
+                    created_by=username,
+                ))
+
+        for source_id, generation, attempt, _delay in sources:
+            await knowledge.ingest_source(
+                {"engine": engine, "redis": redis},
+                str(source_id),
+                generation,
+                attempt,
+            )
+
+        assert redis.jobs == [
+            (
+                ("ingest_source", str(source_id), generation, attempt + 1),
+                {"_defer_by": timedelta(seconds=delay)},
+            )
+            for source_id, generation, attempt, delay in sources
+        ]
+        async with engine.connect() as connection:
+            rows = (await connection.execute(
+                select(
+                    knowledge_sources.c.id,
+                    knowledge_sources.c.status,
+                    knowledge_sources.c.error,
+                ).where(knowledge_sources.c.id.in_([item[0] for item in sources]))
+            )).all()
+        by_id = {row.id: row for row in rows}
+        assert all(by_id[source_id].status == "ingesting" for source_id, *_ in sources)
+        assert all(by_id[source_id].error is None for source_id, *_ in sources)
+
+    run_with_database(operation)
+
+
+def test_ingest_retryable_scrape_fails_after_attempts_exhausted(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    redis = FakeRedis()
+
+    async def fake_scrape(_client, _url):
+        raise ScrapeRetryable(5)
+
+    monkeypatch.setattr(knowledge, "scrape", fake_scrape)
+
+    async def operation(engine, username):
+        source_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(knowledge_sources).values(
+                id=source_id,
+                url="https://knowledge.example/retry-exhausted",
+                status="pending",
+                ingest_generation=7,
+                created_by=username,
+            ))
+
+        await knowledge.ingest_source(
+            {"engine": engine, "redis": redis},
+            str(source_id),
+            7,
+            attempt=3,
+        )
+        assert redis.jobs == []
+        async with engine.connect() as connection:
+            source = (await connection.execute(
+                select(knowledge_sources.c.status, knowledge_sources.c.error)
+                .where(knowledge_sources.c.id == source_id)
+            )).one()
+        assert source.status == "failed"
+        assert source.error == "scrape_failed"
+
+    run_with_database(operation)
+
+
 def test_reingest_unchanged_content_when_embedding_model_changes(monkeypatch):
     monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
     monkeypatch.setenv("QT_GCP_PROJECT", "test-project")
@@ -549,7 +603,7 @@ def test_stale_ingest_generation_cannot_overwrite_newer_recrawl(monkeypatch):
             ))
 
         ctx = {"engine": engine}
-        stale_job = asyncio.create_task(knowledge.ingest_source(ctx, str(source_id), 1))
+        stale_job = asyncio.create_task(knowledge.ingest_source(ctx, str(source_id), 1, attempt=1))
         await first_started.wait()
         assert await knowledge.recrawl_source(engine, redis, source_id)
         assert redis.jobs[-1][0] == ("ingest_source", str(source_id), 2)
