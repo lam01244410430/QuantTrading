@@ -149,6 +149,40 @@ is close-based paper matching, not a live order book or execution
 guarantee. These orders use separate `paper_trade_orders` and `paper_balances`
 tables; synthetic replay continues using its existing tables.
 
+## Knowledge base and advisory RAG
+
+All routes require the authenticated admin session. The BFF uses same-origin
+CSRF checks for writes, sends no-store responses, and clears the session cookie
+when FastAPI reports an expired or invalid session. Request bodies reject
+unknown fields.
+
+| Method and path | Contract |
+| --- | --- |
+| `GET /api/v1/knowledge/status` | `{firecrawl_configured, vertex_configured, sources_ready, chunks}`. |
+| `GET /api/v1/knowledge/sources` | `{sources:[{id,url,title,status,error,chunks_count,last_crawled_at,created_at}]}`. Sources are shared across authenticated admins. |
+| `POST /api/v1/knowledge/sources` | Body `{url}`; HTTPS, at most 2048 characters, no IP literal, `localhost` or `*.local` host; URL fragments are stripped and empty paths normalize to `/`. Returns 201 and enqueues ingestion. Duplicate URLs or more than 200 sources return 409. Without `QT_FIRECRAWL_API_KEY`, returns 503 `firecrawl_unavailable`. |
+| `POST /api/v1/knowledge/sources/{id}/recrawl` | Enqueues a source crawl and returns 202 `{status:"queued"}`; without `QT_FIRECRAWL_API_KEY`, returns 503 `firecrawl_unavailable`. |
+| `DELETE /api/v1/knowledge/sources/{id}` | Deletes a source and its chunks; returns 204. |
+| `POST /api/v1/knowledge/ask` | Body `{question}` with 3–1000 non-whitespace characters. Returns `{answer,citations,model}`; citations are ordered `{n,source_id,url,title,snippet}` records. At most 20 questions per user per 10 minutes; further asks return 429 `rate_limited`. |
+| `GET /api/v1/knowledge/queries?limit=20` | `{queries:[{id,question,answer,citations,model,created_at}]}` for the authenticated user's history; limit is 1–50. |
+
+The ingest worker uses Firecrawl REST v1, splits Markdown into at most 200
+overlapping chunks per source, and stores 768-dimensional Vertex embeddings
+with cosine-distance retrieval. Weekly recrawls run Sunday at 03:00 UTC and
+skip sources updated within six days. RAG retrieves up to six passages and
+instructs Gemini to use only those untrusted passages, cite them inline, and
+answer in the question's language in no more than 250 words. With no matching
+chunks it returns exactly `Chưa có kiến thức phù hợp trong thư viện. Hãy thêm
+nguồn ở tab Knowledge.` without calling Gemini. The answer is education, not
+financial advice; the LLM cannot place or change orders, bots, or risk settings.
+
+Optional backend configuration: `QT_FIRECRAWL_API_KEY`,
+`QT_GCP_PROJECT`, `QT_VERTEX_LOCATION` (default `asia-southeast1`),
+`QT_GEMINI_MODEL` (default `gemini-2.5-flash`), and
+`QT_EMBEDDING_MODEL` (default `text-multilingual-embedding-002`). Vertex authentication
+uses Application Default Credentials through `GOOGLE_APPLICATION_CREDENTIALS`;
+production mounts `deploy/gcp-wif.json` read-only only when that file exists.
+
 ## Other planned surfaces, not implemented
 
 Only the drafts below are unimplemented; do not wire UI calls to them yet.

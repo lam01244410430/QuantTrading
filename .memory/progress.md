@@ -15,6 +15,7 @@
 - [x] Fixed floating-point dust in percentage-based Sell quantities, preserving the exact available balance at 100%; web typecheck and Vitest pass.
 - [x] Add per-admin paper risk limits, UTC equity snapshots, halt/resume controls and Trade Risk panel (`devin/1796053347-paper-risk-controls`).
 - [x] Implement paper-only SMA/RSI strategy bots with candle baselines, risk-gated paper orders, owner-scoped APIs, and Trade Bots UI (`devin/1796055941-paper-strategy-bots`).
+- [x] Add authenticated public-source knowledge ingestion and cited, advisory-only Vertex RAG with optional credentials (`devin/1796138119-knowledge-rag`).
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 
 Live trading, exchange keys, testnet orders, and billing remain outside scope.

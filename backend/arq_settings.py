@@ -1,15 +1,20 @@
 import json
+from datetime import timezone as datetime_timezone
 
-from arq import cron
+from arq import cron, func
 
-from . import runs, worker
+from . import knowledge, runs, worker
 
 
 class WorkerSettings:
-    functions = [worker.run_backtest]
+    functions = [
+        worker.run_backtest,
+        func(knowledge.ingest_source, timeout=knowledge.INGEST_JOB_TIMEOUT),
+    ]
     cron_jobs = [
         cron(worker.reconcile, second=set(range(0, 60, runs.REAP_INTERVAL))),
         cron(worker.scheduled_market_tick, second=5, timeout=130),
+        cron(knowledge.weekly_recrawl, weekday="sun", hour=3, minute=0, timeout=172800),
     ]
     on_startup = worker.startup
     on_shutdown = worker.shutdown
@@ -19,6 +24,7 @@ class WorkerSettings:
     max_jobs = 4
     keep_result = runs.QUEUE_TTL
     health_check_interval = 5
+    timezone = datetime_timezone.utc
     job_serializer = runs.serialize_job
     job_deserializer = json.loads
     redis_settings = runs.redis_settings()

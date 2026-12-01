@@ -51,6 +51,7 @@ export async function backendFetch<T>(
     body?: unknown;
     clientPeerIp?: string | null;
     fetchImpl?: typeof fetch;
+    timeoutMs?: number;
   } = {}
 ): Promise<BackendResult<T>> {
   const fetchFn = options.fetchImpl ?? fetch;
@@ -70,7 +71,7 @@ export async function backendFetch<T>(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? REQUEST_TIMEOUT_MS);
 
   try {
     const response = await fetchFn(url, {

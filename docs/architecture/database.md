@@ -1,6 +1,6 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading` → `0006_stop_limit` → `0007_paper_risk` → `0008_paper_bots`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading` → `0006_stop_limit` → `0007_paper_risk` → `0008_paper_bots` → `0009_knowledge`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -19,8 +19,15 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_sy
 | `paper_bots` | `id uuid` PK; `username` → admins (cascade); name, allowlisted symbol, interval, strategy, JSONB params, positive order notional, running/stopped status, nonnegative position quantity, nullable candle baseline, and timestamps. Index `(username, created_at)`. |
 | `paper_bot_events` | `id uuid` PK; `bot_id` → `paper_bots.id` (cascade); candle open time; action BUY/SELL/REJECTED; nullable order ID → `paper_trade_orders.id` (`SET NULL`); nullable detail; creation time. Unique `(bot_id, candle_open_ts)`. |
 | `candle_dead_letters` | Composite PK `stream varchar(128), message_id varchar(64)`; nullable, indexed `event_id uuid` (no FK); `error_code varchar(32)`; `deliveries integer`; `recorded_at timestamptz DEFAULT now()`. |
+| `knowledge_sources` | `id uuid` PK; unique `url text`; nullable `title text`; status constrained to pending/ingesting/ready/failed; nullable `error varchar(64)`, `content_sha256 varchar(64)`, and `embedding_model varchar(128)`; `ingest_generation integer NOT NULL DEFAULT 0`; `chunks_count integer DEFAULT 0`; nullable `last_crawled_at timestamptz`; `created_by` → `admins.username`; `created_at timestamptz DEFAULT now()`. Index `(status,last_crawled_at)`. |
+| `knowledge_chunks` | `id uuid` PK; `source_id` → `knowledge_sources.id` (cascade); `ord integer`; `text text`; `embedding vector(768)`; unique `(source_id,ord)`. HNSW embedding index uses `vector_cosine_ops`. |
+| `knowledge_queries` | `id uuid` PK; `username` → `admins.username` (cascade); `question text`; `answer text`; `citations jsonb`; `model varchar(128)`; `created_at timestamptz DEFAULT now()`. Index `(username,created_at)`. |
 
 The manual Binance paper desk's balance/order tables are independent from synthetic replay's `paper_orders` and `paper_fills`. Binance candles never enter the synthetic `candle_outbox`. An outbox event can be processed without generating a replay order; an order can exist without a fill. Redis carries delivery and job state, not the canonical record of a fill or a backtest result.
 
 Migration `0008_paper_bots` adds the bot and event tables, plus nullable
 `paper_trade_orders.bot_id` with `ON DELETE SET NULL`.
+
+Migration `0009_knowledge` enables the `vector` extension if needed and adds
+the shared knowledge-source library, 768-dimensional embeddings, HNSW cosine
+search index, and per-user query history.

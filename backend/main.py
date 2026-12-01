@@ -16,7 +16,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, market, runs, trading
+from . import auth, bots, knowledge, market, runs, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
@@ -25,6 +25,8 @@ from .schemas import (
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
     PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
     PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
+    KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
+    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus,
 )
 from .synthetic import candle_series, decimal_text
 from quanttrading.engine import ACCOUNTING
@@ -449,6 +451,82 @@ async def get_backtest(id: UUID, request: Request, admin: CurrentAdmin) -> Backt
     if result is None:
         raise HTTPException(404, detail="Backtest run not found")
     return result
+
+
+@router.get("/knowledge/sources", tags=["knowledge"], responses=UNAUTHORIZED)
+async def list_knowledge_sources(request: Request, _admin: CurrentAdmin) -> KnowledgeSourceList:
+    return KnowledgeSourceList(sources=await knowledge.list_sources(request.app.state.engine))
+
+
+@router.post(
+    "/knowledge/sources",
+    tags=["knowledge"],
+    status_code=201,
+    responses=UNAUTHORIZED | {409: {"description": "Source already exists or source limit reached"},
+                              503: {"description": "Firecrawl or queue unavailable"}},
+)
+async def add_knowledge_source(
+    body: KnowledgeSourceCreate, request: Request, admin: CurrentAdmin,
+) -> KnowledgeSource:
+    source = await knowledge.add_source(
+        request.app.state.engine,
+        request.app.state.redis,
+        admin.admin.username,
+        body.url,
+    )
+    return KnowledgeSource.model_validate(source)
+
+
+@router.post(
+    "/knowledge/sources/{id}/recrawl",
+    tags=["knowledge"],
+    status_code=202,
+    responses=UNAUTHORIZED | NOT_FOUND | {503: {"description": "Firecrawl or queue unavailable"}},
+)
+async def recrawl_knowledge_source(
+    id: UUID, request: Request, _admin: CurrentAdmin,
+) -> KnowledgeRecrawlResponse:
+    if not await knowledge.recrawl_source(request.app.state.engine, request.app.state.redis, id):
+        raise HTTPException(404, detail="Knowledge source not found")
+    return KnowledgeRecrawlResponse()
+
+
+@router.delete(
+    "/knowledge/sources/{id}",
+    tags=["knowledge"],
+    status_code=204,
+    responses=UNAUTHORIZED | NOT_FOUND,
+)
+async def delete_knowledge_source(id: UUID, request: Request, _admin: CurrentAdmin) -> Response:
+    if not await knowledge.delete_source(request.app.state.engine, id):
+        raise HTTPException(404, detail="Knowledge source not found")
+    return Response(status_code=204)
+
+
+@router.post("/knowledge/ask", tags=["knowledge"], responses=UNAUTHORIZED | {429: {"description": "Ask rate limit exceeded"}, 503: {"description": "Vertex AI unavailable"}})
+async def ask_knowledge(body: KnowledgeAskRequest, request: Request, admin: CurrentAdmin) -> KnowledgeAnswer:
+    return await knowledge.ask(
+        request.app.state.engine,
+        request.app.state.redis,
+        admin.admin.username,
+        body.question,
+    )
+
+
+@router.get("/knowledge/queries", tags=["knowledge"], responses=UNAUTHORIZED)
+async def list_knowledge_queries(
+    request: Request,
+    admin: CurrentAdmin,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> KnowledgeQueryHistory:
+    return KnowledgeQueryHistory(
+        queries=await knowledge.list_queries(request.app.state.engine, admin.admin.username, limit)
+    )
+
+
+@router.get("/knowledge/status", tags=["knowledge"], responses=UNAUTHORIZED)
+async def knowledge_service_status(request: Request, _admin: CurrentAdmin) -> KnowledgeStatus:
+    return KnowledgeStatus.model_validate(await knowledge.knowledge_status(request.app.state.engine))
 
 
 app.include_router(router)
