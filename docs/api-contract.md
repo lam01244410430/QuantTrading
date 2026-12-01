@@ -160,10 +160,10 @@ not exposed through the BFF yet.
 | Route | Purpose |
 | --- | --- |
 | `GET /api/v1/live/status` | Mode, whether credentials are set, halts, open breaks, last reconciliation |
-| `GET`/`PUT /api/v1/live/risk` | Per-user limits; turning `live_enabled` on needs `password` (403 otherwise) |
+| `GET`/`PUT /api/v1/live/risk` | Per-user limits; turning `live_enabled` on needs `password` (403 otherwise; 429 after 5 attempts in 15 minutes) |
 | `POST /api/v1/live/risk/halt`, `/resume` | User kill switch; halt cancels open exchange orders |
 | `GET /api/v1/live/account` | Exchange balances and USDT equity |
-| `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate |
+| `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate; MARKET is sent as LIMIT IOC at the edge of the price band |
 | `GET /api/v1/live/orders`, `POST /api/v1/live/orders/{id}/cancel` | Mirror of exchange orders; cancel |
 | `GET /api/v1/live/reconciliation`, `POST .../{id}/resolve` | Breaks found by reconciliation |
 | `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders |
@@ -171,9 +171,8 @@ not exposed through the BFF yet.
 Order errors: `409` with `exchange_mode_paper`, `global_halt`,
 `live_disabled`, `risk_halted`, `stream_gap`, `risk_open_orders`,
 `risk_price_band`, `risk_order_notional`, `insufficient_balance`,
-`risk_daily_loss`, `risk_position_limit`, `risk_total_exposure` or
-`exchange_rejected`; `422` with `filter_lot_size`, `filter_price` or
-`filter_notional`; `429 order_rate_limited` with `Retry-After`; `503` with
+`risk_daily_loss`, `risk_position_limit`, `risk_total_exposure`,
+`filter_lot_size`, `filter_price`, `filter_notional` or `exchange_rejected`; `429 order_rate_limited` with `Retry-After`; `503` with
 `exchange_credentials_missing`, `exchange_unavailable` or
 `rate_limit_unavailable`. A `201` with `status: pending_submit` means the
 exchange did not answer; reconciliation settles it. Resume returns

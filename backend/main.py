@@ -448,10 +448,13 @@ async def live_risk(request: Request, admin: CurrentAdmin) -> LiveRiskStatus:
 
 @router.put(
     "/live/risk", tags=["live"],
-    responses=UNAUTHORIZED | {403: {"description": "Enabling exchange orders needs the account password"}},
+    responses=UNAUTHORIZED | {
+        403: {"description": "Enabling exchange orders needs the account password"},
+        429: {"description": "Too many password confirmations"},
+    },
 )
 async def update_live_risk(body: LiveRiskSettingsUpdate, request: Request, admin: CurrentAdmin) -> LiveRiskStatus:
-    return await live.update_risk(request.app.state.engine, admin.admin.username, body)
+    return await live.update_risk(request.app.state.engine, request.app.state.redis, admin.admin.username, body)
 
 
 @router.post("/live/risk/halt", tags=["live"], responses=UNAUTHORIZED)

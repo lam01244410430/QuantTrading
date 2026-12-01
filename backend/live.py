@@ -39,6 +39,8 @@ ORDER_RATE_WINDOW_SECONDS = 60
 MAX_ADAPTER_FAILURES = 5
 # A signed request older than the recvWindow can no longer be accepted by the exchange.
 SUBMIT_GRACE = timedelta(seconds=60)
+FILL_SYNC_WINDOW = timedelta(days=1)
+CONFIRM_LIMIT, CONFIRM_WINDOW_SECONDS = 5, 900
 ADMIT = """
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end
@@ -63,11 +65,14 @@ def require_adapter(adapter):
     return adapter
 
 
-async def admit(redis, username: str) -> None:
-    """Per-user limit on order and cancel requests; fails closed when Redis is down."""
-    key = "qt:{orders}:" + sha256(username.encode()).hexdigest()
+async def admit(
+    redis, username: str, *, scope: str = "orders",
+    limit: int = ORDER_RATE_LIMIT, window: int = ORDER_RATE_WINDOW_SECONDS,
+) -> None:
+    """Per-user request limit; fails closed when Redis is down."""
+    key = "qt:{" + scope + "}:" + sha256(username.encode()).hexdigest()
     try:
-        retry = await redis.eval(ADMIT, 1, key, ORDER_RATE_LIMIT, ORDER_RATE_WINDOW_SECONDS)
+        retry = await redis.eval(ADMIT, 1, key, limit, window)
     except Exception:
         raise HTTPException(503, detail="rate_limit_unavailable") from None
     if retry:
@@ -138,10 +143,11 @@ async def get_risk(engine, username: str) -> LiveRiskStatus:
         return _risk_model(await _settings(connection, username))
 
 
-async def update_risk(engine, username: str, body: LiveRiskSettingsUpdate) -> LiveRiskStatus:
+async def update_risk(engine, redis, username: str, body: LiveRiskSettingsUpdate) -> LiveRiskStatus:
     async with engine.begin() as connection:
         current = await _settings(connection, username, lock=True)
         if body.live_enabled and not current["live_enabled"]:
+            await admit(redis, username, scope="confirm", limit=CONFIRM_LIMIT, window=CONFIRM_WINDOW_SECONDS)
             encoded = await connection.scalar(select(admins.c.password_hash).where(admins.c.username == username))
             if body.password is None or encoded is None or not await run_in_threadpool(
                 auth.verify_password, body.password.get_secret_value(), encoded,
@@ -192,7 +198,8 @@ async def _day_start_equity(connection, username: str, equity: Decimal, now: dat
 
 
 def pretrade_violation(
-    *, controls, settings, symbol: str, side: str, limit_price: Decimal | None, quantity: Decimal,
+    *, controls, settings, symbol: str, side: str, limit_price: Decimal | None, protect_price: Decimal,
+    quantity: Decimal,
     reference_price: Decimal, free_base: Decimal, free_quote: Decimal, holdings: dict[str, Decimal],
     open_buys: dict[str, Decimal], open_orders: int, day_start_equity: Decimal, equity: Decimal,
     series_status: str | None,
@@ -215,7 +222,7 @@ def pretrade_violation(
             deviation = abs(limit_price - reference_price) / reference_price * Decimal("100")
             if deviation > MAX_PRICE_DEVIATION_PCT:
                 return "risk_price_band"
-        notional = quantity * (limit_price or reference_price)
+        notional = quantity * protect_price
         if notional > Decimal(settings["max_order_notional_usdt"]):
             return "risk_order_notional"
         if side == "SELL":
@@ -253,7 +260,8 @@ async def _adapter_ok(connection) -> None:
 
 async def _apply_exchange_order(connection, order_id: UUID, remote: dict) -> None:
     await connection.execute(
-        update(live_orders).where(live_orders.c.id == order_id).values(
+        # A finished order is final, so a snapshot read before a cancel cannot reopen it.
+        update(live_orders).where(live_orders.c.id == order_id, live_orders.c.status.in_(ACTIVE)).values(
             exchange_order_id=remote["orderId"], status=EXCHANGE_STATUS.get(remote["status"], "unknown"),
             filled_quantity=Decimal(remote["executedQty"]),
             quote_quantity=Decimal(remote.get("cummulativeQuoteQty", "0")), updated_at=_now(),
@@ -304,16 +312,24 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
         active = (await connection.execute(
             select(live_orders).where(live_orders.c.username == username, live_orders.c.status.in_(ACTIVE))
         )).mappings().all()
+        marks = await _prices(connection, {
+            base_asset(row["symbol"]) for row in active if row["side"] == "BUY" and row["limit_price"] is None
+        })
         open_buys: dict[str, Decimal] = {}
         with localcontext(ACCOUNTING):
+            # A MARKET order is sent as LIMIT IOC at the edge of the price band, so its cost is bounded.
+            band = Decimal("1") + (MAX_PRICE_DEVIATION_PCT if body.side == "BUY" else -MAX_PRICE_DEVIATION_PCT) / 100
+            protect = limit_price or filters.round_price(reference * band, up=body.side == "SELL")
             for row in active:
                 if row["side"] == "BUY":
                     remaining = Decimal(row["quantity"]) - Decimal(row["filled_quantity"])
-                    price = Decimal(row["limit_price"]) if row["limit_price"] is not None else reference
-                    open_buys[row["symbol"]] = open_buys.get(row["symbol"], Decimal("0")) + remaining * price
+                    price = row["limit_price"]
+                    if price is None:
+                        price = marks.get(base_asset(row["symbol"]), reference) * (1 + MAX_PRICE_DEVIATION_PCT / 100)
+                    open_buys[row["symbol"]] = open_buys.get(row["symbol"], Decimal("0")) + remaining * Decimal(price)
         violation = pretrade_violation(
             controls=controls, settings=settings, symbol=body.symbol, side=body.side,
-            limit_price=limit_price, quantity=quantity, reference_price=reference,
+            limit_price=limit_price, protect_price=protect, quantity=quantity, reference_price=reference,
             free_base=balances.get(base, zero)["free"], free_quote=balances.get(QUOTE_ASSET, zero)["free"],
             holdings=holdings, open_buys=open_buys, open_orders=len(active),
             day_start_equity=await _day_start_equity(connection, username, equity, now), equity=equity,
@@ -321,7 +337,7 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
                 market_series_state.c.exchange == EXCHANGE, market_series_state.c.market == MARKET,
                 market_series_state.c.symbol == body.symbol, market_series_state.c.timeframe == "1m",
             )),
-        ) or filters.violation(quantity, limit_price or reference, limit=limit_price is not None)
+        ) or filters.violation(quantity, protect, limit=True)
         if violation is None:
             await connection.execute(insert(live_orders).values(
                 id=order_id, username=username, mode=exchange.mode(), client_order_id=client_order_id,
@@ -333,11 +349,11 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
             client_order_id=client_order_id, reason=violation, **body.model_dump(),
         )
     if violation is not None:
-        raise HTTPException(422 if violation.startswith("filter_") else 409, detail=violation)
+        raise HTTPException(409, detail=violation)
     try:
         remote = await adapter.place_order(
-            symbol=body.symbol, side=body.side, type=body.type, quantity=quantity,
-            price=limit_price, client_order_id=client_order_id,
+            symbol=body.symbol, side=body.side, quantity=quantity, price=protect,
+            time_in_force="GTC" if body.type == "LIMIT" else "IOC", client_order_id=client_order_id,
         )
     except ExchangeError as error:
         async with engine.begin() as connection:
@@ -383,6 +399,11 @@ async def _cancel_at_exchange(engine, adapter, order) -> bool:
         else:
             await _apply_exchange_order(connection, order["id"], remote)
         await _audit(connection, order["username"], "order.cancel", client_order_id=order["client_order_id"])
+    if remote is not None and Decimal(remote["executedQty"]) > 0:
+        try:
+            await _sync_fills(engine, adapter, await _order(engine, order["id"]))
+        except (ExchangeError, ExchangeUnavailable):
+            logger.warning("Fill sync deferred to reconciliation")
     return True
 
 
@@ -542,6 +563,34 @@ async def _record_break(connection, username: str | None, kind: str, ref: str, *
     return True
 
 
+async def _snapshot_equity(engine, adapter) -> None:
+    """Fix each enabled user's day-start equity at the first reconciliation of the UTC day."""
+    try:
+        balances = await adapter.balances()
+    except (ExchangeError, ExchangeUnavailable):
+        return
+    async with engine.begin() as connection:
+        _, equity = await _holdings(connection, balances)
+        users = (await connection.execute(
+            select(live_risk_settings.c.username).where(live_risk_settings.c.live_enabled)
+        )).scalars().all()
+        for username in users:
+            await _day_start_equity(connection, username, equity, _now())
+
+
+async def _sweep_halted(engine, adapter) -> None:
+    """While a halt is active nothing may rest at the exchange, whatever set the halt."""
+    async with engine.connect() as connection:
+        if (await _controls(connection))["global_halt"]:
+            users = [None]
+        else:
+            users = (await connection.execute(
+                select(live_risk_settings.c.username).where(live_risk_settings.c.halted)
+            )).scalars().all()
+    for username in users:
+        await _cancel_all(engine, adapter, username)
+
+
 async def reconcile(engine, adapter) -> int:
     """Pull exchange order and trade state into the mirror; record and halt on every new break."""
     if adapter is None:
@@ -573,27 +622,38 @@ async def reconcile(engine, adapter) -> int:
                 await connection.execute(update(live_orders).where(live_orders.c.id == order["id"]).values(
                     status="rejected", reject_reason="not_submitted", updated_at=_now(),
                 ))
-        if remote is None:
-            continue
-        current = await _order(engine, order["id"])
-        # Trades can trail the order status, so only a finished order is compared.
-        if current["filled_quantity"] > 0 and current["status"] not in ACTIVE:
-            try:
-                await _sync_fills(engine, adapter, current)
-            except (ExchangeError, ExchangeUnavailable):
-                await _adapter_failed(engine)
-                return breaks
-            async with engine.begin() as connection:
-                recorded = await connection.scalar(
-                    select(func.coalesce(func.sum(live_fills.c.quantity), 0)).where(
-                        live_fills.c.order_id == order["id"],
-                    )
+    # Finished orders whose stored trades do not add up yet, however they finished.
+    recorded = func.coalesce(
+        select(func.sum(live_fills.c.quantity)).where(live_fills.c.order_id == live_orders.c.id).scalar_subquery(), 0,
+    )
+    async with engine.connect() as connection:
+        unsynced = (await connection.execute(
+            select(live_orders).where(
+                live_orders.c.status.not_in(ACTIVE), live_orders.c.exchange_order_id.is_not(None),
+                live_orders.c.filled_quantity > 0, recorded != live_orders.c.filled_quantity,
+                live_orders.c.updated_at > _now() - FILL_SYNC_WINDOW,
+            )
+        )).mappings().all()
+    for current in unsynced:
+        try:
+            await _sync_fills(engine, adapter, current)
+        except (ExchangeError, ExchangeUnavailable):
+            await _adapter_failed(engine)
+            return breaks
+        async with engine.begin() as connection:
+            stored = await connection.scalar(
+                select(func.coalesce(func.sum(live_fills.c.quantity), 0)).where(
+                    live_fills.c.order_id == current["id"],
                 )
-                if Decimal(recorded) != Decimal(current["filled_quantity"]):
-                    breaks += await _record_break(
-                        connection, order["username"], "fill_mismatch", order["client_order_id"],
-                        order_filled=str(current["filled_quantity"]), trades_filled=str(recorded),
-                    )
+            )
+            # Trades can trail the order status briefly; only a lasting difference is a break.
+            if Decimal(stored) != Decimal(current["filled_quantity"]) and (
+                _now() - current["updated_at"] >= SUBMIT_GRACE
+            ):
+                breaks += await _record_break(
+                    connection, current["username"], "fill_mismatch", current["client_order_id"],
+                    order_filled=str(current["filled_quantity"]), trades_filled=str(stored),
+                )
     async with engine.begin() as connection:
         known = set((await connection.execute(select(live_orders.c.client_order_id))).scalars().all())
         for remote in exchange_open:
@@ -606,6 +666,6 @@ async def reconcile(engine, adapter) -> int:
         await connection.execute(
             update(trading_controls).where(trading_controls.c.id == 1).values(reconciled_at=_now())
         )
-    if breaks:
-        await _cancel_all(engine, adapter, None)
+    await _snapshot_equity(engine, adapter)
+    await _sweep_halted(engine, adapter)
     return breaks

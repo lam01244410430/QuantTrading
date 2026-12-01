@@ -11,11 +11,13 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import insert, select, update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, exchange, live, trading
-from backend.database import admins, audit_log, live_fills, live_orders, live_risk_settings, trading_controls
+from backend.database import (
+    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, trading_controls,
+)
 from backend.schemas import LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
@@ -64,7 +66,7 @@ class FakeBinance:
                 "clientOrderId": params["newClientOrderId"], "status": "NEW",
                 "executedQty": "0", "cummulativeQuoteQty": "0",
             }
-            if params["type"] == "MARKET" and self.fill_market:
+            if params["timeInForce"] == "IOC" and self.fill_market:
                 order |= {"status": "FILLED", "executedQty": params["quantity"], "cummulativeQuoteQty": "10"}
                 self.trades.append({
                     "id": 7000 + self.posts, "orderId": order["orderId"], "price": "100", "qty": params["quantity"],
@@ -103,7 +105,7 @@ def env(replay_database, monkeypatch):
     def run(scenario):
         async def main():
             engine = create_async_engine(replay_database)
-            client = httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+            client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: fake.handler(request)))
             try:
                 async with engine.begin() as connection:
                     if await connection.scalar(select(admins.c.username)) is None:
@@ -123,6 +125,15 @@ def env(replay_database, monkeypatch):
 class NoBooks:
     async def get(self, _symbol):
         return None
+
+
+class Redis:
+    def __init__(self):
+        self.count = 0
+
+    async def eval(self, _script, _keys, _key, limit, window):
+        self.count += 1
+        return window if self.count > limit else 0
 
 
 def settings(**changes):
@@ -168,11 +179,11 @@ def test_filters_reject_bad_steps_ticks_and_notional():
 def test_orders_are_refused_until_enabled_with_the_password(env):
     async def scenario(engine, adapter):
         assert await detail(live.place_order(engine, adapter, USER, market())) == (409, "live_disabled")
-        assert await detail(live.update_risk(engine, USER, settings(password=None))) == (
+        assert await detail(live.update_risk(engine, Redis(), USER, settings(password=None))) == (
             403, "password_confirmation_required")
-        assert await detail(live.update_risk(engine, USER, settings(password="wrong"))) == (
+        assert await detail(live.update_risk(engine, Redis(), USER, settings(password="wrong"))) == (
             403, "password_confirmation_required")
-        assert (await live.update_risk(engine, USER, settings())).live_enabled is True
+        assert (await live.update_risk(engine, Redis(), USER, settings())).live_enabled is True
         order = await live.place_order(engine, adapter, USER, market())
         async with engine.connect() as connection:
             fills = (await connection.execute(select(live_fills))).mappings().all()
@@ -200,7 +211,7 @@ def test_paper_mode_never_reaches_the_exchange(env, monkeypatch):
 
 def test_risk_limits_block_before_submission(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings(max_open_orders=2))
+        await live.update_risk(engine, Redis(), USER, settings(max_open_orders=2))
         results = [
             await detail(live.place_order(engine, adapter, USER, market("0.6"))),       # 60 > 50
             await detail(live.place_order(engine, adapter, USER, limit("90"))),         # 10% from mid
@@ -209,7 +220,7 @@ def test_risk_limits_block_before_submission(env):
         ]
         env.fake.balances["BTC"] = ["1.8", "0"]                                         # 180 held
         results.append(await detail(live.place_order(engine, adapter, USER, market("0.3"))))
-        await live.update_risk(engine, USER, settings(
+        await live.update_risk(engine, Redis(), USER, settings(
             max_open_orders=2, max_position_notional_usdt="1000", max_total_exposure_usdt="190"))
         results.append(await detail(live.place_order(engine, adapter, USER, market("0.3"))))
         env.fake.balances["BTC"] = ["0", "0"]
@@ -220,7 +231,7 @@ def test_risk_limits_block_before_submission(env):
 
     assert env.run(scenario) == [
         (409, "risk_order_notional"), (409, "risk_price_band"), (409, "insufficient_balance"),
-        (422, "filter_notional"), (409, "risk_position_limit"), (409, "risk_total_exposure"),
+        (409, "filter_notional"), (409, "risk_position_limit"), (409, "risk_total_exposure"),
         (409, "risk_open_orders"),
     ]
     assert env.fake.posts == 2
@@ -228,7 +239,7 @@ def test_risk_limits_block_before_submission(env):
 
 def test_daily_loss_limit_blocks_new_buys(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings())
         await live.place_order(engine, adapter, USER, limit())      # snapshots 1000 USDT for the day
         env.fake.balances["USDT"] = ["940", "0"]
         return await detail(live.place_order(engine, adapter, USER, limit()))
@@ -238,7 +249,7 @@ def test_daily_loss_limit_blocks_new_buys(env):
 
 def test_user_kill_switch_cancels_exchange_orders_and_blocks_new_ones(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings())
         order = await live.place_order(engine, adapter, USER, limit())
         halted = await live.halt_user(engine, adapter, USER)
         blocked = await detail(live.place_order(engine, adapter, USER, limit()))
@@ -257,7 +268,7 @@ def test_user_kill_switch_cancels_exchange_orders_and_blocks_new_ones(env):
 
 def test_global_kill_switch_blocks_exchange_and_paper_orders(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings())
         await live.place_order(engine, adapter, USER, limit())
         halted = await live.halt_global(engine, adapter, USER)
         blocked = await detail(live.place_order(engine, adapter, USER, limit()))
@@ -275,7 +286,7 @@ def test_global_kill_switch_blocks_exchange_and_paper_orders(env):
 
 def test_a_timed_out_submission_is_recovered_by_client_order_id_without_resubmitting(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings())
         env.fake.fail_next_post = True
         pending = await live.place_order(engine, adapter, USER, market())
         breaks = await live.reconcile(engine, adapter)
@@ -288,7 +299,7 @@ def test_a_timed_out_submission_is_recovered_by_client_order_id_without_resubmit
 
 def test_an_order_that_never_reached_the_exchange_is_closed_after_the_grace_period(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings())
         env.fake.fail_next_post = True
         pending = await live.place_order(engine, adapter, USER, market())
         del env.fake.orders[pending.client_order_id]
@@ -307,7 +318,7 @@ def test_an_order_that_never_reached_the_exchange_is_closed_after_the_grace_peri
 
 def test_reconciliation_breaks_halt_trading_until_resolved(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings())
         order = await live.place_order(engine, adapter, USER, limit())
         del env.fake.orders[order.client_order_id]
         env.fake.orders["manual"] = {
@@ -337,7 +348,7 @@ def test_reconciliation_breaks_halt_trading_until_resolved(env):
 
 def test_repeated_adapter_failures_trip_the_global_halt(env):
     async def scenario(engine, adapter):
-        await live.update_risk(engine, USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings())
         env.fake.down = True
         for _ in range(live.MAX_ADAPTER_FAILURES):
             await live.reconcile(engine, adapter)
@@ -348,15 +359,72 @@ def test_repeated_adapter_failures_trip_the_global_halt(env):
     assert (controls["global_halt"], controls["reason"]) == (True, "adapter_failures")
 
 
+def test_password_confirmation_is_throttled(env):
+    async def scenario(engine, adapter):
+        redis = Redis()
+        for _ in range(live.CONFIRM_LIMIT):
+            await detail(live.update_risk(engine, redis, USER, settings(password="wrong")))
+        return await detail(live.update_risk(engine, redis, USER, settings()))
+
+    assert env.run(scenario) == (429, "order_rate_limited")
+
+
+def test_a_partial_fill_cancelled_later_keeps_its_trades(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        remote = env.fake.orders[order.client_order_id]
+        remote |= {"status": "PARTIALLY_FILLED", "executedQty": "0.04", "cummulativeQuoteQty": "3.96"}
+        env.fake.trades.append({
+            "id": 9001, "orderId": remote["orderId"], "price": "99", "qty": "0.04",
+            "commission": "0", "commissionAsset": "BTC", "isMaker": True, "time": 1_700_000_000_000,
+        })
+        cancelled = await live.cancel_order(engine, adapter, USER, order.id)
+        async with engine.connect() as connection:
+            fills = (await connection.execute(select(live_fills.c.trade_id, live_fills.c.liquidity))).all()
+        return cancelled, [tuple(fill) for fill in fills], await live.reconcile(engine, adapter)
+
+    cancelled, fills, breaks = env.run(scenario)
+    assert (cancelled.status, cancelled.filled_quantity) == ("cancelled", "0.04000000")
+    assert fills == [(9001, "maker")] and breaks == 0
+
+
+def test_reconcile_cancels_orders_resting_under_a_halt_and_fixes_the_day_baseline(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        async with engine.begin() as connection:
+            await connection.execute(delete(live_equity_snapshots))
+            await live._set_user_halt(connection, USER, "test")
+        await live.reconcile(engine, adapter)
+        async with engine.connect() as connection:
+            baseline = await connection.scalar(select(live_equity_snapshots.c.equity_usdt))
+        return (await live.list_orders(engine, USER)).orders[0].status, baseline, order
+
+    status, baseline, order = env.run(scenario)
+    assert (status, baseline) == ("cancelled", Decimal("1000"))
+    assert env.fake.orders[order.client_order_id]["status"] == "CANCELED"
+
+
+def test_market_orders_are_sent_as_ioc_limits_inside_the_price_band(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.place_order(engine, adapter, USER, market())
+
+    seen = []
+    handler = env.fake.handler
+
+    def spy(request):
+        if request.method == "POST":
+            seen.append(dict(parse_qsl(request.url.query.decode())))
+        return handler(request)
+
+    env.fake.handler = spy
+    env.run(scenario)
+    assert [(p["type"], p["timeInForce"], p["price"]) for p in seen] == [("LIMIT", "IOC", "105.00")]
+
+
 def test_rate_limit_returns_retry_after():
-    class Redis:
-        def __init__(self):
-            self.count = 0
-
-        async def eval(self, _script, _keys, _key, limit, window):
-            self.count += 1
-            return window if self.count > limit else 0
-
     async def scenario():
         redis = Redis()
         for _ in range(live.ORDER_RATE_LIMIT):

@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import time
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from os import environ
 from urllib.parse import urlencode, urlsplit
 
@@ -53,6 +53,12 @@ class SymbolFilters:
     min_quantity: Decimal
     max_quantity: Decimal
     min_notional: Decimal
+
+    def round_price(self, price: Decimal, *, up: bool) -> Decimal:
+        if not self.tick_size:
+            return price
+        steps = (price / self.tick_size).to_integral_value(ROUND_CEILING if up else ROUND_FLOOR)
+        return steps * self.tick_size
 
     def violation(self, quantity: Decimal, price: Decimal, *, limit: bool) -> str | None:
         if quantity < self.min_quantity or (self.max_quantity and quantity > self.max_quantity):
@@ -155,15 +161,15 @@ class BinanceSpotAdapter:
         return self._filters[symbol]
 
     async def place_order(
-        self, *, symbol: str, side: str, type: str, quantity: Decimal,
-        price: Decimal | None, client_order_id: str,
+        self, *, symbol: str, side: str, quantity: Decimal, price: Decimal,
+        time_in_force: str, client_order_id: str,
     ) -> dict:
+        """Always a LIMIT order: `IOC` at a protective price stands in for a market order."""
         params = {
-            "symbol": symbol, "side": side, "type": type, "quantity": format(quantity, "f"),
+            "symbol": symbol, "side": side, "type": "LIMIT", "quantity": format(quantity, "f"),
+            "price": format(price, "f"), "timeInForce": time_in_force,
             "newClientOrderId": client_order_id, "newOrderRespType": "FULL",
         }
-        if type == "LIMIT":
-            params |= {"price": format(price, "f"), "timeInForce": "GTC"}
         return await self._send("POST", "/api/v3/order", params, signed=True)
 
     async def cancel_order(self, symbol: str, client_order_id: str) -> dict:

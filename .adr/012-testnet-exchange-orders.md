@@ -25,10 +25,13 @@ testnet part of Phase 4 of the [live roadmap](../docs/roadmap-live.md).
   global halt, `live_enabled`, user halt, symbol allowlist, stream gap, open
   order count, price band (`QT_MAX_PRICE_DEVIATION_PCT`), order notional,
   balance, daily loss, position notional, total exposure, then the symbol's
-  `LOT_SIZE`/`PRICE_FILTER`/`NOTIONAL` filters. Sells are checked only up to
+  `LOT_SIZE`/`PRICE_FILTER`/`NOTIONAL` filters. A MARKET request is sent as
+  LIMIT IOC at the edge of the price band and valued at that price, so its
+  cost cannot pass the limits it was checked against. Sells are checked only up to
   the balance check so a position can always be reduced.
 - Risk limits are per user in `live_risk_settings`, off by default; turning
-  `live_enabled` on needs the account password again.
+  `live_enabled` on needs the account password again (5 attempts per 15
+  minutes).
 - Kill switches: `POST /live/risk/halt` (user) and `POST /ops/trading-halt`
   (global; also refuses new paper orders). Both set the flag first and then
   cancel open exchange orders. Five consecutive adapter failures or any new
@@ -37,7 +40,8 @@ testnet part of Phase 4 of the [live roadmap](../docs/roadmap-live.md).
 - `worker.reconcile_exchange` runs every minute: it refreshes active orders,
   stores trades, and records breaks for an order missing at the exchange, a
   finished order whose trades do not add up, and an exchange order this
-  system did not place.
+  system did not place. It also fixes each enabled user's day-start equity
+  and cancels anything still resting while a halt is active.
 - Order and cancel requests are limited per user in Redis
   (`QT_ORDER_RATE_LIMIT`, default 30 per minute) and fail closed. Every
   mutation writes `audit_log`.

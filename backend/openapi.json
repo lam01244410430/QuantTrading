@@ -4408,6 +4408,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many password confirmations"
           }
         },
         "security": [
