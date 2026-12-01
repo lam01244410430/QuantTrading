@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend import auth, bots, market, trading
 from backend.database import (
-    candles, create_engine, paper_balances, paper_bot_events, paper_bots,
+    candles, create_engine, market_series_state, paper_balances, paper_bot_events, paper_bots,
     paper_equity_snapshots, paper_risk_settings, paper_trade_orders,
 )
 
@@ -1079,6 +1079,29 @@ def test_manual_sell_clamps_bot_position_before_a_cross_up(client, headers):
     assert bot_orders[0]["side"] == "BUY"
     listed = client.get("/paper/bots", headers=headers).json()["bots"][0]
     assert Decimal(listed["position_qty"]) == Decimal("1")
+
+
+def test_bot_waits_while_the_collector_reports_a_candle_gap(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    _create_sma_bot(client, headers)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=baseline + timedelta(minutes=15))
+    series = {"exchange": market.EXCHANGE, "market": market.MARKET, "symbol": "BTCUSDT", "timeframe": "15m"}
+
+    async def clear(connection):
+        await connection.execute(delete(market_series_state).where(
+            *(market_series_state.c[key] == value for key, value in series.items())))
+
+    async def mark_gap(connection):
+        await clear(connection)
+        await connection.execute(insert(market_series_state).values(**series, status="gap"))
+
+    database(mark_gap)
+    try:
+        assert _run_bot_cycle() == 0
+        assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+    finally:
+        database(clear)
+    assert _run_bot_cycle() == 1
 
 
 def test_bot_risk_rejection_records_event_without_changing_balances(client, headers):

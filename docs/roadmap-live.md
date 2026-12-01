@@ -141,6 +141,7 @@ and publishes closed-candle events through the existing outbox/Streams path.
   for charts but emit no events. It is retried on reconnect and every
   `QT_COLLECTOR_GAP_RETRY_SECONDS` (default 300). An operator can accept the
   loss with `python -m backend.collector --accept-gaps`, then restart.
+- The cron paper bots skip a series while its state is `gap`.
 - `candle_dead_letters` also gained `consumer_group` in its primary key, so
   one group's quarantine does not acknowledge another group's message.
 - Seeded history (first 500 bars of a new series) emits no events.
