@@ -406,6 +406,25 @@ def test_reconcile_cancels_orders_resting_under_a_halt_and_fixes_the_day_baselin
     assert env.fake.orders[order.client_order_id]["status"] == "CANCELED"
 
 
+def test_market_sell_is_valued_at_the_reference_price_and_stale_prices_delay_the_baseline(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["1", "0"]
+        blocked = await detail(live.place_order(engine, adapter, USER, market("0.52", side="SELL")))  # 52 > 50
+
+        async def stale(_connection, _symbol):
+            return SimpleNamespace(close=Decimal("1"), open_ts=datetime.now(timezone.utc) - timedelta(hours=1))
+
+        async with engine.begin() as connection:
+            await connection.execute(delete(live_equity_snapshots))
+        monkeypatch.setattr(trading, "_latest_candle", stale)
+        await live.reconcile(engine, adapter)
+        async with engine.connect() as connection:
+            return blocked, await connection.scalar(select(live_equity_snapshots.c.equity_usdt))
+
+    assert env.run(scenario) == ((409, "risk_order_notional"), None)
+
+
 def test_market_orders_are_sent_as_ioc_limits_inside_the_price_band(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())

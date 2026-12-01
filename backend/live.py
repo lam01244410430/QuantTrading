@@ -40,6 +40,7 @@ MAX_ADAPTER_FAILURES = 5
 # A signed request older than the recvWindow can no longer be accepted by the exchange.
 SUBMIT_GRACE = timedelta(seconds=60)
 FILL_SYNC_WINDOW = timedelta(days=1)
+BASELINE_PRICE_MAX_AGE = timedelta(minutes=5)
 CONFIRM_LIMIT, CONFIRM_WINDOW_SECONDS = 5, 900
 ADMIT = """
 local count = redis.call('INCR', KEYS[1])
@@ -222,7 +223,8 @@ def pretrade_violation(
             deviation = abs(limit_price - reference_price) / reference_price * Decimal("100")
             if deviation > MAX_PRICE_DEVIATION_PCT:
                 return "risk_price_band"
-        notional = quantity * protect_price
+        # A sell limit is only a floor, so a sell is valued at no less than the reference price.
+        notional = quantity * (protect_price if side == "BUY" else max(protect_price, reference_price))
         if notional > Decimal(settings["max_order_notional_usdt"]):
             return "risk_order_notional"
         if side == "SELL":
@@ -569,7 +571,14 @@ async def _snapshot_equity(engine, adapter) -> None:
         balances = await adapter.balances()
     except (ExchangeError, ExchangeUnavailable):
         return
+    tracked = {base_asset(symbol) for symbol in SYMBOLS}
     async with engine.begin() as connection:
+        # A baseline from missing or stale prices would stay wrong all day; wait for fresh ones.
+        for asset, row in balances.items():
+            if asset in tracked and row["free"] + row["locked"] > 0:
+                candle = await trading._latest_candle(connection, asset + QUOTE_ASSET)
+                if candle is None or _now() - candle.open_ts > BASELINE_PRICE_MAX_AGE:
+                    return
         _, equity = await _holdings(connection, balances)
         users = (await connection.execute(
             select(live_risk_settings.c.username).where(live_risk_settings.c.live_enabled)
@@ -639,7 +648,7 @@ async def reconcile(engine, adapter) -> int:
             await _sync_fills(engine, adapter, current)
         except (ExchangeError, ExchangeUnavailable):
             await _adapter_failed(engine)
-            return breaks
+            break
         async with engine.begin() as connection:
             stored = await connection.scalar(
                 select(func.coalesce(func.sum(live_fills.c.quantity), 0)).where(
