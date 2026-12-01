@@ -68,7 +68,9 @@ semantics remain SYNTH-only and unchanged.
 ## Later PRs: persistent exchange streams and automated strategies
 
 The following stream-and-bot design is future work; this feature uses REST
-polling and a manual paper desk only.
+polling and a manual paper desk only. It is delivered as Phase 1 (streams)
+and Phase 3 (bots) of the [live roadmap](roadmap-live.md); see the planned PR
+sequence below.
 
 Three independent processes: market-data collector → strategy worker →
 **paper executor**. The collector maintains one multiplexed WebSocket per
@@ -101,6 +103,35 @@ Measure candle persistence, outbox and consumer lag, strategy computation,
 and time to persisted paper fill with p50/p95/p99 and replay metrics.
 Example 15-minute timings or exchange proximity are not guarantees.
 
+## Planned PR sequence
+
+Planned only; none of these PRs is implemented. Details, tables and exit
+criteria are in the [live roadmap](roadmap-live.md). Phases 1 and 2 come
+first; Phase 4 needs separate owner approval.
+
+- **Third PR (Phase 1): persistent market streams.** A `collector` process
+  keeps one combined Binance WebSocket, uses the kline close flag, backfills
+  gaps over REST on startup/reconnect and marks unrepairable series as `gap`.
+  It reuses `save_candle`, `candle_outbox`, Redis Streams consumer groups and
+  `MAX_DELIVERIES = 3` dead letters, routes exchange events to
+  `qt:candles:binance:spot`, trims streams only below every group's pending
+  work, and reports relay/consumer lag p50/p95/p99.
+- **Fourth PR (Phase 2): realistic matching and parity.** A shared stdlib
+  execution model (`quanttrading/execution.py`) adds maker/taker fees,
+  slippage and order-book walking with partial fills for paper orders,
+  `reject` handling for `E101_INSUFFICIENT_CASH`, and Sortino. Default
+  offline outputs stay byte-identical; short/fractional signals need
+  `ohlc-signal/v3`.
+- **Fifth PR (Phase 3): bots on the stream.** A `paper-bots` consumer group
+  writes idempotent intents keyed by bot, candle identity and action; a paper
+  executor places them through the shared risk gate. The dashboard receives
+  authenticated Server-Sent Events through the BFF.
+- **Sixth PR (Phase 4, owner approval required): live trading.** An exchange
+  adapter (`backend/exchange.py`), encrypted trade-only credentials, Binance
+  testnet before live, mandatory risk guardrails with per-user and global kill
+  switches, reconciliation, order-endpoint rate limits and updated
+  disclaimers.
+
 ## Production gates and hosting (not provisioned)
 
 Later hosting: Next.js on Vercel; private FastAPI, workers, TimescaleDB and
@@ -128,5 +159,6 @@ it must not forward the incoming client's header.
 
 Virtual paper execution is the only order behavior in this feature. Exchange
 credentials, testnet/live orders, billing and automated strategies remain
-out of scope and require separate owner approval and design. This
+out of scope and require separate owner approval and design. The proposed
+design for that approval is Phase 4 of the [live roadmap](roadmap-live.md). This
 implementation is not an AWS deployment.

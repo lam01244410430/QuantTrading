@@ -172,3 +172,13 @@ configured Gemini models returned 404 in `asia-southeast1`, `global`, and
 `us-central1`, while Gemini 3 Flash Preview worked in `global`. Removed the
 explicit low temperature so Gemini 3 uses its recommended default; the
 multilingual embedding model remains unchanged.
+
+2026-12-02: Wrote the live roadmap on `devin/1796142651-roadmap-live`:
+`docs/roadmap-live.md` covers Phase 1 persistent Binance streams, Phase 2
+depth-aware matching and backtest parity, Phase 3 stream-driven bots and
+dashboard events, and Phase 4 owner-gated live trading. Linked it from
+`docs/architecture.md` (new "Planned PR sequence") and `README.md`. The
+baseline review found Sharpe and win rate already in `backend/metrics.py`, so
+Phase 2 adds Sortino and moves the maths into `quanttrading/` without changing
+golden offline checksums. Documentation only; no code, schema or deployment
+changes.
