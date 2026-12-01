@@ -11,13 +11,13 @@ from anyio import CapacityLimiter, WouldBlock
 from arq import create_pool
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, knowledge, market, runs, streams, trading
+from . import auth, bots, events, knowledge, market, runs, streams, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
@@ -545,6 +545,19 @@ async def stream_health(request: Request, _admin: CurrentAdmin) -> StreamHealth:
         request.app.state.engine, request.app.state.redis,
         max_entries=int(environ.get("QT_STREAM_MAX_ENTRIES", 100_000)),
     ))
+
+
+@router.get("/events", tags=["ops"], responses={**UNAUTHORIZED, 200: {
+    "content": {"text/event-stream": {"schema": {"type": "string"}}},
+    "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted.",
+}}, response_class=StreamingResponse)
+async def account_events(request: Request, admin: CurrentAdmin):
+    """Refresh hints for the signed-in admin; the stream ends after ten minutes and the client reconnects."""
+    return StreamingResponse(
+        events.stream(request.app.state.engine, admin.username),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 app.include_router(router)

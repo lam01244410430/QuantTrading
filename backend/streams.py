@@ -14,6 +14,7 @@ from .market import EXCHANGE, MARKET
 
 SOURCE = (EXCHANGE, MARKET)
 MONITOR_GROUP = "candle-monitor"
+BOTS_GROUP = "paper-bots"
 STEPS = {
     "1m": timedelta(minutes=1), "15m": timedelta(minutes=15), "1h": timedelta(hours=1),
     "4h": timedelta(hours=4), "1d": timedelta(days=1), "1w": timedelta(weeks=1),
@@ -46,6 +47,18 @@ async def consume_monitor(engine, redis, consumer, source=SOURCE, **options):
     return await paper.consume(
         engine, redis, consumer, paper.stream_for(*source), group=MONITOR_GROUP, handler=monitor, **options,
     )
+
+
+async def consume_bots(engine, redis, consumer, source=SOURCE, *, now=None, books=None, **options):
+    """Run the paper-bots group, then place the orders its intents ask for."""
+    from . import bots
+
+    acked = await paper.consume(
+        engine, redis, consumer, paper.stream_for(*source), group=BOTS_GROUP, handler=bots.on_candle, **options,
+    )
+    if acked:
+        await bots.execute_intents(engine, now, books)
+    return acked
 
 
 def stream_id(value):

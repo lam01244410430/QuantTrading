@@ -239,6 +239,37 @@ paper_bot_events = Table(
     UniqueConstraint("bot_id", "candle_open_ts"),
 )
 
+paper_bot_intents = Table(
+    "paper_bot_intents",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("bot_id", ForeignKey("paper_bots.id", ondelete="CASCADE"), nullable=False),
+    Column("exchange", String(32), nullable=False),
+    Column("market", String(32), nullable=False),
+    Column("symbol", String(32), nullable=False),
+    Column("timeframe", String(8), nullable=False),
+    Column("open_ts", DateTime(timezone=True), nullable=False),
+    Column("action", String(4), nullable=False),
+    Column("status", String(12), nullable=False, server_default="pending"),
+    Column("order_id", ForeignKey("paper_trade_orders.id", ondelete="SET NULL")),
+    Column("detail", String(64)),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("executed_at", DateTime(timezone=True)),
+    CheckConstraint("action IN ('BUY', 'SELL')", name="ck_paper_bot_intents_action"),
+    CheckConstraint(
+        "status IN ('pending', 'placed', 'rejected', 'expired', 'cancelled')",
+        name="ck_paper_bot_intents_status",
+    ),
+    UniqueConstraint(
+        "bot_id", "exchange", "market", "symbol", "timeframe", "open_ts", "action",
+        name="uq_paper_bot_intents_identity",
+    ),
+)
+Index(
+    "ix_paper_bot_intents_pending", paper_bot_intents.c.created_at,
+    postgresql_where=paper_bot_intents.c.status == "pending",
+)
+
 knowledge_sources = Table(
     "knowledge_sources",
     metadata,
