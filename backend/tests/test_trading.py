@@ -1317,3 +1317,167 @@ def test_bot_limit_is_ten(client, headers):
     })
     assert response.status_code == 409
     assert response.json() == {"detail": "bot_limit"}
+
+
+def _bot_candle(open_ts):
+    return {"exchange": market.EXCHANGE, "market": market.MARKET, "symbol": "BTCUSDT",
+            "timeframe": "15m", "open_ts": open_ts}
+
+
+def _intents(bot_id):
+    from backend.database import paper_bot_intents
+
+    async def read(connection):
+        return [(row.action, row.status, row.order_id) for row in await connection.execute(
+            select(paper_bot_intents).where(paper_bot_intents.c.bot_id == bot_id)
+            .order_by(paper_bot_intents.c.created_at))]
+    return database(read)
+
+
+def test_stream_events_create_one_intent_and_one_order_despite_duplicate_delivery(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+
+    async def deliver(connection):
+        # The same closed candle delivered twice, then an older one arriving late.
+        await bots.on_candle(connection, None, _bot_candle(latest_open), 0)
+        await bots.on_candle(connection, None, _bot_candle(latest_open), 0)
+        await bots.on_candle(connection, None, _bot_candle(baseline), 0)
+    database(deliver)
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "pending")]
+
+    async def execute():
+        engine = create_engine()
+        try:
+            return await bots.execute_intents(engine), await bots.execute_intents(engine)
+        finally:
+            await engine.dispose()
+    assert asyncio.run(execute()) == (1, 0)
+    orders = client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+    assert [(order["side"], order["status"], order["bot_id"]) for order in orders] == [("BUY", "filled", bot["id"])]
+    assert _intents(bot["id"]) == [("BUY", "placed", __import__("uuid").UUID(orders[0]["id"]))]
+    # The minute tick is a fallback for the same candle and must not trade it again.
+    assert _run_bot_cycle() == 0
+    assert len(client.get("/paper/orders?limit=50", headers=headers).json()["orders"]) == 1
+
+
+def test_intent_survives_a_crash_before_the_order_and_is_placed_once_on_retry(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
+
+    class Crash:
+        async def get(self, symbol):
+            raise RuntimeError("executor died")
+
+    async def execute(books=None):
+        engine = create_engine()
+        try:
+            return await bots.execute_intents(engine, books=books)
+        finally:
+            await engine.dispose()
+    assert asyncio.run(execute(Crash())) == 0
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "pending")]
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+    assert Decimal(client.get("/paper/bots", headers=headers).json()["bots"][0]["position_qty"]) == 0
+
+    assert asyncio.run(execute()) == 1
+    assert asyncio.run(execute()) == 0
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "placed")]
+    assert len(client.get("/paper/orders?limit=50", headers=headers).json()["orders"]) == 1
+
+
+def test_intent_for_a_stopped_bot_is_cancelled_without_an_order(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "cancelled")]
+    assert client.post(f"/paper/bots/{bot['id']}/start", headers=headers).status_code == 200
+    assert _run_bot_cycle() == 0
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "cancelled")]
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+
+
+def test_account_event_stream_reports_committed_changes(client, headers):
+    from backend import events
+
+    insert_btc_bars(price="100")
+    set_book(bid="99", ask="101")
+    balance(headers, client)
+    username = auth.admin_username()
+    engine = create_engine()
+    placed = []
+
+    async def act(_):
+        # Runs between two polls of the event stream.
+        step = len(placed)
+        if step == 0:
+            placed.append(client.post("/paper/orders", headers=headers, json={
+                "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+            }).json())
+        elif step == 1:
+            placed.append(client.post("/paper/orders", headers=headers, json={
+                "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "0.1",
+            }).json())
+        elif step == 2:
+            placed.append(client.post("/paper/risk/halt", headers=headers).json())
+        else:
+            placed.append(None)
+
+    async def collect():
+        try:
+            frames = []
+            async for frame in events.stream(engine, username, poll=0, heartbeat=3600, sleep=act):
+                frames.append(frame)
+                if "risk.halted" in frame:
+                    break
+            return frames
+        finally:
+            await engine.dispose()
+
+    frames = asyncio.run(collect())
+    names = [line.split(": ", 1)[1] for frame in frames for line in frame.splitlines() if line.startswith("event: ")]
+    assert names == ["ready", "order.updated", "order.filled", "order.updated", "risk.halted"]
+    assert all("data: {}" in frame for frame in frames)
+    assert events.changes(
+        {"orders": (1, None), "filled": 0, "bots": (0, None), "halted": False},
+        {"orders": (1, None), "filled": 0, "bots": (1, "t"), "halted": False},
+    ) == ["bot.event"]
+
+
+def test_events_endpoint_requires_a_session(client, headers):
+    assert client.get("/events").status_code == 401
+    with client.stream("GET", "/events", headers=headers) as opened:
+        assert opened.status_code == 200
+        assert opened.headers["content-type"].startswith("text/event-stream")
+        assert next(line for line in opened.iter_lines() if line.startswith("event: ")) == "event: ready"
+
+
+def test_second_buy_intent_is_cancelled_once_the_position_is_open(client, headers):
+    from backend.database import paper_bot_intents
+
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
+
+    async def queue_second(connection):
+        first = (await connection.execute(select(paper_bot_intents).where(
+            paper_bot_intents.c.bot_id == bot["id"]))).mappings().one()
+        await connection.execute(insert(paper_bot_intents).values({
+            **first, "id": __import__("uuid").uuid4(),
+            "open_ts": first["open_ts"] - timedelta(minutes=15),
+            "created_at": first["created_at"] + timedelta(seconds=1),
+        }))
+    database(queue_second)
+    assert _run_bot_cycle() == 1
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [
+        ("BUY", "placed"), ("BUY", "cancelled")]

@@ -1,5 +1,14 @@
 # Active context
 
+**2026-12-02 — Phase 3 stream bots (Fifth PR).** On
+`devin/1796148218-stream-bots`, bots write `paper_bot_intents` (migration
+`0012_paper_bot_intents`) in `bots.decide` and place orders in
+`bots.execute_intents`; the minute tick and the `paper-bots` stream group
+(`QT_BOTS_SOURCE=stream`, run by the collector) share both. `GET
+/api/v1/events` + BFF `/api/events` send SSE refresh hints. ADR 011 lists the
+differences from the roadmap. Next: Phase 4 needs separate owner approval;
+nothing in it has been started.
+
 **2026-12-02 — Phase 2 realistic matching (Fourth PR).** On
 `devin/1796146803-matching-parity`, paper orders fill against the public
 depth snapshot through the shared `quanttrading/execution.py` model: taker

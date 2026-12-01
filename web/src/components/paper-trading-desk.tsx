@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccountEvents, useAccountEventSource } from "@/lib/account-events";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -150,6 +151,10 @@ export function PaperTradingDesk() {
       window.clearInterval(timer);
     };
   }, [refresh]);
+
+  useAccountEventSource();
+  const refreshOnEvent = React.useCallback(() => void refresh(), [refresh]);
+  useAccountEvents(refreshOnEvent);
 
   const refreshTicker = React.useCallback(async () => {
     const response = await fetch(`/api/markets/${symbol}/ticker`, NO_STORE);

@@ -108,7 +108,7 @@ Example 15-minute timings or exchange proximity are not guarantees.
 
 ## Planned PR sequence
 
-The Third and Fourth PRs are implemented; the later ones are planned only. Details, tables
+The Third, Fourth and Fifth PRs are implemented; the later ones are planned only. Details, tables
 and exit criteria are in the [live roadmap](roadmap-live.md). Phase 2 comes
 next; Phase 4 needs separate owner approval.
 
@@ -129,7 +129,8 @@ next; Phase 4 needs separate owner approval.
   `reject` handling for `E101_INSUFFICIENT_CASH`, and Sortino. Default
   offline outputs stay byte-identical; short/fractional signals need
   `ohlc-signal/v3`.
-- **Fifth PR (Phase 3): bots on the stream.** A `paper-bots` consumer group
+- **Fifth PR (Phase 3, implemented): bots on the stream.** A `paper-bots` consumer group
+  (enabled with `QT_BOTS_SOURCE=stream`; the minute tick stays as fallback)
   writes idempotent intents keyed by bot, candle identity and action; a paper
   executor places them through the shared risk gate. The dashboard receives
   authenticated Server-Sent Events through the BFF.
