@@ -166,15 +166,17 @@ async def execute_intents(engine, now: datetime | None = None, books=None) -> in
                     if intent is None:
                         return placed
                     failed.append(intent["id"])
-                    placed += await _execute(connection, intent, now, books)
-                    failed.pop()
+                    result = await _execute(connection, intent, now, books)
+                    if result is not None:
+                        placed += result
+                        failed.pop()
             except Exception:
                 logger.exception("Paper bot intent failed intent_id=%s", failed[-1] if failed else None)
                 if not failed:
                     return placed
 
 
-async def _execute(connection, intent, now, books) -> int:
+async def _execute(connection, intent, now, books) -> int | None:
     async def close(status, detail=None, order_id=None):
         await connection.execute(update(paper_bot_intents).where(
             paper_bot_intents.c.id == intent["id"],
@@ -186,9 +188,13 @@ async def _execute(connection, intent, now, books) -> int:
         return 0
 
     bot = (await connection.execute(
-        select(paper_bots).where(paper_bots.c.id == intent["bot_id"]).with_for_update()
+        select(paper_bots).where(paper_bots.c.id == intent["bot_id"]).with_for_update(skip_locked=True)
     )).mappings().first()
-    if bot is None or bot["status"] != "running":
+    if bot is None:
+        # The bot row is locked (a stop/start or another tick holds it and may be
+        # waiting for this intent): leave the intent pending for the next pass.
+        return None
+    if bot["status"] != "running":
         await close("cancelled", "bot_stopped")
         return 0
     interval = INTERVALS[intent["timeframe"]]
