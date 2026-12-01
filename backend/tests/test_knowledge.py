@@ -344,6 +344,74 @@ def test_ingest_success_unchanged_hash_failure_and_rag_prompt(monkeypatch):
     run_with_database(operation)
 
 
+def test_reingest_unchanged_content_when_embedding_model_changes(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    monkeypatch.setenv("QT_GCP_PROJECT", "test-project")
+    monkeypatch.setenv("QT_EMBEDDING_MODEL", "model-a")
+    redis = FakeRedis()
+    vertex = FakeVertex()
+    markdown = "A stable reference passage " * 8
+    monkeypatch.setattr(
+        knowledge,
+        "scrape",
+        lambda _client, _url: asyncio.sleep(0, result={"title": "Reference", "markdown": markdown}),
+    )
+    monkeypatch.setattr(knowledge, "get_vertex", lambda: vertex)
+
+    async def operation(engine, username):
+        source_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(knowledge_sources).values(
+                id=source_id,
+                url="https://knowledge.example/model-switch",
+                status="pending",
+                created_by=username,
+            ))
+
+        await knowledge.ingest_source({"engine": engine}, str(source_id))
+        async with engine.connect() as connection:
+            old_chunk_id = await connection.scalar(
+                select(knowledge_chunks.c.id).where(knowledge_chunks.c.source_id == source_id)
+            )
+            old_model = await connection.scalar(
+                select(knowledge_sources.c.embedding_model)
+                .where(knowledge_sources.c.id == source_id)
+            )
+        assert old_model == "model-a"
+        assert len(vertex.embeddings) == 1
+
+        monkeypatch.setenv("QT_EMBEDDING_MODEL", "model-b")
+        status = await knowledge.knowledge_status(engine)
+        assert status["sources_ready"] == 0
+        assert status["chunks"] == 0
+        result = await knowledge.ask(engine, redis, username, "Explain the reference", vertex)
+        assert result["answer"] == knowledge.NO_CONTEXT_ANSWER
+        assert vertex.generated == []
+        assert len(vertex.embeddings) == 1
+
+        await knowledge.ingest_source({"engine": engine}, str(source_id))
+        async with engine.connect() as connection:
+            new_chunk_id = await connection.scalar(
+                select(knowledge_chunks.c.id).where(knowledge_chunks.c.source_id == source_id)
+            )
+            new_model = await connection.scalar(
+                select(knowledge_sources.c.embedding_model)
+                .where(knowledge_sources.c.id == source_id)
+            )
+        assert new_model == "model-b"
+        assert new_chunk_id != old_chunk_id
+        assert len(vertex.embeddings) == 2
+
+        status = await knowledge.knowledge_status(engine)
+        assert status["sources_ready"] == 1
+        assert status["chunks"] == 1
+        result = await knowledge.ask(engine, redis, username, "Explain the reference", vertex)
+        assert result["answer"] == "Grounded answer [1]."
+        assert len(vertex.generated) == 1
+
+    run_with_database(operation)
+
+
 def test_ask_without_context_avoids_llm_and_unconfigured_or_limited_fail(monkeypatch):
     monkeypatch.setenv("QT_GCP_PROJECT", "test-project")
     redis = FakeRedis()
@@ -361,6 +429,7 @@ def test_ask_without_context_avoids_llm_and_unconfigured_or_limited_fail(monkeyp
                 id=source_id,
                 url="https://knowledge.example/ready",
                 status="ready",
+                embedding_model=Settings.from_env().embedding_model,
                 chunks_count=1,
                 created_by=username,
             ))

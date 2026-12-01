@@ -216,6 +216,7 @@ knowledge_sources = Table(
     Column("status", String(16), nullable=False),
     Column("error", String(64)),
     Column("content_sha256", String(64)),
+    Column("embedding_model", String(128)),
     Column("chunks_count", Integer, nullable=False, server_default="0"),
     Column("last_crawled_at", DateTime(timezone=True)),
     Column("created_by", ForeignKey("admins.username"), nullable=False),

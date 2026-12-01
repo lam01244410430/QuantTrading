@@ -19,6 +19,7 @@ def upgrade():
         sa.Column("status", sa.String(16), nullable=False),
         sa.Column("error", sa.String(64)),
         sa.Column("content_sha256", sa.String(64)),
+        sa.Column("embedding_model", sa.String(128)),
         sa.Column("chunks_count", sa.Integer, server_default="0", nullable=False),
         sa.Column("last_crawled_at", sa.DateTime(timezone=True)),
         sa.Column("created_by", sa.String(128), sa.ForeignKey("admins.username"), nullable=False),

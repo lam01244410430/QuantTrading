@@ -33,8 +33,9 @@ backtest execution path.
 - `google-genai` uses Vertex AI with `RETRIEVAL_DOCUMENT` and
   `RETRIEVAL_QUERY` embedding task types. Embeddings are 768-dimensional and
   sent in batches of at most 16 to remain within the model's request token
-  budget. Re-crawls with unchanged Markdown hashes retain embeddings and only
-  update the crawl timestamp.
+  budget. The source stores the embedding model; unchanged Markdown reuses
+  embeddings only when that model still matches. Retrieval and status counts
+  exclude sources embedded with a different model.
 - A weekly ARQ job re-crawls ready sources older than seven days in sequence,
   Sunday at 03:00 UTC.
 - Asking retrieves at most six ready-source chunks by cosine distance. The

@@ -225,18 +225,24 @@ async def delete_source(engine, source_id: UUID) -> bool:
 
 
 async def knowledge_status(engine) -> dict:
+    settings = Settings.from_env()
     async with engine.connect() as connection:
         sources_ready = await connection.scalar(
-            select(func.count()).select_from(knowledge_sources).where(knowledge_sources.c.status == "ready")
+            select(func.count()).select_from(knowledge_sources).where(
+                knowledge_sources.c.status == "ready",
+                knowledge_sources.c.embedding_model == settings.embedding_model,
+            )
         )
         chunks = await connection.scalar(
             select(func.count())
             .select_from(knowledge_chunks.join(
                 knowledge_sources, knowledge_sources.c.id == knowledge_chunks.c.source_id,
             ))
-            .where(knowledge_sources.c.status == "ready")
+            .where(
+                knowledge_sources.c.status == "ready",
+                knowledge_sources.c.embedding_model == settings.embedding_model,
+            )
         )
-    settings = Settings.from_env()
     return {
         "firecrawl_configured": bool(settings.firecrawl_api_key),
         "vertex_configured": bool(settings.gcp_project),
@@ -302,7 +308,10 @@ async def ask(
             .select_from(knowledge_chunks.join(
                 knowledge_sources, knowledge_sources.c.id == knowledge_chunks.c.source_id,
             ))
-            .where(knowledge_sources.c.status == "ready")
+            .where(
+                knowledge_sources.c.status == "ready",
+                knowledge_sources.c.embedding_model == settings.embedding_model,
+            )
         )
     model = settings.gemini_model
     if not available:
@@ -329,7 +338,10 @@ async def ask(
                 .select_from(knowledge_chunks.join(
                     knowledge_sources, knowledge_sources.c.id == knowledge_chunks.c.source_id,
                 ))
-                .where(knowledge_sources.c.status == "ready")
+                .where(
+                    knowledge_sources.c.status == "ready",
+                    knowledge_sources.c.embedding_model == settings.embedding_model,
+                )
                 .order_by(distance)
                 .limit(6)
             )
@@ -361,6 +373,7 @@ async def ask(
 async def ingest_source(ctx, source_id: str) -> None:
     engine = ctx["engine"]
     sid = UUID(source_id)
+    embedding_model = Settings.from_env().embedding_model
     async with engine.begin() as connection:
         source = await connection.execute(
             select(knowledge_sources).where(knowledge_sources.c.id == sid)
@@ -370,6 +383,7 @@ async def ingest_source(ctx, source_id: str) -> None:
             return
         url = source_row["url"]
         old_hash = source_row["content_sha256"]
+        old_embedding_model = source_row["embedding_model"]
         await connection.execute(
             update(knowledge_sources).where(knowledge_sources.c.id == sid)
             .values(status="ingesting", error=None)
@@ -380,7 +394,7 @@ async def ingest_source(ctx, source_id: str) -> None:
         markdown = scraped["markdown"]
         content_hash = hashlib.sha256(markdown.encode()).hexdigest()
         now = datetime.now(timezone.utc)
-        if old_hash == content_hash:
+        if old_hash == content_hash and old_embedding_model == embedding_model:
             async with engine.begin() as connection:
                 await connection.execute(
                     update(knowledge_sources).where(knowledge_sources.c.id == sid)
@@ -412,6 +426,7 @@ async def ingest_source(ctx, source_id: str) -> None:
                     status="ready",
                     title=scraped["title"],
                     content_sha256=content_hash,
+                    embedding_model=embedding_model,
                     chunks_count=len(chunks),
                     last_crawled_at=now,
                     error=None,
