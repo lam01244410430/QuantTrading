@@ -319,6 +319,114 @@ knowledge_queries = Table(
 )
 Index("ix_knowledge_queries_owner_created", knowledge_queries.c.username, knowledge_queries.c.created_at)
 
+live_risk_settings = Table(
+    "live_risk_settings",
+    metadata,
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
+    Column("live_enabled", Boolean, nullable=False, server_default="false"),
+    Column("max_order_notional_usdt", Numeric, nullable=False, server_default="50"),
+    Column("max_position_notional_usdt", Numeric, nullable=False, server_default="200"),
+    Column("max_total_exposure_usdt", Numeric, nullable=False, server_default="500"),
+    Column("max_open_orders", Integer, nullable=False, server_default="5"),
+    Column("daily_loss_limit_usdt", Numeric, nullable=False, server_default="50"),
+    Column("halted", Boolean, nullable=False, server_default="false"),
+    Column("halted_at", DateTime(timezone=True)),
+    Column("halt_reason", String(64)),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    CheckConstraint(
+        "max_order_notional_usdt > 0 AND max_position_notional_usdt > 0 AND "
+        "max_total_exposure_usdt > 0 AND max_open_orders > 0 AND daily_loss_limit_usdt > 0",
+        name="ck_live_risk_settings_positive",
+    ),
+)
+live_equity_snapshots = Table(
+    "live_equity_snapshots",
+    metadata,
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
+    Column("day", Date, primary_key=True),
+    Column("equity_usdt", Numeric, nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+)
+trading_controls = Table(
+    "trading_controls",
+    metadata,
+    Column("id", SmallInteger, primary_key=True),
+    Column("global_halt", Boolean, nullable=False, server_default="false"),
+    Column("reason", String(64)),
+    Column("set_by", String(128)),
+    Column("set_at", DateTime(timezone=True)),
+    Column("adapter_failures", Integer, nullable=False, server_default="0"),
+    Column("reconciled_at", DateTime(timezone=True)),
+    CheckConstraint("id = 1", name="ck_trading_controls_single_row"),
+)
+live_orders = Table(
+    "live_orders",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), nullable=False),
+    Column("mode", String(8), nullable=False),
+    Column("client_order_id", String(36), nullable=False, unique=True),
+    Column("exchange_order_id", BigInteger),
+    Column("symbol", String(16), nullable=False),
+    Column("side", String(4), nullable=False),
+    Column("type", String(8), nullable=False),
+    Column("quantity", Numeric, nullable=False),
+    Column("limit_price", Numeric),
+    Column("status", String(16), nullable=False),
+    Column("filled_quantity", Numeric, nullable=False, server_default="0"),
+    Column("quote_quantity", Numeric, nullable=False, server_default="0"),
+    Column("reject_reason", String(64)),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    CheckConstraint("mode IN ('testnet', 'live')", name="ck_live_orders_mode"),
+    CheckConstraint("side IN ('BUY', 'SELL')", name="ck_live_orders_side"),
+    CheckConstraint("type IN ('MARKET', 'LIMIT')", name="ck_live_orders_type"),
+    CheckConstraint(
+        "status IN ('pending_submit', 'new', 'partially_filled', 'filled', 'cancelled', "
+        "'rejected', 'expired', 'unknown')",
+        name="ck_live_orders_status",
+    ),
+    CheckConstraint("quantity > 0 AND filled_quantity >= 0", name="ck_live_orders_quantity"),
+)
+Index("ix_live_orders_owner_created", live_orders.c.username, live_orders.c.created_at)
+live_fills = Table(
+    "live_fills",
+    metadata,
+    Column("symbol", String(16), primary_key=True),
+    Column("trade_id", BigInteger, primary_key=True),
+    Column("order_id", ForeignKey("live_orders.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("price", Numeric, nullable=False),
+    Column("quantity", Numeric, nullable=False),
+    Column("fee", Numeric, nullable=False),
+    Column("fee_asset", String(16), nullable=False),
+    Column("liquidity", String(5), nullable=False),
+    Column("traded_at", DateTime(timezone=True), nullable=False),
+)
+reconciliation_breaks = Table(
+    "reconciliation_breaks",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("username", String(128)),
+    Column("kind", String(32), nullable=False),
+    Column("ref", String(64), nullable=False),
+    Column("detail", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("resolved_at", DateTime(timezone=True)),
+)
+Index(
+    "uq_reconciliation_breaks_open", reconciliation_breaks.c.kind, reconciliation_breaks.c.ref,
+    unique=True, postgresql_where=reconciliation_breaks.c.resolved_at.is_(None),
+)
+audit_log = Table(
+    "audit_log",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("username", String(128), nullable=False),
+    Column("action", String(48), nullable=False),
+    Column("detail", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+)
+
 
 def database_url() -> str:
     return environ["QT_DATABASE_URL"]

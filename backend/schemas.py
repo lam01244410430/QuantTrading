@@ -594,3 +594,134 @@ class BacktestResult(BaseModel):
 class BacktestDetail(BacktestRun):
     result: BacktestResult | None
     error: str | None
+
+
+ExchangeMode = Literal["paper", "testnet", "live"]
+LiveOrderType = Literal["MARKET", "LIMIT"]
+LiveOrderStatus = Literal[
+    "pending_submit", "new", "partially_filled", "filled", "cancelled", "rejected", "expired", "unknown",
+]
+LiveLimit = Annotated[str, Field(pattern=r"^[0-9]{1,7}(?:\.[0-9]{1,8})?$")]
+
+
+class LiveOrderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: PaperSymbol
+    side: PaperSide
+    type: LiveOrderType
+    quantity: PaperQuantity
+    limit_price: PaperLimitPrice | None = None
+
+    @model_validator(mode="after")
+    def validate_order(self) -> "LiveOrderRequest":
+        if Decimal(self.quantity) <= 0:
+            raise ValueError("quantity must be positive")
+        if self.type == "LIMIT":
+            if self.limit_price is None or Decimal(self.limit_price) <= 0:
+                raise ValueError("limit price is required and must be positive")
+        elif "limit_price" in self.model_fields_set:
+            raise ValueError("market orders cannot include a limit price")
+        return self
+
+
+class LiveOrder(BaseModel):
+    id: UUID
+    mode: ExchangeMode
+    client_order_id: str
+    exchange_order_id: int | None
+    symbol: PaperSymbol
+    side: PaperSide
+    type: LiveOrderType
+    quantity: Price
+    limit_price: Price | None
+    status: LiveOrderStatus
+    filled_quantity: Price
+    quote_quantity: Price
+    reject_reason: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class LiveOrderList(BaseModel):
+    orders: list[LiveOrder]
+
+
+class LiveAccount(BaseModel):
+    mode: ExchangeMode
+    balances: list[PaperBalance]
+    equity_usdt: Price
+
+
+class LiveRiskSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    live_enabled: bool
+    max_order_notional_usdt: LiveLimit
+    max_position_notional_usdt: LiveLimit
+    max_total_exposure_usdt: LiveLimit
+    max_open_orders: Annotated[int, Field(ge=1, le=50)]
+    daily_loss_limit_usdt: LiveLimit
+    # Required when the update turns `live_enabled` on.
+    password: Annotated[SecretStr, Field(min_length=1, max_length=1024)] | None = None
+
+    @model_validator(mode="after")
+    def validate_limits(self) -> "LiveRiskSettingsUpdate":
+        for name in (
+            "max_order_notional_usdt", "max_position_notional_usdt",
+            "max_total_exposure_usdt", "daily_loss_limit_usdt",
+        ):
+            if Decimal(getattr(self, name)) <= 0:
+                raise ValueError(f"{name} must be positive")
+        return self
+
+
+class LiveRiskStatus(BaseModel):
+    live_enabled: bool
+    max_order_notional_usdt: Price
+    max_position_notional_usdt: Price
+    max_total_exposure_usdt: Price
+    max_open_orders: int
+    daily_loss_limit_usdt: Price
+    halted: bool
+    halted_at: datetime | None
+    halt_reason: str | None
+
+
+class LiveHaltStatus(LiveRiskStatus):
+    cancelled_orders: int
+    failed_cancels: int
+
+
+class TradingControls(BaseModel):
+    global_halt: bool
+    reason: str | None
+    set_by: str | None
+    set_at: datetime | None
+
+
+class GlobalHaltStatus(TradingControls):
+    cancelled_orders: int
+    failed_cancels: int
+
+
+class LiveStatus(BaseModel):
+    mode: ExchangeMode
+    credentials_configured: bool
+    controls: TradingControls
+    risk: LiveRiskStatus
+    open_breaks: int
+    reconciled_at: datetime | None
+
+
+class ReconciliationBreak(BaseModel):
+    id: UUID
+    kind: str
+    ref: str
+    detail: dict
+    created_at: datetime
+    resolved_at: datetime | None
+
+
+class ReconciliationBreakList(BaseModel):
+    breaks: list[ReconciliationBreak]

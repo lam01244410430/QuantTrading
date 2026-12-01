@@ -62,8 +62,15 @@ python -m pytest
 The [live roadmap](docs/roadmap-live.md) plans the next PRs: persistent
 Binance market streams, depth-aware paper matching with backtest parity,
 stream-driven paper bots, and (only after separate owner approval) testnet and
-then live trading behind risk guardrails. Only the market-stream collector is
-implemented; the disclaimers above and below still apply.
+then live trading behind risk guardrails. Phases 1–3 are implemented. Phase 4
+is implemented for the Binance Spot **testnet** only and is off by default.
+
+**Testnet orders.** With `QT_EXCHANGE_MODE=testnet` and
+`QT_BINANCE_TESTNET_API_KEY`/`QT_BINANCE_TESTNET_API_SECRET` set, the backend
+can send orders to the Binance Spot testnet, which uses test funds with no
+real value. `QT_EXCHANGE_MODE=live` is rejected at startup: this build cannot
+place real-money orders. Keep testnet keys in the environment only and never
+commit them. Not trading or investment advice.
 
 ## Local synthetic dashboard backend
 

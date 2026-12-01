@@ -608,6 +608,66 @@
         "title": "EquityPoint",
         "type": "object"
       },
+      "GlobalHaltStatus": {
+        "properties": {
+          "cancelled_orders": {
+            "title": "Cancelled Orders",
+            "type": "integer"
+          },
+          "failed_cancels": {
+            "title": "Failed Cancels",
+            "type": "integer"
+          },
+          "global_halt": {
+            "title": "Global Halt",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          }
+        },
+        "required": [
+          "global_halt",
+          "reason",
+          "set_by",
+          "set_at",
+          "cancelled_orders",
+          "failed_cancels"
+        ],
+        "title": "GlobalHaltStatus",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -961,6 +1021,525 @@
           "samples"
         ],
         "title": "LagPercentiles",
+        "type": "object"
+      },
+      "LiveAccount": {
+        "properties": {
+          "balances": {
+            "items": {
+              "$ref": "#/components/schemas/PaperBalance"
+            },
+            "title": "Balances",
+            "type": "array"
+          },
+          "equity_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Equity Usdt",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "paper",
+              "testnet",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "balances",
+          "equity_usdt"
+        ],
+        "title": "LiveAccount",
+        "type": "object"
+      },
+      "LiveHaltStatus": {
+        "properties": {
+          "cancelled_orders": {
+            "title": "Cancelled Orders",
+            "type": "integer"
+          },
+          "daily_loss_limit_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Loss Limit Usdt",
+            "type": "string"
+          },
+          "failed_cancels": {
+            "title": "Failed Cancels",
+            "type": "integer"
+          },
+          "halt_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halt Reason"
+          },
+          "halted": {
+            "title": "Halted",
+            "type": "boolean"
+          },
+          "halted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halted At"
+          },
+          "live_enabled": {
+            "title": "Live Enabled",
+            "type": "boolean"
+          },
+          "max_open_orders": {
+            "title": "Max Open Orders",
+            "type": "integer"
+          },
+          "max_order_notional_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Order Notional Usdt",
+            "type": "string"
+          },
+          "max_position_notional_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Position Notional Usdt",
+            "type": "string"
+          },
+          "max_total_exposure_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Total Exposure Usdt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "live_enabled",
+          "max_order_notional_usdt",
+          "max_position_notional_usdt",
+          "max_total_exposure_usdt",
+          "max_open_orders",
+          "daily_loss_limit_usdt",
+          "halted",
+          "halted_at",
+          "halt_reason",
+          "cancelled_orders",
+          "failed_cancels"
+        ],
+        "title": "LiveHaltStatus",
+        "type": "object"
+      },
+      "LiveOrder": {
+        "properties": {
+          "client_order_id": {
+            "title": "Client Order Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "exchange_order_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange Order Id"
+          },
+          "filled_quantity": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Filled Quantity",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
+          },
+          "mode": {
+            "enum": [
+              "paper",
+              "testnet",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "quote_quantity": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Quote Quantity",
+            "type": "string"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending_submit",
+              "new",
+              "partially_filled",
+              "filled",
+              "cancelled",
+              "rejected",
+              "expired",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "MARKET",
+              "LIMIT"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "client_order_id",
+          "exchange_order_id",
+          "symbol",
+          "side",
+          "type",
+          "quantity",
+          "limit_price",
+          "status",
+          "filled_quantity",
+          "quote_quantity",
+          "reject_reason",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "LiveOrder",
+        "type": "object"
+      },
+      "LiveOrderList": {
+        "properties": {
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/LiveOrder"
+            },
+            "title": "Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "orders"
+        ],
+        "title": "LiveOrderList",
+        "type": "object"
+      },
+      "LiveOrderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "limit_price": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,12}(?:\\.[0-9]{1,8})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Price"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "MARKET",
+              "LIMIT"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "side",
+          "type",
+          "quantity"
+        ],
+        "title": "LiveOrderRequest",
+        "type": "object"
+      },
+      "LiveRiskSettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "daily_loss_limit_usdt": {
+            "pattern": "^[0-9]{1,7}(?:\\.[0-9]{1,8})?$",
+            "title": "Daily Loss Limit Usdt",
+            "type": "string"
+          },
+          "live_enabled": {
+            "title": "Live Enabled",
+            "type": "boolean"
+          },
+          "max_open_orders": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Max Open Orders",
+            "type": "integer"
+          },
+          "max_order_notional_usdt": {
+            "pattern": "^[0-9]{1,7}(?:\\.[0-9]{1,8})?$",
+            "title": "Max Order Notional Usdt",
+            "type": "string"
+          },
+          "max_position_notional_usdt": {
+            "pattern": "^[0-9]{1,7}(?:\\.[0-9]{1,8})?$",
+            "title": "Max Position Notional Usdt",
+            "type": "string"
+          },
+          "max_total_exposure_usdt": {
+            "pattern": "^[0-9]{1,7}(?:\\.[0-9]{1,8})?$",
+            "title": "Max Total Exposure Usdt",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "required": [
+          "live_enabled",
+          "max_order_notional_usdt",
+          "max_position_notional_usdt",
+          "max_total_exposure_usdt",
+          "max_open_orders",
+          "daily_loss_limit_usdt"
+        ],
+        "title": "LiveRiskSettingsUpdate",
+        "type": "object"
+      },
+      "LiveRiskStatus": {
+        "properties": {
+          "daily_loss_limit_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Daily Loss Limit Usdt",
+            "type": "string"
+          },
+          "halt_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halt Reason"
+          },
+          "halted": {
+            "title": "Halted",
+            "type": "boolean"
+          },
+          "halted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halted At"
+          },
+          "live_enabled": {
+            "title": "Live Enabled",
+            "type": "boolean"
+          },
+          "max_open_orders": {
+            "title": "Max Open Orders",
+            "type": "integer"
+          },
+          "max_order_notional_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Order Notional Usdt",
+            "type": "string"
+          },
+          "max_position_notional_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Position Notional Usdt",
+            "type": "string"
+          },
+          "max_total_exposure_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Total Exposure Usdt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "live_enabled",
+          "max_order_notional_usdt",
+          "max_position_notional_usdt",
+          "max_total_exposure_usdt",
+          "max_open_orders",
+          "daily_loss_limit_usdt",
+          "halted",
+          "halted_at",
+          "halt_reason"
+        ],
+        "title": "LiveRiskStatus",
+        "type": "object"
+      },
+      "LiveStatus": {
+        "properties": {
+          "controls": {
+            "$ref": "#/components/schemas/TradingControls"
+          },
+          "credentials_configured": {
+            "title": "Credentials Configured",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "paper",
+              "testnet",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "open_breaks": {
+            "title": "Open Breaks",
+            "type": "integer"
+          },
+          "reconciled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reconciled At"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/LiveRiskStatus"
+          }
+        },
+        "required": [
+          "mode",
+          "credentials_configured",
+          "controls",
+          "risk",
+          "open_breaks",
+          "reconciled_at"
+        ],
+        "title": "LiveStatus",
         "type": "object"
       },
       "LoginRequest": {
@@ -2072,6 +2651,71 @@
         "title": "PaperTradeOrderList",
         "type": "object"
       },
+      "ReconciliationBreak": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "ref",
+          "detail",
+          "created_at",
+          "resolved_at"
+        ],
+        "title": "ReconciliationBreak",
+        "type": "object"
+      },
+      "ReconciliationBreakList": {
+        "properties": {
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationBreak"
+            },
+            "title": "Breaks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "breaks"
+        ],
+        "title": "ReconciliationBreakList",
+        "type": "object"
+      },
       "RsiReversionBotCreate": {
         "additionalProperties": false,
         "properties": {
@@ -2572,6 +3216,56 @@
           "last_closed_time"
         ],
         "title": "StreamSeriesIssue",
+        "type": "object"
+      },
+      "TradingControls": {
+        "properties": {
+          "global_halt": {
+            "title": "Global Halt",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          }
+        },
+        "required": [
+          "global_halt",
+          "reason",
+          "set_by",
+          "set_at"
+        ],
+        "title": "TradingControls",
         "type": "object"
       },
       "ValidationError": {
@@ -3355,6 +4049,468 @@
         ]
       }
     },
+    "/api/v1/live/account": {
+      "get": {
+        "operationId": "live_account_api_v1_live_account_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "409": {
+            "description": "Exchange mode is paper, a halt is active, or a risk limit refused the order"
+          },
+          "429": {
+            "description": "Order rate limit exceeded"
+          },
+          "503": {
+            "description": "Exchange, credentials or rate limiter unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Live Account",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/orders": {
+      "get": {
+        "operationId": "list_live_orders_api_v1_live_orders_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrderList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Live Orders",
+        "tags": [
+          "live"
+        ]
+      },
+      "post": {
+        "operationId": "create_live_order_api_v1_live_orders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "409": {
+            "description": "Exchange mode is paper, a halt is active, or a risk limit refused the order"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Order rate limit exceeded"
+          },
+          "503": {
+            "description": "Exchange, credentials or rate limiter unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Live Order",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/orders/{id}/cancel": {
+      "post": {
+        "operationId": "cancel_live_order_api_v1_live_orders__id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "409": {
+            "description": "Exchange mode is paper, a halt is active, or a risk limit refused the order"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Order rate limit exceeded"
+          },
+          "503": {
+            "description": "Exchange, credentials or rate limiter unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cancel Live Order",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/reconciliation": {
+      "get": {
+        "operationId": "live_reconciliation_api_v1_live_reconciliation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationBreakList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Live Reconciliation",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/reconciliation/{id}/resolve": {
+      "post": {
+        "operationId": "resolve_live_break_api_v1_live_reconciliation__id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationBreak"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resolve Live Break",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/risk": {
+      "get": {
+        "operationId": "live_risk_api_v1_live_risk_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveRiskStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Live Risk",
+        "tags": [
+          "live"
+        ]
+      },
+      "put": {
+        "operationId": "update_live_risk_api_v1_live_risk_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveRiskSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveRiskStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "403": {
+            "description": "Enabling exchange orders needs the account password"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Live Risk",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/risk/halt": {
+      "post": {
+        "operationId": "halt_live_risk_api_v1_live_risk_halt_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveHaltStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Halt Live Risk",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/risk/resume": {
+      "post": {
+        "operationId": "resume_live_risk_api_v1_live_risk_resume_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveRiskStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "409": {
+            "description": "Unresolved reconciliation breaks"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume Live Risk",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/status": {
+      "get": {
+        "operationId": "live_status_api_v1_live_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Live Status",
+        "tags": [
+          "live"
+        ]
+      }
+    },
     "/api/v1/markets": {
       "get": {
         "operationId": "list_markets_api_v1_markets_get",
@@ -3607,6 +4763,67 @@
           }
         ],
         "summary": "Stream Health",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/api/v1/ops/trading-halt": {
+      "post": {
+        "operationId": "halt_all_trading_api_v1_ops_trading_halt_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlobalHaltStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Halt All Trading",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/api/v1/ops/trading-resume": {
+      "post": {
+        "operationId": "resume_all_trading_api_v1_ops_trading_resume_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TradingControls"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "409": {
+            "description": "Unresolved reconciliation breaks"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume All Trading",
         "tags": [
           "ops"
         ]

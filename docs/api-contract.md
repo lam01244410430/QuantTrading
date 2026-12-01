@@ -151,6 +151,34 @@ is close-based paper matching, not a live order book or execution
 guarantee. These orders use separate `paper_trade_orders` and `paper_balances`
 tables; synthetic replay continues using its existing tables.
 
+## Exchange orders (Binance Spot testnet only)
+
+Off unless `QT_EXCHANGE_MODE=testnet` and both testnet key variables are set;
+`live` is rejected at startup. All routes need the admin session. They are
+not exposed through the BFF yet.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/v1/live/status` | Mode, whether credentials are set, halts, open breaks, last reconciliation |
+| `GET`/`PUT /api/v1/live/risk` | Per-user limits; turning `live_enabled` on needs `password` (403 otherwise) |
+| `POST /api/v1/live/risk/halt`, `/resume` | User kill switch; halt cancels open exchange orders |
+| `GET /api/v1/live/account` | Exchange balances and USDT equity |
+| `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate |
+| `GET /api/v1/live/orders`, `POST /api/v1/live/orders/{id}/cancel` | Mirror of exchange orders; cancel |
+| `GET /api/v1/live/reconciliation`, `POST .../{id}/resolve` | Breaks found by reconciliation |
+| `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders |
+
+Order errors: `409` with `exchange_mode_paper`, `global_halt`,
+`live_disabled`, `risk_halted`, `stream_gap`, `risk_open_orders`,
+`risk_price_band`, `risk_order_notional`, `insufficient_balance`,
+`risk_daily_loss`, `risk_position_limit`, `risk_total_exposure` or
+`exchange_rejected`; `422` with `filter_lot_size`, `filter_price` or
+`filter_notional`; `429 order_rate_limited` with `Retry-After`; `503` with
+`exchange_credentials_missing`, `exchange_unavailable` or
+`rate_limit_unavailable`. A `201` with `status: pending_submit` means the
+exchange did not answer; reconciliation settles it. Resume returns
+`409 open_reconciliation_breaks` while a break is unresolved.
+
 ## Knowledge base and advisory RAG
 
 All routes require the authenticated admin session. The BFF uses same-origin

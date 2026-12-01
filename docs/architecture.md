@@ -134,11 +134,14 @@ next; Phase 4 needs separate owner approval.
   writes idempotent intents keyed by bot, candle identity and action; a paper
   executor places them through the shared risk gate. The dashboard receives
   authenticated Server-Sent Events through the BFF.
-- **Sixth PR (Phase 4, owner approval required): live trading.** An exchange
-  adapter (`backend/exchange.py`), encrypted trade-only credentials, Binance
-  testnet before live, mandatory risk guardrails with per-user and global kill
-  switches, reconciliation, order-endpoint rate limits and updated
-  disclaimers.
+- **Sixth PR (Phase 4, testnet part): implemented.** `backend/exchange.py`
+  (signed Binance Spot REST, testnet host only) and `backend/live.py`
+  (pre-trade risk gate, per-user and global kill switches, reconciliation,
+  order rate limit, audit log), per [ADR 012](../.adr/012-testnet-exchange-orders.md).
+  `QT_EXCHANGE_MODE` defaults to `paper`; `live` is rejected at startup.
+- **Later (owner approval required): mainnet orders**, encrypted per-user
+  credentials, the user-data stream, bot orders on the exchange and the
+  dashboard UI.
 
 ## Production gates and hosting (not provisioned)
 
@@ -165,8 +168,8 @@ requests share the BFF's peer limit. The BFF must overwrite
 `X-Forwarded-For` with the real connecting peer address from its socket;
 it must not forward the incoming client's header.
 
-Virtual paper execution is the only order behavior in this feature. Exchange
-credentials, testnet/live orders, billing and automated strategies remain
-out of scope and require separate owner approval and design. The proposed
+Virtual paper execution is the default order behavior. Binance Spot testnet
+orders are opt-in (`QT_EXCHANGE_MODE=testnet`, ADR 012). Mainnet orders and
+billing remain out of scope and require separate owner approval and design. The proposed
 design for that approval is Phase 4 of the [live roadmap](roadmap-live.md). This
 implementation is not an AWS deployment.
