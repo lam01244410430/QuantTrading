@@ -480,7 +480,7 @@ async def ingest_source(ctx, source_id: str, generation: int) -> None:
 async def weekly_recrawl(ctx) -> None:
     if not Settings.from_env().firecrawl_api_key:
         return
-    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=6)
     async with ctx["engine"].connect() as connection:
         result = await connection.execute(
             select(knowledge_sources.c.id)

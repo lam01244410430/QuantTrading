@@ -485,26 +485,43 @@ def test_weekly_recrawl_enqueues_generation_jobs(monkeypatch):
     redis = FakeRedis()
 
     async def operation(engine, username):
-        source_id = uuid4()
+        eligible_id = uuid4()
+        recent_id = uuid4()
+        now = datetime.now(timezone.utc)
         async with engine.begin() as connection:
             await connection.execute(insert(knowledge_sources).values(
-                id=source_id,
+                id=eligible_id,
                 url="https://knowledge.example/weekly",
                 status="ready",
                 ingest_generation=4,
-                last_crawled_at=datetime.now(timezone.utc) - timedelta(days=8),
+                last_crawled_at=now - timedelta(days=6, minutes=1),
+                created_by=username,
+            ))
+            await connection.execute(insert(knowledge_sources).values(
+                id=recent_id,
+                url="https://knowledge.example/weekly-recent",
+                status="ready",
+                ingest_generation=4,
+                last_crawled_at=now - timedelta(days=6) + timedelta(minutes=1),
                 created_by=username,
             ))
 
         await knowledge.weekly_recrawl({"engine": engine, "redis": redis})
-        assert redis.jobs == [(("ingest_source", str(source_id), 5), {})]
+        assert redis.jobs == [(("ingest_source", str(eligible_id), 5), {})]
         async with engine.connect() as connection:
-            source = (await connection.execute(
-                select(knowledge_sources.c.status, knowledge_sources.c.ingest_generation)
-                .where(knowledge_sources.c.id == source_id)
-            )).one()
-        assert source.status == "pending"
-        assert source.ingest_generation == 5
+            sources = (await connection.execute(
+                select(
+                    knowledge_sources.c.id,
+                    knowledge_sources.c.status,
+                    knowledge_sources.c.ingest_generation,
+                )
+                .where(knowledge_sources.c.id.in_([eligible_id, recent_id]))
+            )).all()
+        by_id = {str(row.id): row for row in sources}
+        assert by_id[str(eligible_id)].status == "pending"
+        assert by_id[str(eligible_id)].ingest_generation == 5
+        assert by_id[str(recent_id)].status == "ready"
+        assert by_id[str(recent_id)].ingest_generation == 4
 
     run_with_database(operation)
 
