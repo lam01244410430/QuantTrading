@@ -1398,6 +1398,8 @@ def test_intent_for_a_stopped_bot_is_cancelled_without_an_order(client, headers)
     _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
     database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
     assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "cancelled")]
+    assert client.post(f"/paper/bots/{bot['id']}/start", headers=headers).status_code == 200
     assert _run_bot_cycle() == 0
     assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "cancelled")]
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
@@ -1450,5 +1452,32 @@ def test_account_event_stream_reports_committed_changes(client, headers):
     ) == ["bot.event"]
 
 
-def test_events_endpoint_requires_a_session(client):
+def test_events_endpoint_requires_a_session(client, headers):
     assert client.get("/events").status_code == 401
+    with client.stream("GET", "/events", headers=headers) as opened:
+        assert opened.status_code == 200
+        assert opened.headers["content-type"].startswith("text/event-stream")
+        assert next(line for line in opened.iter_lines() if line.startswith("event: ")) == "event: ready"
+
+
+def test_second_buy_intent_is_cancelled_once_the_position_is_open(client, headers):
+    from backend.database import paper_bot_intents
+
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
+
+    async def queue_second(connection):
+        first = (await connection.execute(select(paper_bot_intents).where(
+            paper_bot_intents.c.bot_id == bot["id"]))).mappings().one()
+        await connection.execute(insert(paper_bot_intents).values({
+            **first, "id": __import__("uuid").uuid4(),
+            "open_ts": first["open_ts"] - timedelta(minutes=15),
+            "created_at": first["created_at"] + timedelta(seconds=1),
+        }))
+    database(queue_second)
+    assert _run_bot_cycle() == 1
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [
+        ("BUY", "placed"), ("BUY", "cancelled")]

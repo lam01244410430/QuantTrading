@@ -70,6 +70,7 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     )).mappings().first()
     if bot is None:
         return False
+    position = await _position(connection, bot, now)
     interval = INTERVALS[bot["interval"]]
     rows = (await connection.execute(
         select(candles).where(
@@ -108,7 +109,7 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
     action = signal(
         bot["strategy"], bot["params"], [Decimal(row["close"]) for row in rows],
-        await _position(connection, bot, now) > 0,
+        position > 0,
     )
     if action is None:
         return False
@@ -196,6 +197,10 @@ async def _execute(connection, intent, now, books) -> int:
         return 0
     action = intent["action"]
     position_qty = await _position(connection, bot, now)
+    if action == "BUY" and position_qty > 0:
+        # An earlier intent already opened the position while this one waited.
+        await close("cancelled", "position_open")
+        return 0
     if action == "BUY":
         try:
             price = await trading._required_price(connection, bot["symbol"], now)
@@ -322,6 +327,10 @@ async def set_bot_status(engine, username, bot_id, status):
             )}
                if status == "running" else {}),
         ))
+        # Decisions made before a stop or restart must not trade afterwards.
+        await connection.execute(update(paper_bot_intents).where(
+            paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+        ).values(status="cancelled", detail="bot_stopped", executed_at=now))
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
 
 

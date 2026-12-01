@@ -48,9 +48,10 @@ def frame(event, event_id, data=None):
     return f"id: {event_id}\nevent: {event}\ndata: {json.dumps(data or {})}\n\n"
 
 
-async def stream(engine, username, *, poll=POLL_SECONDS, max_seconds=MAX_STREAM_SECONDS,
+async def stream(engine, username, *, poll=POLL_SECONDS, max_seconds=None,
                  heartbeat=HEARTBEAT_SECONDS, sleep=asyncio.sleep):
     started = last_sent = monotonic()
+    max_seconds = MAX_STREAM_SECONDS if max_seconds is None else max_seconds
     sequence = 0
     previous = await snapshot(engine, username)
     # `ready` also follows every reconnect, which is the client's cue to refetch.

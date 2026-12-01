@@ -554,7 +554,7 @@ async def stream_health(request: Request, _admin: CurrentAdmin) -> StreamHealth:
 async def account_events(request: Request, admin: CurrentAdmin):
     """Refresh hints for the signed-in admin; the stream ends after ten minutes and the client reconnects."""
     return StreamingResponse(
-        events.stream(request.app.state.engine, admin.username),
+        events.stream(request.app.state.engine, admin.admin.username),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
