@@ -172,6 +172,14 @@ configured Gemini models returned 404 in `asia-southeast1`, `global`, and
 `us-central1`, while Gemini 3 Flash Preview worked in `global`. Removed the
 explicit low temperature so Gemini 3 uses its recommended default; the
 multilingual embedding model remains unchanged.
+2026-12-01: Updated Knowledge citation rendering to link each number in a
+grouped reference independently, while preserving unmatched numbers as plain
+text. The backend prompt now requests one citation number per bracket to
+discourage grouped citations from Gemini.
+
+2026-12-01: Added Firecrawl retry backoff handling for 429/5xx responses,
+honoring numeric `Retry-After` values up to 30 seconds or 2/4/8-second fallback
+delays. Firecrawl 403 records `source_blocked`, distinct from scrape failures.
 
 2026-12-02: Wrote the live roadmap on `devin/1796142651-roadmap-live`:
 `docs/roadmap-live.md` covers Phase 1 persistent Binance streams, Phase 2
@@ -193,3 +201,8 @@ to `qt:candles:binance:spot`, and a `candle-monitor` group proves delivery.
 group (migration `0010_market_streams`). Retention trims by MINID below every
 group's pending and unread entries; `GET /api/v1/ops/stream-health` reports
 relay/consumer lag p50/p95/p99. ADR 009 records the design.
+
+2026-12-02: Moved Firecrawl 429/5xx handling to deferred ARQ requeues using
+`Retry-After` or 2/4/8-second delays, so ingest workers no longer sleep while
+waiting. Requeued jobs preserve generation guards and mark sources
+`scrape_failed` after three retries.

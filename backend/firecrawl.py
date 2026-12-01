@@ -1,9 +1,27 @@
+import math
+
 import httpx
 from fastapi import HTTPException
 
 from .settings import Settings
 
 SCRAPE_URL = "https://api.firecrawl.dev/v1/scrape"
+
+
+class ScrapeRetryable(Exception):
+    def __init__(self, retry_after: float | None):
+        super().__init__("firecrawl_retryable")
+        self.retry_after = retry_after
+
+
+def _retry_delay(retry_after: str | None) -> float | None:
+    try:
+        seconds = float(retry_after) if retry_after is not None else None
+    except ValueError:
+        seconds = None
+    if seconds is not None and math.isfinite(seconds):
+        return min(max(seconds, 0.0), 30.0)
+    return None
 
 
 async def scrape(client: httpx.AsyncClient, url: str) -> dict[str, str | None]:
@@ -17,6 +35,13 @@ async def scrape(client: httpx.AsyncClient, url: str) -> dict[str, str | None]:
             json={"url": url, "formats": ["markdown"], "onlyMainContent": True},
             timeout=60.0,
         )
+    except httpx.HTTPError:
+        raise HTTPException(502, detail="scrape_failed") from None
+    if response.status_code == 403:
+        raise HTTPException(502, detail="source_blocked")
+    if response.status_code == 429 or 500 <= response.status_code < 600:
+        raise ScrapeRetryable(_retry_delay(response.headers.get("Retry-After")))
+    try:
         response.raise_for_status()
         payload = response.json()
     except (httpx.HTTPError, ValueError):

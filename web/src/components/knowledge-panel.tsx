@@ -67,21 +67,42 @@ export function AnswerWithCitations({
   citations: KnowledgeCitation[];
 }) {
   const citationNumbers = new Set(citations.map((citation) => citation.n));
+  const citationLink = (number: number, label: string, key: string) => (
+    <a
+      key={key}
+      href={`#knowledge-citation-${number}`}
+      className="font-semibold text-[var(--accent)] underline underline-offset-2"
+    >
+      {label}
+    </a>
+  );
   return (
     <p className="whitespace-pre-wrap leading-relaxed">
-      {answer.split(/(\[\d+\])/g).map((part, index) => {
-        const citation = /^\[(\d+)\]$/.exec(part);
-        const number = citation ? Number(citation[1]) : null;
-        return number !== null && citationNumbers.has(number) ? (
-          <a
-            key={`${part}-${index}`}
-            href={`#knowledge-citation-${number}`}
-            className="font-semibold text-[var(--accent)] underline underline-offset-2"
-          >
-            {part}
-          </a>
-        ) : (
-          <span key={`${index}-${part}`}>{part}</span>
+      {answer.split(/(\[\d+(?:\s*,\s*\d+)*\])/g).map((part, index) => {
+        const citation = /^\[(\d+(?:\s*,\s*\d+)*)\]$/.exec(part);
+        if (!citation) return <span key={`${index}-${part}`}>{part}</span>;
+
+        const tokens = citation[1].split(/(\s*,\s*)/);
+        const numbers = tokens.filter((_, tokenIndex) => tokenIndex % 2 === 0);
+        if (numbers.length === 1) {
+          const number = Number(numbers[0]);
+          return citationNumbers.has(number)
+            ? citationLink(number, part, `${part}-${index}`)
+            : <span key={`${index}-${part}`}>{part}</span>;
+        }
+
+        return (
+          <span key={`${index}-${part}`}>
+            [
+            {tokens.map((token, tokenIndex) => {
+              const number = Number(token);
+              if (!Number.isInteger(number)) return token;
+              return citationNumbers.has(number)
+                ? citationLink(number, token, `${index}-${tokenIndex}`)
+                : <span key={`${index}-${tokenIndex}`}>{token}</span>;
+            })}
+            ]
+          </span>
         );
       })}
     </p>
