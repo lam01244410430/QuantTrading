@@ -546,6 +546,44 @@ def test_weekly_recrawl_enqueues_generation_jobs(monkeypatch):
     run_with_database(operation)
 
 
+def test_ask_retrieves_current_model_chunks_while_recrawl_is_pending(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    redis = FakeRedis()
+    vertex = FakeVertex()
+    chunk_text = "First passage remains available while the next crawl is pending."
+
+    async def operation(engine, username):
+        source_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(knowledge_sources).values(
+                id=source_id,
+                url="https://knowledge.example/pending-recrawl",
+                status="ready",
+                embedding_model=Settings.from_env().embedding_model,
+                ingest_generation=1,
+                chunks_count=1,
+                created_by=username,
+            ))
+            await connection.execute(insert(knowledge_chunks).values(
+                id=uuid4(),
+                source_id=source_id,
+                ord=0,
+                text=chunk_text,
+                embedding=vertex.embed([chunk_text], "RETRIEVAL_DOCUMENT")[0],
+            ))
+
+        assert await knowledge.recrawl_source(engine, redis, source_id)
+        status = await knowledge.knowledge_status(engine)
+        assert status["sources_ready"] == 0
+        assert status["chunks"] == 1
+        result = await knowledge.ask(engine, redis, username, "Explain this passage", vertex)
+        assert result["answer"] == "Grounded answer [1]."
+        assert result["citations"][0]["source_id"] == str(source_id)
+        assert chunk_text in vertex.generated[0][1]
+
+    run_with_database(operation)
+
+
 def test_ask_without_context_avoids_llm_and_unconfigured_or_limited_fail(monkeypatch):
     monkeypatch.setenv("QT_GCP_PROJECT", "test-project")
     redis = FakeRedis()

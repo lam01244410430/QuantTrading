@@ -36,16 +36,18 @@ backtest execution path.
   sent in batches of at most 16 to remain within the model's request token
   budget. The source stores the embedding model; unchanged Markdown reuses
   embeddings only when that model still matches. Retrieval and status counts
-  exclude sources embedded with a different model.
+  exclude sources embedded with a different model. Ask and chunk counts keep
+  using matching stored chunks while a recrawl is pending, ingesting or failed;
+  `sources_ready` remains limited to ready sources.
 - A weekly ARQ job enqueues ready sources not crawled in the last six days,
   Sunday at 03:00 UTC, so a crawl that finished shortly after the previous
   Sunday's run still qualifies. Per-source ingestion generations prevent older
   overlapping jobs from overwriting newer results.
-- Asking retrieves at most six ready-source chunks by cosine distance. The
+- Asking retrieves at most six current-model chunks by cosine distance. The
   model receives the exact system policy in the backend module, numbered
   context, and question. Citations include one-based number, source ID, URL,
   title, and the first 240 characters of the chunk.
-- If no ready chunks exist, the system returns the fixed Vietnamese
+- If no matching-model chunks exist, the system returns the fixed Vietnamese
   no-knowledge answer without an LLM call. Questions are limited to 20 per user
   per 10-minute Redis fixed window; history is stored in PostgreSQL.
 - The Knowledge Ask BFF allows 60 seconds for Vertex generation; other backend

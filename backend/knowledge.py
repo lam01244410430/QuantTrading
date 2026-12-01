@@ -262,7 +262,6 @@ async def knowledge_status(engine) -> dict:
                 knowledge_sources, knowledge_sources.c.id == knowledge_chunks.c.source_id,
             ))
             .where(
-                knowledge_sources.c.status == "ready",
                 knowledge_sources.c.embedding_model == settings.embedding_model,
             )
         )
@@ -332,7 +331,6 @@ async def ask(
                 knowledge_sources, knowledge_sources.c.id == knowledge_chunks.c.source_id,
             ))
             .where(
-                knowledge_sources.c.status == "ready",
                 knowledge_sources.c.embedding_model == settings.embedding_model,
             )
         )
@@ -362,7 +360,6 @@ async def ask(
                     knowledge_sources, knowledge_sources.c.id == knowledge_chunks.c.source_id,
                 ))
                 .where(
-                    knowledge_sources.c.status == "ready",
                     knowledge_sources.c.embedding_model == settings.embedding_model,
                 )
                 .order_by(distance)
