@@ -388,7 +388,7 @@ class Collector:
 def default_connect(url):
     from websockets.asyncio.client import connect
 
-    return connect(url, open_timeout=10, max_size=2**20)
+    return connect(url, open_timeout=10, close_timeout=2, max_size=2**20)
 
 
 async def accept_gaps(engine):
