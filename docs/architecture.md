@@ -53,12 +53,15 @@ HTTP request path does not call Binance.
 The browser uses the same-origin BFF for market selection, candles, public
 depth/trades/ticker, virtual account-scoped MARKET/LIMIT/STOP_LIMIT orders,
 balances and history. The 0.1% fee is
-charged in USDT; math uses Decimal and 8-place quantization. MARKET orders use
-the latest 1m close and reject prices older than five minutes. LIMIT orders
-match against that close (BUY close ≤ limit; SELL close ≥ limit);
-STOP_LIMIT orders trigger at their stop and apply the limit rule in the same
-pass. Fills use the limit price. This is close-based virtual matching, not an
-order book or execution guarantee. `paper_balances` and `paper_trade_orders` are separate
+charged in USDT; math uses Decimal and 8-place quantization. Orders fill against
+the public depth snapshot through the shared `quanttrading/execution.py`
+model: MARKET and marketable LIMIT orders walk the book as taker, using at
+most 25% of each level per pass; resting orders fill at their limit as maker
+once the opposite side trades through it, and may be `partially_filled`.
+STOP_LIMIT orders trigger on the latest 1m close and then reach the book as
+taker. Every execution is a `paper_trade_fills` row. This is simulated
+matching on displayed liquidity, not an execution guarantee
+([ADR 010](../.adr/010-realistic-execution.md)). `paper_balances` and `paper_trade_orders` are separate
 from replay's `paper_orders` and `paper_fills`.
 
 Dashboard backtests now support historical Binance Spot coin simulations
@@ -105,7 +108,7 @@ Example 15-minute timings or exchange proximity are not guarantees.
 
 ## Planned PR sequence
 
-The Third PR is implemented; the later ones are planned only. Details, tables
+The Third and Fourth PRs are implemented; the later ones are planned only. Details, tables
 and exit criteria are in the [live roadmap](roadmap-live.md). Phase 2 comes
 next; Phase 4 needs separate owner approval.
 
@@ -120,7 +123,7 @@ next; Phase 4 needs separate owner approval.
   `MAX_DELIVERIES = 3` dead letters, routes exchange events to
   `qt:candles:binance:spot`, trims streams only below every group's pending
   work, and reports relay/consumer lag p50/p95/p99.
-- **Fourth PR (Phase 2): realistic matching and parity.** A shared stdlib
+- **Fourth PR (Phase 2, implemented): realistic matching and parity.** A shared stdlib
   execution model (`quanttrading/execution.py`) adds maker/taker fees,
   slippage and order-book walking with partial fills for paper orders,
   `reject` handling for `E101_INSUFFICIENT_CASH`, and Sortino. Default

@@ -24,7 +24,7 @@ from .schemas import (
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
-    PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
+    PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
     PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
@@ -390,7 +390,10 @@ async def create_paper_order(
     request: Request,
     admin: CurrentAdmin,
 ) -> PaperTradeOrder:
-    return await trading.create_order(request.app.state.engine, admin.admin.username, body)
+    return await trading.create_order(
+        request.app.state.engine, admin.admin.username, body,
+        trading.Books(request.app.state.redis, request.app.state.market_client),
+    )
 
 
 @router.get("/paper/orders", tags=["paper"], responses=UNAUTHORIZED)
@@ -415,6 +418,11 @@ async def list_paper_orders(
 )
 async def cancel_paper_order(id: UUID, request: Request, admin: CurrentAdmin) -> PaperTradeOrder:
     return await trading.cancel_order(request.app.state.engine, admin.admin.username, id)
+
+
+@router.get("/paper/orders/{id}/fills", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
+async def list_paper_order_fills(id: UUID, request: Request, admin: CurrentAdmin) -> PaperTradeFillList:
+    return await trading.list_fills(request.app.state.engine, admin.admin.username, id)
 
 
 @router.post(

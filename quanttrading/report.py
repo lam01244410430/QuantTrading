@@ -42,10 +42,24 @@ def _fills_table(fills):
     </table></div>"""
 
 
-def render_report(summary, fills, equity):
-    parameters = summary["parameters"]
+def _metrics_section(metrics):
+    if not metrics:
+        return ""
+    items = "".join(
+        f"<dt>{key.replace('_', ' ').capitalize()}</dt><dd>{escape(value) if value else '—'}</dd>"
+        for key, value in metrics.items()
+    )
+    return f"""
+  <section>
+    <h2>Metrics</h2>
+    <dl>{items}</dl>
+  </section>"""
+
+
+def render_report(summary, fills, equity, metrics=None):
+    parameters = {**summary["parameters"], **summary.get("execution", {})}
     details = {**{key: value for key, value in summary.items()
-                  if key not in ("disclaimer", "parameters")}, **parameters}
+                  if key not in ("disclaimer", "parameters", "execution")}, **parameters}
     items = "".join(
         f"<dt>{key.replace('_', ' ').capitalize()}</dt><dd>{escape(value) or '—'}</dd>"
         for key, value in details.items()
@@ -82,7 +96,7 @@ def render_report(summary, fills, equity):
   <section>
     <h2>Run summary</h2>
     <dl>{items}</dl>
-  </section>
+  </section>{_metrics_section(metrics)}
   <section>{_fills_table(fills)}
   </section>
 </main>

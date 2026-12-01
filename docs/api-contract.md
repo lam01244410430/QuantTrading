@@ -119,7 +119,9 @@ with no available price. Amounts are decimal strings.
 | `POST /api/v1/paper/risk/halt` | Sets halt state/time, cancels all open orders and releases reservations atomically; returns status and `cancelled_orders`. |
 | `POST /api/v1/paper/risk/resume` | Clears the halt state/time and returns risk status. |
 | `POST /api/v1/paper/orders` | Body `{symbol,side,type,quantity,limit_price?,stop_price?}`. MARKET forbids prices; LIMIT requires `limit_price`; STOP_LIMIT requires positive `stop_price` and `limit_price`. Quantity/stop price use `^[0-9]{1,10}(\.[0-9]{1,8})?$`. Notional must be ≥5 USDT or returns `422 min_notional`. Extra keys are rejected. |
-| `GET /api/v1/paper/orders?status=open&limit=50` | Returns `{orders:[...]}`; `status` may be `open`, `filled` or `cancelled`; limit is 1–100 and defaults to 50. |
+| `GET /api/v1/paper/orders?status=open&limit=50` | Returns `{orders:[...]}`; `status` may be `open`, `filled` or `cancelled`; limit is 1–100 and defaults to 50. `open` also returns `partially_filled` orders. Each order has `filled_quantity`; `fill_price` is the volume-weighted price of its fills and `fee` their sum. |
+| `GET /api/v1/paper/orders/{id}/fills` | Returns `{fills:[{seq,price,quantity,fee,liquidity,filled_at}]}` for an owned order, oldest first; `liquidity` is `maker` or `taker`. Unknown/not-owned is `404`. |
+| Paper execution | Orders fill against the public depth snapshot. MARKET and marketable LIMIT walk the book as taker, using at most `QT_PAPER_DEPTH_PARTICIPATION` (0.25) of each level; a MARKET order that cannot fill completely is `409 insufficient_liquidity`, and with no snapshot `503 depth_unavailable`. LIMIT remainders stay `partially_filled` and fill at the limit as maker once the opposite side trades through it. |
 | `POST /api/v1/paper/orders/{id}/cancel` | Cancels an owned open order and releases its reservation. Unknown/not-owned is `404`; a non-open order is `409` with `order_not_open`. |
 
 Market orders execute at the latest 1m candle close. A missing or older-than-

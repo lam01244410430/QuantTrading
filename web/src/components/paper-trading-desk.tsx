@@ -185,7 +185,7 @@ export function PaperTradingDesk() {
   const usdtFree = account?.balances.find((balance) => balance.asset === "USDT")?.free ?? "0";
   const baseAsset = selectedMarket?.base_asset ?? symbol.replace(/USDT$/, "");
   const baseFree = account?.balances.find((balance) => balance.asset === baseAsset)?.free ?? "0";
-  const historyOrders = orders.filter((order) => order.status !== "open");
+  const historyOrders = orders.filter((order) => order.status !== "open" && order.status !== "partially_filled");
 
   async function submitOrder(event: React.FormEvent<HTMLFormElement>, orderSide: PaperSide) {
     event.preventDefault();
@@ -214,8 +214,10 @@ export function PaperTradingDesk() {
       }
       setNoticeMessage(
         payload.order.status === "filled"
-          ? `${payload.order.side} market order filled at ${formatPrice(payload.order.fill_price)} USDT.`
-          : `${payload.order.side} ${payload.order.type} order is open.`
+          ? `${payload.order.side} ${payload.order.type} order filled at ${formatPrice(payload.order.fill_price)} USDT.`
+          : payload.order.status === "partially_filled"
+            ? `${payload.order.side} ${payload.order.type} order partially filled; the rest is open.`
+            : `${payload.order.side} ${payload.order.type} order is open.`
       );
       setQuantity("");
       await refresh();

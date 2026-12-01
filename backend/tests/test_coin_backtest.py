@@ -274,3 +274,34 @@ def test_compose_coin_run_and_insufficient_data(monkeypatch):
                 ))
             await engine.dispose()
         asyncio.run(cleanup())
+
+
+@pytest.mark.parametrize("slippage_bps", ["0", "25"])
+def test_backtest_fills_match_paper_fills_on_a_book_at_the_next_open(monkeypatch, slippage_bps):
+    from backend import trading
+    from quanttrading.execution import FeeModel, SlippageModel, totals
+
+    series = bars([3, 2, 1, 4, 5, 3, 1, 1], [3, 2, 1, 4, 100, 120, 80, 80])
+    bps = Decimal(slippage_bps)
+    result = simulate_coin(
+        series,
+        strategy="sma_cross",
+        params={"fast": 2, "slow": 3},
+        allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0.001"),
+        starting_capital=Decimal("1000"),
+        source_label="binance-spot:BTCUSDT:1h",
+        slippage_bps=bps,
+    )
+    assert [fill.side for fill in result.fills] == ["BUY", "SELL"]
+    assert result.summary.execution_model == ("next_open" if not bps else "next_open+fixed_bps:25")
+    monkeypatch.setattr(trading, "SLIPPAGE", SlippageModel("fixed_bps", bps) if bps else SlippageModel())
+    opens = {int(bar["open_ts"].timestamp()): bar["open"] for bar in series}
+    fees = FeeModel(Decimal("0.001"), Decimal("0.001"))
+    for fill in result.fills:
+        level = [(opens[fill.fill_time], Decimal("1000000"))]
+        paper = trading._taker_fills(fill.side, Decimal(fill.units), {"bids": level, "asks": level})
+        quantity, notional, fee = totals(paper, fees)
+        assert [item.liquidity for item in paper] == ["taker"]
+        assert (quantity, paper[0].price) == (Decimal(fill.units), Decimal(fill.price))
+        assert (notional, fee) == (Decimal(fill.notional), Decimal(fill.fee))

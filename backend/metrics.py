@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
 
+from quanttrading import metrics as pure
 from quanttrading.engine import ACCOUNTING
 
 from .schemas import BacktestMetrics, EquityPoint, SimulatedFill
@@ -33,20 +34,8 @@ def compute_metrics(
         capital = Decimal(starting_capital)
         equities = [Decimal(_value(point, "equity")) for point in equity_curve]
         points = list(equity_curve)
-        returns = [
-            current / previous - Decimal("1")
-            for previous, current in zip(equities, equities[1:])
-            if previous != 0
-        ]
-        sharpe = None
-        if len(returns) >= 2:
-            mean = sum(returns, Decimal("0")) / len(returns)
-            variance = sum(((value - mean) ** 2 for value in returns), Decimal("0")) / (
-                len(returns) - 1
-            )
-            standard_deviation = variance.sqrt()
-            if standard_deviation:
-                sharpe = mean / standard_deviation * Decimal(bars_per_year).sqrt()
+        sharpe = pure.sharpe(equities, bars_per_year)
+        sortino = pure.sortino(equities, bars_per_year)
 
         max_drawdown_pct = max(
             (
@@ -89,6 +78,7 @@ def compute_metrics(
             return_pct=_text((equities[-1] / capital - Decimal("1")) * Decimal("100")),
             max_drawdown_pct=_text(max_drawdown_pct),
             sharpe=_text(sharpe) if sharpe is not None else None,
+            sortino=_text(sortino) if sortino is not None else None,
             round_trips=round_trips,
             win_rate=_text(Decimal(wins) / Decimal(round_trips) * Decimal("100"))
             if round_trips

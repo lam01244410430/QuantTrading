@@ -52,7 +52,9 @@ export function OrdersPanel({
       </TableRow></TableHeader><TableBody>
         {openOrders.map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
-          <TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
+          <TableCell className="font-mono">
+            {order.status === "partially_filled" ? `${formatQty(order.filled_quantity ?? "0")} / ` : ""}{formatQty(order.quantity)}
+          </TableCell>
           <TableCell className="font-mono">{formatPrice(order.limit_price)}</TableCell>
           <TableCell className="font-mono">{formatPrice(order.stop_price)}{order.triggered_at && <Badge className="ml-2" variant="positive">Triggered</Badge>}</TableCell>
           <TableCell className="font-mono">{order.side === "BUY" ? formatPrice(order.reserved) : formatQty(order.reserved)}</TableCell>

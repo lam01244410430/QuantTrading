@@ -33,7 +33,7 @@ PaperSymbol = Literal[
 ]
 PaperSide = Literal["BUY", "SELL"]
 PaperOrderType = Literal["MARKET", "LIMIT", "STOP_LIMIT"]
-PaperOrderStatus = Literal["open", "filled", "cancelled"]
+PaperOrderStatus = Literal["open", "partially_filled", "filled", "cancelled"]
 PaperQuantity = Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
 PaperLimitPrice = Annotated[str, Field(pattern=r"^[0-9]{1,12}(?:\.[0-9]{1,8})?$")]
 PaperStopPrice = Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
@@ -433,10 +433,24 @@ class PaperTradeOrder(BaseModel):
     status: PaperOrderStatus
     created_at: datetime
     updated_at: datetime
+    filled_quantity: Price = "0"
     fill_price: Price | None
     fee: Price | None
     filled_at: datetime | None
     bot_id: UUID | None = None
+
+
+class PaperTradeFill(BaseModel):
+    seq: int
+    price: Price
+    quantity: Price
+    fee: Price
+    liquidity: Literal["maker", "taker"]
+    filled_at: datetime
+
+
+class PaperTradeFillList(BaseModel):
+    fills: list[PaperTradeFill]
 
 
 class PaperTradeOrderList(BaseModel):
@@ -454,6 +468,7 @@ class BacktestRequest(BaseModel):
     strategy: Literal["sma_cross", "rsi_reversion"] | None = None
     params: dict[str, object] | None = None
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
+    slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
 
     @model_validator(mode="after")
     def validate_parameters(self) -> "BacktestRequest":
@@ -469,7 +484,11 @@ class BacktestRequest(BaseModel):
         allocation = Decimal(self.allocation_pct)
         if allocation < 1 or allocation > 100:
             raise ValueError("allocation percentage must be between 1 and 100")
+        if Decimal(self.slippage_bps) > 1000:
+            raise ValueError("slippage must be at most 1000 bps")
         if self.symbol == "SYNTH":
+            if Decimal(self.slippage_bps):
+                raise ValueError("SYNTH does not accept slippage")
             if self.interval not in ("15m", "1d"):
                 raise ValueError("SYNTH supports only 15m and 1d intervals")
             if self.strategy is not None or self.params is not None:
@@ -514,12 +533,14 @@ class BacktestSummary(BaseModel):
     max_drawdown_trough_time: ChartTime | None
     input_file: str
     input_sha256: str
+    execution_model: str | None = None
 
 
 class BacktestMetrics(BaseModel):
     return_pct: SignedDecimal | None
     max_drawdown_pct: SignedDecimal | None
     sharpe: SignedDecimal | None
+    sortino: SignedDecimal | None = None
     round_trips: int
     win_rate: SignedDecimal | None
     exposure_pct: SignedDecimal | None

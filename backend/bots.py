@@ -28,8 +28,12 @@ async def _event(connection, bot_id, candle_ts, action, *, order_id=None, detail
     ))
 
 
-async def run_paper_bots(engine, now: datetime | None = None) -> int:
-    now = now or datetime.now(timezone.utc)
+async def run_paper_bots(engine, now: datetime | None = None, books=None) -> int:
+    async with trading.open_books(books) as books:
+        return await _run_paper_bots(engine, now or datetime.now(timezone.utc), books)
+
+
+async def _run_paper_bots(engine, now: datetime, books) -> int:
     async with engine.begin() as connection:
         bot_ids = (await connection.execute(
             select(paper_bots.c.id).where(paper_bots.c.status == "running")
@@ -132,7 +136,7 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                 try:
                     async with connection.begin_nested():
                         order = await trading._place_order(
-                            connection, bot["username"], body, now, bot_id=bot_id,
+                            connection, bot["username"], body, now, bot_id=bot_id, books=books,
                         )
                 except HTTPException as error:
                     await _event(connection, bot_id, latest["open_ts"], "REJECTED",
