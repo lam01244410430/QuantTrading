@@ -18,7 +18,7 @@ x-worker-env: &worker-env
   QT_FIRECRAWL_API_KEY: ${QT_FIRECRAWL_API_KEY:-}
   QT_VERTEX_LOCATION: ${QT_VERTEX_LOCATION:-asia-southeast1}
   QT_GEMINI_MODEL: ${QT_GEMINI_MODEL:-gemini-2.5-flash}
-  QT_EMBEDDING_MODEL: ${QT_EMBEDDING_MODEL:-text-embedding-005}
+  QT_EMBEDDING_MODEL: ${QT_EMBEDDING_MODEL:-text-multilingual-embedding-002}
 
 x-admin-env: &admin-env
   QT_ADMIN_USERNAME: ${QT_ADMIN_USERNAME:-admin}

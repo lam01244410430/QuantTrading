@@ -20,6 +20,8 @@ in the initial implementation environment.
 - Use the Google Gen AI SDK's Vertex client for `RETRIEVAL_DOCUMENT` and
   `RETRIEVAL_QUERY` embeddings and Gemini generation. Pin SDK 2.3.0 to retain
   the brief's `vertexai=True` client configuration.
+- Default to the 768-dimensional `text-multilingual-embedding-002` model for
+  Vietnamese questions over mostly English sources.
 - Run ingestion and sequential weekly recrawls through ARQ. Serve authenticated
   source management, query, status and history endpoints.
 - Keep the system prompt read-only: it receives numbered untrusted passages,
@@ -38,9 +40,8 @@ in the initial implementation environment.
 - Fake Firecrawl/Vertex clients cover tests without credentials. Missing keys
   and projects produce explicit unavailable errors; no-key status remains
   visible to admins.
-- The requested `text-embedding-005` model is 768-dimensional, but current
-  Google documentation describes it as English/code-specialized. Vietnamese
-  retrieval quality may require configuring a supported multilingual model.
+- `text-multilingual-embedding-002` is 768-dimensional, so the pgvector column
+  and HNSW index remain unchanged.
 - Current Google Gen AI SDK documentation describes `vertexai` as a legacy
   alias for the newer `enterprise` flag; the pinned 2.3.0 SDK supports the
   `vertexai=True` constructor in the brief.

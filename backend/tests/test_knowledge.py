@@ -190,7 +190,7 @@ def test_settings_defaults_and_unconfigured_vertex(monkeypatch):
     assert settings.gcp_project is None
     assert settings.vertex_location == "asia-southeast1"
     assert settings.gemini_model == "gemini-2.5-flash"
-    assert settings.embedding_model == "text-embedding-005"
+    assert settings.embedding_model == "text-multilingual-embedding-002"
     assert get_vertex() is None
 
 
@@ -219,7 +219,7 @@ def test_vertex_adapter_batches_embeddings_by_one_hundred():
     models = Models()
     adapter = object.__new__(GoogleVertexClient)
     adapter.client = type("Client", (), {"models": models})()
-    adapter.embedding_model = "text-embedding-005"
+    adapter.embedding_model = "text-multilingual-embedding-002"
     adapter.gemini_model = "gemini-2.5-flash"
     result = adapter.embed(["passage"] * 205, "RETRIEVAL_DOCUMENT")
     assert len(result) == 205

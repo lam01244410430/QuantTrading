@@ -52,7 +52,7 @@ backtest execution path.
 | `QT_GCP_PROJECT` | Optional. Vertex is unavailable until configured. |
 | `QT_VERTEX_LOCATION` | `asia-southeast1` |
 | `QT_GEMINI_MODEL` | `gemini-2.5-flash` |
-| `QT_EMBEDDING_MODEL` | `text-embedding-005` (768 dimensions) |
+| `QT_EMBEDDING_MODEL` | `text-multilingual-embedding-002` (768 dimensions) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Workload Identity Federation credential-config JSON path; never a service-account key. Production mounts `deploy/gcp-wif.json` read-only only if it exists. |
 
 Credentials are not required for unit tests; Firecrawl and Vertex clients are
@@ -77,6 +77,5 @@ Application code exposes no LLM action tools and no path from model output to
 orders, bots, or risk settings. No exchange keys or live/testnet order paths
 are used.
 
-The default `text-embedding-005` is documented by Google as specialized for
-English and code; Vietnamese retrieval quality may require configuring a
-multilingual Vertex embedding model while preserving the 768-dimension schema.
+The default `text-multilingual-embedding-002` is selected for Vietnamese
+questions over mostly English sources and preserves the 768-dimension schema.

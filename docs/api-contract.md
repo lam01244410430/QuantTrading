@@ -179,7 +179,7 @@ financial advice; the LLM cannot place or change orders, bots, or risk settings.
 Optional backend configuration: `QT_FIRECRAWL_API_KEY`,
 `QT_GCP_PROJECT`, `QT_VERTEX_LOCATION` (default `asia-southeast1`),
 `QT_GEMINI_MODEL` (default `gemini-2.5-flash`), and
-`QT_EMBEDDING_MODEL` (default `text-embedding-005`). Vertex authentication
+`QT_EMBEDDING_MODEL` (default `text-multilingual-embedding-002`). Vertex authentication
 uses Application Default Credentials through `GOOGLE_APPLICATION_CREDENTIALS`;
 production mounts `deploy/gcp-wif.json` read-only only when that file exists.
 
