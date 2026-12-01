@@ -26,8 +26,12 @@ backtest execution path.
 
 ## Ingestion and retrieval
 
-- Firecrawl REST v1 scrapes Markdown with `onlyMainContent=true`. Empty pages,
-  scrape failures, and an absent API key have distinct error codes.
+- Firecrawl REST v1 scrapes Markdown with `onlyMainContent=true`. HTTP 429 and
+  5xx responses requeue ingestion up to three times with `Retry-After` (capped
+  at 30 seconds) or deferred 2/4/8-second backoff; workers do not sleep during
+  retries. Exhaustion marks the source `scrape_failed`. HTTP 403 maps to
+  `source_blocked`; other scrape failures, empty pages, and an absent API key
+  retain distinct error codes.
 - Markdown is split at headings and paragraphs into chunks up to 1200
   characters with about 150 characters of overlap. Short chunks under 40
   characters are discarded; a source is capped at 200 chunks.
