@@ -45,7 +45,7 @@ class GoogleVertexClient:
         response = self.client.models.generate_content(
             model=self.gemini_model,
             contents=prompt,
-            config=GenerateContentConfig(system_instruction=system, temperature=0.2),
+            config=GenerateContentConfig(system_instruction=system),
         )
         if not response.text:
             raise RuntimeError("Vertex returned no text")

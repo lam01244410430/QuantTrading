@@ -166,6 +166,13 @@ Docker Hub rate-limited `node:24-alpine`; rebuilding with the configured
 `mirror.gcr.io/library/node:24-alpine` succeeded. No OpenAPI regeneration was
 needed because response schemas did not change.
 
+2026-12-01: Updated Vertex defaults to `global` and
+`gemini-3-flash-preview` after production probes showed the previously
+configured Gemini models returned 404 in `asia-southeast1`, `global`, and
+`us-central1`, while Gemini 3 Flash Preview worked in `global`. Removed the
+explicit low temperature so Gemini 3 uses its recommended default; the
+multilingual embedding model remains unchanged.
+
 2026-12-02: Wrote the live roadmap on `devin/1796142651-roadmap-live`:
 `docs/roadmap-live.md` covers Phase 1 persistent Binance streams, Phase 2
 depth-aware matching and backtest parity, Phase 3 stream-driven bots and

@@ -192,8 +192,8 @@ def test_settings_defaults_and_unconfigured_vertex(monkeypatch):
     settings = Settings.from_env()
     assert settings.firecrawl_api_key is None
     assert settings.gcp_project is None
-    assert settings.vertex_location == "asia-southeast1"
-    assert settings.gemini_model == "gemini-2.5-flash"
+    assert settings.vertex_location == "global"
+    assert settings.gemini_model == "gemini-3-flash-preview"
     assert settings.embedding_model == "text-multilingual-embedding-002"
     assert get_vertex() is None
 
@@ -224,7 +224,7 @@ def test_vertex_adapter_batches_embeddings_by_sixteen():
     adapter = object.__new__(GoogleVertexClient)
     adapter.client = type("Client", (), {"models": models})()
     adapter.embedding_model = "text-multilingual-embedding-002"
-    adapter.gemini_model = "gemini-2.5-flash"
+    adapter.gemini_model = "gemini-3-flash-preview"
     result = adapter.embed(["passage"] * 40, "RETRIEVAL_DOCUMENT")
     assert len(result) == 40
     assert [len(batch[1]) for batch in models.embed_batches] == [16, 16, 8]
@@ -232,7 +232,7 @@ def test_vertex_adapter_batches_embeddings_by_sixteen():
     assert all(batch[2].output_dimensionality == 768 for batch in models.embed_batches)
     assert adapter.generate("system", "prompt") == "Grounded"
     assert models.generation[2].system_instruction == "system"
-    assert models.generation[2].temperature == 0.2
+    assert models.generation[2].temperature is None
 
 
 def test_source_duplicate_is_rejected_after_fragment_normalization(monkeypatch):
