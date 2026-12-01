@@ -47,6 +47,7 @@ EXECUTION_MODEL = "depth"
 MIN_NOTIONAL_USDT = Decimal("5")
 QUANTUM = Decimal("0.00000001")
 ACTIVE = ("open", "partially_filled")
+ROUNDING_DUST = QUANTUM * 100
 
 
 class Books:
@@ -322,6 +323,14 @@ async def _apply_fills(connection, order, fills: list[Fill], balances, now: date
                     QUANTUM, rounding=ROUND_DOWN)
                 if release < total:
                     release = total
+                shortfall = release - reserved
+                if Decimal("0") < shortfall <= ROUNDING_DUST:
+                    # Fees are rounded per fill, so their sum can pass the reservation by a
+                    # few quanta; waive that dust instead of leaving the order unfillable.
+                    largest = max(range(len(fees)), key=fees.__getitem__)
+                    if fees[largest] >= shortfall:
+                        fees[largest] -= shortfall
+                        fee, total, release = fee - shortfall, total - shortfall, reserved
                 if release > reserved or balances[QUOTE_ASSET]["locked"] < release:
                     return None
                 reserved -= release

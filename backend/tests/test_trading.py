@@ -1481,3 +1481,28 @@ def test_second_buy_intent_is_cancelled_once_the_position_is_open(client, header
     assert _run_bot_cycle() == 1
     assert [(action, status) for action, status, _ in _intents(bot["id"])] == [
         ("BUY", "placed"), ("BUY", "cancelled")]
+
+
+def test_per_fill_fee_rounding_cannot_strand_a_resting_buy(client, headers):
+    insert_btc_bars(price="4")
+    set_book(bid="3.9", ask="4")
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "3", "limit_price": "3.333335",
+    }).json()
+    assert (order["status"], order["reserved"]) == ("open", "10.01000501")
+    # Three maker fills of 1 each: every fee rounds up, 1e-8 more than was reserved in total.
+    set_book(bids=[["3.2", "8"]], asks=[["3.3", "4"]])
+    assert [run_matcher() for _ in range(3)] == [1, 1, 1]
+    final = client.get("/paper/orders?limit=1", headers=headers).json()["orders"][0]
+    assert (final["status"], final["filled_quantity"], final["reserved"]) == ("filled", "3.00000000", "0")
+    assert balance(headers, client)["USDT"] == ("9989.98999499", "0.00000000")
+
+
+def test_bot_buy_is_sized_from_the_best_ask(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    _create_sma_bot(client, headers)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=baseline + timedelta(minutes=15))
+    set_book(bid="124", ask="125")
+    assert _run_bot_cycle() == 1
+    order = client.get("/paper/orders?limit=1", headers=headers).json()["orders"][0]
+    assert (order["quantity"], order["fill_price"]) == ("0.80000000", "125.00000000")
