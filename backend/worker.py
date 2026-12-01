@@ -111,6 +111,7 @@ async def run_backtest(ctx, run_id: str) -> None:
                     fee_rate=Decimal(request.fee_rate),
                     starting_capital=Decimal(request.starting_capital),
                     source_label=f"binance-spot:{request.symbol}:{request.interval}",
+                    slippage_bps=Decimal(request.slippage_bps),
                 )
     except Rejected as exc:
         await runs.finish_run(engine, rid, error=exc.issues[0].code)

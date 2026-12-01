@@ -835,6 +835,7 @@ export function DashboardClient({
               ["Return %", metrics?.return_pct, true],
               ["Buy & Hold %", metrics?.buy_hold_return_pct, true],
               ["Sharpe", metrics?.sharpe, false],
+              ["Sortino", metrics?.sortino, false],
               ["Max DD %", metrics?.max_drawdown_pct, true],
               ["Win rate", metrics?.win_rate, true],
               ["Round trips", metrics?.round_trips, false],

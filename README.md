@@ -107,10 +107,17 @@ COMPOSE_PROFILES=stream docker compose --env-file backend/.env up --build --wait
 ```
 
 Set `QT_MARKET_SOURCE=stream` to stop REST polling once the collector is
-healthy. The Trade view shows stream health (relay and consumer lag
+healthy, and `QT_BOTS_SOURCE=stream` to let paper bots react to closed-candle
+events instead of waiting for the minute tick. The Trade view shows stream health (relay and consumer lag
 p50/p95/p99). Retention is set with `QT_STREAM_RETENTION_HOURS` (72),
 `QT_OUTBOX_RETENTION_DAYS` (30) and `QT_STREAM_MAX_ENTRIES` (100000, alert
 only). Stop the collector before running the Compose tests.
+
+Paper orders fill against the public order book. `QT_PAPER_MAKER_FEE_RATE`
+and `QT_PAPER_TAKER_FEE_RATE` (0.001), `QT_PAPER_SLIPPAGE_BPS` (0) and
+`QT_PAPER_DEPTH_PARTICIPATION` (0.25 of each level per pass) tune the model.
+The offline CLI accepts `--slippage-bps`, `--on-insufficient-cash reject` and
+`--metrics`; without them its outputs are unchanged.
 
 Login is limited to 10 requests per client and 120 total per 60 seconds
 by default. Use `QT_LOGIN_LIMIT` and `QT_LOGIN_WINDOW_SECONDS` to change

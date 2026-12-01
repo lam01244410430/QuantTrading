@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from . import market, trading
-from .database import candles, market_series_state, paper_balances, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import candles, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .strategies import signal
 
@@ -28,130 +28,213 @@ async def _event(connection, bot_id, candle_ts, action, *, order_id=None, detail
     ))
 
 
-async def run_paper_bots(engine, now: datetime | None = None) -> int:
+async def run_paper_bots(engine, now: datetime | None = None, books=None) -> int:
+    """Minute tick: decide for every running bot, then execute pending intents."""
     now = now or datetime.now(timezone.utc)
     async with engine.begin() as connection:
         bot_ids = (await connection.execute(
             select(paper_bots.c.id).where(paper_bots.c.status == "running")
             .with_for_update(skip_locked=True)
         )).scalars().all()
-
-    orders_placed = 0
     for bot_id in bot_ids:
         try:
             async with engine.begin() as connection:
-                bot = (await connection.execute(
-                    select(paper_bots).where(
-                        paper_bots.c.id == bot_id, paper_bots.c.status == "running",
-                    ).with_for_update(skip_locked=True)
-                )).mappings().first()
-                if bot is None:
-                    continue
-                base = market.base_asset(bot["symbol"])
-                base_balance = (await connection.execute(
-                    select(paper_balances.c.free, paper_balances.c.locked).where(
-                        paper_balances.c.username == bot["username"],
-                        paper_balances.c.asset == base,
-                    )
-                )).mappings().first()
-                held_quantity = (
-                    Decimal(base_balance["free"]) + Decimal(base_balance["locked"])
-                    if base_balance else Decimal("0")
-                )
-                free_quantity = Decimal(base_balance["free"]) if base_balance else Decimal("0")
-                position_qty = min(
-                    Decimal(bot["position_qty"]),
-                    held_quantity,
-                )
-                if position_qty != Decimal(bot["position_qty"]):
-                    await connection.execute(update(paper_bots).where(
-                        paper_bots.c.id == bot_id,
-                    ).values(position_qty=position_qty, updated_at=now))
-                interval = INTERVALS[bot["interval"]]
-                rows = (await connection.execute(
-                    select(candles).where(
-                        candles.c.exchange == market.EXCHANGE,
-                        candles.c.market == market.MARKET,
-                        candles.c.symbol == bot["symbol"],
-                        candles.c.timeframe == bot["interval"],
-                        candles.c.is_closed.is_(True),
-                    ).order_by(candles.c.open_ts.desc()).limit(500)
-                )).mappings().all()
-                rows = list(reversed(rows))
-                if not rows:
-                    continue
-                latest = rows[-1]
-                if bot["last_candle_open_ts"] and latest["open_ts"] <= bot["last_candle_open_ts"]:
-                    continue
-                if await connection.scalar(select(market_series_state.c.status).where(
-                    market_series_state.c.exchange == market.EXCHANGE,
-                    market_series_state.c.market == market.MARKET,
-                    market_series_state.c.symbol == bot["symbol"],
-                    market_series_state.c.timeframe == bot["interval"],
-                )) == "gap":
-                    logger.warning(
-                        "Skipping paper bot on a candle gap bot_id=%s symbol=%s interval=%s",
-                        bot_id, bot["symbol"], bot["interval"],
-                    )
-                    continue
-                if latest["open_ts"] + interval < now - interval * 2:
-                    logger.warning(
-                        "Skipping paper bot with stale candles bot_id=%s symbol=%s interval=%s latest_open_ts=%s",
-                        bot_id, bot["symbol"], bot["interval"], latest["open_ts"],
-                    )
-                    continue
-                await connection.execute(update(paper_bots).where(
-                    paper_bots.c.id == bot_id,
-                ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
-                action = signal(
-                    bot["strategy"], bot["params"], [Decimal(row["close"]) for row in rows],
-                    position_qty > 0,
-                )
-                if action is None:
-                    continue
-                if action == "BUY":
-                    try:
-                        price = await trading._required_price(connection, bot["symbol"], now)
-                        quantity = _floor8(Decimal(bot["order_notional_usdt"]) / price)
-                    except HTTPException as error:
-                        await _event(connection, bot_id, latest["open_ts"], "REJECTED",
-                                     detail=str(error.detail)[:64], now=now)
-                        continue
-                else:
-                    quantity = _floor8(min(position_qty, free_quantity))
-                    if quantity <= 0:
-                        await _event(
-                            connection, bot_id, latest["open_ts"], "REJECTED",
-                            detail="insufficient_balance", now=now,
-                        )
-                        continue
-                body = PaperOrderRequest(
-                    symbol=bot["symbol"], side=action, type="MARKET",
-                    quantity=format(quantity, "f"),
-                )
-                try:
-                    async with connection.begin_nested():
-                        order = await trading._place_order(
-                            connection, bot["username"], body, now, bot_id=bot_id,
-                        )
-                except HTTPException as error:
-                    await _event(connection, bot_id, latest["open_ts"], "REJECTED",
-                                 detail=str(error.detail)[:64], now=now)
-                    continue
-                if action == "BUY":
-                    position = position_qty + quantity
-                else:
-                    position = max(Decimal("0"), position_qty - quantity)
-                await connection.execute(update(paper_bots).where(
-                    paper_bots.c.id == bot_id,
-                ).values(position_qty=position, updated_at=now))
-                await _event(connection, bot_id, latest["open_ts"], action,
-                             order_id=order["id"], now=now)
-                orders_placed += 1
+                await decide(connection, bot_id, now)
         except Exception:
             logger.exception("Paper bot failed bot_id=%s", bot_id)
-            continue
-    return orders_placed
+    return await execute_intents(engine, now, books)
+
+
+async def on_candle(connection, event_id, current, _signal, now: datetime | None = None):
+    """`paper-bots` group handler: the intents commit with the processed marker.
+
+    The event only says that a series has a new closed candle; each bot then decides
+    on the newest closed candle in PostgreSQL, so late or reordered events are harmless.
+    """
+    if (current["exchange"], current["market"]) != (market.EXCHANGE, market.MARKET):
+        return
+    bot_ids = (await connection.execute(select(paper_bots.c.id).where(
+        paper_bots.c.status == "running", paper_bots.c.symbol == current["symbol"],
+        paper_bots.c.interval == current["timeframe"],
+    ).order_by(paper_bots.c.created_at, paper_bots.c.id))).scalars().all()
+    for bot_id in bot_ids:
+        await decide(connection, bot_id, now or datetime.now(timezone.utc))
+
+
+async def decide(connection, bot_id, now: datetime) -> bool:
+    """Advance one bot to the newest closed candle and record its intent, if any."""
+    bot = (await connection.execute(
+        select(paper_bots).where(
+            paper_bots.c.id == bot_id, paper_bots.c.status == "running",
+        ).with_for_update(skip_locked=True)
+    )).mappings().first()
+    if bot is None:
+        return False
+    position = await _position(connection, bot, now)
+    interval = INTERVALS[bot["interval"]]
+    rows = (await connection.execute(
+        select(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == bot["symbol"],
+            candles.c.timeframe == bot["interval"],
+            candles.c.is_closed.is_(True),
+        ).order_by(candles.c.open_ts.desc()).limit(500)
+    )).mappings().all()
+    rows = list(reversed(rows))
+    if not rows:
+        return False
+    latest = rows[-1]
+    if bot["last_candle_open_ts"] and latest["open_ts"] <= bot["last_candle_open_ts"]:
+        return False
+    if await connection.scalar(select(market_series_state.c.status).where(
+        market_series_state.c.exchange == market.EXCHANGE,
+        market_series_state.c.market == market.MARKET,
+        market_series_state.c.symbol == bot["symbol"],
+        market_series_state.c.timeframe == bot["interval"],
+    )) == "gap":
+        logger.warning(
+            "Skipping paper bot on a candle gap bot_id=%s symbol=%s interval=%s",
+            bot_id, bot["symbol"], bot["interval"],
+        )
+        return False
+    if latest["open_ts"] + interval < now - interval * 2:
+        logger.warning(
+            "Skipping paper bot with stale candles bot_id=%s symbol=%s interval=%s latest_open_ts=%s",
+            bot_id, bot["symbol"], bot["interval"], latest["open_ts"],
+        )
+        return False
+    await connection.execute(update(paper_bots).where(
+        paper_bots.c.id == bot_id,
+    ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
+    action = signal(
+        bot["strategy"], bot["params"], [Decimal(row["close"]) for row in rows],
+        position > 0,
+    )
+    if action is None:
+        return False
+    created = await connection.scalar(insert(paper_bot_intents).values(
+        id=uuid4(), bot_id=bot_id, exchange=market.EXCHANGE, market=market.MARKET,
+        symbol=bot["symbol"], timeframe=bot["interval"], open_ts=latest["open_ts"],
+        action=action, status="pending", created_at=now,
+    ).on_conflict_do_nothing().returning(paper_bot_intents.c.id))
+    return created is not None
+
+
+async def _balance(connection, bot):
+    row = (await connection.execute(
+        select(paper_balances.c.free, paper_balances.c.locked).where(
+            paper_balances.c.username == bot["username"],
+            paper_balances.c.asset == market.base_asset(bot["symbol"]),
+        )
+    )).mappings().first()
+    if row is None:
+        return Decimal("0"), Decimal("0")
+    return Decimal(row["free"]), Decimal(row["free"]) + Decimal(row["locked"])
+
+
+async def _position(connection, bot, now):
+    """The bot's position, clamped to what the account still holds."""
+    _, held = await _balance(connection, bot)
+    position = min(Decimal(bot["position_qty"]), held)
+    if position != Decimal(bot["position_qty"]):
+        await connection.execute(update(paper_bots).where(
+            paper_bots.c.id == bot["id"],
+        ).values(position_qty=position, updated_at=now))
+    return position
+
+
+async def execute_intents(engine, now: datetime | None = None, books=None) -> int:
+    """Turn pending intents into paper orders; returns the number of orders placed.
+
+    The order, the bot position, the bot event and the intent status commit together,
+    so a retry after a crash finds the intent either still pending or already closed.
+    """
+    now = now or datetime.now(timezone.utc)
+    placed, failed = 0, []
+    async with trading.open_books(books) as books:
+        while True:
+            try:
+                async with engine.begin() as connection:
+                    intent = (await connection.execute(
+                        select(paper_bot_intents).where(
+                            paper_bot_intents.c.status == "pending",
+                            paper_bot_intents.c.id.not_in(failed),
+                        ).order_by(paper_bot_intents.c.created_at, paper_bot_intents.c.id)
+                        .limit(1).with_for_update(skip_locked=True)
+                    )).mappings().first()
+                    if intent is None:
+                        return placed
+                    failed.append(intent["id"])
+                    result = await _execute(connection, intent, now, books)
+                    if result is not None:
+                        placed += result
+                        failed.pop()
+            except Exception:
+                logger.exception("Paper bot intent failed intent_id=%s", failed[-1] if failed else None)
+                if not failed:
+                    return placed
+
+
+async def _execute(connection, intent, now, books) -> int | None:
+    async def close(status, detail=None, order_id=None):
+        await connection.execute(update(paper_bot_intents).where(
+            paper_bot_intents.c.id == intent["id"],
+        ).values(status=status, detail=detail, order_id=order_id, executed_at=now))
+
+    async def reject(detail):
+        await _event(connection, intent["bot_id"], intent["open_ts"], "REJECTED", detail=detail, now=now)
+        await close("rejected", detail)
+        return 0
+
+    bot = (await connection.execute(
+        select(paper_bots).where(paper_bots.c.id == intent["bot_id"]).with_for_update(skip_locked=True)
+    )).mappings().first()
+    if bot is None:
+        # The bot row is locked (a stop/start or another tick holds it and may be
+        # waiting for this intent): leave the intent pending for the next pass.
+        return None
+    if bot["status"] != "running":
+        await close("cancelled", "bot_stopped")
+        return 0
+    interval = INTERVALS[intent["timeframe"]]
+    if intent["open_ts"] + interval < now - interval * 2:
+        await close("expired", "stale_candle")
+        return 0
+    action = intent["action"]
+    position_qty = await _position(connection, bot, now)
+    if action == "BUY" and position_qty > 0:
+        # An earlier intent already opened the position while this one waited.
+        await close("cancelled", "position_open")
+        return 0
+    if action == "BUY":
+        try:
+            price = await trading._required_price(connection, bot["symbol"], now)
+        except HTTPException as error:
+            return await reject(str(error.detail)[:64])
+        quantity = _floor8(Decimal(bot["order_notional_usdt"]) / price)
+    else:
+        free_quantity, _ = await _balance(connection, bot)
+        quantity = _floor8(min(position_qty, free_quantity))
+        if quantity <= 0:
+            return await reject("insufficient_balance")
+    body = PaperOrderRequest(
+        symbol=bot["symbol"], side=action, type="MARKET", quantity=format(quantity, "f"),
+    )
+    try:
+        async with connection.begin_nested():
+            order = await trading._place_order(
+                connection, bot["username"], body, now, bot_id=bot["id"], books=books,
+            )
+    except HTTPException as error:
+        return await reject(str(error.detail)[:64])
+    position = position_qty + quantity if action == "BUY" else max(Decimal("0"), position_qty - quantity)
+    await connection.execute(update(paper_bots).where(
+        paper_bots.c.id == bot["id"],
+    ).values(position_qty=position, updated_at=now))
+    await _event(connection, bot["id"], intent["open_ts"], action, order_id=order["id"], now=now)
+    await close("placed", order_id=order["id"])
+    return 1
 
 
 async def _latest_open(connection, symbol, interval):
@@ -250,6 +333,10 @@ async def set_bot_status(engine, username, bot_id, status):
             )}
                if status == "running" else {}),
         ))
+        # Decisions made before a stop or restart must not trade afterwards.
+        await connection.execute(update(paper_bot_intents).where(
+            paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+        ).values(status="cancelled", detail="bot_stopped", executed_at=now))
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
 
 

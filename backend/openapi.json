@@ -160,6 +160,18 @@
             ],
             "title": "Sharpe"
           },
+          "sortino": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sortino"
+          },
           "win_rate": {
             "anyOf": [
               {
@@ -226,6 +238,12 @@
           "position_size": {
             "default": "50",
             "title": "Position Size",
+            "type": "string"
+          },
+          "slippage_bps": {
+            "default": "0",
+            "pattern": "^[0-9]{1,4}(?:\\.[0-9]{1,2})?$",
+            "title": "Slippage Bps",
             "type": "string"
           },
           "starting_capital": {
@@ -364,6 +382,17 @@
           "disclaimer": {
             "title": "Disclaimer",
             "type": "string"
+          },
+          "execution_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Model"
           },
           "fills": {
             "title": "Fills",
@@ -1784,6 +1813,68 @@
         "title": "PaperRiskStatus",
         "type": "object"
       },
+      "PaperTradeFill": {
+        "properties": {
+          "fee": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Fee",
+            "type": "string"
+          },
+          "filled_at": {
+            "format": "date-time",
+            "title": "Filled At",
+            "type": "string"
+          },
+          "liquidity": {
+            "enum": [
+              "maker",
+              "taker"
+            ],
+            "title": "Liquidity",
+            "type": "string"
+          },
+          "price": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "price",
+          "quantity",
+          "fee",
+          "liquidity",
+          "filled_at"
+        ],
+        "title": "PaperTradeFill",
+        "type": "object"
+      },
+      "PaperTradeFillList": {
+        "properties": {
+          "fills": {
+            "items": {
+              "$ref": "#/components/schemas/PaperTradeFill"
+            },
+            "title": "Fills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fills"
+        ],
+        "title": "PaperTradeFillList",
+        "type": "object"
+      },
       "PaperTradeOrder": {
         "properties": {
           "bot_id": {
@@ -1839,6 +1930,12 @@
             ],
             "title": "Filled At"
           },
+          "filled_quantity": {
+            "default": "0",
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Filled Quantity",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1877,6 +1974,7 @@
           "status": {
             "enum": [
               "open",
+              "partially_filled",
               "filled",
               "cancelled"
             ],
@@ -2904,6 +3002,36 @@
         ]
       }
     },
+    "/api/v1/events": {
+      "get": {
+        "description": "Refresh hints for the signed-in admin; the stream ends after ten minutes and the client reconnects.",
+        "operationId": "account_events_api_v1_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted."
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Account Events",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
     "/api/v1/knowledge/ask": {
       "post": {
         "operationId": "ask_knowledge_api_v1_knowledge_ask_post",
@@ -3838,6 +3966,7 @@
                 {
                   "enum": [
                     "open",
+                    "partially_filled",
                     "filled",
                     "cancelled"
                   ],
@@ -4039,6 +4168,60 @@
           }
         ],
         "summary": "Cancel Paper Order",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/orders/{id}/fills": {
+      "get": {
+        "operationId": "list_paper_order_fills_api_v1_paper_orders__id__fills_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperTradeFillList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Paper Order Fills",
         "tags": [
           "paper"
         ]

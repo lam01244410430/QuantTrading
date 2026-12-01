@@ -18,8 +18,8 @@
 - [x] Add authenticated public-source knowledge ingestion and cited, advisory-only Vertex RAG with optional credentials (`devin/1796138119-knowledge-rag`).
 - [x] Plan the stream/parity/bots/live sequence in [docs/roadmap-live.md](../docs/roadmap-live.md) (`devin/1796142651-roadmap-live`).
 - [x] Phase 1 (Third PR): persistent Binance WebSocket collector, REST gap backfill, outbox routing, stream retention and lag monitoring.
-- [ ] Phase 2 (Fourth PR): shared execution model, depth-aware paper matching, slippage, `reject` mode, Sortino, backtest/paper parity.
-- [ ] Phase 3 (Fifth PR): stream-driven paper bots with idempotent intents and authenticated dashboard events.
+- [x] Phase 2 (Fourth PR): shared execution model, depth-aware paper matching with partial fills, slippage, `reject` mode, Sortino, backtest/paper parity (`devin/1796146803-matching-parity`). `ohlc-signal/v3` short/fractional sizing is not started.
+- [x] Phase 3 (Fifth PR): stream-driven paper bots with idempotent intents and authenticated dashboard events.
 - [ ] Phase 4 (Sixth PR, owner approval required): exchange adapter, testnet, live guardrails, kill switches, reconciliation.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 

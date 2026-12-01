@@ -6,6 +6,7 @@ from hashlib import sha256
 from io import StringIO
 
 from quanttrading.engine import ACCOUNTING
+from quanttrading.execution import FeeModel, SlippageModel, bar_fill, totals
 
 from .metrics import compute_metrics
 from .schemas import BacktestResult, BacktestSummary, EquityPoint, SimulatedFill
@@ -51,10 +52,15 @@ def simulate_coin(
     fee_rate: Decimal,
     starting_capital: Decimal,
     source_label: str,
+    slippage_bps: Decimal = Decimal("0"),
 ) -> BacktestResult:
     if not bars:
         raise ValueError("insufficient_data")
+    slippage_bps = Decimal(slippage_bps)
+    slippage = SlippageModel("fixed_bps", slippage_bps) if slippage_bps else SlippageModel()
+    execution_model = "next_open" + (f"+fixed_bps:{_text(slippage_bps.normalize())}" if slippage_bps else "")
     with localcontext(ACCOUNTING):
+        fees = FeeModel(Decimal(fee_rate), Decimal(fee_rate))
         capital = Decimal(starting_capital)
         allocation = Decimal(allocation_pct) / Decimal("100")
         fee_rate = Decimal(fee_rate)
@@ -100,6 +106,7 @@ def simulate_coin(
                 price = Decimal(fill_bar["open"])
                 if price <= 0:
                     raise ValueError("invalid candle price")
+                price = slippage.price(action, price)
                 if action == "BUY":
                     quantity = (
                         cash * allocation / (Decimal("1") + fee_rate) / price
@@ -107,14 +114,12 @@ def simulate_coin(
                     if quantity == 0:
                         record_equity(fill_bar)
                         continue
-                    notional = quantity * price
-                    fee = notional * fee_rate
+                    _, notional, fee = totals(bar_fill(action, quantity, price), fees)
                     cash -= notional + fee
                     position += quantity
                 else:
                     quantity = position
-                    notional = quantity * price
-                    fee = notional * fee_rate
+                    _, notional, fee = totals(bar_fill(action, quantity, price), fees)
                     cash += notional - fee
                     position = Decimal("0")
                 total_fees += fee
@@ -148,6 +153,7 @@ def simulate_coin(
             max_drawdown_trough_time=max_trough_time,
             input_file=source_label,
             input_sha256=sha256(canonical_csv_bytes(bars)).hexdigest(),
+            execution_model=execution_model,
         )
         result = BacktestResult(
             summary=summary,

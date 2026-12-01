@@ -10,7 +10,7 @@ import { validatePaperOrder } from "@/lib/paper-contract";
 import type { PaperOrderStatus } from "@/lib/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
-const ORDER_STATUSES: ReadonlySet<string> = new Set(["open", "filled", "cancelled"]);
+const ORDER_STATUSES: ReadonlySet<string> = new Set(["open", "partially_filled", "filled", "cancelled"]);
 
 function unauthorizedResponse(request: Request) {
   const response = NextResponse.json(

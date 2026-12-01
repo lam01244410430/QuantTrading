@@ -206,3 +206,23 @@ relay/consumer lag p50/p95/p99. ADR 009 records the design.
 `Retry-After` or 2/4/8-second delays, so ingest workers no longer sleep while
 waiting. Requeued jobs preserve generation guards and mark sources
 `scrape_failed` after three retries.
+
+2026-12-02: Implemented roadmap Phase 2 on `devin/1796146803-matching-parity`.
+`quanttrading/execution.py` and `quanttrading/metrics.py` hold the shared
+fee, slippage, book-walking and Sharpe/Sortino/win-rate maths. Paper orders
+now fill against the public depth snapshot with taker/maker liquidity, a
+per-level participation cap and partial fills (`paper_trade_fills`,
+migration `0011_paper_fills`, `GET /api/v1/paper/orders/{id}/fills`). The
+offline CLI gained `--slippage-bps`, `--on-insufficient-cash reject` and
+`--metrics`; default golden checksums are unchanged. Coin backtests accept
+`slippage_bps` and report `execution_model` and `sortino`. ADR 010 records
+the design; `ohlc-signal/v3` is still not started.
+
+2026-12-02: Implemented roadmap Phase 3 on `devin/1796148218-stream-bots`.
+Bot decisions and orders are split by `paper_bot_intents` (migration
+`0012_paper_bot_intents`): `bots.decide` runs from the minute tick and from
+the `paper-bots` consumer group (`QT_BOTS_SOURCE=stream`), and
+`bots.execute_intents` places each intent once through the manual-order risk
+gate. `GET /api/v1/events` and the BFF route `/api/events` push SSE refresh
+hints to the Trade view. ADR 011 records the design and where it differs
+from the roadmap. Phase 4 has not been started.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccountEvents } from "@/lib/account-events";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     const timer = window.setInterval(() => void refresh(), pollMs);
     return () => window.clearInterval(timer);
   }, [refresh, pollMs]);
+  const refreshOnEvent = React.useCallback(() => void refresh(), [refresh]);
+  useAccountEvents(refreshOnEvent);
 
   async function action(url: string, method: string, body?: unknown) {
     setBusy(true); setError("");

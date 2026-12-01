@@ -65,6 +65,7 @@ export interface BacktestMetrics {
   return_pct: string | null;
   max_drawdown_pct: string | null;
   sharpe: string | null;
+  sortino?: string | null;
   round_trips: number;
   win_rate: string | null;
   exposure_pct: string | null;
@@ -181,7 +182,7 @@ export interface MarketTicker {
 
 export type PaperSide = "BUY" | "SELL";
 export type PaperOrderType = "MARKET" | "LIMIT" | "STOP_LIMIT";
-export type PaperOrderStatus = "open" | "filled" | "cancelled";
+export type PaperOrderStatus = "open" | "partially_filled" | "filled" | "cancelled";
 
 export interface PaperOrderRequest {
   symbol: string;
@@ -270,6 +271,7 @@ export interface PaperTradeOrder {
   status: PaperOrderStatus;
   created_at: string;
   updated_at: string;
+  filled_quantity?: string;
   fill_price: string | null;
   fee: string | null;
   filled_at: string | null;

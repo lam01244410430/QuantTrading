@@ -1,6 +1,7 @@
 # Roadmap: from REST polling to streamed paper bots and gated live trading
 
-**Status:** planning document. Nothing below is implemented yet. Each phase
+**Status:** Phases 1, 2 and 3 are implemented (see their "As implemented"
+sections); Phases 3 and 4 are planned only. Each phase
 lands as its own PR, continuing the "First PR / Second PR" sequence in
 [architecture](architecture.md), and updates that file, an ADR, `.memory/`
 and `logs/session-history.md` in the same PR.
@@ -225,6 +226,37 @@ backtest and its paper run can be compared.
   Sortino; Compose trading tests; migration up/down; OpenAPI and API contract
   updated; ADR 010.
 
+### As implemented (Fourth PR)
+
+- `quanttrading/execution.py` (`FeeModel`, `SlippageModel`, `walk_book`,
+  `resting_fill`, `bar_fill`, `totals`, `vwap`) and `quanttrading/metrics.py`
+  (Sharpe, Sortino, win rate) are stdlib-only and used by the offline CLI,
+  `backend/coin_backtest.py`, `backend/metrics.py` and `backend/trading.py`.
+- Paper orders fill against the public depth snapshot (2 s Redis cache, 20
+  levels). MARKET and marketable LIMIT orders walk the book as taker; a
+  resting order fills at its limit as maker once the opposite side trades
+  strictly through it; a STOP_LIMIT that has just triggered reaches the book
+  as taker. Each pass uses at most `QT_PAPER_DEPTH_PARTICIPATION` (0.25) of a
+  level. MARKET orders the capped book cannot fill completely are rejected
+  with `409 insufficient_liquidity`; without a two-sided snapshot MARKET is
+  `503 depth_unavailable` and resting orders wait.
+- Fees and slippage: `QT_PAPER_MAKER_FEE_RATE`, `QT_PAPER_TAKER_FEE_RATE`
+  (0.001 each) and `QT_PAPER_SLIPPAGE_BPS` (0, taker fills only, never past
+  the limit).
+- Migration `0011_paper_fills`: `filled_quantity`, status `partially_filled`,
+  table `paper_trade_fills`; `GET /api/v1/paper/orders/{id}/fills`.
+- Offline CLI: `--slippage-bps`, `--on-insufficient-cash {raise,reject}`,
+  `--metrics` (writes `metrics.json`), `--periods-per-year`. Defaults keep
+  `fills.csv`, `equity.csv` and `summary.json` byte-identical.
+- Coin backtests accept `slippage_bps` and report `execution_model`
+  (`next_open` or `next_open+fixed_bps:N`) and `sortino`.
+- Differences from the plan: there is no separate
+  `QT_PAPER_DEPTH_MAX_AGE_S` (the 2 s cache TTL bounds snapshot age); only
+  `none`, `fixed_bps` and `volume_share` slippage exist for bars; the
+  `ohlc-signal/v3` short/fractional contract is not started; the parity test
+  compares backtest fills with paper taker fills on a one-level book at the
+  next open rather than replaying through the HTTP API.
+
 ## Phase 3 — Automated strategies on the live stream (Fifth PR)
 
 **Goal:** bots react to closed-candle events from Phase 1 instead of the
@@ -269,6 +301,23 @@ minute cron, with idempotent intents, and the dashboard updates in real time.
 - Measured candle close → persisted paper fill p50/p95/p99; duplicate
   delivery, crash between intent and order, and gap-skip tests; BFF event
   route tests; ADR 011.
+
+### As implemented (Fifth PR)
+
+- `paper_bot_intents` (migration `0012_paper_bot_intents`) with the unique
+  identity above. `bots.decide` writes intents from both the minute tick and
+  the `paper-bots` group (`streams.consume_bots`, run by the collector when
+  `QT_BOTS_SOURCE=stream`); `bots.execute_intents` claims them with
+  `FOR UPDATE SKIP LOCKED` and commits order, position, bot event and intent
+  status together.
+- A bot always decides on the newest closed candle in PostgreSQL, so
+  duplicated, late or reordered stream events are harmless.
+- `GET /api/v1/events` and the BFF route `/api/events` send refresh hints;
+  the Trade view refetches on them and keeps polling.
+- Differences from the plan (no separate worker processes, no `SKIPPED`
+  event, no Redis notify stream or `Last-Event-ID` replay, no latency
+  percentile test) are recorded in
+  [ADR 011](../.adr/011-stream-bots-and-account-events.md).
 
 ## Phase 4 — Live trading (Sixth PR and follow-ups; owner approval required)
 

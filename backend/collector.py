@@ -56,6 +56,7 @@ class Config:
     max_entries: int = 100_000
     outbox_retention_days: int = 30
     gap_retry_seconds: int = 300
+    bots_stream: bool = False
 
     @classmethod
     def from_env(cls):
@@ -66,6 +67,7 @@ class Config:
             raise ValueError("QT_STREAM_OUTBOX_TIMEFRAMES has an unsupported timeframe")
         return cls(
             ws_url=environ.get("QT_BINANCE_WS_URL", DEFAULT_WS_URL),
+            bots_stream=environ.get("QT_BOTS_SOURCE", "cron") == "stream",
             outbox_timeframes=outbox,
             open_bar_flush_ms=env_int("QT_COLLECTOR_OPEN_BAR_FLUSH_MS", 1000),
             retention_hours=env_int("QT_STREAM_RETENTION_HOURS", 72),
@@ -355,7 +357,8 @@ class Collector:
                     await self.redis.hset(self.stats, mapping={"last_message_ms": int(self.last_message * 1000)})
                 if tick % 6 == 0:
                     await streams.trim_stream(self.redis, stream, self.config.retention_hours * 3600)
-                    await streams.prune_outbox(self.engine, self.config.outbox_retention_days)
+                    await streams.prune_outbox(
+                        self.engine, self.config.outbox_retention_days, groups=self.groups)
                     health = await streams.stream_health(
                         self.engine, self.redis, max_entries=self.config.max_entries)
                     level = logging.WARNING if health["redis"]["over_max_entries"] or health["series"]["gap"] \
@@ -370,12 +373,18 @@ class Collector:
             tick += 1
             await self.sleep(interval)
 
+    @property
+    def groups(self):
+        return (streams.MONITOR_GROUP, streams.BOTS_GROUP) if self.config.bots_stream else (streams.MONITOR_GROUP,)
+
     async def deliver(self, consumer):
-        """Relay exchange outbox rows and run the candle-monitor consumer group."""
+        """Relay exchange outbox rows and run the consumer groups (monitor, and bots when enabled)."""
         while True:
             try:
                 moved = await streams.relay_pending(self.engine, self.redis)
                 moved += await streams.consume_monitor(self.engine, self.redis, consumer)
+                if self.config.bots_stream:
+                    moved += await streams.consume_bots(self.engine, self.redis, consumer)
             except asyncio.CancelledError:
                 raise
             except Exception as error:

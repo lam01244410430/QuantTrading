@@ -3,8 +3,11 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from os import environ
 
+import json
+
 import httpx
 import pytest
+from redis import Redis
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -37,6 +40,24 @@ def headers(client):
     token = login(client)
     yield token
     assert client.post("/auth/logout", headers=token).status_code == 204
+
+
+DEPTH_KEY = "qt:mkt:depth:BTCUSDT"
+
+
+def set_book(price=None, *, bid=None, ask=None, quantity="1000000", bids=None, asks=None):
+    """Seed the depth cache the API, worker and in-process matcher read.
+
+    Without a price the snapshot is empty, which the matcher treats as an unavailable book.
+    """
+    with Redis.from_url(environ["QT_REDIS_URL"]) as redis:
+        if price is None and bid is None and ask is None and bids is None and asks is None:
+            bids = asks = []
+        redis.set(DEPTH_KEY, json.dumps({
+            "symbol": "BTCUSDT", "last_update_id": 1,
+            "bids": bids if bids is not None else [[str(bid or price), quantity]],
+            "asks": asks if asks is not None else [[str(ask or price), quantity]],
+        }), ex=120)
 
 
 def database(operation):
@@ -114,9 +135,13 @@ def reset_paper_data():
         return balances, orders, btc_candles, risk, snapshots, bot_rows, bot_events
 
     balances, orders, btc_candles, risk, snapshots, bot_rows, bot_events = database(snapshot_and_clear)
+    set_book()
     try:
         yield
     finally:
+        with Redis.from_url(environ["QT_REDIS_URL"]) as redis:
+            redis.delete(DEPTH_KEY)
+
         async def restore(connection):
             await clear(connection)
             if bot_rows:
@@ -132,7 +157,8 @@ def reset_paper_data():
             if snapshots:
                 await connection.execute(insert(paper_equity_snapshots), snapshots)
             if btc_candles:
-                await connection.execute(insert(candles), btc_candles)
+                # The worker's REST sync may have re-added some of these rows meanwhile.
+                await connection.execute(pg_insert(candles).on_conflict_do_nothing(), btc_candles)
 
         database(restore)
 
@@ -187,6 +213,7 @@ def insert_btc_bars(*, price="100", one_minute_price=None, age_minutes=0, includ
         await connection.execute(statement)
 
     database(add)
+    set_book(one_minute_price or price)
     return open_ts
 
 
@@ -280,6 +307,7 @@ def _insert_bot_series(closes, *, latest_open=None, one_minute_price="100"):
         ))
 
     database(add)
+    set_book(one_minute_price)
     return latest_open
 
 
@@ -293,6 +321,24 @@ def _set_bot_candle_closed(open_ts, is_closed):
             candles.c.open_ts == open_ts,
         ).values(is_closed=is_closed))
     database(update_candle)
+
+
+def run_matcher():
+    engine = create_engine()
+
+    async def match():
+        try:
+            return await trading.match_limit_orders(engine)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(match())
+
+
+def order_fills(client, headers, order_id):
+    response = client.get(f"/paper/orders/{order_id}/fills", headers=headers)
+    assert response.status_code == 200, response.text
+    return [(fill["price"], fill["quantity"], fill["fee"], fill["liquidity"]) for fill in response.json()["fills"]]
 
 
 def _run_bot_cycle(now=None):
@@ -315,7 +361,7 @@ def test_market_buy_and_sell_apply_usdt_fee_and_base_asset_balance(client, heade
     })
     assert bought.status_code == 201, bought.text
     buy_order = bought.json()
-    assert (buy_order["status"], buy_order["fill_price"], buy_order["fee"]) == ("filled", "100", "0.10000000")
+    assert (buy_order["status"], buy_order["fill_price"], buy_order["fee"]) == ("filled", "100.00000000", "0.10000000")
     current = balance(headers, client)
     assert current["USDT"][0] == "9899.90000000"
     assert current["BTC"][0] == "1.00000000"
@@ -378,30 +424,87 @@ def test_limit_buy_reserves_then_cancel_releases_exactly(client, headers):
     assert balance(headers, client)["USDT"] == ("10000.00000000", "0.00000000")
 
 
-def test_limit_buy_matches_at_limit_when_latest_close_is_below_limit(client, headers):
-    insert_btc_bars(price="90")
+def test_resting_limit_buy_fills_at_limit_as_maker_when_the_ask_trades_through(client, headers):
+    insert_btc_bars(price="100")
+    set_book(bid="99", ask="101")
     order_response = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
     })
     assert order_response.status_code == 201, order_response.text
     order = order_response.json()
-
-    engine = create_engine()
-
-    async def match():
-        try:
-            return await trading.match_limit_orders(engine)
-        finally:
-            await engine.dispose()
-
-    assert asyncio.run(match()) == 1
+    assert (order["status"], order["reserved"], order["filled_quantity"]) == ("open", "100.10000000", "0")
+    set_book(bid="99", ask="100")
+    assert run_matcher() == 0
+    set_book(bid="98", ask="99.5")
+    assert run_matcher() == 1
     rows = client.get("/paper/orders?status=filled", headers=headers).json()["orders"]
     filled = next(row for row in rows if row["id"] == order["id"])
     assert (filled["status"], filled["fill_price"], filled["fee"], filled["reserved"]) == (
         "filled", "100.00000000", "0.10000000", "0",
     )
+    assert order_fills(client, headers, order["id"]) == [
+        ("100.00000000", "1.00000000", "0.10000000", "maker"),
+    ]
     current = balance(headers, client)
     assert current["USDT"] == ("9899.90000000", "0.00000000")
+    assert current["BTC"][0] == "1.00000000"
+
+
+def test_marketable_limit_buy_takes_the_book_price_on_placement(client, headers):
+    insert_btc_bars(price="90")
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    }).json()
+    assert (order["status"], order["fill_price"], order["fee"], order["reserved"]) == (
+        "filled", "90.00000000", "0.09000000", "0",
+    )
+    assert order_fills(client, headers, order["id"]) == [("90.00000000", "1.00000000", "0.09000000", "taker")]
+    assert balance(headers, client)["USDT"] == ("9909.91000000", "0.00000000")
+
+
+def test_market_order_walks_levels_with_the_participation_cap(client, headers):
+    insert_btc_bars(price="100")
+    set_book(bids=[["99", "8"]], asks=[["100", "2"], ["101", "2"], ["102", "8"]])
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "1.5",
+    }).json()
+    assert order_fills(client, headers, order["id"]) == [
+        ("100.00000000", "0.50000000", "0.05000000", "taker"),
+        ("101.00000000", "0.50000000", "0.05050000", "taker"),
+        ("102.00000000", "0.50000000", "0.05100000", "taker"),
+    ]
+    assert (order["status"], order["fill_price"], order["fee"]) == ("filled", "101.00000000", "0.15150000")
+    assert balance(headers, client)["USDT"][0] == "9848.34850000"
+    too_big = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "4",
+    })
+    assert (too_big.status_code, too_big.json()) == (409, {"detail": "insufficient_liquidity"})
+
+
+def test_limit_order_fills_partially_then_completes_and_cancel_releases_the_rest(client, headers):
+    insert_btc_bars(price="100")
+    set_book(bids=[["99", "8"]], asks=[["100", "2"], ["103", "8"]])
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "2", "limit_price": "101",
+    }).json()
+    assert (order["status"], order["filled_quantity"], order["fill_price"], order["reserved"]) == (
+        "partially_filled", "0.50000000", "100.00000000", "151.65150000",
+    )
+    assert balance(headers, client)["USDT"] == ("9798.29850000", "151.65150000")
+    listed = client.get("/paper/orders?status=open", headers=headers).json()["orders"]
+    assert [row["id"] for row in listed] == [order["id"]]
+    set_book(bids=[["99", "8"]], asks=[["100.5", "2"], ["103", "8"]])
+    assert run_matcher() == 1
+    assert order_fills(client, headers, order["id"]) == [
+        ("100.00000000", "0.50000000", "0.05000000", "taker"),
+        ("101.00000000", "0.50000000", "0.05050000", "maker"),
+    ]
+    cancelled = client.post(f"/paper/orders/{order['id']}/cancel", headers=headers).json()
+    assert (cancelled["status"], cancelled["filled_quantity"], cancelled["reserved"]) == (
+        "cancelled", "1.00000000", "0",
+    )
+    current = balance(headers, client)
+    assert current["USDT"] == ("9899.39950000", "0.00000000")
     assert current["BTC"][0] == "1.00000000"
 
 
@@ -415,26 +518,24 @@ def test_cancel_non_open_order_returns_conflict(client, headers):
     assert response.json() == {"detail": "order_not_open"}
 
 
-def test_market_order_rejects_stale_price(client, headers):
-    insert_btc_bars(price="100", age_minutes=6)
+def test_market_order_rejects_without_a_book(client, headers):
+    insert_btc_bars(price="100")
+    set_book()
     response = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "1",
     })
     assert response.status_code == 503
-    assert response.json() == {"detail": "price_unavailable"}
+    assert response.json() == {"detail": "depth_unavailable"}
 
 
-def test_limit_matcher_does_not_use_a_stale_one_minute_price(client, headers):
-    insert_btc_bars(price="100", age_minutes=6)
+def test_limit_order_waits_without_a_book(client, headers):
+    insert_btc_bars(price="100")
+    set_book()
     response = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
     })
     assert response.status_code == 201, response.text
-    engine = create_engine()
-    try:
-        assert asyncio.run(trading.match_limit_orders(engine)) == 0
-    finally:
-        asyncio.run(engine.dispose())
+    assert run_matcher() == 0
     assert client.get("/paper/orders?status=open", headers=headers).json()["orders"][0]["status"] == "open"
 
 
@@ -482,6 +583,7 @@ def test_stop_limit_triggers_without_fill_then_fills_after_price_reaches_limit(c
     assert triggered["triggered_at"] is not None
 
     insert_btc_bars(price="105")
+    set_book(bid="103", ask="104")
     engine = create_engine()
     try:
         assert asyncio.run(trading.match_limit_orders(engine)) == 1
@@ -686,6 +788,7 @@ def test_halt_cancels_both_sides_and_resume_allows_orders(client, headers):
     username = auth.admin_username()
     set_balance(username, "BTC", "1")
     insert_btc_bars(price="100")
+    set_book(bid="99", ask="101")
     buy_response = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
     })
@@ -784,6 +887,7 @@ def test_daily_loss_blocks_buys_but_allows_sells(client, headers):
 
 def test_matcher_pauses_daily_loss_buys_but_fills_sells(client, headers):
     insert_btc_bars(price="100")
+    set_book(bid="99", ask="101")
     balance(headers, client)
     username = auth.admin_username()
     set_balance(username, "BTC", "1")
@@ -801,6 +905,8 @@ def test_matcher_pauses_daily_loss_buys_but_fills_sells(client, headers):
             paper_balances.c.username == username, paper_balances.c.asset == "USDT",
         ).values(free="9000"))
     database(breach_daily_loss)
+    # Crossed on purpose: both resting orders are traded through, only the sell may fill.
+    set_book(bid="100.5", ask="99.5")
 
     engine = create_engine()
     try:
@@ -817,6 +923,7 @@ def test_matcher_pauses_daily_loss_buys_but_fills_sells(client, headers):
 
 def test_matcher_snapshots_day_start_equity_before_first_fill(client, headers):
     insert_btc_bars(price="100")
+    set_book(bid="99", ask="101")
     balance(headers, client)
     username = auth.admin_username()
     order = client.post("/paper/orders", headers=headers, json={
@@ -828,6 +935,7 @@ def test_matcher_snapshots_day_start_equity_before_first_fill(client, headers):
         paper_equity_snapshots.c.username == username,
         paper_equity_snapshots.c.day == today,
     )))
+    set_book(bid="98", ask="99.5")
 
     engine = create_engine()
     try:
@@ -869,6 +977,7 @@ def test_day_snapshot_is_idempotent_and_matcher_skips_halted_users(client, heade
         ))
     database(reset_loss_state)
     insert_btc_bars(price="90")
+    set_book(bid="99", ask="101")
     order = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
     })
@@ -876,6 +985,7 @@ def test_day_snapshot_is_idempotent_and_matcher_skips_halted_users(client, heade
     database(lambda connection: connection.execute(update(paper_risk_settings).where(
         paper_risk_settings.c.username == username,
     ).values(halted=True)))
+    set_book("90")
     engine = create_engine()
     async def match():
         try:
@@ -1032,7 +1142,7 @@ def test_bot_sell_with_reserved_holding_records_rejection_and_keeps_position(cli
         "side": "SELL",
         "type": "LIMIT",
         "quantity": "1",
-        "limit_price": "100",
+        "limit_price": "200",
     })
     assert reserved.status_code == 201, reserved.text
 
@@ -1207,3 +1317,167 @@ def test_bot_limit_is_ten(client, headers):
     })
     assert response.status_code == 409
     assert response.json() == {"detail": "bot_limit"}
+
+
+def _bot_candle(open_ts):
+    return {"exchange": market.EXCHANGE, "market": market.MARKET, "symbol": "BTCUSDT",
+            "timeframe": "15m", "open_ts": open_ts}
+
+
+def _intents(bot_id):
+    from backend.database import paper_bot_intents
+
+    async def read(connection):
+        return [(row.action, row.status, row.order_id) for row in await connection.execute(
+            select(paper_bot_intents).where(paper_bot_intents.c.bot_id == bot_id)
+            .order_by(paper_bot_intents.c.created_at))]
+    return database(read)
+
+
+def test_stream_events_create_one_intent_and_one_order_despite_duplicate_delivery(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+
+    async def deliver(connection):
+        # The same closed candle delivered twice, then an older one arriving late.
+        await bots.on_candle(connection, None, _bot_candle(latest_open), 0)
+        await bots.on_candle(connection, None, _bot_candle(latest_open), 0)
+        await bots.on_candle(connection, None, _bot_candle(baseline), 0)
+    database(deliver)
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "pending")]
+
+    async def execute():
+        engine = create_engine()
+        try:
+            return await bots.execute_intents(engine), await bots.execute_intents(engine)
+        finally:
+            await engine.dispose()
+    assert asyncio.run(execute()) == (1, 0)
+    orders = client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+    assert [(order["side"], order["status"], order["bot_id"]) for order in orders] == [("BUY", "filled", bot["id"])]
+    assert _intents(bot["id"]) == [("BUY", "placed", __import__("uuid").UUID(orders[0]["id"]))]
+    # The minute tick is a fallback for the same candle and must not trade it again.
+    assert _run_bot_cycle() == 0
+    assert len(client.get("/paper/orders?limit=50", headers=headers).json()["orders"]) == 1
+
+
+def test_intent_survives_a_crash_before_the_order_and_is_placed_once_on_retry(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
+
+    class Crash:
+        async def get(self, symbol):
+            raise RuntimeError("executor died")
+
+    async def execute(books=None):
+        engine = create_engine()
+        try:
+            return await bots.execute_intents(engine, books=books)
+        finally:
+            await engine.dispose()
+    assert asyncio.run(execute(Crash())) == 0
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "pending")]
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+    assert Decimal(client.get("/paper/bots", headers=headers).json()["bots"][0]["position_qty"]) == 0
+
+    assert asyncio.run(execute()) == 1
+    assert asyncio.run(execute()) == 0
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "placed")]
+    assert len(client.get("/paper/orders?limit=50", headers=headers).json()["orders"]) == 1
+
+
+def test_intent_for_a_stopped_bot_is_cancelled_without_an_order(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "cancelled")]
+    assert client.post(f"/paper/bots/{bot['id']}/start", headers=headers).status_code == 200
+    assert _run_bot_cycle() == 0
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [("BUY", "cancelled")]
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+
+
+def test_account_event_stream_reports_committed_changes(client, headers):
+    from backend import events
+
+    insert_btc_bars(price="100")
+    set_book(bid="99", ask="101")
+    balance(headers, client)
+    username = auth.admin_username()
+    engine = create_engine()
+    placed = []
+
+    async def act(_):
+        # Runs between two polls of the event stream.
+        step = len(placed)
+        if step == 0:
+            placed.append(client.post("/paper/orders", headers=headers, json={
+                "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+            }).json())
+        elif step == 1:
+            placed.append(client.post("/paper/orders", headers=headers, json={
+                "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "0.1",
+            }).json())
+        elif step == 2:
+            placed.append(client.post("/paper/risk/halt", headers=headers).json())
+        else:
+            placed.append(None)
+
+    async def collect():
+        try:
+            frames = []
+            async for frame in events.stream(engine, username, poll=0, heartbeat=3600, sleep=act):
+                frames.append(frame)
+                if "risk.halted" in frame:
+                    break
+            return frames
+        finally:
+            await engine.dispose()
+
+    frames = asyncio.run(collect())
+    names = [line.split(": ", 1)[1] for frame in frames for line in frame.splitlines() if line.startswith("event: ")]
+    assert names == ["ready", "order.updated", "order.filled", "order.updated", "risk.halted"]
+    assert all("data: {}" in frame for frame in frames)
+    assert events.changes(
+        {"orders": (1, None), "filled": 0, "bots": (0, None), "halted": False},
+        {"orders": (1, None), "filled": 0, "bots": (1, "t"), "halted": False},
+    ) == ["bot.event"]
+
+
+def test_events_endpoint_requires_a_session(client, headers):
+    assert client.get("/events").status_code == 401
+    with client.stream("GET", "/events", headers=headers) as opened:
+        assert opened.status_code == 200
+        assert opened.headers["content-type"].startswith("text/event-stream")
+        assert next(line for line in opened.iter_lines() if line.startswith("event: ")) == "event: ready"
+
+
+def test_second_buy_intent_is_cancelled_once_the_position_is_open(client, headers):
+    from backend.database import paper_bot_intents
+
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    latest_open = baseline + timedelta(minutes=15)
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=latest_open)
+    database(lambda connection: bots.on_candle(connection, None, _bot_candle(latest_open), 0))
+
+    async def queue_second(connection):
+        first = (await connection.execute(select(paper_bot_intents).where(
+            paper_bot_intents.c.bot_id == bot["id"]))).mappings().one()
+        await connection.execute(insert(paper_bot_intents).values({
+            **first, "id": __import__("uuid").uuid4(),
+            "open_ts": first["open_ts"] - timedelta(minutes=15),
+            "created_at": first["created_at"] + timedelta(seconds=1),
+        }))
+    database(queue_second)
+    assert _run_bot_cycle() == 1
+    assert [(action, status) for action, status, _ in _intents(bot["id"])] == [
+        ("BUY", "placed"), ("BUY", "cancelled")]

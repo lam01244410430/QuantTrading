@@ -183,9 +183,10 @@ paper_trade_orders = Table(
     Column("stop_price", Numeric),
     Column("triggered_at", DateTime(timezone=True)),
     Column("reserved", Numeric, nullable=False, server_default="0"),
-    Column("status", String(12), nullable=False),
+    Column("status", String(16), nullable=False),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("filled_quantity", Numeric, nullable=False, server_default="0"),
     Column("fill_price", Numeric),
     Column("fee", Numeric),
     Column("filled_at", DateTime(timezone=True)),
@@ -201,7 +202,22 @@ paper_trade_orders = Table(
     ),
     CheckConstraint("stop_price IS NULL OR stop_price > 0"),
     CheckConstraint("reserved >= 0"),
-    CheckConstraint("status IN ('open', 'filled', 'cancelled')"),
+    CheckConstraint("status IN ('open', 'partially_filled', 'filled', 'cancelled')"),
+    CheckConstraint("filled_quantity >= 0 AND filled_quantity <= quantity"),
+)
+
+paper_trade_fills = Table(
+    "paper_trade_fills",
+    metadata,
+    Column("order_id", ForeignKey("paper_trade_orders.id", ondelete="CASCADE"), primary_key=True),
+    Column("seq", Integer, primary_key=True),
+    Column("price", Numeric, nullable=False),
+    Column("quantity", Numeric, nullable=False),
+    Column("fee", Numeric, nullable=False),
+    Column("liquidity", String(5), nullable=False),
+    Column("filled_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint("price > 0 AND quantity > 0 AND fee >= 0"),
+    CheckConstraint("liquidity IN ('maker', 'taker')"),
 )
 Index(
     "ix_paper_trade_orders_owner_created",
@@ -221,6 +237,37 @@ paper_bot_events = Table(
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     CheckConstraint("action IN ('BUY', 'SELL', 'REJECTED')"),
     UniqueConstraint("bot_id", "candle_open_ts"),
+)
+
+paper_bot_intents = Table(
+    "paper_bot_intents",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("bot_id", ForeignKey("paper_bots.id", ondelete="CASCADE"), nullable=False),
+    Column("exchange", String(32), nullable=False),
+    Column("market", String(32), nullable=False),
+    Column("symbol", String(32), nullable=False),
+    Column("timeframe", String(8), nullable=False),
+    Column("open_ts", DateTime(timezone=True), nullable=False),
+    Column("action", String(4), nullable=False),
+    Column("status", String(12), nullable=False, server_default="pending"),
+    Column("order_id", ForeignKey("paper_trade_orders.id", ondelete="SET NULL")),
+    Column("detail", String(64)),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("executed_at", DateTime(timezone=True)),
+    CheckConstraint("action IN ('BUY', 'SELL')", name="ck_paper_bot_intents_action"),
+    CheckConstraint(
+        "status IN ('pending', 'placed', 'rejected', 'expired', 'cancelled')",
+        name="ck_paper_bot_intents_status",
+    ),
+    UniqueConstraint(
+        "bot_id", "exchange", "market", "symbol", "timeframe", "open_ts", "action",
+        name="uq_paper_bot_intents_identity",
+    ),
+)
+Index(
+    "ix_paper_bot_intents_pending", paper_bot_intents.c.created_at,
+    postgresql_where=paper_bot_intents.c.status == "pending",
 )
 
 knowledge_sources = Table(

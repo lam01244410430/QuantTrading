@@ -11,20 +11,20 @@ from anyio import CapacityLimiter, WouldBlock
 from arq import create_pool
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, knowledge, market, runs, streams, trading
+from . import auth, bots, events, knowledge, market, runs, streams, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
-    PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
+    PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
     PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
@@ -390,7 +390,10 @@ async def create_paper_order(
     request: Request,
     admin: CurrentAdmin,
 ) -> PaperTradeOrder:
-    return await trading.create_order(request.app.state.engine, admin.admin.username, body)
+    return await trading.create_order(
+        request.app.state.engine, admin.admin.username, body,
+        trading.Books(request.app.state.redis, request.app.state.market_client),
+    )
 
 
 @router.get("/paper/orders", tags=["paper"], responses=UNAUTHORIZED)
@@ -415,6 +418,11 @@ async def list_paper_orders(
 )
 async def cancel_paper_order(id: UUID, request: Request, admin: CurrentAdmin) -> PaperTradeOrder:
     return await trading.cancel_order(request.app.state.engine, admin.admin.username, id)
+
+
+@router.get("/paper/orders/{id}/fills", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
+async def list_paper_order_fills(id: UUID, request: Request, admin: CurrentAdmin) -> PaperTradeFillList:
+    return await trading.list_fills(request.app.state.engine, admin.admin.username, id)
 
 
 @router.post(
@@ -537,6 +545,19 @@ async def stream_health(request: Request, _admin: CurrentAdmin) -> StreamHealth:
         request.app.state.engine, request.app.state.redis,
         max_entries=int(environ.get("QT_STREAM_MAX_ENTRIES", 100_000)),
     ))
+
+
+@router.get("/events", tags=["ops"], responses={**UNAUTHORIZED, 200: {
+    "content": {"text/event-stream": {"schema": {"type": "string"}}},
+    "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted.",
+}}, response_class=StreamingResponse)
+async def account_events(request: Request, admin: CurrentAdmin):
+    """Refresh hints for the signed-in admin; the stream ends after ten minutes and the client reconnects."""
+    return StreamingResponse(
+        events.stream(request.app.state.engine, admin.admin.username),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 app.include_router(router)

@@ -1,5 +1,25 @@
 # Active context
 
+**2026-12-02 — Phase 3 stream bots (Fifth PR).** On
+`devin/1796148218-stream-bots`, bots write `paper_bot_intents` (migration
+`0012_paper_bot_intents`) in `bots.decide` and place orders in
+`bots.execute_intents`; the minute tick and the `paper-bots` stream group
+(`QT_BOTS_SOURCE=stream`, run by the collector) share both. `GET
+/api/v1/events` + BFF `/api/events` send SSE refresh hints. ADR 011 lists the
+differences from the roadmap. Next: Phase 4 needs separate owner approval;
+nothing in it has been started.
+
+**2026-12-02 — Phase 2 realistic matching (Fourth PR).** On
+`devin/1796146803-matching-parity`, paper orders fill against the public
+depth snapshot through the shared `quanttrading/execution.py` model: taker
+book walks, maker fills for resting orders, a 25% per-level participation
+cap, partial fills recorded in `paper_trade_fills` (migration
+`0011_paper_fills`). The offline engine gained opt-in slippage, `reject`
+mode and `metrics.json` with Sortino; default golden outputs are unchanged.
+Tests that place paper orders must seed the Redis depth key
+(`qt:mkt:depth:<SYMBOL>`). Next: Phase 3 (Fifth PR) stream-driven bots.
+Still public data and virtual balances only.
+
 **2026-12-02 — Live roadmap (planning only).** On
 `devin/1796142651-roadmap-live` from `main` at `8c57a77`, added
 [docs/roadmap-live.md](../docs/roadmap-live.md) and linked it from
