@@ -125,6 +125,29 @@ and publishes closed-candle events through the existing outbox/Streams path.
   small status panel) and a structured log line per minute. Thresholds are set
   from measured baselines; example timings are not guarantees.
 
+### As implemented (Third PR)
+
+- The collector is an opt-in Compose service (`COMPOSE_PROFILES=stream`),
+  because the Compose backend tests assert on Binance candle rows and a live
+  writer would make them nondeterministic.
+- Continuity is enforced by a per-series cursor instead of a look-back check:
+  a closed bar is emitted only when it is exactly one interval after the last
+  emitted bar, so `QT_GAP_CHECK_BARS` does not exist. A missing bar pauses the
+  series, pages REST from the cursor and replays buffered messages.
+- REST has no close flag. A REST bar counts as closed only when the exchange
+  returned a later bar after it; the newest bar stays open until the
+  WebSocket closes it. The collector never uses the local clock for closure.
+- A hole REST cannot fill leaves the series in `gap`: later bars are stored
+  for charts but emit no events. It is retried on reconnect and every
+  `QT_COLLECTOR_GAP_RETRY_SECONDS` (default 300). An operator can accept the
+  loss with `python -m backend.collector --accept-gaps`, then restart.
+- The cron paper bots skip a series while its state is `gap`.
+- `candle_dead_letters` also gained `consumer_group` in its primary key, so
+  one group's quarantine does not acknowledge another group's message.
+- Seeded history (first 500 bars of a new series) emits no events.
+- `close_to_persisted` includes bars repaired by backfill, so it rises after
+  an outage.
+
 ### Exit criteria
 
 - Compose tests with a fake WebSocket server: close flag only, duplicate

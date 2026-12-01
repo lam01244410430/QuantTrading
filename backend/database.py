@@ -63,22 +63,38 @@ candle_outbox = Table(
     Column("timeframe", String(8), nullable=False),
     Column("open_ts", DateTime(timezone=True), nullable=False),
     Column("published_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     UniqueConstraint(*candle_identity),
 )
 processed_candle_events = Table(
     "processed_candle_events",
     metadata,
     Column("event_id", ForeignKey("candle_outbox.id"), primary_key=True),
+    Column("consumer_group", String(64), primary_key=True, server_default="paper-strategy"),
+    Column("processed_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )
 candle_dead_letters = Table(
     "candle_dead_letters",
     metadata,
     Column("stream", String(128), primary_key=True),
+    Column("consumer_group", String(64), primary_key=True, server_default="paper-strategy"),
     Column("message_id", String(64), primary_key=True),
     Column("event_id", UUID, index=True),
     Column("error_code", String(32), nullable=False),
     Column("deliveries", Integer, nullable=False),
     Column("recorded_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+)
+market_series_state = Table(
+    "market_series_state",
+    metadata,
+    Column("exchange", String(32), primary_key=True),
+    Column("market", String(32), primary_key=True),
+    Column("symbol", String(16), primary_key=True),
+    Column("timeframe", String(8), primary_key=True),
+    Column("status", String(12), nullable=False),
+    Column("last_closed_open_ts", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    CheckConstraint("status IN ('backfilling', 'live', 'gap')"),
 )
 paper_orders = Table(
     "paper_orders",

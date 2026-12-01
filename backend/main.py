@@ -2,6 +2,7 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
+from os import environ
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -16,7 +17,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, knowledge, market, runs, trading
+from . import auth, bots, knowledge, market, runs, streams, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
@@ -26,7 +27,7 @@ from .schemas import (
     PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
     PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
-    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus,
+    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
 )
 from .synthetic import candle_series, decimal_text
 from quanttrading.engine import ACCOUNTING
@@ -527,6 +528,15 @@ async def list_knowledge_queries(
 @router.get("/knowledge/status", tags=["knowledge"], responses=UNAUTHORIZED)
 async def knowledge_service_status(request: Request, _admin: CurrentAdmin) -> KnowledgeStatus:
     return KnowledgeStatus.model_validate(await knowledge.knowledge_status(request.app.state.engine))
+
+
+@router.get("/ops/stream-health", tags=["ops"], responses=UNAUTHORIZED)
+async def stream_health(request: Request, _admin: CurrentAdmin) -> StreamHealth:
+    """Relay and consumer lag (p50/p95/p99), series gap state and Redis backlog of the exchange stream."""
+    return StreamHealth.model_validate(await streams.stream_health(
+        request.app.state.engine, request.app.state.redis,
+        max_entries=int(environ.get("QT_STREAM_MAX_ENTRIES", 100_000)),
+    ))
 
 
 app.include_router(router)

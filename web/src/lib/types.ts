@@ -287,3 +287,34 @@ export interface AuthUser {
   username: string;
   role: "admin";
 }
+
+export interface LagPercentiles {
+  p50: number | null;
+  p95: number | null;
+  p99: number | null;
+  samples: number;
+}
+
+export interface StreamHealth {
+  stream: string;
+  collector: {
+    connected: boolean;
+    last_message_age_seconds: number | null;
+    reconnects: number;
+    bars_repaired: number;
+  };
+  series: {
+    live: number;
+    backfilling: number;
+    gap: number;
+    not_live: { symbol: string; timeframe: string; status: "backfilling" | "gap" }[];
+  };
+  lag_seconds: { close_to_persisted: LagPercentiles; relay: LagPercentiles; consumer: LagPercentiles };
+  outbox: { unpublished: number; oldest_unpublished_age_seconds: number | null };
+  redis: {
+    entries: number;
+    over_max_entries: boolean;
+    groups: { name: string; pending: number; lag: number | null }[];
+  };
+  dead_letters: number;
+}

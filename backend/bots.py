@@ -8,7 +8,7 @@ from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from . import market, trading
-from .database import candles, paper_balances, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import candles, market_series_state, paper_balances, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .strategies import signal
 
@@ -82,6 +82,17 @@ async def run_paper_bots(engine, now: datetime | None = None) -> int:
                     continue
                 latest = rows[-1]
                 if bot["last_candle_open_ts"] and latest["open_ts"] <= bot["last_candle_open_ts"]:
+                    continue
+                if await connection.scalar(select(market_series_state.c.status).where(
+                    market_series_state.c.exchange == market.EXCHANGE,
+                    market_series_state.c.market == market.MARKET,
+                    market_series_state.c.symbol == bot["symbol"],
+                    market_series_state.c.timeframe == bot["interval"],
+                )) == "gap":
+                    logger.warning(
+                        "Skipping paper bot on a candle gap bot_id=%s symbol=%s interval=%s",
+                        bot_id, bot["symbol"], bot["interval"],
+                    )
                     continue
                 if latest["open_ts"] + interval < now - interval * 2:
                     logger.warning(

@@ -355,6 +355,71 @@ class KnowledgeStatus(BaseModel):
     chunks: int
 
 
+class LagPercentiles(BaseModel):
+    p50: float | None
+    p95: float | None
+    p99: float | None
+    samples: int
+
+
+class StreamLag(BaseModel):
+    close_to_persisted: LagPercentiles
+    relay: LagPercentiles
+    consumer: LagPercentiles
+
+
+class StreamCollector(BaseModel):
+    connected: bool
+    last_message_age_seconds: float | None
+    reconnects: int
+    bars_repaired: int
+
+
+class StreamSeriesIssue(BaseModel):
+    symbol: str
+    timeframe: str
+    status: Literal["backfilling", "gap"]
+    last_closed_time: int | None
+
+
+class StreamSeries(BaseModel):
+    live: int
+    backfilling: int
+    gap: int
+    not_live: list[StreamSeriesIssue]
+
+
+class StreamOutbox(BaseModel):
+    unpublished: int
+    oldest_unpublished_age_seconds: float | None
+
+
+class StreamGroup(BaseModel):
+    name: str
+    pending: int
+    lag: int | None
+    oldest_pending_age_seconds: float | None
+
+
+class StreamRedis(BaseModel):
+    entries: int
+    over_max_entries: bool
+    groups: list[StreamGroup]
+
+
+class StreamHealth(BaseModel):
+    exchange: str
+    market: str
+    stream: str
+    window_seconds: int
+    collector: StreamCollector
+    series: StreamSeries
+    lag_seconds: StreamLag
+    outbox: StreamOutbox
+    redis: StreamRedis
+    dead_letters: int
+
+
 class PaperTradeOrder(BaseModel):
     id: UUID
     symbol: PaperSymbol

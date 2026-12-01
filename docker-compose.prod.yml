@@ -8,6 +8,8 @@ services:
     ports: !reset []
   worker:
     restart: unless-stopped
+  collector:
+    restart: unless-stopped
   web:
     restart: unless-stopped
     ports: !reset []

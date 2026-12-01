@@ -94,3 +94,13 @@ six-day recrawl cutoff; and root-path normalization for bare-domain URLs.
 Compose migration downgrade/upgrade and `test_knowledge.py` passed (21 tests);
 web typecheck/build passed and the targeted timeout Vitest files passed (3
 tests). Credentials remain optional; the LLM remains advisory-only.
+
+**Phase 1 market streams (2026-12-02).** On `devin/1796143389-market-streams`,
+added `backend/collector.py` (one combined Binance WebSocket, `k.x` close
+flag, per-series cursor, REST gap backfill, `gap` state), `backend/streams.py`
+(per-source relay, `candle-monitor` group, MINID retention that keeps pending
+entries, outbox pruning, stream-health percentiles), migration
+`0010_market_streams`, `GET /api/v1/ops/stream-health` with a BFF route and
+status panel. The collector is opt-in (`COMPOSE_PROFILES=stream`); REST
+polling stays the default until `QT_MARKET_SOURCE=stream`. Still paper-only:
+no keys, signed endpoints or orders. Next is Phase 2 (Fourth PR).
