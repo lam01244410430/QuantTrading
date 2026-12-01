@@ -14,6 +14,8 @@ x-worker-env: &worker-env
   <<: *database-env
   QT_REDIS_URL: redis://redis:6379/0
   QT_MARKET_SYNC_ENABLED: ${QT_MARKET_SYNC_ENABLED:-1}
+  QT_MARKET_SOURCE: ${QT_MARKET_SOURCE:-rest}
+  QT_STREAM_MAX_ENTRIES: ${QT_STREAM_MAX_ENTRIES:-100000}
   QT_BINANCE_API_URL: ${QT_BINANCE_API_URL:-https://data-api.binance.vision}
   QT_FIRECRAWL_API_KEY: ${QT_FIRECRAWL_API_KEY:-}
   QT_VERTEX_LOCATION: ${QT_VERTEX_LOCATION:-global}
@@ -118,6 +120,28 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+  collector:
+    <<: *backend
+    profiles: [stream]
+    command: [python, -m, backend.collector]
+    environment:
+      <<: *worker-env
+      QT_BINANCE_WS_URL: ${QT_BINANCE_WS_URL:-wss://data-stream.binance.vision/stream}
+      QT_STREAM_OUTBOX_TIMEFRAMES: ${QT_STREAM_OUTBOX_TIMEFRAMES:-15m,1h,4h,1d}
+      QT_COLLECTOR_OPEN_BAR_FLUSH_MS: ${QT_COLLECTOR_OPEN_BAR_FLUSH_MS:-1000}
+      QT_COLLECTOR_GAP_RETRY_SECONDS: ${QT_COLLECTOR_GAP_RETRY_SECONDS:-300}
+      QT_STREAM_RETENTION_HOURS: ${QT_STREAM_RETENTION_HOURS:-72}
+      QT_OUTBOX_RETENTION_DAYS: ${QT_OUTBOX_RETENTION_DAYS:-30}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -m, backend.collector, --check]
+      interval: 10s
+      timeout: 5s
+      retries: 12
   tests:
     profiles: [test]
     build:

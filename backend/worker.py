@@ -126,7 +126,7 @@ async def reconcile(ctx) -> None:
 
 async def scheduled_market_tick(ctx) -> None:
     try:
-        if environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0":
+        if environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0" and environ.get("QT_MARKET_SOURCE", "rest") != "stream":
             async with httpx.AsyncClient(timeout=10.0) as client:
                 await market.sync_market(ctx["engine"], client)
     except Exception:

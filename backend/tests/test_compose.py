@@ -223,3 +223,14 @@ def test_worker_reconciles_lost_jobs_without_api_read(test_runs):
             return
         sleep(0.5)
     pytest.fail("Worker did not reconcile lost/expired jobs")
+
+
+def test_stream_health_requires_auth_and_reports_lag_percentiles(client, headers):
+    assert client.get("/ops/stream-health").status_code == 401
+    response = client.get("/ops/stream-health", headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["stream"] == "qt:candles:binance:spot"
+    assert set(body["lag_seconds"]) == {"close_to_persisted", "relay", "consumer"}
+    assert set(body["lag_seconds"]["relay"]) == {"p50", "p95", "p99", "samples"}
+    assert set(body["series"]) == {"live", "backfilling", "gap", "not_live"}

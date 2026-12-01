@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from functools import cache
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from redis.exceptions import ResponseError
 from sqlalchemy import and_, func, or_, select, update
@@ -10,12 +10,14 @@ from sqlalchemy.dialects.postgresql import insert
 from quanttrading.constants import DEFAULT_FEE_RATE
 from quanttrading.engine import ACCOUNTING, CENT
 
+from .candle_store import identity, matches, save_candle
 from .database import (
     candle_dead_letters, candle_identity, candle_outbox, candles, paper_fills, paper_orders, processed_candle_events,
 )
-from .synthetic import decimal_text, fixture_rows
+from .synthetic import EXCHANGE, MARKET, decimal_text, fixture_rows
 
 STREAM = "qt:synthetic:candles"
+SOURCE = (EXCHANGE, MARKET)
 GROUP = "paper-strategy"
 EVENT_TYPE = "candle.closed"
 STEP = timedelta(minutes=15)
@@ -35,29 +37,6 @@ def replay_source():
 @cache
 def replay_start():
     return next(row["open_ts"] for row in fixture_rows() if row["timeframe"] == "15m")
-
-
-def identity(row):
-    return {name: row[name] for name in candle_identity}
-
-
-def matches(table, key):
-    return and_(*(table.c[name] == value for name, value in key.items()))
-
-
-async def save_candle(connection, candle):
-    statement = insert(candles).values(candle)
-    await connection.execute(statement.on_conflict_do_update(
-        index_elements=list(candle_identity),
-        set_={name: statement.excluded[name] for name in ("open", "high", "low", "close", "volume", "is_closed", "signal")},
-        where=candles.c.is_closed.is_(False),
-    ))
-    if not candle["is_closed"]:
-        return 0
-    event = await connection.scalar(insert(candle_outbox).values(id=uuid4(), **identity(candle)).on_conflict_do_nothing(
-        index_elements=list(candle_identity),
-    ).returning(candle_outbox.c.id))
-    return int(event is not None)
 
 
 async def replay_candle(engine, incoming, source):
@@ -92,18 +71,28 @@ def event_fields(row):
     return {"type": EVENT_TYPE, "event_id": str(row["id"]), **data}
 
 
-async def relay_next(engine, redis, stream=STREAM, *, ack_timeout=RELAY_ACK_TIMEOUT, as_of=None):
+def stream_for(exchange, market):
+    return STREAM if (exchange, market) == SOURCE else f"qt:candles:{exchange}:{market}"
+
+
+async def relay_next(engine, redis, stream=None, *, source=SOURCE, group=GROUP,
+                     ack_timeout=RELAY_ACK_TIMEOUT, as_of=None):
+    """Publish the oldest unprocessed outbox event of one source to that source's stream."""
+    stream = stream or stream_for(*source)
     if ack_timeout < 1:
         raise ValueError("ack_timeout must be at least 1 second")
     cutoff = (as_of or datetime.now(timezone.utc)) - timedelta(seconds=ack_timeout)
     done = select(processed_candle_events.c.event_id).where(
         processed_candle_events.c.event_id == candle_outbox.c.id,
+        processed_candle_events.c.consumer_group == group,
     ).exists()
     quarantined = select(candle_dead_letters.c.event_id).where(
         candle_dead_letters.c.event_id == candle_outbox.c.id,
+        candle_dead_letters.c.consumer_group == group,
     ).exists()
     async with engine.begin() as connection:
         cursor = await connection.execute(select(candle_outbox).where(
+            candle_outbox.c.exchange == source[0], candle_outbox.c.market == source[1],
             or_(candle_outbox.c.published_at.is_(None), candle_outbox.c.published_at <= cutoff),
             ~done, ~quarantined,
         ).order_by(candle_outbox.c.open_ts, candle_outbox.c.id).limit(1).with_for_update(skip_locked=True))
@@ -123,38 +112,44 @@ def strategy_side(previous, current):
     return "BUY" if current else "SELL"
 
 
-async def process_event(engine, event_id):
+async def process_event(engine, event_id, group=GROUP, handler=None):
+    """Run one group's handler for an event at most once, in one transaction."""
     async with engine.begin() as connection:
         result = await connection.execute(select(candle_outbox).where(candle_outbox.c.id == event_id))
         event = result.mappings().one_or_none()
         if event is None:
             raise InvalidCandleEvent("missing_outbox_event")
-        inserted = await connection.scalar(insert(processed_candle_events).values(event_id=event_id)
-                                           .on_conflict_do_nothing().returning(processed_candle_events.c.event_id))
+        inserted = await connection.scalar(
+            insert(processed_candle_events).values(event_id=event_id, consumer_group=group)
+            .on_conflict_do_nothing().returning(processed_candle_events.c.event_id))
         if inserted is None:
             return
         current = identity(event)
-        prior = current | {"open_ts": current["open_ts"] - STEP}
         signal = await connection.scalar(select(candles.c.signal).where(
             matches(candles, current), candles.c.is_closed.is_(True),
         ))
         if signal is None:
             raise InvalidCandleEvent("missing_closed_candle")
-        previous = await connection.scalar(select(candles.c.signal).where(
-            matches(candles, prior), candles.c.is_closed.is_(True),
+        await (handler or paper_strategy)(connection, event_id, current, signal)
+
+
+async def paper_strategy(connection, event_id, current, signal):
+    prior = current | {"open_ts": current["open_ts"] - STEP}
+    previous = await connection.scalar(select(candles.c.signal).where(
+        matches(candles, prior), candles.c.is_closed.is_(True),
+    ))
+    if previous is None and current["open_ts"] != replay_start():
+        raise InvalidCandleEvent("candle_gap")
+    side = strategy_side(previous or 0, signal)
+    if side is not None:
+        await connection.execute(insert(paper_orders).values(
+            event_id=event_id, side=side, signal_time=current["open_ts"], quantity=Decimal("1"),
         ))
-        if previous is None and current["open_ts"] != replay_start():
-            raise InvalidCandleEvent("candle_gap")
-        side = strategy_side(previous or 0, signal)
-        if side is not None:
-            await connection.execute(insert(paper_orders).values(
-                event_id=event_id, side=side, signal_time=current["open_ts"], quantity=Decimal("1"),
-            ))
 
 
-async def ensure_group(redis, stream):
+async def ensure_group(redis, stream, group=GROUP):
     try:
-        await redis.xgroup_create(stream, GROUP, id="0-0", mkstream=True)
+        await redis.xgroup_create(stream, group, id="0-0", mkstream=True)
     except ResponseError as exc:
         if not str(exc).startswith("BUSYGROUP"):
             raise
@@ -165,25 +160,26 @@ def redis_text(value):
 
 
 async def consume(engine, redis, consumer, stream=STREAM, reclaim_idle_ms=30_000, limit=100,
-                  max_deliveries=MAX_DELIVERIES):
+                  max_deliveries=MAX_DELIVERIES, *, group=GROUP, handler=None):
     if max_deliveries < 1:
         raise ValueError("max_deliveries must be at least 1")
-    await ensure_group(redis, stream)
+    await ensure_group(redis, stream, group)
+    handle = (engine, redis, stream, group, handler, max_deliveries)
     acked, seen, start = 0, 0, "0-0"
     while seen < limit:
         start, messages, _ = await redis.xautoclaim(
-            stream, GROUP, consumer, reclaim_idle_ms, start_id=start, count=limit - seen,
+            stream, group, consumer, reclaim_idle_ms, start_id=start, count=limit - seen,
         )
         for message_id, message in messages:
-            acked += await consume_message(engine, redis, stream, message_id, message, max_deliveries)
+            acked += await consume_message(*handle[:3], message_id, message, *handle[3:])
             seen += 1
         if start in ("0-0", b"0-0"):
             break
     if seen < limit:
-        streams = await redis.xreadgroup(GROUP, consumer, {stream: ">"}, count=limit - seen)
+        streams = await redis.xreadgroup(group, consumer, {stream: ">"}, count=limit - seen)
         for _, messages in streams:
             for message_id, message in messages:
-                acked += await consume_message(engine, redis, stream, message_id, message, max_deliveries)
+                acked += await consume_message(*handle[:3], message_id, message, *handle[3:])
     return acked
 
 
@@ -197,29 +193,31 @@ def parse_message(values):
         return None, "invalid_event_payload"
 
 
-async def consume_message(engine, redis, stream, message_id, values, max_deliveries):
+async def consume_message(engine, redis, stream, message_id, values, group, handler, max_deliveries):
     event_id, error = parse_message(values)
-    key = {"stream": stream, "message_id": redis_text(message_id)}
+    key = {"stream": stream, "consumer_group": group, "message_id": redis_text(message_id)}
     quarantine = matches(candle_dead_letters, key)
     if event_id is not None:
-        quarantine = or_(quarantine, candle_dead_letters.c.event_id == event_id)
+        quarantine = or_(quarantine, and_(
+            candle_dead_letters.c.event_id == event_id, candle_dead_letters.c.consumer_group == group,
+        ))
     async with engine.connect() as connection:
         quarantined = await connection.scalar(select(candle_dead_letters.c.message_id).where(quarantine).limit(1))
     if quarantined is None:
         if error is None:
             try:
-                await process_event(engine, event_id)
+                await process_event(engine, event_id, group, handler)
             except InvalidCandleEvent as exc:
                 error = str(exc)
         if error is not None:
-            pending = await redis.xpending_range(stream, GROUP, message_id, message_id, 1)
+            pending = await redis.xpending_range(stream, group, message_id, message_id, 1)
             if not pending or pending[0]["times_delivered"] < max_deliveries:
                 return 0
             async with engine.begin() as connection:
                 await connection.execute(insert(candle_dead_letters).values(
                     **key, event_id=event_id, error_code=error, deliveries=pending[0]["times_delivered"],
                 ).on_conflict_do_nothing())
-    return await redis.xack(stream, GROUP, message_id)
+    return await redis.xack(stream, group, message_id)
 
 
 def paper_fee(price, quantity):

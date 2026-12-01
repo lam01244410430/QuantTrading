@@ -885,6 +885,55 @@
         "title": "KnowledgeStatus",
         "type": "object"
       },
+      "LagPercentiles": {
+        "properties": {
+          "p50": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50"
+          },
+          "p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95"
+          },
+          "p99": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P99"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "p50",
+          "p95",
+          "p99",
+          "samples"
+        ],
+        "title": "LagPercentiles",
+        "type": "object"
+      },
       "LoginRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2156,6 +2205,277 @@
         "title": "SmaCrossParams",
         "type": "object"
       },
+      "StreamCollector": {
+        "properties": {
+          "bars_repaired": {
+            "title": "Bars Repaired",
+            "type": "integer"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "last_message_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Message Age Seconds"
+          },
+          "reconnects": {
+            "title": "Reconnects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connected",
+          "last_message_age_seconds",
+          "reconnects",
+          "bars_repaired"
+        ],
+        "title": "StreamCollector",
+        "type": "object"
+      },
+      "StreamGroup": {
+        "properties": {
+          "lag": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lag"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "oldest_pending_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Pending Age Seconds"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "pending",
+          "lag",
+          "oldest_pending_age_seconds"
+        ],
+        "title": "StreamGroup",
+        "type": "object"
+      },
+      "StreamHealth": {
+        "properties": {
+          "collector": {
+            "$ref": "#/components/schemas/StreamCollector"
+          },
+          "dead_letters": {
+            "title": "Dead Letters",
+            "type": "integer"
+          },
+          "exchange": {
+            "title": "Exchange",
+            "type": "string"
+          },
+          "lag_seconds": {
+            "$ref": "#/components/schemas/StreamLag"
+          },
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "outbox": {
+            "$ref": "#/components/schemas/StreamOutbox"
+          },
+          "redis": {
+            "$ref": "#/components/schemas/StreamRedis"
+          },
+          "series": {
+            "$ref": "#/components/schemas/StreamSeries"
+          },
+          "stream": {
+            "title": "Stream",
+            "type": "string"
+          },
+          "window_seconds": {
+            "title": "Window Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exchange",
+          "market",
+          "stream",
+          "window_seconds",
+          "collector",
+          "series",
+          "lag_seconds",
+          "outbox",
+          "redis",
+          "dead_letters"
+        ],
+        "title": "StreamHealth",
+        "type": "object"
+      },
+      "StreamLag": {
+        "properties": {
+          "close_to_persisted": {
+            "$ref": "#/components/schemas/LagPercentiles"
+          },
+          "consumer": {
+            "$ref": "#/components/schemas/LagPercentiles"
+          },
+          "relay": {
+            "$ref": "#/components/schemas/LagPercentiles"
+          }
+        },
+        "required": [
+          "close_to_persisted",
+          "relay",
+          "consumer"
+        ],
+        "title": "StreamLag",
+        "type": "object"
+      },
+      "StreamOutbox": {
+        "properties": {
+          "oldest_unpublished_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Unpublished Age Seconds"
+          },
+          "unpublished": {
+            "title": "Unpublished",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unpublished",
+          "oldest_unpublished_age_seconds"
+        ],
+        "title": "StreamOutbox",
+        "type": "object"
+      },
+      "StreamRedis": {
+        "properties": {
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/StreamGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "over_max_entries": {
+            "title": "Over Max Entries",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "over_max_entries",
+          "groups"
+        ],
+        "title": "StreamRedis",
+        "type": "object"
+      },
+      "StreamSeries": {
+        "properties": {
+          "backfilling": {
+            "title": "Backfilling",
+            "type": "integer"
+          },
+          "gap": {
+            "title": "Gap",
+            "type": "integer"
+          },
+          "live": {
+            "title": "Live",
+            "type": "integer"
+          },
+          "not_live": {
+            "items": {
+              "$ref": "#/components/schemas/StreamSeriesIssue"
+            },
+            "title": "Not Live",
+            "type": "array"
+          }
+        },
+        "required": [
+          "live",
+          "backfilling",
+          "gap",
+          "not_live"
+        ],
+        "title": "StreamSeries",
+        "type": "object"
+      },
+      "StreamSeriesIssue": {
+        "properties": {
+          "last_closed_time": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Closed Time"
+          },
+          "status": {
+            "enum": [
+              "backfilling",
+              "gap"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "timeframe": {
+            "title": "Timeframe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "timeframe",
+          "status",
+          "last_closed_time"
+        ],
+        "title": "StreamSeriesIssue",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -3131,6 +3451,36 @@
         "summary": "Market Trades",
         "tags": [
           "markets"
+        ]
+      }
+    },
+    "/api/v1/ops/stream-health": {
+      "get": {
+        "description": "Relay and consumer lag (p50/p95/p99), series gap state and Redis backlog of the exchange stream.",
+        "operationId": "stream_health_api_v1_ops_stream_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stream Health",
+        "tags": [
+          "ops"
         ]
       }
     },

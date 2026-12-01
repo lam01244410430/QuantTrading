@@ -105,11 +105,15 @@ Example 15-minute timings or exchange proximity are not guarantees.
 
 ## Planned PR sequence
 
-Planned only; none of these PRs is implemented. Details, tables and exit
-criteria are in the [live roadmap](roadmap-live.md). Phases 1 and 2 come
-first; Phase 4 needs separate owner approval.
+The Third PR is implemented; the later ones are planned only. Details, tables
+and exit criteria are in the [live roadmap](roadmap-live.md). Phase 2 comes
+next; Phase 4 needs separate owner approval.
 
-- **Third PR (Phase 1): persistent market streams.** A `collector` process
+- **Third PR (Phase 1, implemented): persistent market streams.** See
+  [ADR 009](../.adr/009-binance-stream-collector.md). The opt-in Compose
+  service `collector` (`COMPOSE_PROFILES=stream`, `python -m
+  backend.collector`) runs alongside REST polling until
+  `QT_MARKET_SOURCE=stream` turns polling off. A `collector` process
   keeps one combined Binance WebSocket, uses the kline close flag, backfills
   gaps over REST on startup/reconnect and marks unrepairable series as `gap`.
   It reuses `save_candle`, `candle_outbox`, Redis Streams consumer groups and

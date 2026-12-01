@@ -182,3 +182,14 @@ baseline review found Sharpe and win rate already in `backend/metrics.py`, so
 Phase 2 adds Sortino and moves the maths into `quanttrading/` without changing
 golden offline checksums. Documentation only; no code, schema or deployment
 changes.
+
+2026-12-02: Implemented roadmap Phase 1 on `devin/1796143389-market-streams`.
+A new opt-in `collector` Compose service keeps one combined Binance
+WebSocket for 60 kline streams, closes bars only on the exchange flag,
+repairs gaps over REST from a per-series cursor and leaves unrepairable
+series in `gap`. Exchange candles reuse `save_candle` and the outbox, relay
+to `qt:candles:binance:spot`, and a `candle-monitor` group proves delivery.
+`processed_candle_events` and `candle_dead_letters` are now per consumer
+group (migration `0010_market_streams`). Retention trims by MINID below every
+group's pending and unread entries; `GET /api/v1/ops/stream-health` reports
+relay/consumer lag p50/p95/p99. ADR 009 records the design.

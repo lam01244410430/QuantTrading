@@ -62,8 +62,8 @@ python -m pytest
 The [live roadmap](docs/roadmap-live.md) plans the next PRs: persistent
 Binance market streams, depth-aware paper matching with backtest parity,
 stream-driven paper bots, and (only after separate owner approval) testnet and
-then live trading behind risk guardrails. None of it is implemented; the
-disclaimers above and below still apply.
+then live trading behind risk guardrails. Only the market-stream collector is
+implemented; the disclaimers above and below still apply.
 
 ## Local synthetic dashboard backend
 
@@ -98,6 +98,19 @@ have no host ports. See the [API contract](docs/api-contract.md) and
 `docker compose --env-file backend/.env down`; named data volumes persist.
 Set `QT_MARKET_SYNC_ENABLED=0` to disable external candle sync; paper limit
 matching still runs. The Compose test service disables sync automatically.
+
+The optional stream collector keeps one Binance WebSocket for all symbols and
+timeframes, closes candles on the exchange flag and repairs gaps over REST:
+
+```sh
+COMPOSE_PROFILES=stream docker compose --env-file backend/.env up --build --wait
+```
+
+Set `QT_MARKET_SOURCE=stream` to stop REST polling once the collector is
+healthy. The Trade view shows stream health (relay and consumer lag
+p50/p95/p99). Retention is set with `QT_STREAM_RETENTION_HOURS` (72),
+`QT_OUTBOX_RETENTION_DAYS` (30) and `QT_STREAM_MAX_ENTRIES` (100000, alert
+only). Stop the collector before running the Compose tests.
 
 Login is limited to 10 requests per client and 120 total per 60 seconds
 by default. Use `QT_LOGIN_LIMIT` and `QT_LOGIN_WINDOW_SECONDS` to change

@@ -1,6 +1,6 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading` → `0006_stop_limit` → `0007_paper_risk` → `0008_paper_bots` → `0009_knowledge`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading` → `0006_stop_limit` → `0007_paper_risk` → `0008_paper_bots` → `0009_knowledge` → `0010_market_streams`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -8,8 +8,9 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_sy
 | `admin_sessions` | `id varchar(64)` PK (digest of JWT session ID); `username varchar(128)` → `admins.username` (cascade delete); `expires_at timestamptz` (indexed). |
 | `candles` | Composite PK `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz`; `open, high, low, close, volume numeric`; `is_closed boolean`; `signal smallint`. TimescaleDB hypertable partitioned by `open_ts`. |
 | `backtest_runs` | `id uuid` PK; `username varchar(128)` → `admins.username` (cascade delete); `status varchar(12)`; `created_at timestamptz DEFAULT now()`; nullable `started_at timestamptz`; `request jsonb`; nullable `result jsonb, error varchar(64)`. Index `(username, created_at, id)`. |
-| `candle_outbox` | `id uuid` PK; `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz` jointly unique (matching candle identity, not a SQL FK); nullable `published_at timestamptz`. |
-| `processed_candle_events` | `event_id uuid` PK and FK → `candle_outbox.id`. |
+| `candle_outbox` | `id uuid` PK; `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz` jointly unique (matching candle identity, not a SQL FK); nullable `published_at timestamptz`; `created_at timestamptz DEFAULT now()` (relay-lag origin). Rows are routed by `(exchange, market)` to one Redis stream per source. |
+| `processed_candle_events` | Composite PK `event_id uuid` (FK → `candle_outbox.id`), `consumer_group varchar(64) DEFAULT 'paper-strategy'`; `processed_at timestamptz DEFAULT now()`. One row per group and event. |
+| `market_series_state` | Composite PK `exchange, market, symbol, timeframe`; `status varchar(12)` constrained to `backfilling`/`live`/`gap`; nullable `last_closed_open_ts timestamptz` (collector cursor: last closed bar applied in order); `updated_at timestamptz DEFAULT now()`. |
 | `paper_orders` | `event_id uuid` PK and FK → `candle_outbox.id`; `side varchar(4)` constrained to BUY/SELL; `signal_time timestamptz`; `quantity numeric` constrained > 0. |
 | `paper_fills` | `order_id uuid` PK and FK → `paper_orders.event_id`; `fill_time timestamptz`; `price numeric` constrained > 0; `fee numeric`, backfilled before enforcing non-null in `0004`. |
 | `paper_balances` | Composite PK `(username varchar(128), asset varchar(16))`; username → admins (cascade); `free numeric >= 0`, `locked numeric >= 0`. Lazily seeded with 10000 USDT. |
@@ -18,12 +19,12 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_sy
 | `paper_equity_snapshots` | Composite PK `(username, day)`; username → admins (cascade); `day date` is the UTC calendar day; `equity_usdt numeric`; `created_at timestamptz DEFAULT now()`. One immutable day-start equity snapshot per user and UTC day. |
 | `paper_bots` | `id uuid` PK; `username` → admins (cascade); name, allowlisted symbol, interval, strategy, JSONB params, positive order notional, running/stopped status, nonnegative position quantity, nullable candle baseline, and timestamps. Index `(username, created_at)`. |
 | `paper_bot_events` | `id uuid` PK; `bot_id` → `paper_bots.id` (cascade); candle open time; action BUY/SELL/REJECTED; nullable order ID → `paper_trade_orders.id` (`SET NULL`); nullable detail; creation time. Unique `(bot_id, candle_open_ts)`. |
-| `candle_dead_letters` | Composite PK `stream varchar(128), message_id varchar(64)`; nullable, indexed `event_id uuid` (no FK); `error_code varchar(32)`; `deliveries integer`; `recorded_at timestamptz DEFAULT now()`. |
+| `candle_dead_letters` | Composite PK `stream varchar(128), consumer_group varchar(64) DEFAULT 'paper-strategy', message_id varchar(64)`; nullable, indexed `event_id uuid` (no FK); `error_code varchar(32)`; `deliveries integer`; `recorded_at timestamptz DEFAULT now()`. |
 | `knowledge_sources` | `id uuid` PK; unique `url text`; nullable `title text`; status constrained to pending/ingesting/ready/failed; nullable `error varchar(64)`, `content_sha256 varchar(64)`, and `embedding_model varchar(128)`; `ingest_generation integer NOT NULL DEFAULT 0`; `chunks_count integer DEFAULT 0`; nullable `last_crawled_at timestamptz`; `created_by` → `admins.username`; `created_at timestamptz DEFAULT now()`. Index `(status,last_crawled_at)`. |
 | `knowledge_chunks` | `id uuid` PK; `source_id` → `knowledge_sources.id` (cascade); `ord integer`; `text text`; `embedding vector(768)`; unique `(source_id,ord)`. HNSW embedding index uses `vector_cosine_ops`. |
 | `knowledge_queries` | `id uuid` PK; `username` → `admins.username` (cascade); `question text`; `answer text`; `citations jsonb`; `model varchar(128)`; `created_at timestamptz DEFAULT now()`. Index `(username,created_at)`. |
 
-The manual Binance paper desk's balance/order tables are independent from synthetic replay's `paper_orders` and `paper_fills`. Binance candles never enter the synthetic `candle_outbox`. An outbox event can be processed without generating a replay order; an order can exist without a fill. Redis carries delivery and job state, not the canonical record of a fill or a backtest result.
+The manual Binance paper desk's balance/order tables are independent from synthetic replay's `paper_orders` and `paper_fills`. Binance candles reach `candle_outbox` only through the stream collector, for `QT_STREAM_OUTBOX_TIMEFRAMES`, and are relayed to `qt:candles:binance:spot`, never to the synthetic stream; processed exchange rows older than `QT_OUTBOX_RETENTION_DAYS` are pruned. An outbox event can be processed without generating a replay order; an order can exist without a fill. Redis carries delivery and job state, not the canonical record of a fill or a backtest result.
 
 Migration `0008_paper_bots` adds the bot and event tables, plus nullable
 `paper_trade_orders.bot_id` with `ON DELETE SET NULL`.
