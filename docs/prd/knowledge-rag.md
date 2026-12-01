@@ -42,7 +42,8 @@ backtest execution path.
 - A weekly ARQ job enqueues ready sources not crawled in the last six days,
   Sunday at 03:00 UTC, so a crawl that finished shortly after the previous
   Sunday's run still qualifies. Per-source ingestion generations prevent older
-  overlapping jobs from overwriting newer results.
+  overlapping jobs from overwriting newer results. Jobs are staggered by 90
+  seconds; an enqueue failure for one source does not stop the remaining batch.
 - Asking retrieves at most six current-model chunks by cosine distance. The
   model receives the exact system policy in the backend module, numbered
   context, and question. Citations include one-based number, source ID, URL,

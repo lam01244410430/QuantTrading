@@ -194,7 +194,12 @@ async def add_source(engine, redis, username: str, url: str) -> dict:
     return source
 
 
-async def recrawl_source(engine, redis, source_id: UUID) -> bool:
+async def recrawl_source(
+    engine,
+    redis,
+    source_id: UUID,
+    defer_by: timedelta | None = None,
+) -> bool:
     if not Settings.from_env().firecrawl_api_key:
         raise HTTPException(503, detail="firecrawl_unavailable")
     async with engine.begin() as connection:
@@ -216,6 +221,7 @@ async def recrawl_source(engine, redis, source_id: UUID) -> bool:
             "ingest_source",
             str(source_id),
             generation,
+            _defer_by=defer_by,
         )
     except Exception:
         async with engine.begin() as connection:
@@ -488,5 +494,13 @@ async def weekly_recrawl(ctx) -> None:
             .order_by(knowledge_sources.c.last_crawled_at)
         )
         source_ids = [row.id for row in result]
-    for source_id in source_ids:
-        await recrawl_source(ctx["engine"], ctx["redis"], source_id)
+    for index, source_id in enumerate(source_ids):
+        try:
+            await recrawl_source(
+                ctx["engine"],
+                ctx["redis"],
+                source_id,
+                defer_by=timedelta(seconds=90 * index),
+            )
+        except HTTPException:
+            continue

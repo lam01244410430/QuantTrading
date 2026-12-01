@@ -27,13 +27,16 @@ Answer in the same language as the question, in at most 250 words."""
 
 
 class FakeRedis:
-    def __init__(self, count=1, retry_after=600):
+    def __init__(self, count=1, retry_after=600, fail_enqueue_for=None):
         self.count = count
         self.retry_after = retry_after
+        self.fail_enqueue_for = fail_enqueue_for
         self.jobs = []
 
     async def enqueue_job(self, *args, **kwargs):
         self.jobs.append((args, kwargs))
+        if self.fail_enqueue_for == (str(args[1]) if len(args) > 1 else None):
+            raise RuntimeError("queue unavailable")
 
     async def eval(self, *_args):
         return self.count, self.retry_after
@@ -502,16 +505,34 @@ def test_stale_ingest_generation_cannot_overwrite_newer_recrawl(monkeypatch):
 
 def test_weekly_recrawl_enqueues_generation_jobs(monkeypatch):
     monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
-    redis = FakeRedis()
 
     async def operation(engine, username):
-        eligible_id = uuid4()
+        first_id = uuid4()
+        failed_id = uuid4()
+        last_id = uuid4()
         recent_id = uuid4()
         now = datetime.now(timezone.utc)
+        redis = FakeRedis(fail_enqueue_for=str(failed_id))
         async with engine.begin() as connection:
             await connection.execute(insert(knowledge_sources).values(
-                id=eligible_id,
-                url="https://knowledge.example/weekly",
+                id=first_id,
+                url="https://knowledge.example/weekly-first",
+                status="ready",
+                ingest_generation=4,
+                last_crawled_at=now - timedelta(days=7),
+                created_by=username,
+            ))
+            await connection.execute(insert(knowledge_sources).values(
+                id=failed_id,
+                url="https://knowledge.example/weekly-failed",
+                status="ready",
+                ingest_generation=4,
+                last_crawled_at=now - timedelta(days=6, hours=1),
+                created_by=username,
+            ))
+            await connection.execute(insert(knowledge_sources).values(
+                id=last_id,
+                url="https://knowledge.example/weekly-last",
                 status="ready",
                 ingest_generation=4,
                 last_crawled_at=now - timedelta(days=6, minutes=1),
@@ -527,19 +548,28 @@ def test_weekly_recrawl_enqueues_generation_jobs(monkeypatch):
             ))
 
         await knowledge.weekly_recrawl({"engine": engine, "redis": redis})
-        assert redis.jobs == [(("ingest_source", str(eligible_id), 5), {})]
+        assert redis.jobs == [
+            (("ingest_source", str(first_id), 5), {"_defer_by": timedelta(seconds=0)}),
+            (("ingest_source", str(failed_id), 5), {"_defer_by": timedelta(seconds=90)}),
+            (("ingest_source", str(last_id), 5), {"_defer_by": timedelta(seconds=180)}),
+        ]
         async with engine.connect() as connection:
             sources = (await connection.execute(
                 select(
                     knowledge_sources.c.id,
                     knowledge_sources.c.status,
                     knowledge_sources.c.ingest_generation,
+                    knowledge_sources.c.error,
                 )
-                .where(knowledge_sources.c.id.in_([eligible_id, recent_id]))
+                .where(knowledge_sources.c.id.in_([first_id, failed_id, last_id, recent_id]))
             )).all()
         by_id = {str(row.id): row for row in sources}
-        assert by_id[str(eligible_id)].status == "pending"
-        assert by_id[str(eligible_id)].ingest_generation == 5
+        for source_id in (first_id, last_id):
+            assert by_id[str(source_id)].status == "pending"
+            assert by_id[str(source_id)].ingest_generation == 5
+        assert by_id[str(failed_id)].status == "failed"
+        assert by_id[str(failed_id)].ingest_generation == 5
+        assert by_id[str(failed_id)].error == "queue_unavailable"
         assert by_id[str(recent_id)].status == "ready"
         assert by_id[str(recent_id)].ingest_generation == 4
 
