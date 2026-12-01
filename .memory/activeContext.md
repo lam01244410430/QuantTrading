@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-02 — Live roadmap (planning only).** On
+`devin/1796142651-roadmap-live` from `main` at `8c57a77`, added
+[docs/roadmap-live.md](../docs/roadmap-live.md) and linked it from
+architecture and README. Next step: Phase 1 (Third PR) persistent Binance
+market streams, then Phase 2 matching/backtest parity; Phases 3–4 follow, and
+Phase 4 live trading needs separate owner approval. No code changed.
+
 **2026-11-30 — Binance Spot coin backtests and metrics.** On
 `devin/1796059927-coin-backtest-metrics` from `main` at `4624cc4`, the
 dashboard supports closed public Binance Spot candles with shared SMA/RSI
