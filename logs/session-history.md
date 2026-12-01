@@ -172,3 +172,8 @@ configured Gemini models returned 404 in `asia-southeast1`, `global`, and
 `us-central1`, while Gemini 3 Flash Preview worked in `global`. Removed the
 explicit low temperature so Gemini 3 uses its recommended default; the
 multilingual embedding model remains unchanged.
+
+2026-12-01: Updated Knowledge citation rendering to link each number in a
+grouped reference independently, while preserving unmatched numbers as plain
+text. The backend prompt now requests one citation number per bracket to
+discourage grouped citations from Gemini.
