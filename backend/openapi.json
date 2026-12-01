@@ -3002,6 +3002,36 @@
         ]
       }
     },
+    "/api/v1/events": {
+      "get": {
+        "description": "Refresh hints for the signed-in admin; the stream ends after ten minutes and the client reconnects.",
+        "operationId": "account_events_api_v1_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted."
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Account Events",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
     "/api/v1/knowledge/ask": {
       "post": {
         "operationId": "ask_knowledge_api_v1_knowledge_ask_post",

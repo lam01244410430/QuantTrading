@@ -1,6 +1,6 @@
 # Roadmap: from REST polling to streamed paper bots and gated live trading
 
-**Status:** Phases 1 and 2 are implemented (see their "As implemented"
+**Status:** Phases 1, 2 and 3 are implemented (see their "As implemented"
 sections); Phases 3 and 4 are planned only. Each phase
 lands as its own PR, continuing the "First PR / Second PR" sequence in
 [architecture](architecture.md), and updates that file, an ADR, `.memory/`
@@ -301,6 +301,23 @@ minute cron, with idempotent intents, and the dashboard updates in real time.
 - Measured candle close → persisted paper fill p50/p95/p99; duplicate
   delivery, crash between intent and order, and gap-skip tests; BFF event
   route tests; ADR 011.
+
+### As implemented (Fifth PR)
+
+- `paper_bot_intents` (migration `0012_paper_bot_intents`) with the unique
+  identity above. `bots.decide` writes intents from both the minute tick and
+  the `paper-bots` group (`streams.consume_bots`, run by the collector when
+  `QT_BOTS_SOURCE=stream`); `bots.execute_intents` claims them with
+  `FOR UPDATE SKIP LOCKED` and commits order, position, bot event and intent
+  status together.
+- A bot always decides on the newest closed candle in PostgreSQL, so
+  duplicated, late or reordered stream events are harmless.
+- `GET /api/v1/events` and the BFF route `/api/events` send refresh hints;
+  the Trade view refetches on them and keeps polling.
+- Differences from the plan (no separate worker processes, no `SKIPPED`
+  event, no Redis notify stream or `Last-Event-ID` replay, no latency
+  percentile test) are recorded in
+  [ADR 011](../.adr/011-stream-bots-and-account-events.md).
 
 ## Phase 4 — Live trading (Sixth PR and follow-ups; owner approval required)
 

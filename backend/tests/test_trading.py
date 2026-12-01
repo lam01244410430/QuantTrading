@@ -1432,9 +1432,9 @@ def test_account_event_stream_reports_committed_changes(client, headers):
     async def collect():
         try:
             frames = []
-            async for frame in events.stream(engine, username, poll=0, sleep=act):
+            async for frame in events.stream(engine, username, poll=0, heartbeat=3600, sleep=act):
                 frames.append(frame)
-                if len(placed) >= 4:
+                if "risk.halted" in frame:
                     break
             return frames
         finally:

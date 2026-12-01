@@ -238,9 +238,11 @@ async def exercise_delivery(engine, redis):
         assert await streams.consume_monitor(engine, redis, "monitor", source) == 1
         assert await paper.consume(engine, redis, "other", stream, group="second", handler=streams.monitor) == 1
         assert await streams.consume_monitor(engine, redis, "monitor", source, reclaim_idle_ms=0) == 0
+        assert await streams.consume_bots(engine, redis, "bots", source) == 1
+        assert await streams.consume_bots(engine, redis, "bots", source, reclaim_idle_ms=0) == 0
         groups = await rows(engine, select(processed_candle_events.c.consumer_group).order_by(
             processed_candle_events.c.consumer_group))
-        assert [row.consumer_group for row in groups] == [streams.MONITOR_GROUP, "second"]
+        assert [row.consumer_group for row in groups] == [streams.MONITOR_GROUP, streams.BOTS_GROUP, "second"]
 
         health = await streams.stream_health(engine, redis, source, max_entries=0)
         lag = health["lag_seconds"]
@@ -250,7 +252,7 @@ async def exercise_delivery(engine, redis):
         assert health["outbox"] == {"unpublished": 0, "oldest_unpublished_age_seconds": None}
         assert health["redis"]["entries"] == 1 and health["redis"]["over_max_entries"] is True
         assert sorted((group["name"], group["pending"]) for group in health["redis"]["groups"]) == [
-            (streams.MONITOR_GROUP, 0), ("second", 0),
+            (streams.MONITOR_GROUP, 0), (streams.BOTS_GROUP, 0), ("second", 0),
         ]
         assert health["dead_letters"] == 0 and health["collector"]["connected"] is False
 

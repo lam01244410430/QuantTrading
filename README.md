@@ -107,7 +107,8 @@ COMPOSE_PROFILES=stream docker compose --env-file backend/.env up --build --wait
 ```
 
 Set `QT_MARKET_SOURCE=stream` to stop REST polling once the collector is
-healthy. The Trade view shows stream health (relay and consumer lag
+healthy, and `QT_BOTS_SOURCE=stream` to let paper bots react to closed-candle
+events instead of waiting for the minute tick. The Trade view shows stream health (relay and consumer lag
 p50/p95/p99). Retention is set with `QT_STREAM_RETENTION_HOURS` (72),
 `QT_OUTBOX_RETENTION_DAYS` (30) and `QT_STREAM_MAX_ENTRIES` (100000, alert
 only). Stop the collector before running the Compose tests.
