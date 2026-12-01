@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete, insert, select
 
-from backend import knowledge
+from backend import firecrawl, knowledge
 from backend.database import create_engine, knowledge_chunks, knowledge_queries, knowledge_sources
 from backend.firecrawl import SCRAPE_URL, scrape
 from backend.schemas import KnowledgeAskRequest, KnowledgeSourceCreate
@@ -121,7 +121,32 @@ def test_url_normalization_removes_fragment():
     assert knowledge.normalize_url("https://example.com/path#section") == "https://example.com/path"
 
 
-def test_firecrawl_scrape_uses_v1_shape_and_maps_service_errors(monkeypatch):
+def _record_firecrawl_sleeps(monkeypatch):
+    delays = []
+
+    async def sleep(seconds):
+        delays.append(seconds)
+
+    monkeypatch.setattr(firecrawl.asyncio, "sleep", sleep)
+    return delays
+
+
+def _run_firecrawl_scrape(handler):
+    async def execute():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await scrape(client, "https://example.com")
+
+    return asyncio.run(execute())
+
+
+def _successful_scrape_response():
+    return httpx.Response(200, json={
+        "success": True,
+        "data": {"markdown": "A sufficiently long reference passage.", "metadata": {"title": "Reference"}},
+    })
+
+
+def test_firecrawl_scrape_uses_v1_shape(monkeypatch):
     monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
 
     def handler(request):
@@ -130,29 +155,83 @@ def test_firecrawl_scrape_uses_v1_shape_and_maps_service_errors(monkeypatch):
         assert request.read() == (
             b'{"url":"https://example.com","formats":["markdown"],"onlyMainContent":true}'
         )
-        return httpx.Response(200, json={
-            "success": True,
-            "data": {"markdown": "A sufficiently long reference passage.", "metadata": {"title": "Reference"}},
-        })
+        return _successful_scrape_response()
 
-    async def execute():
-        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            return await scrape(client, "https://example.com")
-
-    assert asyncio.run(execute()) == {
+    assert _run_firecrawl_scrape(handler) == {
         "title": "Reference",
         "markdown": "A sufficiently long reference passage.",
     }
 
-    async def failure():
-        async with httpx.AsyncClient(
-            transport=httpx.MockTransport(lambda _request: httpx.Response(503))
-        ) as client:
-            await scrape(client, "https://example.com")
+
+def test_firecrawl_retries_429_then_succeeds(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    sleeps = _record_firecrawl_sleeps(monkeypatch)
+    responses = [httpx.Response(429), _successful_scrape_response()]
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return responses.pop(0)
+
+    result = _run_firecrawl_scrape(handler)
+    assert result["title"] == "Reference"
+    assert len(requests) == 2
+    assert sleeps == [2.0]
+
+
+def test_firecrawl_retries_5xx_then_succeeds(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    sleeps = _record_firecrawl_sleeps(monkeypatch)
+    responses = [httpx.Response(503), _successful_scrape_response()]
+
+    def handler(_request):
+        return responses.pop(0)
+
+    assert _run_firecrawl_scrape(handler)["title"] == "Reference"
+    assert sleeps == [2.0]
+
+
+def test_four_firecrawl_429_responses_fail(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    sleeps = _record_firecrawl_sleeps(monkeypatch)
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(429)
 
     with pytest.raises(HTTPException) as error:
-        asyncio.run(failure())
+        _run_firecrawl_scrape(handler)
+    assert len(requests) == 4
+    assert sleeps == [2.0, 4.0, 8.0]
     assert error.value.detail == "scrape_failed"
+
+
+def test_firecrawl_403_is_source_blocked(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(403, json={"code": "THIRD_PARTY_DATA_NOT_ENABLED"})
+
+    with pytest.raises(HTTPException) as error:
+        _run_firecrawl_scrape(handler)
+    assert len(requests) == 1
+    assert error.value.status_code == 502
+    assert error.value.detail == "source_blocked"
+
+
+def test_firecrawl_retry_after_seconds_are_used(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    sleeps = _record_firecrawl_sleeps(monkeypatch)
+    responses = [
+        httpx.Response(429, headers={"Retry-After": "5"}),
+        _successful_scrape_response(),
+    ]
+
+    assert _run_firecrawl_scrape(lambda _request: responses.pop(0))["title"] == "Reference"
+    assert sleeps == [5.0]
 
 
 def test_firecrawl_missing_key_is_unavailable(monkeypatch):

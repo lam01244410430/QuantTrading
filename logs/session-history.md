@@ -177,3 +177,8 @@ multilingual embedding model remains unchanged.
 grouped reference independently, while preserving unmatched numbers as plain
 text. The backend prompt now requests one citation number per bracket to
 discourage grouped citations from Gemini.
+
+2026-12-01: Added bounded retries for Firecrawl 429/5xx responses, honoring
+numeric `Retry-After` values up to 30 seconds with 2/4/8-second fallback
+delays. Firecrawl 403 now records `source_blocked`, distinct from transient
+scrape failures.
