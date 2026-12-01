@@ -248,6 +248,26 @@ def test_source_duplicate_is_rejected_after_fragment_normalization(monkeypatch):
     run_with_database(operation)
 
 
+def test_bare_domain_url_matches_explicit_root_path(monkeypatch):
+    monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
+    redis = FakeRedis()
+
+    async def operation(engine, username):
+        source = await knowledge.add_source(
+            engine, redis, username, "https://knowledge.example",
+        )
+        assert source["url"] == "https://knowledge.example/"
+        with pytest.raises(HTTPException) as duplicate:
+            await knowledge.add_source(
+                engine, redis, username, "https://knowledge.example/",
+            )
+        assert duplicate.value.status_code == 409
+        assert duplicate.value.detail == "source_exists"
+        assert len(redis.jobs) == 1
+
+    run_with_database(operation)
+
+
 def test_ingest_success_unchanged_hash_failure_and_rag_prompt(monkeypatch):
     monkeypatch.setenv("QT_FIRECRAWL_API_KEY", "fake-firecrawl-key")
     monkeypatch.setenv("QT_GCP_PROJECT", "test-project")

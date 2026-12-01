@@ -21,7 +21,8 @@ backtest execution path.
   with recrawl and delete actions.
 - Adding a source is disabled when Firecrawl is not configured, with a setup
   hint. Only public HTTPS URLs up to 2048 characters are accepted; IP literals,
-  `localhost`, and `*.local` hosts are rejected, and fragments are removed.
+  `localhost`, and `*.local` hosts are rejected. Fragments are removed and an
+  empty path is normalized to `/`.
 
 ## Ingestion and retrieval
 

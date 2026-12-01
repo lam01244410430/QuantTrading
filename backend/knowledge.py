@@ -125,7 +125,7 @@ def normalize_url(value: str) -> str:
             raise ValueError
     except (ValueError, UnicodeError):
         raise HTTPException(422, detail="invalid_url") from None
-    return urlunsplit(parsed._replace(fragment=""))
+    return urlunsplit(parsed._replace(path=parsed.path or "/", fragment=""))
 
 
 def _valid_embeddings(embeddings: list[list[float]], expected: int):

@@ -27,7 +27,7 @@ The [API contract](../api-contract.md) and [OpenAPI snapshot](../../backend/open
 | `GET /api/runs/{id}` | `GET /api/v1/backtests/{id}` | UUID of an owned run. FastAPI returns 200 run metadata with nullable `result` and `error`; BFF wraps it as `{ok:true,run}`. |
 | `GET /api/knowledge/status` | `GET /api/v1/knowledge/status` | Returns Firecrawl/Vertex configuration flags plus ready-source and chunk counts. |
 | `GET /api/knowledge/sources` | `GET /api/v1/knowledge/sources` | Lists the shared source library with status, chunk count and last-crawl time. |
-| `POST /api/knowledge/sources` | `POST /api/v1/knowledge/sources` | Strict `{url}` body; only public HTTPS URLs. Returns 201 and queues ingestion; duplicate/cap errors are 409 and missing Firecrawl configuration is 503. |
+| `POST /api/knowledge/sources` | `POST /api/v1/knowledge/sources` | Strict `{url}` body; only public HTTPS URLs. Fragments are stripped and an empty path is normalized to `/`. Returns 201 and queues ingestion; duplicate/cap errors are 409 and missing Firecrawl configuration is 503. |
 | `POST /api/knowledge/sources/{id}/recrawl` | `POST /api/v1/knowledge/sources/{id}/recrawl` | Returns 202 `{status:"queued"}`; missing Firecrawl configuration is 503. |
 | `DELETE /api/knowledge/sources/{id}` | `DELETE /api/v1/knowledge/sources/{id}` | Returns 204 and cascades chunks. |
 | `POST /api/knowledge/ask` | `POST /api/v1/knowledge/ask` | Strict `{question}` body, 3–1000 characters. Returns an advisory answer, citations and model; 429 is the per-user rate limit and 503 means Vertex AI is unavailable. |
