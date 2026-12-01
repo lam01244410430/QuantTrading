@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { backendFetch } from "./backend";
+import { backendFetch } from "../src/lib/backend";
 
 afterEach(() => {
   vi.useRealTimers();

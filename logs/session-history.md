@@ -151,3 +151,17 @@ full-page screenshot at
 services were left running. The first backend test pass exposed a chunk-overlap
 bug and an outdated test image for OpenAPI; the chunker was fixed and the test
 image rebuilt before the passing rerun.
+
+2026-12-01: Followed up on six Devin Review findings for
+`devin/1796138119-knowledge-rag`, each in a separate fix commit: reduce Vertex
+embedding batches to 16; record embedding-model identity and re-embed unchanged
+content after a model switch; guard ingestion writes with per-source
+generations and enqueue weekly recrawls; extend only Knowledge Ask's BFF
+timeout to 60 seconds; change the weekly cutoff to six days; and normalize
+bare-domain URLs to `/`. Also moved the new timeout tests under the configured
+Vitest test-discovery directory. The `0009_knowledge` downgrade to `0008` and
+upgrade back to head passed; Compose `test_knowledge.py` passed (21 tests);
+web typecheck/build passed and the targeted Vitest tests passed (3 tests).
+Docker Hub rate-limited `node:24-alpine`; rebuilding with the configured
+`mirror.gcr.io/library/node:24-alpine` succeeded. No OpenAPI regeneration was
+needed because response schemas did not change.
