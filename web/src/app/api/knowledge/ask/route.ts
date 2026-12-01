@@ -10,5 +10,5 @@ export async function POST(request: Request) {
   }
   const validated = validateKnowledgeAsk(input);
   if (!validated.valid) return knowledgeError(validated.error, 422);
-  return proxyKnowledge(request, "/api/v1/knowledge/ask", "POST", validated.request);
+  return proxyKnowledge(request, "/api/v1/knowledge/ask", "POST", validated.request, undefined, 60_000);
 }

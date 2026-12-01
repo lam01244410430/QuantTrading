@@ -33,6 +33,7 @@ export async function proxyKnowledge(
   method: Method = "GET",
   body?: unknown,
   successKey?: string,
+  timeoutMs?: number,
 ) {
   if (method !== "GET") {
     const csrf = verifySameOrigin(request);
@@ -44,6 +45,7 @@ export async function proxyKnowledge(
     method,
     sessionToken: token,
     body,
+    timeoutMs,
   });
   if (result.status === 401) return unauthorized(request);
   if (!result.ok) {

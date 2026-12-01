@@ -46,6 +46,8 @@ backtest execution path.
 - If no ready chunks exist, the system returns the fixed Vietnamese
   no-knowledge answer without an LLM call. Questions are limited to 20 per user
   per 10-minute Redis fixed window; history is stored in PostgreSQL.
+- The Knowledge Ask BFF allows 60 seconds for Vertex generation; other backend
+  requests retain the standard 15-second timeout.
 
 ## Configuration
 
