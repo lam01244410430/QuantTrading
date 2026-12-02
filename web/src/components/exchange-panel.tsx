@@ -286,8 +286,11 @@ export function ExchangePanel() {
         {!paper && <form className="grid items-end gap-3 sm:grid-cols-3" aria-label="Exchange API key" onSubmit={(event) => {
           event.preventDefault();
           void act(async () => {
-            await call("/api/live/credentials", "PUT", { api_key: apiKey, api_secret: apiSecret, password: keyPassword });
-            setApiKey(""); setApiSecret(""); setKeyPassword("");
+            const body = { api_key: apiKey, api_secret: apiSecret, password: keyPassword };
+            // The secret and the password do not stay in the form after a refused save either.
+            setApiSecret(""); setKeyPassword("");
+            await call("/api/live/credentials", "PUT", body);
+            setApiKey("");
             return "Your sandbox API key was checked with the exchange and saved.";
           });
         }}>
@@ -302,10 +305,12 @@ export function ExchangePanel() {
           {status.credentials_storage ? <>
             <label className="space-y-1 text-xs text-text-muted">Sandbox API key
               <Input value={apiKey} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
+                title="16 to 128 letters and digits"
                 onChange={(event) => setApiKey(event.target.value.trim())} />
             </label>
             <label className="space-y-1 text-xs text-text-muted">Sandbox API secret
               <Input type="password" value={apiSecret} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
+                title="16 to 128 letters and digits"
                 onChange={(event) => setApiSecret(event.target.value.trim())} />
             </label>
             <label className="space-y-1 text-xs text-text-muted">Account password
