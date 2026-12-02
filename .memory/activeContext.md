@@ -1,5 +1,11 @@
 # Active context
 
+**2026-12-02 — Exchange-only halt.** Five adapter failures set
+`trading_controls.exchange_halt` (migration `0014`) instead of the global
+halt, so a Binance testnet outage no longer refuses paper orders.
+`/ops/trading-resume` lifts both. Production runs `paper` until the testnet
+answers again; keys are still unverified against it.
+
 **2026-12-02 — Testnet keys in the AWS recipe.** `deploy/deploy-aws.sh`
 passes `QT_EXCHANGE_MODE` and the two `QT_BINANCE_TESTNET_*` keys from the
 `quanttrading/prod` secret to the env file. Still unverified against the

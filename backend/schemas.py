@@ -695,6 +695,7 @@ class LiveHaltStatus(LiveRiskStatus):
 
 class TradingControls(BaseModel):
     global_halt: bool
+    exchange_halt: bool
     reason: str | None
     set_by: str | None
     set_at: datetime | None

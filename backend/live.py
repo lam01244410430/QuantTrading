@@ -110,7 +110,8 @@ def _risk_model(row) -> LiveRiskStatus:
 
 def _controls_model(row) -> TradingControls:
     return TradingControls(
-        global_halt=row["global_halt"], reason=row["reason"], set_by=row["set_by"], set_at=row["set_at"],
+        global_halt=row["global_halt"], exchange_halt=row["exchange_halt"],
+        reason=row["reason"], set_by=row["set_by"], set_at=row["set_at"],
     )
 
 
@@ -208,6 +209,8 @@ def pretrade_violation(
     """The one gate every exchange order passes before it is recorded or sent."""
     if controls["global_halt"]:
         return "global_halt"
+    if controls["exchange_halt"]:
+        return "exchange_halt"
     if not settings["live_enabled"]:
         return "live_disabled"
     if settings["halted"]:
@@ -250,7 +253,14 @@ async def _adapter_failed(engine) -> None:
             ).returning(trading_controls.c.adapter_failures)
         )
         if failures >= MAX_ADAPTER_FAILURES:
-            await _set_global_halt(connection, "system", "adapter_failures")
+            # An unreachable exchange stops exchange orders only; paper orders do not depend on it.
+            tripped = await connection.execute(
+                update(trading_controls)
+                .where(trading_controls.c.id == 1, trading_controls.c.exchange_halt.is_(False))
+                .values(exchange_halt=True)
+            )
+            if tripped.rowcount:
+                await _audit(connection, "system", "controls.exchange_halt", reason="adapter_failures")
 
 
 async def _adapter_ok(connection) -> None:
@@ -522,7 +532,8 @@ async def resume_global(engine, username: str) -> TradingControls:
         if await _open_breaks(connection):
             raise HTTPException(409, detail="open_reconciliation_breaks")
         await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(
-            global_halt=False, reason=None, set_by=username, set_at=_now(), adapter_failures=0,
+            global_halt=False, exchange_halt=False, reason=None, set_by=username, set_at=_now(),
+            adapter_failures=0,
         ))
         await _audit(connection, username, "controls.global_resume")
         return _controls_model(await _controls(connection))
@@ -590,7 +601,8 @@ async def _snapshot_equity(engine, adapter) -> None:
 async def _sweep_halted(engine, adapter) -> None:
     """While a halt is active nothing may rest at the exchange, whatever set the halt."""
     async with engine.connect() as connection:
-        if (await _controls(connection))["global_halt"]:
+        controls = await _controls(connection)
+        if controls["global_halt"] or controls["exchange_halt"]:
             users = [None]
         else:
             users = (await connection.execute(
