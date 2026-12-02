@@ -168,6 +168,22 @@ def test_mode_defaults_to_paper_and_live_is_refused(monkeypatch):
         exchange.BinanceSpotAdapter(None, "k", "s", "https://api.binance.com")
 
 
+def test_sandbox_selects_testnet_or_demo_and_nothing_else(monkeypatch):
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_KEY", "k")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_SECRET", "s")
+    monkeypatch.delenv("QT_BINANCE_SANDBOX", raising=False)
+    assert exchange.BinanceSpotAdapter.from_env(None)._base == "https://testnet.binance.vision"
+    monkeypatch.setenv("QT_BINANCE_SANDBOX", "demo")
+    assert exchange.BinanceSpotAdapter.from_env(None)._base == "https://demo-api.binance.com"
+    monkeypatch.setenv("QT_BINANCE_SANDBOX", "live")
+    with pytest.raises(ValueError):
+        exchange.BinanceSpotAdapter.from_env(None)
+    for url in ("https://xdemo-api.binance.com", "https://api.binance.com", "https://api.binance.us"):
+        with pytest.raises(ValueError):
+            exchange.BinanceSpotAdapter(None, "k", "s", url)
+
+
 def test_filters_reject_bad_steps_ticks_and_notional():
     filters = exchange.parse_filters(FILTERS, "BTCUSDT")
     assert filters.violation(Decimal("0.1"), Decimal("100"), limit=True) is None

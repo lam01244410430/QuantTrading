@@ -1,5 +1,10 @@
 # Active context
 
+**2026-12-02 — Binance Demo Trading.** `QT_BINANCE_SANDBOX=demo` points the
+adapter at `demo-api.binance.com` (test funds); default stays the Spot
+testnet. The owner's production keys are Demo Trading keys. Mainnet hosts
+are still refused.
+
 **2026-12-02 — Exchange-only halt.** Five adapter failures set
 `trading_controls.exchange_halt` (migration `0014`) instead of the global
 halt, so a Binance testnet outage no longer refuses paper orders.

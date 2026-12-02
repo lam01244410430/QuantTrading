@@ -1,4 +1,4 @@
-"""Signed Binance Spot REST adapter. Only the Spot testnet is reachable from this build."""
+"""Signed Binance Spot REST adapter. Only Binance's test-fund environments are reachable from this build."""
 import hashlib
 import hmac
 import time
@@ -10,6 +10,9 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 
 TESTNET_URL = "https://testnet.binance.vision"
+# Test-fund environments only; their API keys are not interchangeable.
+SANDBOX_URLS = {"testnet": TESTNET_URL, "demo": "https://demo-api.binance.com"}
+SANDBOX_HOSTS = frozenset(urlsplit(url).hostname for url in SANDBOX_URLS.values())
 MODES = ("paper", "testnet", "live")
 RECV_WINDOW_MS = 5000
 ORDER_NOT_FOUND = -2013
@@ -36,6 +39,13 @@ def mode() -> str:
     if value == "live":
         raise ValueError("QT_EXCHANGE_MODE=live is not enabled in this build")
     return value
+
+
+def sandbox_url() -> str:
+    value = environ.get("QT_BINANCE_SANDBOX", "testnet").strip().lower() or "testnet"
+    if value not in SANDBOX_URLS:
+        raise ValueError("QT_BINANCE_SANDBOX must be testnet or demo")
+    return SANDBOX_URLS[value]
 
 
 def credentials() -> tuple[str, str] | None:
@@ -93,7 +103,7 @@ def parse_filters(payload: dict, symbol: str) -> SymbolFilters:
 class BinanceSpotAdapter:
     def __init__(self, client: httpx.AsyncClient, api_key: str, api_secret: str, base_url: str = TESTNET_URL):
         host = urlsplit(base_url).hostname or ""
-        if host.endswith(("binance.com", "binance.us")):
+        if host not in SANDBOX_HOSTS and host.endswith(("binance.com", "binance.us")):
             raise ValueError("live Binance hosts are not allowed")
         self._client, self._key, self._secret = client, api_key, api_secret.encode()
         self._base = base_url.rstrip("/")
@@ -106,7 +116,7 @@ class BinanceSpotAdapter:
         found = credentials()
         if mode() != "testnet" or found is None:
             return None
-        return cls(client, *found)
+        return cls(client, *found, sandbox_url())
 
     async def _send(self, method: str, path: str, params: dict | None = None, *, signed: bool = False):
         if time.monotonic() < self._blocked_until:
