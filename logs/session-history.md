@@ -287,3 +287,13 @@ LIMIT BUY 7.41: 3.94 taker, then 3.47 maker; reconciliation moved the mirror
 from `partially_filled` to `filled` with both trades). Cancelling the rest of
 a partial fill is still untested. Added the dashboard `ExchangePanel` and BFF
 routes `/api/live/*`, `/api/ops/trading-halt|resume`; `LiveStatus.sandbox`.
+
+2026-12-02: Exchange sandbox bots. `paper_bots.venue` (`paper` default,
+`exchange`; migration `0016`) makes a bot opt in to sending its intents to the
+Binance sandbox as MARKET orders through `live.place_order`, so the live risk
+gate, both kill switches and `live_enabled` apply unchanged. The intent ID is
+the exchange order ID: a retry after a timeout finds the first attempt and
+waits for reconciliation instead of submitting twice. `live_orders.bot_id`
+links the order to the bot. Only the worker's minute tick has the exchange
+client; the stream consumer leaves exchange intents pending. Tested against
+the fake exchange only; mainnet stays blocked.

@@ -23,7 +23,8 @@
 - [x] Phase 4 testnet part (Sixth PR): signed Binance Spot testnet adapter, risk gate, kill switches, reconciliation, order rate limit, audit log (ADR 012). Tested against a fake exchange only.
 - [x] Dashboard i18n: English, Vietnamese, Chinese with a cookie-backed language switcher.
 - [x] Phase 4 dashboard: BFF routes and `ExchangePanel` for sandbox orders, risk, kill switches and breaks. Verified against Binance Demo Trading from production.
-- [ ] Phase 4 remainder: encrypted per-user credentials, user-data stream, bot exchange orders. Mainnet needs separate owner approval.
+- [x] Phase 4: opt-in exchange sandbox bots (`paper_bots.venue = exchange`, migration `0016`); fake-exchange tests only.
+- [ ] Phase 4 remainder: encrypted per-user credentials, user-data stream. Mainnet needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 
 Mainnet trading and billing remain outside scope.

@@ -172,3 +172,9 @@ entries, outbox pruning, stream-health percentiles), migration
 status panel. The collector is opt-in (`COMPOSE_PROFILES=stream`); REST
 polling stays the default until `QT_MARKET_SOURCE=stream`. Still paper-only:
 no keys, signed endpoints or orders. Next is Phase 2 (Fourth PR).
+
+**Exchange sandbox bots (2026-12-02).** `paper_bots.venue = exchange` routes a
+bot's intents to `live.place_order` (order ID = intent ID, `live_orders.bot_id`,
+migration `0016`). Executed only by the worker minute tick, which owns the
+exchange client. Not yet run against the real sandbox. Next: user-data
+WebSocket, per-user encrypted credentials; mainnet stays out of scope.
