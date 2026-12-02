@@ -52,6 +52,9 @@ import {
   formatQty,
   formatUtcSeconds,
 } from "@/lib/format";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { tStatus, type Translate } from "@/lib/i18n/translate";
+import { useI18n } from "@/components/locale-provider";
 
 interface DashboardClientProps {
   user: AuthUser;
@@ -105,10 +108,10 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function readableBacktestError(error: string | null | undefined) {
+function readableBacktestError(error: string | null | undefined, t: Translate) {
   return error === "insufficient_data"
-    ? "Not enough closed Binance Spot candles are available for this strategy and interval."
-    : error ?? "Backtest execution failed.";
+    ? t("backtest.err.insufficientData")
+    : error ?? t("backtest.err.failed");
 }
 
 export function DashboardClient({
@@ -119,6 +122,7 @@ export function DashboardClient({
   backendUnavailable = false,
 }: DashboardClientProps) {
   const router = useRouter();
+  const { t } = useI18n();
   const [symbol, setSymbol] = React.useState<BacktestRequest["symbol"]>(
     initialDetail?.request.symbol ?? "SYNTH"
   );
@@ -157,9 +161,9 @@ export function DashboardClient({
   const [loggingOut, setLoggingOut] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(
     backendUnavailable
-      ? "Private FastAPI backend is currently unreachable. Start the backend service and refresh."
+      ? t("backtest.err.backendDown")
       : initialDetail?.status === "failed"
-      ? readableBacktestError(initialDetail.error)
+      ? readableBacktestError(initialDetail.error, t)
       : null
   );
   const [fieldIssues, setFieldIssues] = React.useState<ContractIssue[]>([]);
@@ -240,7 +244,7 @@ export function DashboardClient({
         for (let attempt = 1; attempt <= POLL_MAX_ATTEMPTS; attempt += 1) {
           if (Date.now() - startedAt > POLL_MAX_ELAPSED_MS) {
             setErrorMessage(
-              "Backtest is still queued/running. Select it from Recent Runs to check again."
+              t("backtest.err.stillRunning")
             );
             return;
           }
@@ -262,7 +266,7 @@ export function DashboardClient({
             error?: string;
           };
           if (!res.ok || !payload.ok || !payload.run) {
-            setErrorMessage(payload.error ?? "Failed to fetch backtest status.");
+            setErrorMessage(payload.error ?? t("backtest.err.statusFetch"));
             return;
           }
 
@@ -281,20 +285,20 @@ export function DashboardClient({
           }
           if (detail.status === "failed") {
             setCandles([]);
-            setErrorMessage(readableBacktestError(detail.error));
+            setErrorMessage(readableBacktestError(detail.error, t));
             await refreshRunsList(controller.signal);
             return;
           }
         }
 
         setErrorMessage(
-          "Backtest did not finish within the polling limit. Select it from Recent Runs to refresh."
+          t("backtest.err.pollLimit")
         );
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
         }
-        setErrorMessage("Network error while polling backtest status.");
+        setErrorMessage(t("backtest.err.pollNetwork"));
       } finally {
         if (pollAbortRef.current === controller) {
           setPollingRunId(null);
@@ -357,7 +361,7 @@ export function DashboardClient({
         if (payload.errors) {
           setFieldIssues(payload.errors);
         }
-        setErrorMessage(payload.error ?? "Backtest submission failed.");
+        setErrorMessage(payload.error ?? t("backtest.err.submit"));
         return;
       }
 
@@ -377,7 +381,7 @@ export function DashboardClient({
         await handleSelectRun(created.id);
       }
     } catch {
-      setErrorMessage("Network error while submitting backtest.");
+      setErrorMessage(t("backtest.err.submitNetwork"));
     } finally {
       setRunning(false);
     }
@@ -401,7 +405,7 @@ export function DashboardClient({
         error?: string;
       };
       if (!response.ok || !payload.ok || !payload.run) {
-        setErrorMessage(payload.error ?? "Could not load run detail.");
+        setErrorMessage(payload.error ?? t("backtest.err.loadRun"));
         return;
       }
 
@@ -427,10 +431,10 @@ export function DashboardClient({
         void pollRunUntilTerminal(detail.id);
       } else if (detail.status === "failed") {
         setCandles([]);
-        setErrorMessage(readableBacktestError(detail.error));
+        setErrorMessage(readableBacktestError(detail.error, t));
       }
     } catch {
-      setErrorMessage("Network error while loading run.");
+      setErrorMessage(t("backtest.err.loadRunNetwork"));
     }
   }
 
@@ -476,17 +480,17 @@ export function DashboardClient({
             <h1 className="font-sans text-xl font-semibold tracking-tight text-white">
               QuantTrading
             </h1>
-            <nav className="ml-0 flex items-center gap-1 sm:ml-5" aria-label="Dashboard views">
+            <nav className="ml-0 flex items-center gap-1 sm:ml-5" aria-label={t("nav.aria")}>
               {(["trade", "backtest", "knowledge"] as const).map((view) => (
                 <button key={view} type="button" onClick={() => setActiveView(view)}
                   className={`border-b-2 px-4 py-2 text-sm font-medium capitalize ${
                     activeView === view ? "border-[var(--accent)] text-white" : "border-transparent text-[var(--bar-muted)] hover:text-white"
                   }`}>
-                  {view}
+                  {t(`nav.${view}`)}
                 </button>
               ))}
             </nav>
-            <Badge className="border-transparent bg-[var(--accent)] font-bold text-[var(--accent-fg)]">PAPER TRADING</Badge>
+            <Badge className="border-transparent bg-[var(--accent)] font-bold text-[var(--accent-fg)]">{t("nav.paperBadge")}</Badge>
             <span className="hidden text-[10px] text-[var(--bar-muted)] sm:inline">{CONTRACT_VERSION}</span>
           </div>
           <div className="flex items-center gap-4 text-meta text-[var(--text-muted)]">
@@ -494,6 +498,7 @@ export function DashboardClient({
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
               {user.username}
             </span>
+            <LanguageSwitcher className="text-[var(--bar-fg)]" />
             <Button
               variant="outline"
               size="sm"
@@ -501,7 +506,7 @@ export function DashboardClient({
               disabled={loggingOut}
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="sr-only sm:not-sr-only">Sign out</span>
+              <span className="sr-only sm:not-sr-only">{t("nav.signOut")}</span>
             </Button>
           </div>
         </div>
@@ -513,28 +518,28 @@ export function DashboardClient({
         <aside className="space-y-6 lg:col-span-4 xl:col-span-3">
           <Card>
             <CardHeader>
-              <CardTitle>Backtest Parameters</CardTitle>
+              <CardTitle>{t("backtest.params")}</CardTitle>
               <CardDescription>
                 {activeSymbol === "SYNTH"
-                  ? "Bundled SYNTH fixture; backtests do not place orders."
-                  : "Historical public Binance Spot candles; simulation only, no exchange orders."}
+                  ? t("backtest.descSynth")
+                  : t("backtest.descReal")}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleRunBacktest} className="space-y-4">
-                <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Symbol
+                <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.symbol")}
                   <select value={symbol} onChange={(e) => {
                     const next = e.target.value as BacktestRequest["symbol"];
                     setSymbol(next);
                     if (next === "SYNTH" && interval !== "1d" && interval !== "15m") setInterval("1d");
                   }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
-                    <option value="SYNTH">Synthetic (SYNTH)</option>
+                    <option value="SYNTH">{t("backtest.synthOption")}</option>
                     {["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","TRXUSDT","LINKUSDT","AVAXUSDT"].map((pair) => <option key={pair}>{pair}</option>)}
                   </select>
                 </label>
                 <div className="space-y-1.5">
                   <label className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                    Interval
+                    {t("common.interval")}
                   </label>
                   {symbol === "SYNTH" ? <div className="grid grid-cols-2 gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
                     {(["1d", "15m"] as const).map((iv) => (
@@ -556,20 +561,20 @@ export function DashboardClient({
                   </select>}
                 </div>
                 {symbol !== "SYNTH" ? <>
-                  <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Strategy
+                  <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("common.strategy")}
                     <select value={strategy} onChange={(e) => setStrategy(e.target.value as BacktestStrategy)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
-                      <option value="sma_cross">SMA Cross</option><option value="rsi_reversion">RSI Reversion</option>
+                      <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option>
                     </select>
                   </label>
                   {strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Fast SMA<Input value={fast} onChange={(e) => setFast(e.target.value)} inputMode="numeric" /></label>
-                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Slow SMA<Input value={slow} onChange={(e) => setSlow(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.fastSma")}<Input value={fast} onChange={(e) => setFast(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.slowSma")}<Input value={slow} onChange={(e) => setSlow(e.target.value)} inputMode="numeric" /></label>
                   </div> : <div className="grid grid-cols-3 gap-2">
-                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Period<Input value={period} onChange={(e) => setPeriod(e.target.value)} inputMode="numeric" /></label>
-                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Oversold<Input value={oversold} onChange={(e) => setOversold(e.target.value)} inputMode="numeric" /></label>
-                    <label className="space-y-1 text-meta text-[var(--text-muted)]">Overbought<Input value={overbought} onChange={(e) => setOverbought(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.period")}<Input value={period} onChange={(e) => setPeriod(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.oversold")}<Input value={oversold} onChange={(e) => setOversold(e.target.value)} inputMode="numeric" /></label>
+                    <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.overbought")}<Input value={overbought} onChange={(e) => setOverbought(e.target.value)} inputMode="numeric" /></label>
                   </div>}
-                  <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Allocation %
+                  <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
                     <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
                   </label>
                 </> : null}
@@ -579,7 +584,7 @@ export function DashboardClient({
                     htmlFor="starting_capital"
                     className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
-                    Starting Capital
+                    {t("backtest.startingCapital")}
                   </label>
                   <Input
                     id="starting_capital"
@@ -590,7 +595,7 @@ export function DashboardClient({
                     required
                   />
                   <p className="text-meta text-[var(--text-muted)]">
-                    &gt; 0 to 1,000,000,000.00 (max 2 decimals)
+                    {t("backtest.capitalHint")}
                   </p>
                 </div>
 
@@ -599,7 +604,7 @@ export function DashboardClient({
                     htmlFor="position_size"
                     className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
-                    Position Size (units)
+                    {t("backtest.positionSize")}
                   </label>
                   <Input
                     id="position_size"
@@ -610,7 +615,7 @@ export function DashboardClient({
                     required
                   />
                   <p className="text-meta text-[var(--text-muted)]">
-                    Integer 1 through 1,000,000
+                    {t("backtest.positionHint")}
                   </p>
                 </div> : null}
 
@@ -619,7 +624,7 @@ export function DashboardClient({
                     htmlFor="fee_rate"
                     className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]"
                   >
-                    Fee Rate
+                    {t("backtest.feeRate")}
                   </label>
                   <Input
                     id="fee_rate"
@@ -630,7 +635,7 @@ export function DashboardClient({
                     required
                   />
                   <p className="text-meta text-[var(--text-muted)]">
-                    0 through 0.01 inclusive (max 8 decimals)
+                    {t("backtest.feeHint")}
                   </p>
                 </div>
 
@@ -660,14 +665,14 @@ export function DashboardClient({
                 <div className="flex items-center gap-2 pt-1">
                   <Button type="submit" className="flex-1" disabled={running}>
                     <Play className="mr-1.5 h-3.5 w-3.5" />
-                    {running ? "Submitting..." : "Run Backtest"}
+                    {running ? t("common.submitting") : t("backtest.run")}
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     onClick={handleResetDefaults}
-                    title="Reset to contract defaults"
+                    title={t("backtest.reset")}
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                   </Button>
@@ -679,19 +684,19 @@ export function DashboardClient({
           <Card>
             <CardHeader className="pb-3">
               <div className="flex w-full items-center justify-between gap-2">
-                <CardTitle>Recent Runs</CardTitle>
+                <CardTitle>{t("backtest.recentRuns")}</CardTitle>
                 <span className="font-mono text-meta text-[var(--text-muted)]">
                   {runs.length}
                 </span>
               </div>
               <CardDescription>
-                Persisted in PostgreSQL via private FastAPI backend.
+                {t("backtest.persisted")}
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {runs.length === 0 ? (
                 <div className="px-5 py-6 text-center text-meta text-[var(--text-muted)]">
-                  No runs recorded yet. Submit a backtest above.
+                  {t("backtest.noRuns")}
                 </div>
               ) : (
                 <ul className="divide-y divide-[var(--border)]">
@@ -712,12 +717,12 @@ export function DashboardClient({
                               {run.request.starting_capital}
                             </span>
                             <Badge variant={statusBadgeVariant(run.status)}>
-                              {run.status}
+                              {tStatus(t, run.status)}
                             </Badge>
                           </div>
                           <div className="mt-1 flex items-center justify-between text-meta text-[var(--text-muted)]">
                             <span className="font-mono">
-                              qty {run.request.position_size} · fee {run.request.fee_rate}
+                              {t("backtest.runQtyFee", { qty: run.request.position_size, fee: run.request.fee_rate })}
                             </span>
                             <span className="inline-flex items-center gap-1 font-mono">
                               <Clock className="h-3 w-3" />
@@ -739,15 +744,15 @@ export function DashboardClient({
             <div className="flex items-center justify-between rounded border border-[var(--warning)] bg-[var(--warning-bg)] px-4 py-3 text-meta text-[var(--warning)]">
               <span className="inline-flex items-center gap-2 font-medium">
                 <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                Backtest {activeRun.id.slice(0, 8)} is {activeRun.status}
-                {pollingRunId === activeRun.id ? " — polling for result..." : "."}
+                {t("backtest.progress", { id: activeRun.id.slice(0, 8), status: tStatus(t, activeRun.status) })}
+                {pollingRunId === activeRun.id ? t("backtest.polling") : "."}
               </span>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => handleSelectRun(activeRun.id)}
               >
-                Refresh now
+                {t("backtest.refreshNow")}
               </Button>
             </div>
           ) : null}
@@ -756,13 +761,13 @@ export function DashboardClient({
             <Card>
               <CardContent className="pt-4">
                 <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                  Final Equity
+                  {t("backtest.finalEquity")}
                 </div>
                 <div className="mt-1 break-all font-mono text-figure font-semibold text-[var(--text)]">
                   {summary ? formatMoney(summary.final_equity) : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
-                  Start {activeCapital}
+                  {t("backtest.start", { amount: activeCapital })}
                 </div>
               </CardContent>
             </Card>
@@ -770,7 +775,7 @@ export function DashboardClient({
             <Card>
               <CardContent className="pt-4">
                 <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                  Net PnL
+                  {t("common.netPnl")}
                 </div>
                 <div
                   className={`mt-1 break-all font-mono text-figure font-semibold ${
@@ -784,7 +789,7 @@ export function DashboardClient({
                   {summary ? formatSigned(summary.net_pnl) : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
-                  Gross {summary ? formatSigned(summary.gross_pnl) : "—"}
+                  {t("backtest.gross")} {summary ? formatSigned(summary.gross_pnl) : "—"}
                 </div>
               </CardContent>
             </Card>
@@ -792,13 +797,13 @@ export function DashboardClient({
             <Card>
               <CardContent className="pt-4">
                 <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                  Total Fees
+                  {t("backtest.totalFees")}
                 </div>
                 <div className="mt-1 font-mono text-xl font-semibold text-[var(--text)]">
                   {summary ? formatMoney(summary.total_fees) : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
-                  {summary ? `${summary.fills} simulated fills` : "No fills"}
+                  {summary ? t("backtest.simFills", { count: summary.fills }) : t("backtest.noFills")}
                 </div>
               </CardContent>
             </Card>
@@ -806,12 +811,12 @@ export function DashboardClient({
             <Card>
               <CardContent className="pt-4">
                 <div className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                  {activeSymbol === "SYNTH" ? "Max Drawdown" : "Max Drawdown (USDT)"}
+                  {activeSymbol === "SYNTH" ? t("backtest.maxDrawdown") : t("backtest.maxDrawdownUsdt")}
                 </div>
                 <div
                   className="mt-1 font-mono text-xl font-semibold text-[var(--text)]"
                   title={summary
-                    ? `${activeSymbol === "SYNTH" ? "Raw fraction" : "Absolute amount"}: ${
+                    ? `${activeSymbol === "SYNTH" ? t("backtest.rawFraction") : t("backtest.absoluteAmount")}: ${
                         activeSymbol === "SYNTH"
                           ? summary.max_drawdown
                           : formatMoney(summary.max_drawdown)
@@ -825,7 +830,7 @@ export function DashboardClient({
                     : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-meta text-[var(--text-muted)]">
-                  {summary ? `${summary.bars} bars` : "—"}
+                  {summary ? t("backtest.bars", { count: summary.bars }) : "—"}
                 </div>
               </CardContent>
             </Card>
@@ -833,14 +838,14 @@ export function DashboardClient({
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
             {[
-              ["Return %", metrics?.return_pct, true],
-              ["Buy & Hold %", metrics?.buy_hold_return_pct, true],
-              ["Sharpe", metrics?.sharpe, false],
-              ["Sortino", metrics?.sortino, false],
-              ["Max DD %", metrics?.max_drawdown_pct, true],
-              ["Win rate", metrics?.win_rate, true],
-              ["Round trips", metrics?.round_trips, false],
-              ["Exposure %", metrics?.exposure_pct, true],
+              [t("metric.return"), metrics?.return_pct, true],
+              [t("metric.buyHold"), metrics?.buy_hold_return_pct, true],
+              [t("metric.sharpe"), metrics?.sharpe, false],
+              [t("metric.sortino"), metrics?.sortino, false],
+              [t("metric.maxDd"), metrics?.max_drawdown_pct, true],
+              [t("metric.winRate"), metrics?.win_rate, true],
+              [t("metric.roundTrips"), metrics?.round_trips, false],
+              [t("metric.exposure"), metrics?.exposure_pct, true],
             ].map(([label, value, percent]) => (
               <Card key={label as string}><CardContent className="pt-3">
                 <div className="text-meta uppercase text-[var(--text-muted)]">{label}</div>
@@ -867,7 +872,7 @@ export function DashboardClient({
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3">
               <div className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-[var(--accent)]" />
-                <CardTitle>Run Ledger</CardTitle>
+                <CardTitle>{t("ledger.title")}</CardTitle>
               </div>
               <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
                 {(["fills", "equity", "meta"] as const).map((tab) => (
@@ -882,10 +887,10 @@ export function DashboardClient({
                     }`}
                   >
                     {tab === "meta"
-                      ? "Metadata"
+                      ? t("ledger.metadata")
                       : tab === "fills"
-                      ? `Fills (${fills.length})`
-                      : `Equity (${equityCurve.length})`}
+                      ? t("ledger.fills", { count: fills.length })
+                      : t("ledger.equity", { count: equityCurve.length })}
                   </button>
                 ))}
               </div>
@@ -894,21 +899,21 @@ export function DashboardClient({
               {activeTab === "fills" ? (
                 fills.length === 0 ? (
                   <div className="px-5 py-8 text-center text-meta text-[var(--text-muted)]">
-                    No simulated fills for this run.
+                    {t("ledger.noFills")}
                   </div>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>#</TableHead>
-                        <TableHead>Signal Time (UTC)</TableHead>
-                        <TableHead>Fill Time (UTC)</TableHead>
-                        <TableHead>Side</TableHead>
-                        <TableHead className="text-right">Units</TableHead>
-                        <TableHead className="text-right">Price</TableHead>
-                        <TableHead className="text-right">Notional</TableHead>
-                        <TableHead className="text-right">Fee</TableHead>
-                        <TableHead className="text-right">Cash After</TableHead>
+                        <TableHead>{t("ledger.signalTime")}</TableHead>
+                        <TableHead>{t("ledger.fillTime")}</TableHead>
+                        <TableHead>{t("common.side")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.units")}</TableHead>
+                        <TableHead className="text-right">{t("common.price")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.notional")}</TableHead>
+                        <TableHead className="text-right">{t("common.fee")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.cashAfter")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -949,19 +954,19 @@ export function DashboardClient({
               ) : activeTab === "equity" ? (
                 equityCurve.length === 0 ? (
                   <div className="px-5 py-8 text-center text-meta text-[var(--text-muted)]">
-                    No equity curve rows for this run.
+                    {t("ledger.noEquity")}
                   </div>
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Time (UTC)</TableHead>
-                        <TableHead className="text-right">Close</TableHead>
-                        <TableHead className="text-right">Position</TableHead>
-                        <TableHead className="text-right">Cash</TableHead>
-                        <TableHead className="text-right">Equity</TableHead>
-                        <TableHead className="text-right">Peak</TableHead>
-                        <TableHead className="text-right">Drawdown</TableHead>
+                        <TableHead>{t("ledger.time")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.close")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.position")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.cash")}</TableHead>
+                        <TableHead className="text-right">{t("common.equity")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.peak")}</TableHead>
+                        <TableHead className="text-right">{t("ledger.drawdown")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -988,8 +993,8 @@ export function DashboardClient({
                           <TableCell
                             className="text-right font-mono"
                             title={activeSymbol === "SYNTH"
-                              ? `Raw fraction: ${row.drawdown}`
-                              : `Absolute amount: ${formatMoney(row.drawdown)}`}
+                              ? `${t("backtest.rawFraction")}: ${row.drawdown}`
+                              : `${t("backtest.absoluteAmount")}: ${formatMoney(row.drawdown)}`}
                           >
                             {activeSymbol === "SYNTH"
                               ? formatDrawdownPercent(row.drawdown)
@@ -1003,29 +1008,29 @@ export function DashboardClient({
               ) : (
                 <div className="grid grid-cols-1 gap-3 px-5 py-4 text-meta sm:grid-cols-2">
                   <div>
-                    <div className="text-[var(--text-muted)]">Contract</div>
+                    <div className="text-[var(--text-muted)]">{t("ledger.contract")}</div>
                     <div className="font-mono">{summary?.contract_id ?? CONTRACT_VERSION}</div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-muted)]">Run ID</div>
+                    <div className="text-[var(--text-muted)]">{t("ledger.runId")}</div>
                     <div className="font-mono">{activeRun?.id ?? "—"}</div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-muted)]">Input File</div>
+                    <div className="text-[var(--text-muted)]">{t("ledger.inputFile")}</div>
                     <div className="font-mono">{summary?.input_file ?? "—"}</div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-muted)]">Input SHA-256</div>
+                    <div className="text-[var(--text-muted)]">{t("ledger.inputSha")}</div>
                     <div className="break-all font-mono">{summary?.input_sha256 ?? "—"}</div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-muted)]">Final Position Units</div>
+                    <div className="text-[var(--text-muted)]">{t("ledger.finalPosition")}</div>
                     <div className="font-mono">
                       {summary ? formatQty(summary.final_position_units) : "—"}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[var(--text-muted)]">Drawdown Peak / Trough</div>
+                    <div className="text-[var(--text-muted)]">{t("ledger.ddPeakTrough")}</div>
                     <div className="font-mono">
                       {formatUtcSeconds(summary?.max_drawdown_peak_time, activeInterval)}{" "}
                       →{" "}
@@ -1036,10 +1041,10 @@ export function DashboardClient({
                     </div>
                   </div>
                   <div className="sm:col-span-2">
-                    <div className="text-[var(--text-muted)]">Disclaimer</div>
+                    <div className="text-[var(--text-muted)]">{t("ledger.disclaimer")}</div>
                     <div>
                       {summary?.disclaimer ??
-                        "Synthetic simulation only. Not investment advice or live trading."}
+                        t("ledger.disclaimerText")}
                     </div>
                   </div>
                 </div>

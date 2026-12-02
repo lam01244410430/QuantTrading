@@ -21,6 +21,7 @@
 - [x] Phase 2 (Fourth PR): shared execution model, depth-aware paper matching with partial fills, slippage, `reject` mode, Sortino, backtest/paper parity (`devin/1796146803-matching-parity`). `ohlc-signal/v3` short/fractional sizing is not started.
 - [x] Phase 3 (Fifth PR): stream-driven paper bots with idempotent intents and authenticated dashboard events.
 - [x] Phase 4 testnet part (Sixth PR): signed Binance Spot testnet adapter, risk gate, kill switches, reconciliation, order rate limit, audit log (ADR 012). Tested against a fake exchange only.
+- [x] Dashboard i18n: English, Vietnamese, Chinese with a cookie-backed language switcher.
 - [x] Phase 4 dashboard: BFF routes and `ExchangePanel` for sandbox orders, risk, kill switches and breaks. Verified against Binance Demo Trading from production.
 - [ ] Phase 4 remainder: encrypted per-user credentials, user-data stream, bot exchange orders. Mainnet needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.

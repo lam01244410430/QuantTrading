@@ -4,10 +4,12 @@ import * as React from "react";
 import type { MarketDepth } from "@/lib/types";
 import { formatPrice, formatQty } from "@/lib/format";
 import { askRowsForDisplay } from "@/lib/order-book";
+import { useI18n } from "@/components/locale-provider";
 
 export function OrderBook({ depth, lastPrice }: { depth: MarketDepth | null; lastPrice: string | null }) {
   const asks = askRowsForDisplay(depth?.asks ?? []);
   const bids = (depth?.bids ?? []).slice(0, 10);
+  const { t } = useI18n();
   const previousPrice = React.useRef<number | null>(null);
   const [direction, setDirection] = React.useState<"up" | "down" | "same">("same");
   React.useEffect(() => {
@@ -42,7 +44,7 @@ export function OrderBook({ depth, lastPrice }: { depth: MarketDepth | null; las
   );
   const priceColor = direction === "up" ? "text-[var(--positive)]" : direction === "down" ? "text-[var(--negative)]" : "text-[var(--text)]";
   return <div className="min-h-0 flex-1 overflow-hidden p-3 text-xs">
-    <div className="grid grid-cols-3 text-[10px] text-[var(--text-muted)]"><span>Price (USDT)</span><span className="text-right">Amount</span><span className="text-right">Total (USDT)</span></div>
+    <div className="grid grid-cols-3 text-[10px] text-[var(--text-muted)]"><span>{t("trade.priceUsdt")}</span><span className="text-right">{t("common.amount")}</span><span className="text-right">{t("trade.totalUsdt")}</span></div>
     {asks.map(({ row, cumulative }, i) => renderRow({ row, side: "ask", i, cumulative }))}
     <div className={`border-y border-border py-1 text-center font-mono text-xl font-semibold ${priceColor}`}>{formatPrice(lastPrice)}</div>
     {rows(bids, bidTotals, "bid").map(renderRow)}
