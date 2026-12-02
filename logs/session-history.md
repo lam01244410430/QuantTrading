@@ -272,3 +272,13 @@ daily equity baseline carry no account identity. `trading_controls.sandbox`
 changes, reconciliation waits until no mirrored order is open, then rebinds.
 Placing and cancelling exchange orders get `sandbox_switch_pending`
 meanwhile. Day-start equity baselines are keyed by sandbox.
+
+2026-12-02: Exchange sandbox bots. `paper_bots.venue` (`paper` default,
+`exchange`; migration `0016`) makes a bot opt in to sending its intents to the
+Binance sandbox as MARKET orders through `live.place_order`, so the live risk
+gate, both kill switches and `live_enabled` apply unchanged. The intent ID is
+the exchange order ID: a retry after a timeout finds the first attempt and
+waits for reconciliation instead of submitting twice. `live_orders.bot_id`
+links the order to the bot. Only the worker's minute tick has the exchange
+client; the stream consumer leaves exchange intents pending. Tested against
+the fake exchange only; mainnet stays blocked.

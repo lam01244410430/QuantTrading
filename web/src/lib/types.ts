@@ -233,6 +233,7 @@ export interface PaperBotRequest {
   strategy: PaperBotStrategy;
   params: Record<string, number>;
   order_notional_usdt: string;
+  venue?: "paper" | "exchange";
 }
 export interface PaperBot {
   id: string;
@@ -244,6 +245,7 @@ export interface PaperBot {
   order_notional_usdt: string;
   status: "running" | "stopped";
   position_qty: string;
+  venue: "paper" | "exchange";
   last_candle_open_ts: string | null;
   created_at: string;
   orders_count: number;

@@ -145,7 +145,11 @@ async def scheduled_market_tick(ctx) -> None:
     except Exception:
         logger.warning("Limit-order matching failed")
     try:
-        await run_paper_bots(ctx["engine"])
+        if exchange.mode() == "paper" or exchange.credentials() is None:
+            await run_paper_bots(ctx["engine"])
+        else:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await run_paper_bots(ctx["engine"], adapter=exchange.BinanceSpotAdapter.from_env(client))
     except Exception:
         logger.warning("Paper bot execution failed")
 

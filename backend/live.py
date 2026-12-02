@@ -303,8 +303,22 @@ async def _order(engine, order_id: UUID):
         return (await connection.execute(select(live_orders).where(live_orders.c.id == order_id))).mappings().one()
 
 
-async def place_order(engine, adapter, username: str, body: LiveOrderRequest) -> LiveOrder:
+async def place_order(
+    engine, adapter, username: str, body: LiveOrderRequest, *,
+    order_id: UUID | None = None, bot_id: UUID | None = None,
+) -> LiveOrder:
+    """Place one exchange order. A caller-chosen `order_id` makes a retry return the first attempt."""
     adapter = require_adapter(adapter)
+    if order_id is not None:
+        async with engine.connect() as connection:
+            existing = (await connection.execute(
+                select(live_orders).where(live_orders.c.id == order_id)
+            )).mappings().first()
+        if existing is not None:
+            if existing["status"] == "pending_submit":
+                # Outcome still unknown; reconciliation settles it by client order ID.
+                raise HTTPException(503, detail="exchange_unavailable")
+            return _order_model(existing)
     quantity = Decimal(body.quantity)
     limit_price = Decimal(body.limit_price) if body.limit_price is not None else None
     try:
@@ -315,7 +329,7 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
         raise HTTPException(503, detail="exchange_unavailable") from None
     except ExchangeError as error:
         raise HTTPException(502, detail=f"exchange_error_{error.code}") from None
-    now, order_id = _now(), uuid4()
+    now, order_id = _now(), order_id or uuid4()
     client_order_id = "qt-" + order_id.hex
     base = base_asset(body.symbol)
     zero = {"free": Decimal("0"), "locked": Decimal("0")}
@@ -357,7 +371,8 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
             await connection.execute(insert(live_orders).values(
                 id=order_id, username=username, mode=exchange.mode(), client_order_id=client_order_id,
                 symbol=body.symbol, side=body.side, type=body.type, quantity=quantity,
-                limit_price=limit_price, status="pending_submit", created_at=now, updated_at=now,
+                limit_price=limit_price, status="pending_submit", bot_id=bot_id,
+                created_at=now, updated_at=now,
             ))
         await _audit(
             connection, username, "order.submit" if violation is None else "order.blocked",

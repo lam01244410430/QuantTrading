@@ -26,6 +26,13 @@ describe("paper bot request contract", () => {
       { ...valid, params: { fast: undefined, slow: 25 } },
     ]) expect(validatePaperBot(body).valid).toBe(false);
   });
+  it("sends the exchange venue only when asked and rejects unknown venues", () => {
+    const paper = validatePaperBot({ ...valid, venue: "paper" });
+    expect(paper.valid && "venue" in paper.request).toBe(false);
+    const sandbox = validatePaperBot({ ...valid, venue: "exchange" });
+    expect(sandbox.valid && sandbox.request.venue).toBe("exchange");
+    expect(validatePaperBot({ ...valid, venue: "live" }).valid).toBe(false);
+  });
   it("requires a minimum bot order size of 10 USDT", () => {
     expect(validatePaperBot({ ...valid, order_notional_usdt: "10" }).valid).toBe(true);
     expect(validatePaperBot({ ...valid, order_notional_usdt: "9" }).valid).toBe(false);

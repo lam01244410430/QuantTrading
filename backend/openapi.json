@@ -1144,6 +1144,18 @@
       },
       "LiveOrder": {
         "properties": {
+          "bot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Id"
+          },
           "client_order_id": {
             "title": "Client Order Id",
             "type": "string"
@@ -2036,6 +2048,14 @@
             ],
             "title": "Symbol",
             "type": "string"
+          },
+          "venue": {
+            "enum": [
+              "paper",
+              "exchange"
+            ],
+            "title": "Venue",
+            "type": "string"
           }
         },
         "required": [
@@ -2048,6 +2068,7 @@
           "order_notional_usdt",
           "status",
           "position_qty",
+          "venue",
           "last_candle_open_ts",
           "created_at",
           "orders_count"
@@ -2768,6 +2789,15 @@
             ],
             "title": "Symbol",
             "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange"
+            ],
+            "title": "Venue",
+            "type": "string"
           }
         },
         "required": [
@@ -2918,6 +2948,15 @@
               "AVAXUSDT"
             ],
             "title": "Symbol",
+            "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange"
+            ],
+            "title": "Venue",
             "type": "string"
           }
         },

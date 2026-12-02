@@ -25,6 +25,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [oversold, setOversold] = React.useState("30");
   const [overbought, setOverbought] = React.useState("70");
   const [notional, setNotional] = React.useState("100");
+  const [venue, setVenue] = React.useState("paper");
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
@@ -59,10 +60,10 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     ? { fast: Number(fast), slow: Number(slow) }
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
   const createValidation = validatePaperBot({
-    name, symbol, interval, strategy, params, order_notional_usdt: notional,
+    name, symbol, interval, strategy, params, order_notional_usdt: notional, venue,
   });
   return <section className="space-y-4 p-4">
-    <p className="text-xs text-text-muted">Bots act only on candles that close after they start. All orders are paper orders and pass the same risk checks as manual orders.</p>
+    <p className="text-xs text-text-muted">Bots act only on candles that close after they start. Paper bots place paper orders; exchange sandbox bots place test-fund orders on the Binance sandbox and need exchange orders enabled in the exchange risk settings. Both pass the same risk checks as manual orders.</p>
     <form className="grid gap-2 md:grid-cols-4" onSubmit={(event) => {
       event.preventDefault();
       if (!createValidation.valid) return;
@@ -108,6 +109,11 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         <Input inputMode="decimal" value={notional} onChange={(e) => setNotional(e.target.value)} />
         <span className="block text-[10px] text-text-muted">Minimum 10 USDT</span>
       </label>
+      <label className="space-y-1 text-xs text-text-muted">Orders go to
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={venue} onChange={(e) => setVenue(e.target.value)}>
+          <option value="paper">Paper account</option><option value="exchange">Exchange sandbox</option>
+        </select>
+      </label>
       <Button type="submit" disabled={busy || !createValidation.valid}>Create bot</Button>
     </form>
     {error && <p role="alert" className="text-sm text-negative">{error}</p>}
@@ -119,7 +125,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         const baseAsset = bot.symbol.replace(/USDT$/, "");
         return <div key={bot.id} className="rounded border p-3">
         <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setSelected(selected === bot.id ? null : bot.id)}>
-          <span><b>{bot.name}</b> · {bot.symbol} · {bot.interval} · {paramsSummary}</span>
+          <span><b>{bot.name}</b>{bot.venue === "exchange" && <Badge className="ml-2">sandbox</Badge>} · {bot.symbol} · {bot.interval} · {paramsSummary}</span>
           <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{bot.status}</Badge> <span className="ml-2 font-mono">Position {formatQty(bot.position_qty)} {baseAsset} · {bot.orders_count} orders</span></span>
         </button>
         <div className="mt-2 flex gap-2">
@@ -127,7 +133,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>Delete</Button>
         </div>
         {selected === bot.id && <div className="mt-3 border-t pt-2 text-xs">
-          {events.map((event) => <p key={event.id}>{new Date(event.created_at).toLocaleString()} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail)}` : ""}</p>)}
+          {events.map((event) => <p key={event.id}>{new Date(event.created_at).toLocaleString()} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.action !== "REJECTED" ? (event.detail === "exchange" ? " · exchange sandbox order" : "") : event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail)}` : ""}</p>)}
           {!events.length && <p className="text-text-muted">No bot events.</p>}
         </div>}
         </div>;

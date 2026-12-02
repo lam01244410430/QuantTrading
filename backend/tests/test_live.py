@@ -7,16 +7,18 @@ from decimal import Decimal
 from os import environ
 from types import SimpleNamespace
 from urllib.parse import parse_qsl
+from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import auth, exchange, live, trading
+from backend import auth, bots, exchange, live, trading
 from backend.database import (
-    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, trading_controls,
+    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
+    paper_bots, paper_trade_orders, trading_controls,
 )
 from backend.schemas import LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest
 
@@ -497,6 +499,105 @@ def test_market_orders_are_sent_as_ioc_limits_inside_the_price_band(env):
     env.fake.handler = spy
     env.run(scenario)
     assert [(p["type"], p["timeInForce"], p["price"]) for p in seen] == [("LIMIT", "IOC", "105.00")]
+
+
+def _exchange_bot(action="BUY", position="0"):
+    async def create(engine):
+        bot_id, intent_id, now = uuid4(), uuid4(), datetime.now(timezone.utc)
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
+                status="running", position_qty=Decimal(position), venue="exchange",
+            ))
+            await connection.execute(insert(paper_bot_intents).values(
+                id=intent_id, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT",
+                timeframe="15m", open_ts=now - timedelta(minutes=15), action=action, status="pending",
+            ))
+        return bot_id, intent_id
+    return create
+
+
+async def _bot_state(engine, bot_id, intent_id):
+    async with engine.connect() as connection:
+        intent = (await connection.execute(
+            select(paper_bot_intents).where(paper_bot_intents.c.id == intent_id)
+        )).mappings().one()
+        position = await connection.scalar(select(paper_bots.c.position_qty).where(paper_bots.c.id == bot_id))
+        orders = (await connection.execute(
+            select(live_orders).where(live_orders.c.bot_id == bot_id)
+        )).mappings().all()
+        paper = await connection.scalar(select(func.count()).select_from(paper_trade_orders))
+    return intent, Decimal(position), orders, paper
+
+
+def test_exchange_bot_intent_places_one_sandbox_order_through_the_risk_gate(env):
+    async def scenario(engine, adapter):
+        bot_id, intent_id = await _exchange_bot()(engine)
+        # Exchange orders are off by default: the bot is refused like any other order.
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], intent["detail"], position, orders) == ("rejected", "live_disabled", 0, [])
+
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, paper = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, paper) == ("placed", Decimal("0.2"), 0)
+        assert [(o["id"], o["side"], o["type"], o["status"]) for o in orders] == [
+            (intent_id, "BUY", "MARKET", "filled"),
+        ]
+        return bot_id
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
+def test_exchange_bot_does_not_resubmit_after_an_unknown_outcome(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, orders[0]["status"]) == ("pending", 0, "pending_submit")
+
+        # Still unknown: the retry must not send a second order.
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        assert env.fake.posts == 1
+
+        await live.reconcile(engine, adapter)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, len(orders)) == ("placed", Decimal("0.2"), 1)
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
+def test_exchange_bot_waits_for_a_caller_that_has_the_exchange_client(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        assert await bots.execute_intents(engine) == 0
+        intent, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert intent["status"] == "pending"
+
+    env.run(scenario)
+    assert env.fake.posts == 0
+
+
+def test_exchange_bot_sells_what_the_exchange_account_holds(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0.15", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position) == ("placed", Decimal("0.05"))
+        assert [(o["side"], Decimal(o["quantity"])) for o in orders] == [("SELL", Decimal("0.15"))]
+
+    env.run(scenario)
 
 
 def test_rate_limit_returns_retry_after():
