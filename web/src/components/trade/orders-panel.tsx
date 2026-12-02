@@ -9,6 +9,8 @@ import type { MarketQuote, PaperAccount, PaperRiskStatus, PaperTradeOrder } from
 import { formatPrice, formatQty } from "@/lib/format";
 import { RiskPanel } from "./risk-panel";
 import { BotsPanel } from "./bots-panel";
+import { tStatus } from "@/lib/i18n/translate";
+import { useI18n } from "@/components/locale-provider";
 
 type OrdersTab = "open" | "history" | "trades" | "holdings" | "bots" | "risk";
 
@@ -26,9 +28,10 @@ export function OrdersPanel({
   pollMs: number;
 }) {
   const [tab, setTab] = React.useState<OrdersTab>("open");
+  const { t } = useI18n();
   const tabs: [OrdersTab, string][] = [
-    ["open", `Open Orders (${openOrders.length})`], ["history", "Order History"],
-    ["trades", "Trade History"], ["holdings", "Holdings"], ["bots", "Bots"], ["risk", "Risk"],
+    ["open", t("orders.tab.open", { count: openOrders.length })], ["history", t("orders.tab.history")],
+    ["trades", t("orders.tab.trades")], ["holdings", t("orders.tab.holdings")], ["bots", t("orders.tab.bots")], ["risk", t("orders.tab.risk")],
   ];
   return <Card>
     <CardHeader className="items-center">
@@ -39,7 +42,7 @@ export function OrdersPanel({
         </button>)}
       </div>
       <div className="text-right text-xs">
-        <span className="mr-4 text-[var(--bar-muted)]">Equity <b className="font-mono text-white">{formatPrice(account?.equity_usdt)} USDT</b></span>
+        <span className="mr-4 text-[var(--bar-muted)]">{t("common.equity")} <b className="font-mono text-white">{formatPrice(account?.equity_usdt)} USDT</b></span>
         <span className={Number(account?.pnl_usdt ?? "0") >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}>
           PnL {formatPrice(account?.pnl_usdt)} USDT
         </span>
@@ -47,8 +50,8 @@ export function OrdersPanel({
     </CardHeader>
     <CardContent className="p-0">
       {tab === "open" && <Table><TableHeader><TableRow>
-        <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Type</TableHead><TableHead>Amount</TableHead>
-        <TableHead>Price</TableHead><TableHead>Stop / Trigger</TableHead><TableHead>Reserved</TableHead><TableHead />
+        <TableHead>{t("orders.market")}</TableHead><TableHead>{t("common.side")}</TableHead><TableHead>{t("orders.type")}</TableHead><TableHead>{t("common.amount")}</TableHead>
+        <TableHead>{t("common.price")}</TableHead><TableHead>{t("orders.stop")}</TableHead><TableHead>{t("orders.reserved")}</TableHead><TableHead />
       </TableRow></TableHeader><TableBody>
         {openOrders.map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
@@ -56,25 +59,25 @@ export function OrdersPanel({
             {order.status === "partially_filled" ? `${formatQty(order.filled_quantity ?? "0")} / ` : ""}{formatQty(order.quantity)}
           </TableCell>
           <TableCell className="font-mono">{formatPrice(order.limit_price)}</TableCell>
-          <TableCell className="font-mono">{formatPrice(order.stop_price)}{order.triggered_at && <Badge className="ml-2" variant="positive">Triggered</Badge>}</TableCell>
+          <TableCell className="font-mono">{formatPrice(order.stop_price)}{order.triggered_at && <Badge className="ml-2" variant="positive">{t("orders.triggered")}</Badge>}</TableCell>
           <TableCell className="font-mono">{order.side === "BUY" ? formatPrice(order.reserved) : formatQty(order.reserved)}</TableCell>
-          <TableCell><Button type="button" size="sm" variant="outline" disabled={cancellingId === order.id} onClick={() => onCancel(order.id)}>Cancel</Button></TableCell>
+          <TableCell><Button type="button" size="sm" variant="outline" disabled={cancellingId === order.id} onClick={() => onCancel(order.id)}>{t("common.cancel")}</Button></TableCell>
         </TableRow>)}
-        {openOrders.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-xs text-text-muted">No open orders.</TableCell></TableRow>}
+        {openOrders.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-xs text-text-muted">{t("orders.none")}</TableCell></TableRow>}
       </TableBody></Table>}
       {tab === "history" && <Table><TableHeader><TableRow>
-        <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead>
-        <TableHead>Amount</TableHead><TableHead>Fill price</TableHead><TableHead>Fee</TableHead><TableHead>Time</TableHead>
+        <TableHead>{t("orders.market")}</TableHead><TableHead>{t("common.side")}</TableHead><TableHead>{t("orders.type")}</TableHead><TableHead>{t("common.status")}</TableHead>
+        <TableHead>{t("common.amount")}</TableHead><TableHead>{t("orders.fillPrice")}</TableHead><TableHead>{t("common.fee")}</TableHead><TableHead>{t("common.time")}</TableHead>
       </TableRow></TableHeader><TableBody>
         {historyOrders.map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
-          <TableCell>{order.status}</TableCell><TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
+          <TableCell>{tStatus(t, order.status)}</TableCell><TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
           <TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
           <TableCell>{new Date(order.updated_at).toLocaleString()} {order.bot_id && <Badge className="ml-1">Bot</Badge>}</TableCell>
         </TableRow>)}
       </TableBody></Table>}
       {tab === "trades" && <Table><TableHeader><TableRow>
-        <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Fill price</TableHead><TableHead>Amount</TableHead><TableHead>Fee</TableHead><TableHead>Time</TableHead>
+        <TableHead>{t("orders.market")}</TableHead><TableHead>{t("common.side")}</TableHead><TableHead>{t("orders.fillPrice")}</TableHead><TableHead>{t("common.amount")}</TableHead><TableHead>{t("common.fee")}</TableHead><TableHead>{t("common.time")}</TableHead>
       </TableRow></TableHeader><TableBody>
         {historyOrders.filter((order) => order.status === "filled").map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell>
@@ -83,7 +86,7 @@ export function OrdersPanel({
         </TableRow>)}
       </TableBody></Table>}
       {tab === "holdings" && <Table><TableHeader><TableRow>
-        <TableHead>Asset</TableHead><TableHead>Free</TableHead><TableHead>Locked</TableHead><TableHead>USDT Value</TableHead>
+        <TableHead>{t("orders.asset")}</TableHead><TableHead>{t("orders.free")}</TableHead><TableHead>{t("orders.locked")}</TableHead><TableHead>{t("orders.usdtValue")}</TableHead>
       </TableRow></TableHeader><TableBody>
         {(account?.balances ?? []).map((balance) => {
           const market = markets.find((item) => item.base_asset === balance.asset);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "@/components/locale-provider";
 import * as React from "react";
 import {
   CandlestickSeries,
@@ -52,6 +53,7 @@ export function TradingCharts({
   equityCurve,
   startingCapital,
 }: TradingChartsProps) {
+  const { t } = useI18n();
   const [equityMode, setEquityMode] = React.useState<"equity" | "pnl">("equity");
   const ohlcContainerRef = React.useRef<HTMLDivElement | null>(null);
   const equityContainerRef = React.useRef<HTMLDivElement | null>(null);
@@ -265,19 +267,19 @@ export function TradingCharts({
             rel="noopener noreferrer"
             className="text-meta text-[var(--text-muted)] underline decoration-[var(--border)] underline-offset-4 hover:text-[var(--text)]"
           >
-            Charts by TradingView
+            {t("chart.by")}
           </a>
         </CardHeader>
         <CardContent>
           {candles.length === 0 ? (
             <div className="flex h-[320px] items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
-              No synthetic candle series loaded yet.
+              {t("chart.noSynth")}
             </div>
           ) : (
             <div
               ref={ohlcContainerRef}
               className="w-full"
-              aria-label="OHLC Candlestick Chart with Simulated Fill Markers"
+              aria-label={t("chart.ohlcAria")}
             />
           )}
         </CardContent>
@@ -287,10 +289,10 @@ export function TradingCharts({
         <CardHeader className="flex flex-row items-center justify-between gap-4 pb-3">
           <div>
             <CardTitle>
-              {equityMode === "equity" ? "Equity Curve" : "Cumulative Net PnL"}
+              {equityMode === "equity" ? t("chart.equityCurve") : t("chart.cumPnl")}
             </CardTitle>
             <CardDescription>
-              Mark-to-market simulated equity vs starting capital ({formatMoney(startingCapital)}).
+              {t("chart.equityDesc", { amount: formatMoney(startingCapital) })}
             </CardDescription>
           </div>
           <div className="flex items-center gap-1 rounded border border-[var(--border)] bg-surface-subtle p-0.5 text-meta">
@@ -303,7 +305,7 @@ export function TradingCharts({
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
             >
-              Equity
+              {t("common.equity")}
             </button>
             <button
               type="button"
@@ -314,20 +316,20 @@ export function TradingCharts({
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
               }`}
             >
-              Net PnL
+              {t("common.netPnl")}
             </button>
           </div>
         </CardHeader>
         <CardContent>
           {equityCurve.length === 0 ? (
             <div className="flex h-[260px] items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
-              Run a backtest to render the equity curve.
+              {t("chart.runFirst")}
             </div>
           ) : (
             <div
               ref={equityContainerRef}
               className="w-full"
-              aria-label="Equity Curve and Net PnL Chart"
+              aria-label={t("chart.equityAria")}
             />
           )}
         </CardContent>
@@ -351,6 +353,7 @@ export function MarketCandleChart({
   className?: string;
   onIntervalChange: (interval: MarketInterval) => void;
 }) {
+  const { t } = useI18n();
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [maValues, setMaValues] = React.useState<[string, string, string]>(["—", "—", "—"]);
 
@@ -484,13 +487,13 @@ export function MarketCandleChart({
       <CardContent>
         {candles.length === 0 ? (
           <div className="flex h-[360px] items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
-            Waiting for Binance candle data.
+            {t("chart.waiting")}
           </div>
         ) : (
           <div
             ref={containerRef}
             className="w-full"
-            aria-label={`${symbol} ${interval} Binance Spot candlestick chart`}
+            aria-label={t("chart.marketAria", { symbol, interval })}
           />
         )}
       </CardContent>

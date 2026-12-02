@@ -1,16 +1,22 @@
-export function paperOrderError(status: number, detail: unknown): string {
+import { translator, type Translate } from "@/lib/i18n/translate";
+
+export function paperOrderError(
+  status: number,
+  detail: unknown,
+  t: Translate = translator("en"),
+): string {
   if (status === 409) {
-    if (detail === "risk_halted") return "Trading is halted. Resume trading before placing orders.";
-    if (detail === "risk_order_notional") return "Order exceeds your maximum order notional.";
-    if (detail === "risk_daily_loss") return "Daily loss limit reached. New Buy orders are paused.";
-    if (detail === "risk_position_limit") return "Order would exceed your maximum position size.";
-    if (detail === "insufficient_liquidity") return "Order book depth is too thin for this market order. Reduce the amount or use a limit order.";
-    return "Insufficient available balance.";
+    if (detail === "risk_halted") return t("orderErr.riskHalted");
+    if (detail === "risk_order_notional") return t("orderErr.riskOrderNotional");
+    if (detail === "risk_daily_loss") return t("orderErr.riskDailyLoss");
+    if (detail === "risk_position_limit") return t("orderErr.riskPosition");
+    if (detail === "insufficient_liquidity") return t("orderErr.liquidity");
+    return t("orderErr.balance");
   }
-  if (status === 503 && detail === "depth_unavailable") return "503 — Order book unavailable. Try again in a moment.";
-  if (status === 503) return "503 — Price unavailable. Wait for a recent Binance candle.";
-  if (status === 422 && detail === "min_notional") return "422 — Order notional must be at least 5 USDT.";
-  if (status === 422) return "422 — Check the symbol, quantity, and order fields.";
+  if (status === 503 && detail === "depth_unavailable") return t("orderErr.depth");
+  if (status === 503) return t("orderErr.price");
+  if (status === 422 && detail === "min_notional") return t("orderErr.minNotional");
+  if (status === 422) return t("orderErr.invalid");
   if (typeof detail === "string" && detail) return detail;
-  return `Request failed (${status}).`;
+  return t("orderErr.generic", { status });
 }

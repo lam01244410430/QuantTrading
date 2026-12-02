@@ -15,6 +15,8 @@ import {
   validateKnowledgeAsk,
   validateKnowledgeSource,
 } from "@/lib/knowledge-contract";
+import { useI18n } from "@/components/locale-provider";
+import { tStatus } from "@/lib/i18n/translate";
 import type {
   KnowledgeAnswer,
   KnowledgeCitation,
@@ -110,6 +112,7 @@ export function AnswerWithCitations({
 }
 
 export function KnowledgePanel() {
+  const { t } = useI18n();
   const [status, setStatus] = useState<KnowledgeStatus | null>(null);
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [queries, setQueries] = useState<KnowledgeQuery[]>([]);
@@ -143,7 +146,7 @@ export function KnowledgePanel() {
       setQueries(queryResult.queries);
       setError(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to load Knowledge");
+      setError(caught instanceof Error ? caught.message : t("kb.err.load"));
     } finally {
       setLoading(false);
     }
@@ -176,7 +179,7 @@ export function KnowledgePanel() {
       const history = await request<{ queries: KnowledgeQuery[] }>("/api/knowledge/queries?limit=10");
       setQueries(history.queries);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to answer question");
+      setError(caught instanceof Error ? caught.message : t("kb.err.ask"));
     } finally {
       setAsking(false);
     }
@@ -198,10 +201,10 @@ export function KnowledgePanel() {
         body: JSON.stringify(validation.request),
       });
       setSourceUrl("");
-      setNotice("Source queued for ingestion.");
+      setNotice(t("kb.notice.queued"));
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to add source");
+      setError(caught instanceof Error ? caught.message : t("kb.err.add"));
     } finally {
       setSavingSource(false);
     }
@@ -218,10 +221,10 @@ export function KnowledgePanel() {
         `/api/knowledge/sources/${source.id}${action === "recrawl" ? "/recrawl" : ""}`,
         { method },
       );
-      setNotice(action === "recrawl" ? "Source queued for recrawl." : "Source deleted.");
+      setNotice(action === "recrawl" ? t("kb.notice.recrawl") : t("kb.notice.deleted"));
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to update source");
+      setError(caught instanceof Error ? caught.message : t("kb.err.update"));
     } finally {
       setBusySource(null);
     }
@@ -237,21 +240,21 @@ export function KnowledgePanel() {
           <div className="flex items-center justify-between gap-3">
             <span className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Firecrawl</span>
             <Badge variant={firecrawlConfigured ? "positive" : "warning"}>
-              {firecrawlConfigured ? "configured" : "not configured"}
+              {firecrawlConfigured ? t("kb.configured") : t("kb.notConfigured")}
             </Badge>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Gemini (Vertex AI)</span>
             <Badge variant={vertexConfigured ? "positive" : "warning"}>
-              {vertexConfigured ? "configured" : "not configured"}
+              {vertexConfigured ? t("kb.configured") : t("kb.notConfigured")}
             </Badge>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Ready sources</span>
+            <span className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("kb.readySources")}</span>
             <span className="font-mono text-sm">{status?.sources_ready ?? "—"}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">Chunks</span>
+            <span className="text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("kb.chunks")}</span>
             <span className="font-mono text-sm">{status?.chunks ?? "—"}</span>
           </div>
         </CardContent>
@@ -264,27 +267,27 @@ export function KnowledgePanel() {
         <section className="space-y-6 xl:col-span-7">
           <Card>
             <CardHeader>
-              <CardTitle>Ask the knowledge library</CardTitle>
-              <CardDescription>Answers use retrieved sources only and include citations.</CardDescription>
+              <CardTitle>{t("kb.askTitle")}</CardTitle>
+              <CardDescription>{t("kb.askDesc")}</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={submitQuestion} className="space-y-3">
-                <label htmlFor="knowledge-question" className="sr-only">Question</label>
+                <label htmlFor="knowledge-question" className="sr-only">{t("kb.question")}</label>
                 <textarea
                   id="knowledge-question"
                   value={question}
                   onChange={(event) => setQuestion(event.target.value)}
                   maxLength={1000}
                   rows={4}
-                  placeholder="Ask about a trading concept..."
+                  placeholder={t("kb.placeholder")}
                   className="w-full resize-y rounded border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 />
                 <Button type="submit" disabled={asking || question.trim().length < 3}>
-                  {asking ? "Asking…" : "Ask"}
+                  {asking ? t("kb.asking") : t("kb.ask")}
                 </Button>
               </form>
               <p className="mt-3 text-xs text-[var(--text-muted)]">
-                Chỉ mang tính giáo dục, không phải lời khuyên đầu tư. LLM không thể đặt lệnh.
+                {t("kb.disclaimer")}
               </p>
               {answer && (
                 <div className="mt-5 space-y-4 border-t border-[var(--border)] pt-4">
@@ -320,12 +323,12 @@ export function KnowledgePanel() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Query history</CardTitle>
-              <CardDescription>Recent questions asked by your account.</CardDescription>
+              <CardTitle>{t("kb.history")}</CardTitle>
+              <CardDescription>{t("kb.historyDesc")}</CardDescription>
             </CardHeader>
             <CardContent>
               {queries.length === 0 ? (
-                <p className="text-sm text-[var(--text-muted)]">{loading ? "Loading…" : "No questions yet."}</p>
+                <p className="text-sm text-[var(--text-muted)]">{loading ? t("common.loading") : t("kb.noQuestions")}</p>
               ) : (
                 <ul className="space-y-3">
                   {queries.map((query) => (
@@ -346,12 +349,12 @@ export function KnowledgePanel() {
         <section className="space-y-6 xl:col-span-5">
           <Card>
             <CardHeader>
-              <CardTitle>Knowledge sources</CardTitle>
-              <CardDescription>Public HTTPS pages are crawled into citation-ready passages.</CardDescription>
+              <CardTitle>{t("kb.sources")}</CardTitle>
+              <CardDescription>{t("kb.sourcesDesc")}</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={submitSource} className="flex flex-col gap-2 sm:flex-row">
-                <label htmlFor="knowledge-source-url" className="sr-only">Source URL</label>
+                <label htmlFor="knowledge-source-url" className="sr-only">{t("kb.sourceUrl")}</label>
                 <input
                   id="knowledge-source-url"
                   type="url"
@@ -363,23 +366,23 @@ export function KnowledgePanel() {
                   className="h-9 min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--surface)] px-3 text-sm disabled:opacity-60"
                 />
                 <Button type="submit" disabled={!firecrawlConfigured || savingSource}>
-                  {savingSource ? "Adding…" : "Add source"}
+                  {savingSource ? t("kb.adding") : t("kb.addSource")}
                 </Button>
               </form>
               {!firecrawlConfigured && (
                 <p className="mt-2 text-xs text-[var(--text-muted)]">
-                  Configure QT_FIRECRAWL_API_KEY to enable source ingestion.
+                  {t("kb.configureFirecrawl")}
                 </p>
               )}
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full min-w-[680px] text-left text-sm">
                   <thead className="border-b border-[var(--border)] text-xs uppercase text-[var(--text-muted)]">
                     <tr>
-                      <th className="py-2 pr-3">URL / title</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Chunks</th>
-                      <th className="py-2 pr-3">Last crawled</th>
-                      <th className="py-2">Actions</th>
+                      <th className="py-2 pr-3">{t("kb.col.url")}</th>
+                      <th className="py-2 pr-3">{t("common.status")}</th>
+                      <th className="py-2 pr-3">{t("kb.chunks")}</th>
+                      <th className="py-2 pr-3">{t("kb.col.lastCrawled")}</th>
+                      <th className="py-2">{t("kb.col.actions")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -396,7 +399,7 @@ export function KnowledgePanel() {
                           <Badge variant={
                             source.status === "ready" ? "positive" :
                               source.status === "failed" ? "negative" : "warning"
-                          }>{source.status}</Badge>
+                          }>{tStatus(t, source.status)}</Badge>
                         </td>
                         <td className="py-3 pr-3 font-mono">{source.chunks_count}</td>
                         <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">{timestamp(source.last_crawled_at)}</td>
@@ -409,7 +412,7 @@ export function KnowledgePanel() {
                               disabled={busySource === source.id}
                               onClick={() => void runSourceAction(source, "recrawl")}
                             >
-                              Recrawl
+                              {t("kb.recrawl")}
                             </Button>
                             <Button
                               type="button"
@@ -418,7 +421,7 @@ export function KnowledgePanel() {
                               disabled={busySource === source.id}
                               onClick={() => void runSourceAction(source, "delete")}
                             >
-                              Delete
+                              {t("common.delete")}
                             </Button>
                           </div>
                         </td>
@@ -428,7 +431,7 @@ export function KnowledgePanel() {
                 </table>
                 {sources.length === 0 && (
                   <p className="py-5 text-center text-sm text-[var(--text-muted)]">
-                    {loading ? "Loading sources…" : "No sources have been added."}
+                    {loading ? t("kb.loadingSources") : t("kb.noSources")}
                   </p>
                 )}
               </div>
