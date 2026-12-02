@@ -333,10 +333,12 @@ export function ExchangePanel() {
                 return haltNotice("Exchange orders halted for this account.", risk);
               })}>Confirm: halt my exchange orders</Button>
               : <Button type="button" variant="destructive" onClick={() => setConfirm("user")}>Halt my exchange orders</Button>}
-          {anyHalt
-            ? <Button type="button" disabled={busy} onClick={() => void act(async () => {
-              await call("/api/ops/trading-resume", "POST"); return "Global and exchange halts lifted.";
-            })}>Lift {status.controls.global_halt ? "global halt" : "exchange halt"}</Button>
+          {anyHalt && <Button type="button" disabled={busy} onClick={() => void act(async () => {
+            await call("/api/ops/trading-resume", "POST"); return "Global and exchange halts lifted.";
+          })}>Lift {status.controls.global_halt ? "global halt" : "exchange halt"}</Button>}
+          {/* The exchange halt leaves users with their own key trading, so the global switch stays available. */}
+          {status.controls.global_halt
+            ? null
             : confirm === "global"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
                 const { controls } = await call<{ controls: CancelCounts }>("/api/ops/trading-halt", "POST");
