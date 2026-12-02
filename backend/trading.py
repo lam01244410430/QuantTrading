@@ -47,6 +47,7 @@ EXECUTION_MODEL = "depth"
 MIN_NOTIONAL_USDT = Decimal("5")
 QUANTUM = Decimal("0.00000001")
 ACTIVE = ("open", "partially_filled")
+ROUNDING_DUST = QUANTUM * 100
 
 
 class Books:
@@ -101,6 +102,19 @@ def _taker_fills(side: str, quantity: Decimal, book, limit: Decimal | None = Non
                 price = min(price, limit) if side == "BUY" else max(price, limit)
             slipped.append(Fill(_quantize(price), fill.quantity, TAKER))
         return slipped
+
+
+def buy_quantity_for(notional: Decimal, book) -> Decimal:
+    """Largest MARKET BUY quantity whose walk of the asks costs at most `notional` before fees."""
+    with localcontext(ACCOUNTING):
+        quantity, budget = Decimal("0"), notional
+        for level in _taker_fills("BUY", Decimal("Infinity"), book):
+            taken = min(level.quantity, budget / level.price)
+            quantity += taken
+            budget -= taken * level.price
+            if taken < level.quantity:
+                break
+        return quantity.quantize(QUANTUM, rounding=ROUND_DOWN)
 
 
 def _maker_fills(side: str, quantity: Decimal, book, limit: Decimal) -> list[Fill]:
@@ -322,6 +336,14 @@ async def _apply_fills(connection, order, fills: list[Fill], balances, now: date
                     QUANTUM, rounding=ROUND_DOWN)
                 if release < total:
                     release = total
+                shortfall = release - reserved
+                if Decimal("0") < shortfall <= ROUNDING_DUST:
+                    # Fees are rounded per fill, so their sum can pass the reservation by a
+                    # few quanta; waive that dust instead of leaving the order unfillable.
+                    largest = max(range(len(fees)), key=fees.__getitem__)
+                    if fees[largest] >= shortfall:
+                        fees[largest] -= shortfall
+                        fee, total, release = fee - shortfall, total - shortfall, reserved
                 if release > reserved or balances[QUOTE_ASSET]["locked"] < release:
                     return None
                 reserved -= release
