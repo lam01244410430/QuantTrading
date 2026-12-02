@@ -41,11 +41,15 @@ def mode() -> str:
     return value
 
 
-def sandbox_url() -> str:
+def sandbox() -> str:
     value = environ.get("QT_BINANCE_SANDBOX", "testnet").strip().lower() or "testnet"
     if value not in SANDBOX_URLS:
         raise ValueError("QT_BINANCE_SANDBOX must be testnet or demo")
-    return SANDBOX_URLS[value]
+    return value
+
+
+def sandbox_url() -> str:
+    return SANDBOX_URLS[sandbox()]
 
 
 def credentials() -> tuple[str, str] | None:

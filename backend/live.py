@@ -7,7 +7,7 @@ from os import environ
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from starlette.concurrency import run_in_threadpool
 
@@ -211,6 +211,8 @@ def pretrade_violation(
         return "global_halt"
     if controls["exchange_halt"]:
         return "exchange_halt"
+    if controls["sandbox"] != exchange.sandbox():
+        return "sandbox_switch_pending"
     if not settings["live_enabled"]:
         return "live_disabled"
     if settings["halted"]:
@@ -612,9 +614,27 @@ async def _sweep_halted(engine, adapter) -> None:
         await _cancel_all(engine, adapter, username)
 
 
+async def _bind_sandbox(engine) -> bool:
+    """The mirror belongs to one exchange account; adopt a new sandbox only once no order is open in the old one."""
+    current = exchange.sandbox()
+    async with engine.begin() as connection:
+        controls = (await connection.execute(
+            select(trading_controls).where(trading_controls.c.id == 1).with_for_update()
+        )).mappings().one()
+        if controls["sandbox"] == current:
+            return True
+        if await connection.scalar(select(func.count()).select_from(live_orders).where(live_orders.c.status.in_(ACTIVE))):
+            return False
+        # Today's baseline was taken from the other account.
+        await connection.execute(delete(live_equity_snapshots).where(live_equity_snapshots.c.day == _now().date()))
+        await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(sandbox=current))
+        await _audit(connection, "system", "controls.sandbox", previous=controls["sandbox"], current=current)
+        return True
+
+
 async def reconcile(engine, adapter) -> int:
     """Pull exchange order and trade state into the mirror; record and halt on every new break."""
-    if adapter is None:
+    if adapter is None or not await _bind_sandbox(engine):
         return 0
     async with engine.connect() as connection:
         orders = (await connection.execute(

@@ -357,6 +357,7 @@ trading_controls = Table(
     Column("set_at", DateTime(timezone=True)),
     Column("adapter_failures", Integer, nullable=False, server_default="0"),
     Column("exchange_halt", Boolean, nullable=False, server_default="false"),
+    Column("sandbox", String(16), nullable=False, server_default="testnet"),
     Column("reconciled_at", DateTime(timezone=True)),
     CheckConstraint("id = 1", name="ck_trading_controls_single_row"),
 )

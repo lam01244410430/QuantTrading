@@ -4,6 +4,7 @@
 adapter at `demo-api.binance.com` (test funds); default stays the Spot
 testnet. The owner's production keys are Demo Trading keys. Mainnet hosts
 are still refused.
+Switching sandbox takes effect only once no mirrored exchange order is open (`trading_controls.sandbox`, `sandbox_switch_pending`).
 
 **2026-12-02 — Exchange-only halt.** Five adapter failures set
 `trading_controls.exchange_halt` (migration `0014`) instead of the global

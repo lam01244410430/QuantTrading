@@ -172,7 +172,7 @@ not exposed through the BFF yet.
 (for example Binance testnet maintenance). It refuses exchange orders only;
 paper orders continue.
 
-Order errors: `409` with `exchange_mode_paper`, `global_halt`, `exchange_halt`,
+Order errors: `409` with `exchange_mode_paper`, `global_halt`, `exchange_halt`, `sandbox_switch_pending`,
 `live_disabled`, `risk_halted`, `stream_gap`, `risk_open_orders`,
 `risk_price_band`, `risk_order_notional`, `insufficient_balance`,
 `risk_daily_loss`, `risk_position_limit`, `risk_total_exposure`,

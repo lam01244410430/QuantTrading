@@ -76,3 +76,11 @@ environment. The adapter allows that one `binance.com` host and refuses every
 other `binance.com` or `binance.us` host. `QT_EXCHANGE_MODE` and the key
 variables are unchanged. From the production host a signed account read
 succeeded on the demo host; orders there have not been exercised.
+
+The order mirror and the daily equity baseline belong to one exchange
+account. `trading_controls.sandbox` (migration `0015`) records which one.
+After `QT_BINANCE_SANDBOX` changes, reconciliation adopts the new sandbox
+only when no mirrored order is still open, and drops that day's equity
+baselines when it does. Until then reconciliation is skipped and exchange
+orders get `409 sandbox_switch_pending`; cancel the open orders under the
+old setting first.

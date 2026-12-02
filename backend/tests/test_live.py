@@ -386,6 +386,31 @@ def test_repeated_adapter_failures_halt_exchange_orders_but_not_paper(env):
     assert placed.status == "new"
 
 
+def test_sandbox_switch_waits_for_open_orders_and_resets_the_day_baseline(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        monkeypatch.setenv("QT_BINANCE_SANDBOX", "demo")
+        env.fake.orders.clear()
+        env.fake.balances["USDT"] = ["400", "0"]                                        # the other account
+        await live.reconcile(engine, adapter)
+        blocked = await detail(live.place_order(engine, adapter, USER, limit()))
+        async with engine.connect() as connection:
+            held = await connection.scalar(select(live_orders.c.status).where(live_orders.c.id == order.id))
+        async with engine.begin() as connection:
+            await connection.execute(update(live_orders).values(status="cancelled"))
+        await live.reconcile(engine, adapter)
+        async with engine.connect() as connection:
+            baseline = await connection.scalar(select(live_equity_snapshots.c.equity_usdt))
+            bound = await connection.scalar(select(trading_controls.c.sandbox))
+        return blocked, held, baseline, bound, (await live.list_breaks(engine)).breaks
+
+    blocked, held, baseline, bound, breaks = env.run(scenario)
+    assert blocked == (409, "sandbox_switch_pending")
+    assert held == "new" and breaks == []
+    assert (baseline, bound) == (Decimal("400"), "demo")
+
+
 def test_password_confirmation_is_throttled(env):
     async def scenario(engine, adapter):
         redis = Redis()
