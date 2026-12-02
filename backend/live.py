@@ -448,7 +448,9 @@ async def list_orders(engine, username: str, *, limit: int = 50) -> LiveOrderLis
     async with engine.connect() as connection:
         rows = (await connection.execute(
             select(live_orders).where(live_orders.c.username == username)
-            .order_by(live_orders.c.created_at.desc(), live_orders.c.id).limit(limit)
+            # Open orders first, so one is never pushed out of the page by newer closed ones.
+            .order_by(live_orders.c.status.in_(ACTIVE).desc(), live_orders.c.created_at.desc(), live_orders.c.id)
+            .limit(limit)
         )).mappings().all()
     return LiveOrderList(orders=[_order_model(row) for row in rows])
 
@@ -552,7 +554,9 @@ async def resume_global(engine, username: str) -> TradingControls:
 async def list_breaks(engine, *, limit: int = 50) -> ReconciliationBreakList:
     async with engine.connect() as connection:
         rows = (await connection.execute(
-            select(reconciliation_breaks).order_by(reconciliation_breaks.c.created_at.desc()).limit(limit)
+            select(reconciliation_breaks).order_by(
+                reconciliation_breaks.c.resolved_at.is_(None).desc(), reconciliation_breaks.c.created_at.desc(),
+            ).limit(limit)
         )).mappings().all()
     return ReconciliationBreakList(breaks=[ReconciliationBreak.model_validate(dict(row)) for row in rows])
 
