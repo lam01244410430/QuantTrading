@@ -251,3 +251,11 @@ lists what differs from the roadmap.
 `quanttrading/prod` secret into the env file; before this the allowlist
 dropped them and a deploy stayed in `paper` mode. `docs/deploy-aws.md` and
 `backend/.env.example` document the three keys.
+
+2026-12-02: First production deploy of Phase 4 with `QT_EXCHANGE_MODE=testnet`
+hit Binance Spot testnet maintenance (`502` on every `/api/v3/*` path). Five
+failed reconciliations set the global halt, which refused paper orders for
+about two minutes; production was put back on `paper` and the halt lifted.
+Fix: adapter failures now set `trading_controls.exchange_halt` (migration
+`0014`), which refuses exchange orders only. Reconciliation breaks still set
+the global halt.

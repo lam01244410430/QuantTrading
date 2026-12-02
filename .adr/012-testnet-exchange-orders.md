@@ -34,8 +34,9 @@ testnet part of Phase 4 of the [live roadmap](../docs/roadmap-live.md).
   minutes).
 - Kill switches: `POST /live/risk/halt` (user) and `POST /ops/trading-halt`
   (global; also refuses new paper orders). Both set the flag first and then
-  cancel open exchange orders. Five consecutive adapter failures or any new
-  reconciliation break halt automatically. Resume is refused while a break
+  cancel open exchange orders. Any new reconciliation break sets the global
+  halt. Five consecutive adapter failures set `exchange_halt`, which refuses
+  exchange orders only, so an exchange outage does not stop paper trading. Resume is refused while a break
   is unresolved.
 - `worker.reconcile_exchange` runs every minute: it refreshes active orders,
   stores trades, and records breaks for an order missing at the exchange, a

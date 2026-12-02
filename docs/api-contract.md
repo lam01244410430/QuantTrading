@@ -166,9 +166,13 @@ not exposed through the BFF yet.
 | `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate; MARKET is sent as LIMIT IOC at the edge of the price band |
 | `GET /api/v1/live/orders`, `POST /api/v1/live/orders/{id}/cancel` | Mirror of exchange orders; cancel |
 | `GET /api/v1/live/reconciliation`, `POST .../{id}/resolve` | Breaks found by reconciliation |
-| `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders |
+| `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders. Resume also lifts `exchange_halt` |
 
-Order errors: `409` with `exchange_mode_paper`, `global_halt`,
+`controls.exchange_halt` is set after five consecutive exchange failures
+(for example Binance testnet maintenance). It refuses exchange orders only;
+paper orders continue.
+
+Order errors: `409` with `exchange_mode_paper`, `global_halt`, `exchange_halt`,
 `live_disabled`, `risk_halted`, `stream_gap`, `risk_open_orders`,
 `risk_price_band`, `risk_order_notional`, `insufficient_balance`,
 `risk_daily_loss`, `risk_position_limit`, `risk_total_exposure`,

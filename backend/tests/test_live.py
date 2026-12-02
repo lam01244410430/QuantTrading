@@ -346,17 +346,28 @@ def test_reconciliation_breaks_halt_trading_until_resolved(env):
     assert after.reconciled_at is not None
 
 
-def test_repeated_adapter_failures_trip_the_global_halt(env):
+def test_repeated_adapter_failures_halt_exchange_orders_but_not_paper(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())
         env.fake.down = True
         for _ in range(live.MAX_ADAPTER_FAILURES):
             await live.reconcile(engine, adapter)
-        async with engine.connect() as connection:
-            return (await connection.execute(select(trading_controls))).mappings().one()
+        env.fake.down = False
+        halted = (await live.get_status(engine, USER)).controls
+        blocked = await detail(live.place_order(engine, adapter, USER, limit()))
+        paper = await trading.create_order(engine, USER, PaperOrderRequest(
+            symbol="BTCUSDT", side="BUY", type="LIMIT", quantity="1", limit_price="100",
+        ), NoBooks())
+        resumed = await live.resume_global(engine, USER)
+        placed = await live.place_order(engine, adapter, USER, limit())
+        return halted, blocked, paper, resumed, placed
 
-    controls = env.run(scenario)
-    assert (controls["global_halt"], controls["reason"]) == (True, "adapter_failures")
+    halted, blocked, paper, resumed, placed = env.run(scenario)
+    assert (halted.global_halt, halted.exchange_halt) == (False, True)
+    assert blocked == (409, "exchange_halt")
+    assert paper.status == "open"
+    assert (resumed.global_halt, resumed.exchange_halt) == (False, False)
+    assert placed.status == "new"
 
 
 def test_password_confirmation_is_throttled(env):

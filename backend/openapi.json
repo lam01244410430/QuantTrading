@@ -614,6 +614,10 @@
             "title": "Cancelled Orders",
             "type": "integer"
           },
+          "exchange_halt": {
+            "title": "Exchange Halt",
+            "type": "boolean"
+          },
           "failed_cancels": {
             "title": "Failed Cancels",
             "type": "integer"
@@ -659,6 +663,7 @@
         },
         "required": [
           "global_halt",
+          "exchange_halt",
           "reason",
           "set_by",
           "set_at",
@@ -3220,6 +3225,10 @@
       },
       "TradingControls": {
         "properties": {
+          "exchange_halt": {
+            "title": "Exchange Halt",
+            "type": "boolean"
+          },
           "global_halt": {
             "title": "Global Halt",
             "type": "boolean"
@@ -3261,6 +3270,7 @@
         },
         "required": [
           "global_halt",
+          "exchange_halt",
           "reason",
           "set_by",
           "set_at"
