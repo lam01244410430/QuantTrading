@@ -168,6 +168,22 @@ def test_mode_defaults_to_paper_and_live_is_refused(monkeypatch):
         exchange.BinanceSpotAdapter(None, "k", "s", "https://api.binance.com")
 
 
+def test_sandbox_selects_testnet_or_demo_and_nothing_else(monkeypatch):
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_KEY", "k")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_SECRET", "s")
+    monkeypatch.delenv("QT_BINANCE_SANDBOX", raising=False)
+    assert exchange.BinanceSpotAdapter.from_env(None)._base == "https://testnet.binance.vision"
+    monkeypatch.setenv("QT_BINANCE_SANDBOX", "demo")
+    assert exchange.BinanceSpotAdapter.from_env(None)._base == "https://demo-api.binance.com"
+    monkeypatch.setenv("QT_BINANCE_SANDBOX", "live")
+    with pytest.raises(ValueError):
+        exchange.BinanceSpotAdapter.from_env(None)
+    for url in ("https://xdemo-api.binance.com", "https://api.binance.com", "https://api.binance.us"):
+        with pytest.raises(ValueError):
+            exchange.BinanceSpotAdapter(None, "k", "s", url)
+
+
 def test_filters_reject_bad_steps_ticks_and_notional():
     filters = exchange.parse_filters(FILTERS, "BTCUSDT")
     assert filters.violation(Decimal("0.1"), Decimal("100"), limit=True) is None
@@ -368,6 +384,35 @@ def test_repeated_adapter_failures_halt_exchange_orders_but_not_paper(env):
     assert paper.status == "open"
     assert (resumed.global_halt, resumed.exchange_halt) == (False, False)
     assert placed.status == "new"
+
+
+def test_sandbox_switch_waits_for_open_orders_and_resets_the_day_baseline(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        monkeypatch.setenv("QT_BINANCE_SANDBOX", "demo")
+        env.fake.orders.clear()
+        env.fake.balances["USDT"] = ["400", "0"]                                        # the other account
+        await live.reconcile(engine, adapter)
+        blocked = await detail(live.place_order(engine, adapter, USER, limit()))
+        uncancelled = await detail(live.cancel_order(engine, adapter, USER, order.id))
+        swept = await live._cancel_all(engine, adapter, None)
+        async with engine.connect() as connection:
+            held = await connection.scalar(select(live_orders.c.status).where(live_orders.c.id == order.id))
+        async with engine.begin() as connection:
+            await connection.execute(update(live_orders).values(status="cancelled"))
+        await live.reconcile(engine, adapter)
+        async with engine.connect() as connection:
+            baselines = dict((await connection.execute(
+                select(live_equity_snapshots.c.sandbox, live_equity_snapshots.c.equity_usdt)
+            )).all())
+            bound = await connection.scalar(select(trading_controls.c.sandbox))
+        return (blocked, uncancelled, swept), held, baselines, bound, (await live.list_breaks(engine)).breaks
+
+    refused, held, baselines, bound, breaks = env.run(scenario)
+    assert refused == ((409, "sandbox_switch_pending"), (409, "sandbox_switch_pending"), (0, 1))
+    assert held == "new" and breaks == []
+    assert baselines == {"testnet": Decimal("1000"), "demo": Decimal("400")} and bound == "demo"
 
 
 def test_password_confirmation_is_throttled(env):

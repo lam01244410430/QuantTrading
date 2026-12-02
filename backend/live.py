@@ -189,12 +189,13 @@ async def _holdings(connection, balances) -> tuple[dict[str, Decimal], Decimal]:
 async def _day_start_equity(connection, username: str, equity: Decimal, now: datetime) -> Decimal:
     await connection.execute(
         pg_insert(live_equity_snapshots).values(
-            username=username, day=now.date(), equity_usdt=equity,
+            username=username, day=now.date(), sandbox=exchange.sandbox(), equity_usdt=equity,
         ).on_conflict_do_nothing()
     )
     return Decimal(await connection.scalar(
         select(live_equity_snapshots.c.equity_usdt).where(
             live_equity_snapshots.c.username == username, live_equity_snapshots.c.day == now.date(),
+            live_equity_snapshots.c.sandbox == exchange.sandbox(),
         )
     ))
 
@@ -211,6 +212,8 @@ def pretrade_violation(
         return "global_halt"
     if controls["exchange_halt"]:
         return "exchange_halt"
+    if controls["sandbox"] != exchange.sandbox():
+        return "sandbox_switch_pending"
     if not settings["live_enabled"]:
         return "live_disabled"
     if settings["halted"]:
@@ -392,6 +395,10 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
 
 async def _cancel_at_exchange(engine, adapter, order) -> bool:
     """Cancel one mirrored order; True when the exchange confirmed its final state."""
+    async with engine.connect() as connection:
+        # The adapter addresses another account than the one this order rests in.
+        if (await _controls(connection))["sandbox"] != exchange.sandbox():
+            return False
     try:
         try:
             remote = await adapter.cancel_order(order["symbol"], order["client_order_id"])
@@ -429,6 +436,9 @@ async def cancel_order(engine, adapter, username: str, order_id: UUID) -> LiveOr
         raise HTTPException(404, detail="Order not found")
     if order["status"] not in ACTIVE:
         raise HTTPException(409, detail="order_not_open")
+    async with engine.connect() as connection:
+        if (await _controls(connection))["sandbox"] != exchange.sandbox():
+            raise HTTPException(409, detail="sandbox_switch_pending")
     if not await _cancel_at_exchange(engine, adapter, order):
         raise HTTPException(503, detail="exchange_unavailable")
     return _order_model(await _order(engine, order_id))
@@ -612,9 +622,25 @@ async def _sweep_halted(engine, adapter) -> None:
         await _cancel_all(engine, adapter, username)
 
 
+async def _bind_sandbox(engine) -> bool:
+    """The mirror belongs to one exchange account; adopt a new sandbox only once no order is open in the old one."""
+    current = exchange.sandbox()
+    async with engine.begin() as connection:
+        controls = (await connection.execute(
+            select(trading_controls).where(trading_controls.c.id == 1).with_for_update()
+        )).mappings().one()
+        if controls["sandbox"] == current:
+            return True
+        if await connection.scalar(select(func.count()).select_from(live_orders).where(live_orders.c.status.in_(ACTIVE))):
+            return False
+        await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(sandbox=current))
+        await _audit(connection, "system", "controls.sandbox", previous=controls["sandbox"], current=current)
+        return True
+
+
 async def reconcile(engine, adapter) -> int:
     """Pull exchange order and trade state into the mirror; record and halt on every new break."""
-    if adapter is None:
+    if adapter is None or not await _bind_sandbox(engine):
         return 0
     async with engine.connect() as connection:
         orders = (await connection.execute(

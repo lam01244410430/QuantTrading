@@ -42,6 +42,7 @@ print(json.dumps({
     "QT_EXCHANGE_MODE": "testnet",
     "QT_BINANCE_TESTNET_API_KEY": "testnetKey0123",
     "QT_BINANCE_TESTNET_API_SECRET": "testnetSecret0123",
+    "QT_BINANCE_SANDBOX": "demo",
     "QT_BACKUP_S3_BUCKET": "qt-backups",
     "QT_BACKUP_KMS_KEY_ID": "arn:aws:kms:ap-southeast-1:111122223333:key/abc",
 }))
@@ -80,6 +81,7 @@ assert parsed["QT_DOMAIN"] == "quant.example.com", "Domain mismatch"
 assert parsed["QT_EXCHANGE_MODE"] == "testnet", "Exchange mode mismatch"
 assert parsed["QT_BINANCE_TESTNET_API_KEY"] == "testnetKey0123", "Testnet key mismatch"
 assert parsed["QT_BINANCE_TESTNET_API_SECRET"] == "testnetSecret0123", "Testnet secret mismatch"
+assert parsed["QT_BINANCE_SANDBOX"] == "demo", "Sandbox mismatch"
 ' "${ENV_OUT}" "${PG_HEX}" "${ADMIN_B64}" "${JWT_B64}"
 
 echo "Test 2: unsafe Compose env-file characters are rejected without echoing values"

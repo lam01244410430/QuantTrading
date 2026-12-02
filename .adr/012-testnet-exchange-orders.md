@@ -65,3 +65,23 @@ testnet part of Phase 4 of the [live roadmap](../docs/roadmap-live.md).
 The development VM gets HTTP 451 from `testnet.binance.vision`, so all tests
 use an in-memory fake that checks signatures. Nothing has been run against
 the real testnet.
+
+## Amendment (2026-12-02): Binance Demo Trading
+
+Binance has two Spot test-fund environments with separate API keys: the Spot
+Test Network (`testnet.binance.vision`) and Demo Trading
+(`demo-api.binance.com`). `QT_BINANCE_SANDBOX` (`testnet` by default, or
+`demo`) selects the base URL from a fixed map; no URL is read from the
+environment. The adapter allows that one `binance.com` host and refuses every
+other `binance.com` or `binance.us` host. `QT_EXCHANGE_MODE` and the key
+variables are unchanged. From the production host a signed account read
+succeeded on the demo host; orders there have not been exercised.
+
+The order mirror and the daily equity baseline belong to one exchange
+account. `trading_controls.sandbox` (migration `0015`) records which one.
+After `QT_BINANCE_SANDBOX` changes, reconciliation adopts the new sandbox
+only when no mirrored order is still open. Until then reconciliation is
+skipped, and placing or cancelling an exchange order gets
+`409 sandbox_switch_pending`; cancel the open orders under the old setting
+first. Day-start equity baselines are keyed by sandbox, so each account
+keeps its own.

@@ -259,3 +259,16 @@ about two minutes; production was put back on `paper` and the halt lifted.
 Fix: adapter failures now set `trading_controls.exchange_halt` (migration
 `0014`), which refuses exchange orders only. Reconciliation breaks still set
 the global halt.
+
+2026-12-02: After the testnet came back, the owner's keys got `401 -2015`
+from `testnet.binance.vision` but `200` from `demo-api.binance.com`: they are
+Binance Demo Trading keys, a separate test-fund environment. Added
+`QT_BINANCE_SANDBOX` (`testnet` default, `demo`) to pick the base URL; the
+adapter allows exactly that one `binance.com` host and still refuses mainnet.
+
+2026-12-02: Review of the sandbox selector found that the order mirror and the
+daily equity baseline carry no account identity. `trading_controls.sandbox`
+(migration `0015`) now records the bound sandbox; after `QT_BINANCE_SANDBOX`
+changes, reconciliation waits until no mirrored order is open, then rebinds.
+Placing and cancelling exchange orders get `sandbox_switch_pending`
+meanwhile. Day-start equity baselines are keyed by sandbox.

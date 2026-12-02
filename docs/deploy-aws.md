@@ -144,6 +144,12 @@ instance must be in a region Binance serves.
 }
 ```
 
+Keys from Binance Demo Trading (<https://demo.binance.com>) are a separate
+environment: the Spot testnet answers them with `401 -2015`. For those keys
+also add `"QT_BINANCE_SANDBOX": "demo"`, which sends signed requests to
+`demo-api.binance.com` instead of `testnet.binance.vision`. Both use test
+funds only.
+
 After the deploy, `GET /api/v1/live/status` must report `mode: "testnet"` and
 `credentials_configured: true`.
 

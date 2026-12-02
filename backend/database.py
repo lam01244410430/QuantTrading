@@ -344,6 +344,7 @@ live_equity_snapshots = Table(
     metadata,
     Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
     Column("day", Date, primary_key=True),
+    Column("sandbox", String(16), primary_key=True, server_default="testnet"),
     Column("equity_usdt", Numeric, nullable=False),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )
@@ -357,6 +358,7 @@ trading_controls = Table(
     Column("set_at", DateTime(timezone=True)),
     Column("adapter_failures", Integer, nullable=False, server_default="0"),
     Column("exchange_halt", Boolean, nullable=False, server_default="false"),
+    Column("sandbox", String(16), nullable=False, server_default="testnet"),
     Column("reconciled_at", DateTime(timezone=True)),
     CheckConstraint("id = 1", name="ck_trading_controls_single_row"),
 )
