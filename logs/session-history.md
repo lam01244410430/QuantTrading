@@ -279,3 +279,12 @@ typed against the English keys, `LocaleProvider` reads the `qt_locale` cookie
 in the root layout (so SSR renders the chosen language), and
 `LanguageSwitcher` sits on the login page and the header. Server-originated
 error strings and BFF contract validation messages stay English.
+
+2026-12-02: Added the Binance user-data stream for sandbox orders.
+`backend/user_stream.py` runs inside the worker (no new container), subscribes
+with `userDataStream.subscribe.signature` on the sandbox WebSocket API and
+mirrors `executionReport` events into `live_orders` and `live_fills`.
+`_apply_exchange_order` now refuses an update whose filled quantity is lower
+than the stored one, so a late stream or REST snapshot cannot undo a fill.
+The stream never halts trading; reconciliation still does. Tested with a fake
+socket; the real sandbox endpoints are unreachable from the dev VM.

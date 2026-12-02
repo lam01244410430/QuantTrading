@@ -276,7 +276,11 @@ async def _adapter_ok(connection) -> None:
 async def _apply_exchange_order(connection, order_id: UUID, remote: dict) -> None:
     await connection.execute(
         # A finished order is final, so a snapshot read before a cancel cannot reopen it.
-        update(live_orders).where(live_orders.c.id == order_id, live_orders.c.status.in_(ACTIVE)).values(
+        # Fills only grow, so an update that arrives late (stream and REST race) cannot take any back.
+        update(live_orders).where(
+            live_orders.c.id == order_id, live_orders.c.status.in_(ACTIVE),
+            live_orders.c.filled_quantity <= Decimal(remote["executedQty"]),
+        ).values(
             exchange_order_id=remote["orderId"], status=EXCHANGE_STATUS.get(remote["status"], "unknown"),
             filled_quantity=Decimal(remote["executedQty"]),
             quote_quantity=Decimal(remote.get("cummulativeQuoteQty", "0")), updated_at=_now(),

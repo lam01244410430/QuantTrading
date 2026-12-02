@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from os import environ
 from types import SimpleNamespace
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 import pytest
@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import auth, exchange, live, trading
+from backend import auth, exchange, live, trading, user_stream
 from backend.database import (
     admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, trading_controls,
 )
@@ -510,3 +510,122 @@ def test_rate_limit_returns_retry_after():
 
     error = asyncio.run(scenario())
     assert (error.status_code, error.detail, error.headers) == (429, "order_rate_limited", {"Retry-After": "60"})
+
+
+def _report(order, **changes):
+    return {
+        "e": "executionReport", "s": order.symbol, "c": order.client_order_id, "C": "", "i": 77,
+        "x": "TRADE", "X": "PARTIALLY_FILLED", "l": "0.04", "z": "0.04", "L": "99", "Z": "3.96",
+        "n": "0.00004", "N": "BTC", "t": 9001, "m": True, "T": 1_700_000_000_000,
+    } | changes
+
+
+async def _mirror(engine, order_id):
+    async with engine.connect() as connection:
+        row = (await connection.execute(select(live_orders).where(live_orders.c.id == order_id))).mappings().one()
+        fills = (await connection.execute(
+            select(live_fills.c.trade_id, live_fills.c.liquidity).order_by(live_fills.c.trade_id)
+        )).all()
+    return row["status"], row["filled_quantity"], [tuple(fill) for fill in fills]
+
+
+def test_user_stream_reports_update_the_mirror_and_late_ones_cannot_undo_fills(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.reconcile(engine, adapter)
+        order = await live.place_order(engine, adapter, USER, limit())
+        assert await user_stream.apply_event(engine, _report(order))
+        partial = await _mirror(engine, order.id)
+        full = _report(order, X="FILLED", l="0.06", z="0.1", Z="9.9", t=9002, m=False)
+        assert await user_stream.apply_event(engine, full)
+        # Redelivery and an older report arriving late change nothing.
+        assert await user_stream.apply_event(engine, full)
+        assert await user_stream.apply_event(engine, _report(order))
+        assert not await user_stream.apply_event(engine, _report(order, c="someone-else"))
+        assert not await user_stream.apply_event(engine, {"e": "outboundAccountPosition"})
+        return partial, await _mirror(engine, order.id)
+
+    partial, final = env.run(scenario)
+    assert partial == ("partially_filled", Decimal("0.04"), [(9001, "maker")])
+    assert final == ("filled", Decimal("0.1"), [(9001, "maker"), (9002, "taker")])
+
+
+def test_user_stream_cancel_report_is_matched_by_the_original_client_order_id(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.reconcile(engine, adapter)
+        order = await live.place_order(engine, adapter, USER, limit())
+        await user_stream.apply_event(engine, _report(
+            order, c="cancel-request", C=order.client_order_id, x="CANCELED", X="CANCELED", l="0", z="0", Z="0", t=-1,
+        ))
+        return await _mirror(engine, order.id)
+
+    assert env.run(scenario) == ("cancelled", Decimal("0"), [])
+
+
+def test_user_stream_ignores_reports_while_the_mirror_belongs_to_another_sandbox(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.reconcile(engine, adapter)
+        order = await live.place_order(engine, adapter, USER, limit())
+        monkeypatch.setenv("QT_BINANCE_SANDBOX", "demo")
+        return await user_stream.apply_event(engine, _report(order)), await _mirror(engine, order.id)
+
+    assert env.run(scenario) == (False, ("new", Decimal("0"), []))
+
+
+class FakeSocket:
+    def __init__(self, events):
+        self.sent, self.replies, self.events = [], [], list(events)
+
+    async def send(self, raw):
+        request = json.loads(raw)
+        self.sent.append(request)
+        result = {"serverTime": 1_700_000_000_000} if request["method"] == "time" else {"subscriptionId": 0}
+        self.replies.append(json.dumps({"id": request["id"], "status": 200, "result": result}))
+
+    async def recv(self):
+        return self.replies.pop(0)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.events:
+            raise StopAsyncIteration
+        return json.dumps(self.events.pop(0))
+
+
+def test_user_stream_session_signs_the_subscription_and_applies_events(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.reconcile(engine, adapter)
+        order = await live.place_order(engine, adapter, USER, limit())
+        socket = FakeSocket([
+            {"subscriptionId": 0, "event": {"e": "outboundAccountPosition", "B": []}},
+            {"subscriptionId": 0, "event": _report(order)},
+            {"subscriptionId": 0, "event": {"e": "eventStreamTerminated"}},
+            {"subscriptionId": 0, "event": _report(order, X="FILLED", z="0.1", t=9002)},
+        ])
+        await user_stream.session(engine, socket, "key", SECRET)
+        return socket.sent[1], await _mirror(engine, order.id)
+
+    subscribe, mirror = env.run(scenario)
+    params = subscribe["params"]
+    signed = f"apiKey=key&timestamp={params['timestamp']}"
+    assert subscribe["method"] == "userDataStream.subscribe.signature"
+    assert params["signature"] == hmac.new(SECRET.encode(), signed.encode(), hashlib.sha256).hexdigest()
+    assert mirror == ("partially_filled", Decimal("0.04"), [(9001, "maker")])
+
+
+def test_user_stream_only_knows_sandbox_hosts_and_stays_off_in_paper_mode(monkeypatch):
+    assert set(user_stream.SANDBOX_WS_URLS) == set(exchange.SANDBOX_URLS)
+    assert {urlsplit(url).hostname for url in user_stream.SANDBOX_WS_URLS.values()} == {
+        "ws-api.testnet.binance.vision", "demo-ws-api.binance.com",
+    }
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "paper")
+
+    def connect(_url):
+        raise AssertionError("paper mode must not connect")
+
+    asyncio.run(user_stream.run(None, connect=connect))
