@@ -16,7 +16,7 @@ from quanttrading.engine import ACCOUNTING
 from . import auth, credentials, exchange, trading
 from .database import (
     admins, audit_log, exchange_credentials, live_equity_snapshots, live_fills, live_orders, live_risk_settings,
-    market_series_state, paper_bots, reconciliation_breaks, trading_controls,
+    market_series_state, paper_bot_intents, paper_bots, reconciliation_breaks, trading_controls,
 )
 from .exchange import ExchangeError, ExchangeUnavailable
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, SYMBOLS, base_asset
@@ -186,6 +186,11 @@ async def _switch_account(connection, username: str) -> None:
         paper_bots.c.username == username, paper_bots.c.venue == "exchange",
         (paper_bots.c.status == "running") | (paper_bots.c.position_qty > 0),
     )):
+        raise HTTPException(409, detail="exchange_bots_active")
+    # A bot order that reached the exchange but is not yet booked into the bot's position.
+    if await connection.scalar(select(func.count()).select_from(
+        paper_bot_intents.join(live_orders, live_orders.c.id == paper_bot_intents.c.id)
+    ).where(live_orders.c.username == username, paper_bot_intents.c.status == "pending")):
         raise HTTPException(409, detail="exchange_bots_active")
     # Today's loss limit is measured against the old account; the next reconciliation takes a new baseline.
     await connection.execute(delete(live_equity_snapshots).where(

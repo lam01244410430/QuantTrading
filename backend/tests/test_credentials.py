@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, credentials, live, trading, user_stream
 from backend.database import (
-    admins, audit_log, exchange_credentials, live_equity_snapshots, live_orders, live_risk_settings, paper_bots,
+    admins, audit_log, exchange_credentials, live_equity_snapshots, live_orders, live_risk_settings, paper_bot_intents,
+    paper_bots,
     reconciliation_breaks, trading_controls,
 )
 from backend.schemas import LiveCredentialsUpdate, LiveOrderRequest
@@ -376,5 +377,32 @@ def test_a_missing_master_key_does_not_move_a_stored_key_to_the_shared_account(e
         assert await fresh.adapter(USER) is None
         assert (await fresh.adapter(OTHER)).owner is None
         assert (await live.get_status(engine, USER)).credentials_source == "user"
+
+    env.run(scenario)
+
+
+def test_the_account_cannot_change_while_a_bot_order_is_not_yet_booked_into_its_bot(env):
+    async def scenario(engine, client, accounts):
+        await enable(engine, accounts, USER)
+        bot_id, intent_id = uuid4(), uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
+                status="stopped", venue="exchange",
+            ))
+            await connection.execute(insert(paper_bot_intents).values(
+                id=intent_id, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT",
+                timeframe="15m", open_ts=live._now(), action="BUY",
+            ))
+        adapter = await accounts.adapter(USER)
+        order = await live.place_order(engine, adapter, USER, limit(), order_id=intent_id, bot_id=bot_id)
+        await live.cancel_order(engine, adapter, USER, order.id)
+        with pytest.raises(HTTPException) as error:
+            await live.set_credentials(engine, Redis(), client, USER, body())
+        assert (error.value.status_code, error.value.detail) == (409, "exchange_bots_active")
+        async with engine.begin() as connection:
+            await connection.execute(update(paper_bot_intents).values(status="placed"))
+        await live.set_credentials(engine, Redis(), client, USER, body())
 
     env.run(scenario)
