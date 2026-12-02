@@ -1,5 +1,10 @@
 # Active context
 
+**2026-12-02 — Testnet keys in the AWS recipe.** `deploy/deploy-aws.sh`
+passes `QT_EXCHANGE_MODE` and the two `QT_BINANCE_TESTNET_*` keys from the
+`quanttrading/prod` secret to the env file. Still unverified against the
+real testnet; the EC2 region must be one Binance serves.
+
 **2026-12-02 — Phase 4 testnet orders (Sixth PR).** On
 `devin/1796154074-testnet-adapter`, `backend/exchange.py` signs Binance Spot
 testnet REST calls and `backend/live.py` holds the risk gate, kill switches,

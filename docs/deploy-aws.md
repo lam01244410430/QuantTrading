@@ -129,6 +129,24 @@ Optional overrides supported in the same JSON object: `QT_LOGIN_LIMIT`,
 `QT_WEB_TRUSTED_PROXY_CIDRS`, `QT_BFF_SUBNET`, `QT_BFF_IP_RANGE`,
 `QT_WEB_BFF_IP`, `QT_CADDY_BFF_IP`.
 
+**Binance Spot testnet orders (optional, off by default).** Add these three
+keys to the same JSON object and redeploy; without them the backend stays in
+`paper` mode. Use keys created at <https://testnet.binance.vision>, never
+mainnet keys. `QT_EXCHANGE_MODE=live` is rejected at startup (ADR 012).
+Binance refuses requests from some regions with HTTP 451, so the EC2
+instance must be in a region Binance serves.
+
+```json
+{
+  "QT_EXCHANGE_MODE": "testnet",
+  "QT_BINANCE_TESTNET_API_KEY": "<testnet-api-key>",
+  "QT_BINANCE_TESTNET_API_SECRET": "<testnet-api-secret>"
+}
+```
+
+After the deploy, `GET /api/v1/live/status` must report `mode: "testnet"` and
+`credentials_configured: true`.
+
 Whenever you override `QT_BFF_SUBNET`, also set `QT_BFF_IP_RANGE` to a range
 inside it that excludes `QT_WEB_BFF_IP` and `QT_CADDY_BFF_IP`, so dynamically
 addressed services (`api`) can never take the static proxy addresses.
