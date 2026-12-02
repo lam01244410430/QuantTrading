@@ -315,3 +315,14 @@ too long and contains dots, so the worker reconnected in a loop. Request IDs
 are now `uuid4().hex`, a null-ID error reply fails the call, and the fake
 socket enforces the same rule. REST reconciliation kept the mirror correct
 meanwhile.
+
+2026-12-02: Per-user sandbox credentials. `exchange_credentials` (migration
+`0017`) holds one AES-256-GCM encrypted key pair per user, bound to
+(username, sandbox, column) as associated data; the master key is
+`QT_CREDENTIALS_KEY`. `PUT /api/v1/live/credentials` needs the account
+password and a signed read accepted by the sandbox, and is refused while the
+user has open exchange orders. `credentials.Accounts` replaces the single
+`app.state.exchange` adapter; reconciliation runs once per account, an
+unknown order in a user's own account halts that user instead of everything,
+and the user-data stream holds one subscription per account. Tested with fake
+exchanges only.

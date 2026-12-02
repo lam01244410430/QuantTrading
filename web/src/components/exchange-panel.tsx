@@ -65,7 +65,7 @@ function riskValues(risk: LiveRiskStatus) {
   };
 }
 
-async function call<T>(path: string, method: "GET" | "POST" | "PUT" = "GET", body?: unknown): Promise<T> {
+async function call<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method, cache: "no-store",
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -95,6 +95,9 @@ export function ExchangePanel() {
   const [limits, setLimits] = React.useState<ReturnType<typeof riskValues> | null>(null);
   const [enabled, setEnabled] = React.useState(false);
   const [password, setPassword] = React.useState("");
+  const [apiKey, setApiKey] = React.useState("");
+  const [apiSecret, setApiSecret] = React.useState("");
+  const [keyPassword, setKeyPassword] = React.useState("");
   const dirty = React.useRef(false);
 
   const refresh = React.useCallback(async () => {
@@ -277,6 +280,45 @@ export function ExchangePanel() {
               onChange={(event) => setPassword(event.target.value)} />
           </label>}
           <div className="sm:col-span-3"><Button type="submit" disabled={busy}>Save exchange risk settings</Button></div>
+        </form>}
+
+        {!paper && <form className="grid items-end gap-3 sm:grid-cols-3" aria-label="Exchange API key" onSubmit={(event) => {
+          event.preventDefault();
+          void act(async () => {
+            await call("/api/live/credentials", "PUT", { api_key: apiKey, api_secret: apiSecret, password: keyPassword });
+            setApiKey(""); setApiSecret(""); setKeyPassword("");
+            return "Your sandbox API key was checked with the exchange and saved.";
+          });
+        }}>
+          <p className="text-text-muted sm:col-span-3">
+            {status.credentials_source === "user"
+              ? `Orders use your own sandbox API key ending in ${status.credentials_key_hint}.`
+              : status.credentials_source === "shared"
+                ? "Orders use the sandbox account shared by this server."
+                : "No sandbox API key is available for this account."}
+            {" "}A saved key is stored encrypted and is never shown again.
+          </p>
+          {status.credentials_storage ? <>
+            <label className="space-y-1 text-xs text-text-muted">Sandbox API key
+              <Input value={apiKey} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
+                onChange={(event) => setApiKey(event.target.value.trim())} />
+            </label>
+            <label className="space-y-1 text-xs text-text-muted">Sandbox API secret
+              <Input type="password" value={apiSecret} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
+                onChange={(event) => setApiSecret(event.target.value.trim())} />
+            </label>
+            <label className="space-y-1 text-xs text-text-muted">Account password
+              <Input type="password" autoComplete="current-password" value={keyPassword} required maxLength={1024}
+                onChange={(event) => setKeyPassword(event.target.value)} />
+            </label>
+            <div className="flex flex-wrap gap-2 sm:col-span-3">
+              <Button type="submit" disabled={busy}>Save my API key</Button>
+              {status.credentials_source === "user" && <Button type="button" variant="destructive" disabled={busy}
+                onClick={() => void act(async () => {
+                  await call("/api/live/credentials", "DELETE"); return "Your stored API key was removed.";
+                })}>Remove my API key</Button>}
+            </div>
+          </> : <p className="text-text-muted sm:col-span-3">Storing your own key is not set up on this server.</p>}
         </form>}
 
         <div className="flex flex-wrap gap-2">

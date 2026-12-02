@@ -1060,6 +1060,43 @@
         "title": "LiveAccount",
         "type": "object"
       },
+      "LiveCredentialsUpdate": {
+        "additionalProperties": false,
+        "description": "Write-only: the key and secret are never returned.",
+        "properties": {
+          "api_key": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Api Key",
+            "type": "string",
+            "writeOnly": true
+          },
+          "api_secret": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 16,
+            "title": "Api Secret",
+            "type": "string",
+            "writeOnly": true
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "api_key",
+          "api_secret",
+          "password"
+        ],
+        "title": "LiveCredentialsUpdate",
+        "type": "object"
+      },
       "LiveHaltStatus": {
         "properties": {
           "cancelled_orders": {
@@ -1517,6 +1554,37 @@
           },
           "credentials_configured": {
             "title": "Credentials Configured",
+            "type": "boolean"
+          },
+          "credentials_key_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credentials Key Hint"
+          },
+          "credentials_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credentials Source"
+          },
+          "credentials_storage": {
+            "default": false,
+            "title": "Credentials Storage",
             "type": "boolean"
           },
           "mode": {
@@ -4140,6 +4208,97 @@
           }
         ],
         "summary": "Live Account",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/credentials": {
+      "delete": {
+        "operationId": "delete_live_credentials_api_v1_live_credentials_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "409": {
+            "description": "Exchange mode is paper, a halt is active, or a risk limit refused the order"
+          },
+          "429": {
+            "description": "Order rate limit exceeded"
+          },
+          "503": {
+            "description": "Exchange, credentials or rate limiter unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Live Credentials",
+        "tags": [
+          "live"
+        ]
+      },
+      "put": {
+        "description": "Store the caller's own sandbox API key, encrypted. Refused while the caller has open exchange orders.",
+        "operationId": "update_live_credentials_api_v1_live_credentials_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveCredentialsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "403": {
+            "description": "Storing a key needs the account password"
+          },
+          "409": {
+            "description": "Exchange mode is paper, a halt is active, or a risk limit refused the order"
+          },
+          "422": {
+            "description": "The sandbox refused the key (`credentials_rejected`) or the body is invalid"
+          },
+          "429": {
+            "description": "Order rate limit exceeded"
+          },
+          "503": {
+            "description": "Exchange, credentials or rate limiter unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Live Credentials",
         "tags": [
           "live"
         ]

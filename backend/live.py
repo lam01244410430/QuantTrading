@@ -7,21 +7,21 @@ from os import environ
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from starlette.concurrency import run_in_threadpool
 
 from quanttrading.engine import ACCOUNTING
 
-from . import auth, exchange, trading
+from . import auth, credentials, exchange, trading
 from .database import (
-    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings,
+    admins, audit_log, exchange_credentials, live_equity_snapshots, live_fills, live_orders, live_risk_settings,
     market_series_state, reconciliation_breaks, trading_controls,
 )
 from .exchange import ExchangeError, ExchangeUnavailable
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, SYMBOLS, base_asset
 from .schemas import (
-    GlobalHaltStatus, LiveAccount, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
+    GlobalHaltStatus, LiveAccount, LiveCredentialsUpdate, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
     LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, PaperBalance, ReconciliationBreak,
     ReconciliationBreakList, TradingControls,
 )
@@ -56,6 +56,11 @@ def _text(value) -> str:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+async def _for_user(source, username: str):
+    """`source` is one adapter used for every user (or None), or the `Accounts` registry."""
+    return await source.adapter(username) if isinstance(source, credentials.Accounts) else source
 
 
 def require_adapter(adapter):
@@ -133,11 +138,86 @@ async def _open_breaks(connection) -> int:
 async def get_status(engine, username: str) -> LiveStatus:
     async with engine.begin() as connection:
         controls = await _controls(connection)
+        own = (await connection.execute(
+            select(exchange_credentials.c.key_hint).where(
+                exchange_credentials.c.username == username, exchange_credentials.c.sandbox == exchange.sandbox(),
+            )
+        )).scalar() if credentials.master_key() is not None else None
+        source = "user" if own is not None else "shared" if exchange.credentials() is not None else None
         return LiveStatus(
-            mode=exchange.mode(), sandbox=exchange.sandbox(), credentials_configured=exchange.credentials() is not None,
+            mode=exchange.mode(), sandbox=exchange.sandbox(), credentials_configured=source is not None,
+            credentials_source=source, credentials_key_hint=own,
+            credentials_storage=credentials.master_key() is not None,
             controls=_controls_model(controls), risk=_risk_model(await _settings(connection, username)),
             open_breaks=await _open_breaks(connection), reconciled_at=controls["reconciled_at"],
         )
+
+
+async def _confirm_password(connection, redis, username: str, password) -> None:
+    await admit(redis, username, scope="confirm", limit=CONFIRM_LIMIT, window=CONFIRM_WINDOW_SECONDS)
+    encoded = await connection.scalar(select(admins.c.password_hash).where(admins.c.username == username))
+    if password is None or encoded is None or not await run_in_threadpool(
+        auth.verify_password, password.get_secret_value(), encoded,
+    ):
+        raise HTTPException(403, detail="password_confirmation_required")
+
+
+async def _switch_account(connection, username: str) -> None:
+    """Orders and the day baseline belong to one exchange account; the user may change it only while flat."""
+    await _settings(connection, username, lock=True)
+    if await connection.scalar(select(func.count()).select_from(live_orders).where(
+        live_orders.c.username == username, live_orders.c.status.in_((*ACTIVE, "unknown")),
+    )):
+        raise HTTPException(409, detail="open_orders_exist")
+    # Today's loss limit is measured against the old account; the next reconciliation takes a new baseline.
+    await connection.execute(delete(live_equity_snapshots).where(
+        live_equity_snapshots.c.username == username, live_equity_snapshots.c.day == _now().date(),
+        live_equity_snapshots.c.sandbox == exchange.sandbox(),
+    ))
+
+
+async def set_credentials(engine, redis, client, username: str, body: LiveCredentialsUpdate) -> LiveStatus:
+    """Store the user's own sandbox API key, after the sandbox itself accepted it."""
+    if exchange.mode() == "paper":
+        raise HTTPException(409, detail="exchange_mode_paper")
+    key = credentials.master_key()
+    if key is None:
+        raise HTTPException(503, detail="credentials_storage_disabled")
+    async with engine.begin() as connection:
+        await _confirm_password(connection, redis, username, body.password)
+    api_key, api_secret = body.api_key.get_secret_value(), body.api_secret.get_secret_value()
+    try:
+        await exchange.BinanceSpotAdapter(client, api_key, api_secret, exchange.sandbox_url()).balances()
+    except ExchangeError:
+        raise HTTPException(422, detail="credentials_rejected") from None
+    except ExchangeUnavailable:
+        raise HTTPException(503, detail="exchange_unavailable") from None
+    sandbox = exchange.sandbox()
+    values = {
+        "sandbox": sandbox, "key_hint": api_key[-4:], "failures": 0, "updated_at": _now(),
+        "api_key": credentials.encrypt(key, api_key, username, sandbox, "api_key"),
+        "api_secret": credentials.encrypt(key, api_secret, username, sandbox, "api_secret"),
+    }
+    async with engine.begin() as connection:
+        await _switch_account(connection, username)
+        await connection.execute(
+            pg_insert(exchange_credentials).values(username=username, **values)
+            .on_conflict_do_update(index_elements=["username"], set_=values)
+        )
+        await _audit(connection, username, "credentials.update", sandbox=sandbox, key_hint=api_key[-4:])
+    return await get_status(engine, username)
+
+
+async def delete_credentials(engine, username: str) -> LiveStatus:
+    """Forget the user's stored key; the user is back on the shared account, if there is one."""
+    async with engine.begin() as connection:
+        await _switch_account(connection, username)
+        removed = await connection.execute(
+            delete(exchange_credentials).where(exchange_credentials.c.username == username)
+        )
+        if removed.rowcount:
+            await _audit(connection, username, "credentials.delete")
+    return await get_status(engine, username)
 
 
 async def get_risk(engine, username: str) -> LiveRiskStatus:
@@ -149,12 +229,7 @@ async def update_risk(engine, redis, username: str, body: LiveRiskSettingsUpdate
     async with engine.begin() as connection:
         current = await _settings(connection, username, lock=True)
         if body.live_enabled and not current["live_enabled"]:
-            await admit(redis, username, scope="confirm", limit=CONFIRM_LIMIT, window=CONFIRM_WINDOW_SECONDS)
-            encoded = await connection.scalar(select(admins.c.password_hash).where(admins.c.username == username))
-            if body.password is None or encoded is None or not await run_in_threadpool(
-                auth.verify_password, body.password.get_secret_value(), encoded,
-            ):
-                raise HTTPException(403, detail="password_confirmation_required")
+            await _confirm_password(connection, redis, username, body.password)
         values = body.model_dump(exclude={"password"})
         await connection.execute(
             update(live_risk_settings).where(live_risk_settings.c.username == username).values(
@@ -248,8 +323,17 @@ def pretrade_violation(
     return None
 
 
-async def _adapter_failed(engine) -> None:
+async def _adapter_failed(engine, adapter) -> None:
     async with engine.begin() as connection:
+        if adapter.owner is not None:
+            # A user's own key failing stops that user only; everyone else trades through other accounts.
+            failures = await connection.scalar(
+                update(exchange_credentials).where(exchange_credentials.c.username == adapter.owner)
+                .values(failures=exchange_credentials.c.failures + 1).returning(exchange_credentials.c.failures)
+            )
+            if failures is not None and failures >= MAX_ADAPTER_FAILURES:
+                await _set_user_halt(connection, adapter.owner, "adapter_failures")
+            return
         failures = await connection.scalar(
             update(trading_controls).where(trading_controls.c.id == 1).values(
                 adapter_failures=trading_controls.c.adapter_failures + 1,
@@ -266,7 +350,14 @@ async def _adapter_failed(engine) -> None:
                 await _audit(connection, "system", "controls.exchange_halt", reason="adapter_failures")
 
 
-async def _adapter_ok(connection) -> None:
+async def _adapter_ok(connection, adapter) -> None:
+    if adapter.owner is not None:
+        await connection.execute(
+            update(exchange_credentials)
+            .where(exchange_credentials.c.username == adapter.owner, exchange_credentials.c.failures > 0)
+            .values(failures=0)
+        )
+        return
     await connection.execute(
         update(trading_controls).where(trading_controls.c.id == 1, trading_controls.c.adapter_failures > 0)
         .values(adapter_failures=0)
@@ -337,7 +428,7 @@ async def place_order(
         filters = await adapter.filters(body.symbol)
         balances = await adapter.balances()
     except ExchangeUnavailable:
-        await _adapter_failed(engine)
+        await _adapter_failed(engine, adapter)
         raise HTTPException(503, detail="exchange_unavailable") from None
     except ExchangeError as error:
         raise HTTPException(502, detail=f"exchange_error_{error.code}") from None
@@ -411,10 +502,10 @@ async def place_order(
         raise HTTPException(409, detail="exchange_rejected") from None
     except ExchangeUnavailable:
         # Outcome unknown: the row stays `pending_submit` and reconciliation looks it up by client order ID.
-        await _adapter_failed(engine)
+        await _adapter_failed(engine, adapter)
         return _order_model(await _order(engine, order_id))
     async with engine.begin() as connection:
-        await _adapter_ok(connection)
+        await _adapter_ok(connection, adapter)
         await _apply_exchange_order(connection, order_id, remote)
     order = await _order(engine, order_id)
     if order["filled_quantity"] > 0:
@@ -504,17 +595,17 @@ async def get_account(engine, adapter) -> LiveAccount:
     )
 
 
-async def _cancel_all(engine, adapter, username: str | None) -> tuple[int, int]:
+async def _cancel_all(engine, source, username: str | None) -> tuple[int, int]:
     async with engine.connect() as connection:
         query = select(live_orders).where(live_orders.c.status.in_(ACTIVE))
         if username is not None:
             query = query.where(live_orders.c.username == username)
         orders = (await connection.execute(query.order_by(live_orders.c.created_at))).mappings().all()
-    if adapter is None:
-        return 0, len(orders)
     cancelled = 0
     for order in orders:
-        cancelled += await _cancel_at_exchange(engine, adapter, order)
+        adapter = await _for_user(source, order["username"])
+        if adapter is not None:
+            cancelled += await _cancel_at_exchange(engine, adapter, order)
     return cancelled, len(orders) - cancelled
 
 
@@ -557,15 +648,18 @@ async def resume_user(engine, username: str) -> LiveRiskStatus:
                 halted=False, halted_at=None, halt_reason=None, updated_at=_now(),
             )
         )
+        await connection.execute(
+            update(exchange_credentials).where(exchange_credentials.c.username == username).values(failures=0)
+        )
         await _audit(connection, username, "risk.resume")
         return _risk_model(await _settings(connection, username))
 
 
-async def halt_global(engine, adapter, username: str, reason: str = "manual") -> GlobalHaltStatus:
+async def halt_global(engine, source, username: str, reason: str = "manual") -> GlobalHaltStatus:
     """Global kill switch: every paper and exchange order is refused until it is lifted."""
     async with engine.begin() as connection:
         await _set_global_halt(connection, username, reason)
-    cancelled, failed = await _cancel_all(engine, adapter, None)
+    cancelled, failed = await _cancel_all(engine, source, None)
     async with engine.connect() as connection:
         controls = _controls_model(await _controls(connection))
     return GlobalHaltStatus(**controls.model_dump(), cancelled_orders=cancelled, failed_cancels=failed)
@@ -622,8 +716,8 @@ async def _record_break(connection, username: str | None, kind: str, ref: str, *
     return True
 
 
-async def _snapshot_equity(engine, adapter) -> None:
-    """Fix each enabled user's day-start equity at the first reconciliation of the UTC day."""
+async def _snapshot_equity(engine, adapter, mine) -> None:
+    """Fix the day-start equity of each enabled user of this account at the first reconciliation of the UTC day."""
     try:
         balances = await adapter.balances()
     except (ExchangeError, ExchangeUnavailable):
@@ -638,13 +732,15 @@ async def _snapshot_equity(engine, adapter) -> None:
                     return
         _, equity = await _holdings(connection, balances)
         users = (await connection.execute(
-            select(live_risk_settings.c.username).where(live_risk_settings.c.live_enabled)
+            select(live_risk_settings.c.username).where(
+                live_risk_settings.c.live_enabled, mine(live_risk_settings.c.username),
+            )
         )).scalars().all()
         for username in users:
             await _day_start_equity(connection, username, equity, _now())
 
 
-async def _sweep_halted(engine, adapter) -> None:
+async def _sweep_halted(engine, source) -> None:
     """While a halt is active nothing may rest at the exchange, whatever set the halt."""
     async with engine.connect() as connection:
         controls = await _controls(connection)
@@ -655,7 +751,7 @@ async def _sweep_halted(engine, adapter) -> None:
                 select(live_risk_settings.c.username).where(live_risk_settings.c.halted)
             )).scalars().all()
     for username in users:
-        await _cancel_all(engine, adapter, username)
+        await _cancel_all(engine, source, username)
 
 
 async def _bind_sandbox(engine) -> bool:
@@ -674,19 +770,38 @@ async def _bind_sandbox(engine) -> bool:
         return True
 
 
-async def reconcile(engine, adapter) -> int:
-    """Pull exchange order and trade state into the mirror; record and halt on every new break."""
-    if adapter is None or not await _bind_sandbox(engine):
+async def reconcile(engine, source) -> int:
+    """Pull exchange order and trade state into the mirror, one exchange account at a time."""
+    if source is None or not await _bind_sandbox(engine):
         return 0
+    if isinstance(source, credentials.Accounts):
+        owners = await source.owners()
+        accounts = [(source.shared, tuple(owners))] + [(adapter, ()) for adapter in owners.values()]
+    else:
+        accounts = [(source, ())]
+    breaks = 0
+    for adapter, others in accounts:
+        if adapter is not None:
+            breaks += await _reconcile_account(engine, adapter, others)
+    await _sweep_halted(engine, source)
+    return breaks
+
+
+async def _reconcile_account(engine, adapter, others: tuple[str, ...]) -> int:
+    """Reconcile the users of one account: the key's owner, or everyone without a stored key (`others` have one)."""
+    def mine(column):
+        return column == adapter.owner if adapter.owner is not None else column.not_in(others)
+
     async with engine.connect() as connection:
         orders = (await connection.execute(
-            select(live_orders).where(live_orders.c.status.in_(ACTIVE)).order_by(live_orders.c.created_at)
+            select(live_orders).where(live_orders.c.status.in_(ACTIVE), mine(live_orders.c.username))
+            .order_by(live_orders.c.created_at)
         )).mappings().all()
     try:
         exchange_open = await adapter.open_orders()
         remotes = [await adapter.get_order(order["symbol"], order["client_order_id"]) for order in orders]
     except (ExchangeError, ExchangeUnavailable):
-        await _adapter_failed(engine)
+        await _adapter_failed(engine, adapter)
         return 0
     breaks = 0
     for order, remote in zip(orders, remotes):
@@ -714,14 +829,14 @@ async def reconcile(engine, adapter) -> int:
             select(live_orders).where(
                 live_orders.c.status.not_in(ACTIVE), live_orders.c.exchange_order_id.is_not(None),
                 live_orders.c.filled_quantity > 0, recorded != live_orders.c.filled_quantity,
-                live_orders.c.updated_at > _now() - FILL_SYNC_WINDOW,
+                live_orders.c.updated_at > _now() - FILL_SYNC_WINDOW, mine(live_orders.c.username),
             )
         )).mappings().all()
     for current in unsynced:
         try:
             await _sync_fills(engine, adapter, current)
         except (ExchangeError, ExchangeUnavailable):
-            await _adapter_failed(engine)
+            await _adapter_failed(engine, adapter)
             break
         async with engine.begin() as connection:
             stored = await connection.scalar(
@@ -741,14 +856,14 @@ async def reconcile(engine, adapter) -> int:
         known = set((await connection.execute(select(live_orders.c.client_order_id))).scalars().all())
         for remote in exchange_open:
             if remote.get("clientOrderId") not in known:
+                # An order nobody here placed: in a user's own account it concerns that user only.
                 breaks += await _record_break(
-                    connection, None, "unknown_exchange_order", str(remote["orderId"]),
+                    connection, adapter.owner, "unknown_exchange_order", str(remote["orderId"]),
                     symbol=remote.get("symbol"), side=remote.get("side"),
                 )
-        await _adapter_ok(connection)
+        await _adapter_ok(connection, adapter)
         await connection.execute(
             update(trading_controls).where(trading_controls.c.id == 1).values(reconciled_at=_now())
         )
-    await _snapshot_equity(engine, adapter)
-    await _sweep_halted(engine, adapter)
+    await _snapshot_equity(engine, adapter, mine)
     return breaks

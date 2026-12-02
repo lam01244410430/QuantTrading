@@ -153,6 +153,12 @@ funds only.
 After the deploy, `GET /api/v1/live/status` must report `mode: "testnet"` and
 `credentials_configured: true`.
 
+To let users store their own sandbox API key, add `"QT_CREDENTIALS_KEY"` to
+the secret: 32 random bytes, base64 (`openssl rand -base64 32`). Stored keys
+are encrypted with it, so losing or changing it makes them unreadable and
+their owners must save their keys again. Without it, only the shared key
+above is used.
+
 Whenever you override `QT_BFF_SUBNET`, also set `QT_BFF_IP_RANGE` to a range
 inside it that excludes `QT_WEB_BFF_IP` and `QT_CADDY_BFF_IP`, so dynamically
 addressed services (`api`) can never take the static proxy addresses.

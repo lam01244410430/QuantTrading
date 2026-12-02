@@ -17,7 +17,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, events, exchange, knowledge, live, market, runs, streams, trading
+from . import auth, bots, credentials, events, knowledge, live, market, runs, streams, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
@@ -29,7 +29,7 @@ from .schemas import (
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
     GlobalHaltStatus, LiveAccount, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
-    LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
+    LiveCredentialsUpdate, LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
     TradingControls,
 )
 from .synthetic import candle_series, decimal_text
@@ -44,7 +44,8 @@ async def lifespan(app: FastAPI):
     app.state.login_capacity = CapacityLimiter(HASH_CONCURRENCY)
     engine = app.state.engine = create_engine()
     market_client = app.state.market_client = httpx.AsyncClient(timeout=5.0)
-    app.state.exchange = exchange.BinanceSpotAdapter.from_env(market_client)
+    credentials.master_key()
+    app.state.accounts = credentials.Accounts(engine, market_client)
     try:
         redis = app.state.redis = await create_pool(
             runs.redis_settings(), job_serializer=runs.serialize_job, job_deserializer=json.loads,
@@ -441,6 +442,31 @@ async def live_status(request: Request, admin: CurrentAdmin) -> LiveStatus:
     return await live.get_status(request.app.state.engine, admin.admin.username)
 
 
+async def _exchange(request: Request, admin):
+    """The caller's exchange account: their own stored key, else the shared one."""
+    return await request.app.state.accounts.adapter(admin.admin.username)
+
+
+@router.put(
+    "/live/credentials", tags=["live"],
+    responses=LIVE_BLOCKED | {
+        403: {"description": "Storing a key needs the account password"},
+        422: {"description": "The sandbox refused the key (`credentials_rejected`) or the body is invalid"},
+    },
+)
+async def update_live_credentials(body: LiveCredentialsUpdate, request: Request, admin: CurrentAdmin) -> LiveStatus:
+    """Store the caller's own sandbox API key, encrypted. Refused while the caller has open exchange orders."""
+    return await live.set_credentials(
+        request.app.state.engine, request.app.state.redis, request.app.state.market_client,
+        admin.admin.username, body,
+    )
+
+
+@router.delete("/live/credentials", tags=["live"], responses=LIVE_BLOCKED)
+async def delete_live_credentials(request: Request, admin: CurrentAdmin) -> LiveStatus:
+    return await live.delete_credentials(request.app.state.engine, admin.admin.username)
+
+
 @router.get("/live/risk", tags=["live"], responses=UNAUTHORIZED)
 async def live_risk(request: Request, admin: CurrentAdmin) -> LiveRiskStatus:
     return await live.get_risk(request.app.state.engine, admin.admin.username)
@@ -459,7 +485,9 @@ async def update_live_risk(body: LiveRiskSettingsUpdate, request: Request, admin
 
 @router.post("/live/risk/halt", tags=["live"], responses=UNAUTHORIZED)
 async def halt_live_risk(request: Request, admin: CurrentAdmin) -> LiveHaltStatus:
-    return await live.halt_user(request.app.state.engine, request.app.state.exchange, admin.admin.username)
+    return await live.halt_user(
+        request.app.state.engine, await _exchange(request, admin), admin.admin.username,
+    )
 
 
 @router.post(
@@ -471,16 +499,16 @@ async def resume_live_risk(request: Request, admin: CurrentAdmin) -> LiveRiskSta
 
 
 @router.get("/live/account", tags=["live"], responses=LIVE_BLOCKED)
-async def live_account(request: Request, _admin: CurrentAdmin) -> LiveAccount:
-    return await live.get_account(request.app.state.engine, request.app.state.exchange)
+async def live_account(request: Request, admin: CurrentAdmin) -> LiveAccount:
+    return await live.get_account(request.app.state.engine, await _exchange(request, admin))
 
 
 @router.post("/live/orders", tags=["live"], status_code=201, responses=LIVE_BLOCKED)
 async def create_live_order(body: LiveOrderRequest, request: Request, admin: CurrentAdmin) -> LiveOrder:
-    live.require_adapter(request.app.state.exchange)
+    adapter = live.require_adapter(await _exchange(request, admin))
     await live.admit(request.app.state.redis, admin.admin.username)
     return await live.place_order(
-        request.app.state.engine, request.app.state.exchange, admin.admin.username, body,
+        request.app.state.engine, adapter, admin.admin.username, body,
     )
 
 
@@ -493,10 +521,10 @@ async def list_live_orders(
 
 @router.post("/live/orders/{id}/cancel", tags=["live"], responses=LIVE_BLOCKED | NOT_FOUND)
 async def cancel_live_order(id: UUID, request: Request, admin: CurrentAdmin) -> LiveOrder:
-    live.require_adapter(request.app.state.exchange)
+    adapter = live.require_adapter(await _exchange(request, admin))
     await live.admit(request.app.state.redis, admin.admin.username)
     return await live.cancel_order(
-        request.app.state.engine, request.app.state.exchange, admin.admin.username, id,
+        request.app.state.engine, adapter, admin.admin.username, id,
     )
 
 
@@ -512,7 +540,7 @@ async def resolve_live_break(id: UUID, request: Request, admin: CurrentAdmin) ->
 
 @router.post("/ops/trading-halt", tags=["ops"], responses=UNAUTHORIZED)
 async def halt_all_trading(request: Request, admin: CurrentAdmin) -> GlobalHaltStatus:
-    return await live.halt_global(request.app.state.engine, request.app.state.exchange, admin.admin.username)
+    return await live.halt_global(request.app.state.engine, request.app.state.accounts, admin.admin.username)
 
 
 @router.post(

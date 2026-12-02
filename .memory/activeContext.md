@@ -16,6 +16,14 @@ production: resting LIMIT + cancel, MARKET buy/sell, a partial fill completed
 by reconciliation, and an exchange rejection (`-1013` → `exchange_-1013`).
 Next: opt-in exchange bots, user-data WebSocket, per-user credentials.
 
+**Per-user exchange keys (2026-12-02).** `PUT`/`DELETE /api/v1/live/credentials`
+store a user's own sandbox key in `exchange_credentials` (migration `0017`),
+AES-256-GCM under `QT_CREDENTIALS_KEY`, bound to (username, sandbox, column).
+`credentials.Accounts` resolves the user's adapter and falls back to the
+environment key only when the user has no row. Reconciliation, halts, bots and
+the user-data stream run per account; a user's key failing halts that user
+only. Fake-exchange tests only; not yet run against the real sandbox.
+
 **2026-12-02 — Dashboard i18n.** UI strings live in
 `web/src/lib/i18n/messages/{en,vi,zh}.ts`; components read them with
 `useI18n()` from `locale-provider.tsx`. New UI text needs a key in all three

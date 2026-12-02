@@ -10,11 +10,12 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
 
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from . import exchange, live
-from .database import live_fills, live_orders, trading_controls
+from . import credentials, exchange, live
+from .database import exchange_credentials, live_fills, live_orders, trading_controls
 
 logger = logging.getLogger(__name__)
 # Test-fund environments only, matching exchange.SANDBOX_URLS.
@@ -87,13 +88,60 @@ async def session(engine, socket, api_key: str, api_secret: str) -> None:
             logger.warning("User-data event %s could not be applied; reconciliation will catch up", event.get("e"))
 
 
+ACCOUNT_POLL_SECONDS = 30.0
+
+
 async def run(engine, *, connect=None, sleep=asyncio.sleep) -> None:
-    """Keep the subscription open with jittered backoff. Reconciliation stays the source of repair."""
-    found = exchange.credentials()
-    if exchange.mode() == "paper" or found is None:
+    """One subscription per exchange account: the shared key and every user's stored key."""
+    if exchange.mode() == "paper":
         return
     if connect is None:
         from websockets.asyncio.client import connect
+    streams: dict[tuple, asyncio.Task] = {}
+    try:
+        while True:
+            wanted = await _accounts(engine)
+            for account in set(streams) - set(wanted):
+                streams.pop(account).cancel()
+            for account, found in wanted.items():
+                if account not in streams:
+                    streams[account] = asyncio.create_task(_stream(engine, found, connect, sleep))
+            await sleep(ACCOUNT_POLL_SECONDS)
+    finally:
+        for task in streams.values():
+            task.cancel()
+        await asyncio.gather(*streams.values(), return_exceptions=True)
+
+
+async def _accounts(engine) -> dict[tuple, tuple[str, str]]:
+    """Key pairs to subscribe with, keyed so that a replaced key restarts its stream."""
+    wanted = {}
+    if (shared := exchange.credentials()) is not None:
+        wanted[(None, None)] = shared
+    key = credentials.master_key()
+    if key is None:
+        return wanted
+    try:
+        async with engine.connect() as connection:
+            rows = (await connection.execute(
+                select(exchange_credentials).where(exchange_credentials.c.sandbox == exchange.sandbox())
+            )).mappings().all()
+    except Exception:
+        logger.warning("Stored exchange credentials could not be read; keeping the shared stream only")
+        return wanted
+    for row in rows:
+        try:
+            wanted[(row["username"], row["updated_at"])] = tuple(
+                credentials.decrypt(key, row[field], row["username"], row["sandbox"], field)
+                for field in ("api_key", "api_secret")
+            )
+        except InvalidTag:
+            continue
+    return wanted
+
+
+async def _stream(engine, found, connect, sleep) -> None:
+    """Keep one subscription open with jittered backoff. Reconciliation stays the source of repair."""
     url, delay = SANDBOX_WS_URLS[exchange.sandbox()], 1.0
     while True:
         started = time.monotonic()
