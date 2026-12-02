@@ -272,3 +272,11 @@ daily equity baseline carry no account identity. `trading_controls.sandbox`
 changes, reconciliation waits until no mirrored order is open, then rebinds.
 Placing and cancelling exchange orders get `sandbox_switch_pending`
 meanwhile. Day-start equity baselines are keyed by sandbox.
+
+2026-12-02: Exercised Binance Demo Trading from production with test funds:
+an exchange-side rejection (BTCUSDT below min notional, `-1013`, mirrored as
+`rejected`/`exchange_-1013`, no remote order) and a partial fill (AVAXUSDT
+LIMIT BUY 7.41: 3.94 taker, then 3.47 maker; reconciliation moved the mirror
+from `partially_filled` to `filled` with both trades). Cancelling the rest of
+a partial fill is still untested. Added the dashboard `ExchangePanel` and BFF
+routes `/api/live/*`, `/api/ops/trading-halt|resume`; `LiveStatus.sandbox`.

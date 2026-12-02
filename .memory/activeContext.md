@@ -1,5 +1,14 @@
 # Active context
 
+**2026-12-02 — Exchange sandbox panel.** The Trade view has an `ExchangePanel`
+(`web/src/components/exchange-panel.tsx`) over new BFF routes `/api/live/*`
+and `/api/ops/trading-halt|resume`: sandbox orders, balances, risk limits
+with password confirmation, user and global kill switches, reconciliation
+breaks. `LiveStatus` now reports `sandbox`. Demo Trading was exercised from
+production: resting LIMIT + cancel, MARKET buy/sell, a partial fill completed
+by reconciliation, and an exchange rejection (`-1013` → `exchange_-1013`).
+Next: opt-in exchange bots, user-data WebSocket, per-user credentials.
+
 **2026-12-02 — Binance Demo Trading.** `QT_BINANCE_SANDBOX=demo` points the
 adapter at `demo-api.binance.com` (test funds); default stays the Spot
 testnet. The owner's production keys are Demo Trading keys. Mainnet hosts

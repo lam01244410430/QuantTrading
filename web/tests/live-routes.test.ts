@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SESSION_COOKIE_NAME } from "@/lib/backend";
+import { liveMessage } from "@/lib/live-contract";
+import { exchangeBlock, sandboxLabel } from "@/components/exchange-panel";
+import type { LiveStatus } from "@/lib/types";
+
+let cookie: string | undefined;
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({
+    get: (name: string) => name === SESSION_COOKIE_NAME && cookie ? { name, value: cookie } : undefined,
+  })),
+}));
+
+import { GET as listOrders, POST as placeOrder } from "@/app/api/live/orders/route";
+import { POST as cancelOrder } from "@/app/api/live/orders/[id]/cancel/route";
+import { PUT as putRisk } from "@/app/api/live/risk/route";
+import { POST as haltAll } from "@/app/api/ops/trading-halt/route";
+
+const headers = {
+  host: "app.example.com", origin: "https://app.example.com",
+  "x-forwarded-proto": "https", "content-type": "application/json",
+};
+const risk = {
+  live_enabled: true, max_order_notional_usdt: "50", max_position_notional_usdt: "200",
+  max_total_exposure_usdt: "500", max_open_orders: 5, daily_loss_limit_usdt: "25",
+};
+const post = (path: string, body?: unknown, extra: Record<string, string> = headers, method = "POST") =>
+  new Request(`https://app.example.com${path}`, {
+    method, headers: extra, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+describe("exchange sandbox BFF routes", () => {
+  const originalFetch = globalThis.fetch;
+  beforeEach(() => { cookie = "valid-token"; });
+  afterEach(() => { globalThis.fetch = originalFetch; vi.restoreAllMocks(); });
+
+  it("rejects invalid orders, risk settings and ids before calling the backend", async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    for (const body of [
+      { symbol: "BTCUSDT", side: "BUY", type: "LIMIT", quantity: "0.001" },
+      { symbol: "BTCUSDT", side: "BUY", type: "MARKET", quantity: "0.001", limit_price: "1" },
+      { symbol: "BTCUSDT", side: "BUY", type: "STOP_LIMIT", quantity: "0.001", limit_price: "1" },
+      { symbol: "SHIBUSDT", side: "BUY", type: "MARKET", quantity: "1" },
+      { symbol: "BTCUSDT", side: "BUY", type: "MARKET", quantity: "0" },
+      { symbol: "BTCUSDT", side: "BUY", type: "MARKET", quantity: "1", mode: "live" },
+    ]) expect((await placeOrder(post("/api/live/orders", body))).status).toBe(422);
+    for (const body of [
+      { ...risk, max_open_orders: 51 },
+      { ...risk, max_order_notional_usdt: "0" },
+      { ...risk, live_enabled: "yes" },
+      { ...risk, password: "" },
+      { ...risk, mode: "live" },
+    ]) expect((await putRisk(post("/api/live/risk", body, headers, "PUT"))).status).toBe(422);
+    const bad = await cancelOrder(post("/api/live/orders/x/cancel"), { params: Promise.resolve({ id: "../ops" }) });
+    expect(bad.status).toBe(400);
+    expect((await listOrders(new Request("https://app.example.com/api/live/orders?limit=500"))).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("requires same-origin for state changes and a session for everything", async () => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const crossSite = { ...headers, origin: "https://evil.example.com" };
+    expect((await haltAll(post("/api/ops/trading-halt", undefined, crossSite))).status).toBe(403);
+    expect((await placeOrder(post("/api/live/orders",
+      { symbol: "BTCUSDT", side: "BUY", type: "MARKET", quantity: "1" }, crossSite))).status).toBe(403);
+    cookie = undefined;
+    expect((await haltAll(post("/api/ops/trading-halt"))).status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("forwards a valid order and password confirmation with the session, and passes backend refusals through", async () => {
+    const seen: { url: string; body: unknown; auth: string | null }[] = [];
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({
+        url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        auth: new Headers(init?.headers).get("authorization"),
+      });
+      if (String(url).endsWith("/live/orders")) {
+        return new Response(JSON.stringify({ detail: "exchange_halt" }), { status: 409 });
+      }
+      return new Response(JSON.stringify({ ...risk, halted: false }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const order = { symbol: "AVAXUSDT", side: "BUY", type: "LIMIT", quantity: "7.41", limit_price: "6.474" };
+    const refused = await placeOrder(post("/api/live/orders", order));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ ok: false, error: "exchange_halt" });
+    const saved = await putRisk(post("/api/live/risk", { ...risk, password: "pw" }, headers, "PUT"));
+    expect(saved.status).toBe(200);
+    expect(saved.headers.get("cache-control")).toBe("no-store");
+    expect((await saved.json()).risk.live_enabled).toBe(true);
+    expect(seen).toEqual([
+      { url: expect.stringMatching(/\/api\/v1\/live\/orders$/), body: order, auth: "Bearer valid-token" },
+      { url: expect.stringMatching(/\/api\/v1\/live\/risk$/), body: { ...risk, password: "pw" }, auth: "Bearer valid-token" },
+    ]);
+  });
+});
+
+describe("exchange panel state", () => {
+  const status: LiveStatus = {
+    mode: "testnet", sandbox: "demo", credentials_configured: true,
+    controls: { global_halt: false, exchange_halt: false, reason: null, set_by: null, set_at: null },
+    risk: { ...risk, halted: false, halted_at: null, halt_reason: null },
+    open_breaks: 0, reconciled_at: null,
+  };
+
+  it("names the sandbox and reports the first reason orders are blocked", () => {
+    expect(sandboxLabel(status)).toBe("Binance Demo Trading");
+    expect(sandboxLabel({ mode: "testnet", sandbox: "testnet" })).toBe("Binance Spot Test Network");
+    expect(sandboxLabel({ mode: "paper", sandbox: "testnet" })).toBe("Paper only");
+    expect(exchangeBlock(status)).toBeNull();
+    expect(exchangeBlock({ ...status, risk: { ...status.risk, live_enabled: false } })).toBe("live_disabled");
+    expect(exchangeBlock({ ...status, controls: { ...status.controls, exchange_halt: true } })).toBe("exchange_halt");
+    expect(exchangeBlock({ ...status, mode: "paper" })).toBe("exchange_mode_paper");
+  });
+
+  it("maps backend codes to messages and keeps unknown codes visible", () => {
+    expect(liveMessage("exchange_halt", "x")).toMatch(/halted/);
+    expect(liveMessage("filter_notional", "x")).toBe("Refused: filter_notional");
+    expect(liveMessage(undefined, "fallback")).toBe("fallback");
+  });
+});

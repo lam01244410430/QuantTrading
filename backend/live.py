@@ -134,7 +134,7 @@ async def get_status(engine, username: str) -> LiveStatus:
     async with engine.begin() as connection:
         controls = await _controls(connection)
         return LiveStatus(
-            mode=exchange.mode(), credentials_configured=exchange.credentials() is not None,
+            mode=exchange.mode(), sandbox=exchange.sandbox(), credentials_configured=exchange.credentials() is not None,
             controls=_controls_model(controls), risk=_risk_model(await _settings(connection, username)),
             open_breaks=await _open_breaks(connection), reconciled_at=controls["reconciled_at"],
         )
