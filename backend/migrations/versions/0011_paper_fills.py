@@ -45,8 +45,19 @@ def upgrade():
 
 def downgrade():
     op.drop_table("paper_trade_fills")
+    # The old schema cannot hold a partial fill: cancel the rest and unlock its reservation.
     op.execute(
-        "UPDATE paper_trade_orders SET status = 'cancelled' WHERE status = 'partially_filled'"
+        "UPDATE paper_balances AS balance "
+        "SET free = balance.free + held.amount, locked = balance.locked - held.amount "
+        "FROM (SELECT username, "
+        "CASE WHEN side = 'BUY' THEN 'USDT' ELSE left(symbol, length(symbol) - 4) END AS asset, "
+        "sum(reserved) AS amount FROM paper_trade_orders "
+        "WHERE status = 'partially_filled' GROUP BY 1, 2) AS held "
+        "WHERE balance.username = held.username AND balance.asset = held.asset"
+    )
+    op.execute(
+        "UPDATE paper_trade_orders SET status = 'cancelled', reserved = 0 "
+        "WHERE status = 'partially_filled'"
     )
     op.drop_constraint("ck_paper_trade_orders_filled_quantity", "paper_trade_orders", type_="check")
     op.drop_constraint("ck_paper_trade_orders_status", "paper_trade_orders", type_="check")

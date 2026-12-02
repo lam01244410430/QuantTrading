@@ -227,6 +227,15 @@ gate. `GET /api/v1/events` and the BFF route `/api/events` push SSE refresh
 hints to the Trade view. ADR 011 records the design and where it differs
 from the roadmap. Phase 4 has not been started.
 
+2026-12-02: Fixed three review findings left open on Phase 2
+(`devin/1796153522-review-fixes`). The `0011_paper_fills` downgrade now
+unlocks the reservation of each partially filled order before cancelling
+it. `_apply_fills` waives up to 100 quanta of per-fill fee rounding so a
+resting BUY can always finish inside its reservation. Bot BUY orders are
+sized by walking the asks (`trading.buy_quantity_for`) instead of dividing
+by the last 1m close. Phase 4 has not been
+started.
+
 2026-12-02: Implemented the testnet part of roadmap Phase 4 on
 `devin/1796154074-testnet-adapter`. `backend/exchange.py` is a signed Binance
 Spot REST adapter that only accepts the testnet host; `backend/live.py` adds
