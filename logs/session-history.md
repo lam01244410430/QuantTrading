@@ -245,3 +245,9 @@ reconciliation with automatic halts, a per-user order rate limit and
 `/api/v1/ops`). `QT_EXCHANGE_MODE=live` is rejected at startup. Verified with
 a fake exchange only: the VM gets HTTP 451 from the real testnet. ADR 012
 lists what differs from the roadmap.
+
+2026-12-02: `deploy/deploy-aws.sh` now copies `QT_EXCHANGE_MODE`,
+`QT_BINANCE_TESTNET_API_KEY` and `QT_BINANCE_TESTNET_API_SECRET` from the
+`quanttrading/prod` secret into the env file; before this the allowlist
+dropped them and a deploy stayed in `paper` mode. `docs/deploy-aws.md` and
+`backend/.env.example` document the three keys.

@@ -39,6 +39,9 @@ print(json.dumps({
     "QT_ADMIN_PASSWORD": sys.argv[2],
     "QT_JWT_SECRET": sys.argv[3],
     "QT_FIRECRAWL_API_KEY": "fc-test-optional-key",
+    "QT_EXCHANGE_MODE": "testnet",
+    "QT_BINANCE_TESTNET_API_KEY": "testnetKey0123",
+    "QT_BINANCE_TESTNET_API_SECRET": "testnetSecret0123",
     "QT_BACKUP_S3_BUCKET": "qt-backups",
     "QT_BACKUP_KMS_KEY_ID": "arn:aws:kms:ap-southeast-1:111122223333:key/abc",
 }))
@@ -74,6 +77,9 @@ assert parsed["QT_ADMIN_PASSWORD"] == expected_admin, "Admin password mismatch"
 assert parsed["QT_JWT_SECRET"] == expected_jwt, "JWT secret mismatch"
 assert parsed["QT_FIRECRAWL_API_KEY"] == "fc-test-optional-key", "Firecrawl optional key mismatch"
 assert parsed["QT_DOMAIN"] == "quant.example.com", "Domain mismatch"
+assert parsed["QT_EXCHANGE_MODE"] == "testnet", "Exchange mode mismatch"
+assert parsed["QT_BINANCE_TESTNET_API_KEY"] == "testnetKey0123", "Testnet key mismatch"
+assert parsed["QT_BINANCE_TESTNET_API_SECRET"] == "testnetSecret0123", "Testnet secret mismatch"
 ' "${ENV_OUT}" "${PG_HEX}" "${ADMIN_B64}" "${JWT_B64}"
 
 echo "Test 2: unsafe Compose env-file characters are rejected without echoing values"
