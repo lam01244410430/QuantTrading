@@ -575,6 +575,57 @@ def test_exchange_bot_does_not_resubmit_after_an_unknown_outcome(env):
     assert env.fake.posts == 1
 
 
+def test_exchange_bot_books_a_timed_out_fill_after_the_bot_stopped(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        await bots.set_bot_status(engine, USER, bot_id, "stopped")
+        await live.reconcile(engine, adapter)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position) == ("placed", Decimal("0.2"))
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
+def test_exchange_bot_books_a_timed_out_sell_after_the_balance_is_gone(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0.2", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        env.fake.balances["BTC"] = ["0", "0"]
+        await live.reconcile(engine, adapter)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, orders[0]["status"]) == ("placed", 0, "filled")
+
+    env.run(scenario)
+
+
+def test_exchange_bot_keeps_its_position_while_the_holdings_are_reserved(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0", "0.2"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], intent["detail"], position) == ("rejected", "insufficient_balance", Decimal("0.2"))
+
+        env.fake.balances["BTC"] = ["0", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], intent["detail"], position) == ("rejected", "filter_lot_size", 0)
+
+    env.run(scenario)
+    assert env.fake.posts == 0
+
+
 def test_exchange_bot_waits_for_a_caller_that_has_the_exchange_client(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())

@@ -196,6 +196,13 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         # The bot row is locked (a stop/start or another tick holds it and may be
         # waiting for this intent): leave the intent pending for the next pass.
         return None
+    if bot["venue"] == "exchange":
+        # An order already sent for this intent is booked even if the bot stopped or the candle aged.
+        sent = (await connection.execute(
+            select(live_orders).where(live_orders.c.id == intent["id"])
+        )).mappings().first()
+        if sent is not None:
+            return await _settle_exchange(connection, intent, bot, sent, now, close, reject)
     if bot["status"] != "running":
         await close("cancelled", "bot_stopped")
         return 0
@@ -247,17 +254,28 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
     return 1
 
 
+async def _settle_exchange(connection, intent, bot, order, now, close, reject) -> int | None:
+    """Book the outcome of the exchange order sent for an intent; None while it is unknown."""
+    if order["status"] in ("pending_submit", "unknown"):
+        return None
+    filled, action, position = Decimal(order["filled_quantity"]), intent["action"], Decimal(bot["position_qty"])
+    if filled <= 0:
+        return await reject((order["reject_reason"] or f"order_{order['status']}")[:64])
+    await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
+        position_qty=position + filled if action == "BUY" else max(Decimal("0"), position - filled),
+        updated_at=now,
+    ))
+    await _event(connection, bot["id"], intent["open_ts"], action, detail="exchange", now=now)
+    await close("placed", "exchange")
+    return 1
+
+
 async def _execute_exchange(engine, connection, intent, bot, now, adapter, close, reject) -> int | None:
     """Send one intent to the exchange sandbox as a MARKET order through the live risk gate.
 
     The intent ID is the order ID, so a retry after a crash or a timeout finds the first
     attempt instead of submitting twice. Returns None to leave the intent pending.
     """
-    async def set_position(value):
-        await connection.execute(update(paper_bots).where(
-            paper_bots.c.id == bot["id"],
-        ).values(position_qty=value, updated_at=now))
-
     action, symbol = intent["action"], bot["symbol"]
     position = Decimal(bot["position_qty"])
     if action == "BUY" and position > 0:
@@ -266,6 +284,10 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
     if adapter is None and exchange.mode() != "paper" and exchange.credentials() is not None:
         # This caller has no exchange client; the worker's minute tick executes the intent.
         return None
+    def floor(value):
+        step = filters.step_size
+        return (value / step).to_integral_value(ROUND_DOWN) * step if step else value
+
     try:
         adapter = live.require_adapter(adapter)
         filters = await adapter.filters(symbol)
@@ -273,15 +295,23 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             price = await trading._required_price(connection, symbol, now)
             quantity = Decimal(bot["order_notional_usdt"]) / price
         else:
-            base = (await adapter.balances()).get(market.base_asset(symbol))
-            quantity = min(position, base["free"] if base else Decimal("0"))
-        if filters.step_size:
-            quantity = (quantity / filters.step_size).to_integral_value(ROUND_DOWN) * filters.step_size
+            base = (await adapter.balances()).get(market.base_asset(symbol)) or {
+                "free": Decimal("0"), "locked": Decimal("0"),
+            }
+            quantity = min(position, base["free"])
+        quantity = floor(quantity)
         if quantity <= 0 or quantity < filters.min_quantity:
-            if action == "SELL":
-                # What is left is below the exchange's lot size: the position is closed for the bot.
-                await set_position(Decimal("0"))
-            return await reject("filter_lot_size")
+            if action == "BUY":
+                return await reject("filter_lot_size")
+            held = floor(min(position, base["free"] + base["locked"]))
+            if held <= 0 or held < filters.min_quantity:
+                # The account no longer holds a sellable lot: the position is closed for the bot.
+                await connection.execute(update(paper_bots).where(
+                    paper_bots.c.id == bot["id"],
+                ).values(position_qty=Decimal("0"), updated_at=now))
+                return await reject("filter_lot_size")
+            # The holdings are reserved by another open order; the position stays.
+            return await reject("insufficient_balance")
         order = await live.place_order(
             engine, adapter, bot["username"],
             LiveOrderRequest(symbol=symbol, side=action, type="MARKET", quantity=format(quantity, "f")),
@@ -293,15 +323,7 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         if error.status_code >= 500 and error.detail != "exchange_credentials_missing":
             return None
         return await reject(str(error.detail)[:64])
-    if order.status == "pending_submit":
-        return None
-    filled = Decimal(order.filled_quantity)
-    if filled <= 0:
-        return await reject((order.reject_reason or f"order_{order.status}")[:64])
-    await set_position(position + filled if action == "BUY" else max(Decimal("0"), position - filled))
-    await _event(connection, bot["id"], intent["open_ts"], action, detail="exchange", now=now)
-    await close("placed", "exchange")
-    return 1
+    return await _settle_exchange(connection, intent, bot, order.model_dump(), now, close, reject)
 
 
 async def _latest_open(connection, symbol, interval):
@@ -408,6 +430,8 @@ async def set_bot_status(engine, username, bot_id, status):
         # Decisions made before a stop or restart must not trade afterwards.
         await connection.execute(update(paper_bot_intents).where(
             paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+            # An intent whose exchange order is already out stays pending until its outcome is booked.
+            paper_bot_intents.c.id.not_in(select(live_orders.c.id).where(live_orders.c.bot_id == bot_id)),
         ).values(status="cancelled", detail="bot_stopped", executed_at=now))
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
 
