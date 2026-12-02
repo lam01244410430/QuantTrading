@@ -134,7 +134,7 @@ async def get_status(engine, username: str) -> LiveStatus:
     async with engine.begin() as connection:
         controls = await _controls(connection)
         return LiveStatus(
-            mode=exchange.mode(), credentials_configured=exchange.credentials() is not None,
+            mode=exchange.mode(), sandbox=exchange.sandbox(), credentials_configured=exchange.credentials() is not None,
             controls=_controls_model(controls), risk=_risk_model(await _settings(connection, username)),
             open_breaks=await _open_breaks(connection), reconciled_at=controls["reconciled_at"],
         )
@@ -463,7 +463,9 @@ async def list_orders(engine, username: str, *, limit: int = 50) -> LiveOrderLis
     async with engine.connect() as connection:
         rows = (await connection.execute(
             select(live_orders).where(live_orders.c.username == username)
-            .order_by(live_orders.c.created_at.desc(), live_orders.c.id).limit(limit)
+            # Open orders first, so one is never pushed out of the page by newer closed ones.
+            .order_by(live_orders.c.status.in_(ACTIVE).desc(), live_orders.c.created_at.desc(), live_orders.c.id)
+            .limit(limit)
         )).mappings().all()
     return LiveOrderList(orders=[_order_model(row) for row in rows])
 
@@ -567,7 +569,9 @@ async def resume_global(engine, username: str) -> TradingControls:
 async def list_breaks(engine, *, limit: int = 50) -> ReconciliationBreakList:
     async with engine.connect() as connection:
         rows = (await connection.execute(
-            select(reconciliation_breaks).order_by(reconciliation_breaks.c.created_at.desc()).limit(limit)
+            select(reconciliation_breaks).order_by(
+                reconciliation_breaks.c.resolved_at.is_(None).desc(), reconciliation_breaks.c.created_at.desc(),
+            ).limit(limit)
         )).mappings().all()
     return ReconciliationBreakList(breaks=[ReconciliationBreak.model_validate(dict(row)) for row in rows])
 

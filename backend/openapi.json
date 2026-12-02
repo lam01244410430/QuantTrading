@@ -1546,10 +1546,19 @@
           },
           "risk": {
             "$ref": "#/components/schemas/LiveRiskStatus"
+          },
+          "sandbox": {
+            "enum": [
+              "testnet",
+              "demo"
+            ],
+            "title": "Sandbox",
+            "type": "string"
           }
         },
         "required": [
           "mode",
+          "sandbox",
           "credentials_configured",
           "controls",
           "risk",

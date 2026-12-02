@@ -684,3 +684,25 @@ def test_rate_limit_returns_retry_after():
 
     error = asyncio.run(scenario())
     assert (error.status_code, error.detail, error.headers) == (429, "order_rate_limited", {"Retry-After": "60"})
+
+
+def test_open_orders_and_unresolved_breaks_are_listed_first(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        resting = await live.place_order(engine, adapter, USER, limit())
+        for _ in range(2):
+            newer = await live.place_order(engine, adapter, USER, limit())
+            await live.cancel_order(engine, adapter, USER, newer.id)
+        orders = (await live.list_orders(engine, USER, limit=1)).orders
+        del env.fake.orders[resting.client_order_id]
+        await live.reconcile(engine, adapter)
+        old = (await live.list_breaks(engine)).breaks[0]
+        async with engine.begin() as connection:
+            await connection.execute(insert(live.reconciliation_breaks).values(
+                id=uuid4(), kind="balance", ref="later", detail={}, resolved_at=live._now(),
+            ))
+        return resting, orders, old, (await live.list_breaks(engine, limit=1)).breaks
+
+    resting, orders, old, breaks = env.run(scenario)
+    assert [order.id for order in orders] == [resting.id]
+    assert [item.id for item in breaks] == [old.id] and breaks[0].resolved_at is None

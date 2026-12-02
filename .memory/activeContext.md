@@ -1,5 +1,14 @@
 # Active context
 
+**2026-12-02 — Exchange sandbox panel.** The Trade view has an `ExchangePanel`
+(`web/src/components/exchange-panel.tsx`) over new BFF routes `/api/live/*`
+and `/api/ops/trading-halt|resume`: sandbox orders, balances, risk limits
+with password confirmation, user and global kill switches, reconciliation
+breaks. `LiveStatus` now reports `sandbox`. Demo Trading was exercised from
+production: resting LIMIT + cancel, MARKET buy/sell, a partial fill completed
+by reconciliation, and an exchange rejection (`-1013` → `exchange_-1013`).
+Next: opt-in exchange bots, user-data WebSocket, per-user credentials.
+
 **2026-12-02 — Dashboard i18n.** UI strings live in
 `web/src/lib/i18n/messages/{en,vi,zh}.ts`; components read them with
 `useI18n()` from `locale-provider.tsx`. New UI text needs a key in all three
