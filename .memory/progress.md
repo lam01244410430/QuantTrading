@@ -25,7 +25,8 @@
 - [x] Phase 4 dashboard: BFF routes and `ExchangePanel` for sandbox orders, risk, kill switches and breaks. Verified against Binance Demo Trading from production.
 - [x] Phase 4: opt-in exchange sandbox bots (`paper_bots.venue = exchange`, migration `0016`); fake-exchange tests only.
 - [x] Phase 4 user-data stream: the worker mirrors `executionReport` events from the sandbox WebSocket API. Tested against a fake socket only.
-- [x] Phase 4: encrypted per-user sandbox credentials (`exchange_credentials`, migration `0017`, `QT_CREDENTIALS_KEY`); fake-exchange tests only.
+- [x] Phase 4: encrypted per-user sandbox credentials (`exchange_credentials`, migration `0017`, `QT_CREDENTIALS_KEY`); verified on Demo Trading from production.
+- [x] Phase 4: credential review fixes (migration `0018`, `account_id`): same-account key rotation with open orders, key change blocked by exchange bots, `credentials_changed` guard, `exchange_halt` scoped to the shared account.
 - [ ] Mainnet needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 

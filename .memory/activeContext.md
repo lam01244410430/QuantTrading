@@ -22,7 +22,12 @@ AES-256-GCM under `QT_CREDENTIALS_KEY`, bound to (username, sandbox, column).
 `credentials.Accounts` resolves the user's adapter and falls back to the
 environment key only when the user has no row. Reconciliation, halts, bots and
 the user-data stream run per account; a user's key failing halts that user
-only. Fake-exchange tests only; not yet run against the real sandbox.
+only. Verified on Demo Trading from production. Review fixes (2026-12-03,
+migration `0018`): the row stores the exchange `uid` as `account_id`; a key of
+the same account may replace the stored one with orders open; any other change
+needs no open orders and no running or holding exchange bot; `place_order`
+refuses an adapter older than the stored row (`credentials_changed`);
+`exchange_halt` applies to users on the shared key only.
 
 **2026-12-02 — Dashboard i18n.** UI strings live in
 `web/src/lib/i18n/messages/{en,vi,zh}.ts`; components read them with

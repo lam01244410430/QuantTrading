@@ -144,6 +144,9 @@ describe("exchange panel state", () => {
     expect(exchangeBlock(status)).toBeNull();
     expect(exchangeBlock({ ...status, risk: { ...status.risk, live_enabled: false } })).toBe("live_disabled");
     expect(exchangeBlock({ ...status, controls: { ...status.controls, exchange_halt: true } })).toBe("exchange_halt");
+    expect(exchangeBlock({
+      ...status, credentials_source: "user", controls: { ...status.controls, exchange_halt: true },
+    })).toBeNull();
     expect(exchangeBlock({ ...status, mode: "paper" })).toBe("exchange_mode_paper");
   });
 

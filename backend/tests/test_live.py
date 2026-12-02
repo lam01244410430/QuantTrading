@@ -40,6 +40,7 @@ class FakeBinance:
         self.orders, self.trades, self.posts = {}, [], 0
         self.balances = {"USDT": ["1000", "0"], "BTC": ["0", "0"]}
         self.fail_next_post = self.down = False
+        self.uid = 1 if key == "key" else 2
         self.fill_market = True
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -56,7 +57,7 @@ class FakeBinance:
             return httpx.Response(401, json={"code": -2014, "msg": "bad signature"})
         params = dict(parse_qsl(signed))
         if path == "/api/v3/account":
-            return httpx.Response(200, json={"balances": [
+            return httpx.Response(200, json={"uid": self.uid, "balances": [
                 {"asset": asset, "free": free, "locked": locked} for asset, (free, locked) in self.balances.items()
             ]})
         if path == "/api/v3/openOrders":

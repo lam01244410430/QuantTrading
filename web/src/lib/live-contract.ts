@@ -100,6 +100,8 @@ const MESSAGES: Record<string, string> = {
   credentials_rejected: "The sandbox refused this API key. Check that it belongs to the sandbox shown above.",
   credentials_storage_disabled: "Storing API keys is not set up on this server.",
   open_orders_exist: "Cancel your open exchange orders before changing the API key.",
+  exchange_bots_active: "Stop your exchange bots and wait until they hold no position before changing the API key.",
+  credentials_changed: "Your API key changed while the order was being placed. Try again.",
   open_reconciliation_breaks: "Resolve the open reconciliation breaks before resuming.",
   stream_gap: "Market data for this symbol has a gap; orders are blocked until it is repaired.",
 };

@@ -417,6 +417,8 @@ exchange_credentials = Table(
     Column("api_key", LargeBinary, nullable=False),
     Column("api_secret", LargeBinary, nullable=False),
     Column("key_hint", String(4), nullable=False),
+    # The exchange's ID of the account behind the key; NULL when it is not known.
+    Column("account_id", String(32)),
     Column("failures", Integer, nullable=False, server_default="0"),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )

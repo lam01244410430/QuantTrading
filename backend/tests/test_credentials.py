@@ -5,25 +5,28 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from os import environ
 from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, credentials, live, trading, user_stream
 from backend.database import (
-    admins, audit_log, exchange_credentials, live_orders, live_risk_settings, reconciliation_breaks,
-    trading_controls,
+    admins, audit_log, exchange_credentials, live_equity_snapshots, live_orders, live_risk_settings, paper_bot_intents,
+    paper_bots,
+    reconciliation_breaks, trading_controls,
 )
 from backend.schemas import LiveCredentialsUpdate, LiveOrderRequest
 from backend.tests.test_live import PASSWORD, SECRET, USER, FakeBinance, Redis, settings
 
 OTHER = "second"
 OWN_KEY, OWN_SECRET = "ownkey0123456789abcd", "ownsecret0123456789"
+THIRD_KEY, THIRD_SECRET = "thirdkey0123456789ab", "thirdsecret01234567"
 MASTER = base64.b64encode(bytes(range(32))).decode()
 
 
@@ -77,10 +80,11 @@ def env(replay_database, monkeypatch):
 
     monkeypatch.setattr(trading, "_required_price", price)
     monkeypatch.setattr(trading, "_latest_candle", candle)
-    shared, own = FakeBinance(), FakeBinance(OWN_KEY, OWN_SECRET)
+    shared, own, third = FakeBinance(), FakeBinance(OWN_KEY, OWN_SECRET), FakeBinance(THIRD_KEY, THIRD_SECRET)
+    third.uid = 3
 
     def handler(request):
-        return (own if request.headers.get("X-MBX-APIKEY") == OWN_KEY else shared).handler(request)
+        return {OWN_KEY: own, THIRD_KEY: third}.get(request.headers.get("X-MBX-APIKEY"), shared).handler(request)
 
     def run(scenario):
         async def main():
@@ -249,5 +253,156 @@ def test_user_stream_subscribes_once_per_account_and_follows_key_changes(env):
         assert set(await user_stream._accounts(engine)) != set(wanted)
         async with engine.connect() as connection:
             assert await connection.scalar(select(live_orders.c.id)) is None
+
+    env.run(scenario)
+
+
+def test_another_key_for_the_same_account_replaces_an_unusable_one_with_orders_open(env, monkeypatch):
+    async def scenario(engine, client, accounts):
+        await live.set_credentials(engine, Redis(), client, USER, body())
+        await enable(engine, accounts, USER)
+        order = await place(engine, accounts, USER)
+        # The stored key becomes unreadable; the order it placed is still open.
+        monkeypatch.setenv("QT_CREDENTIALS_KEY", base64.b64encode(bytes(32)).decode())
+        fresh = credentials.Accounts(engine, client)
+        assert await fresh.adapter(USER) is None
+        # A key of another account is refused while the order is open.
+        with pytest.raises(HTTPException) as error:
+            await live.set_credentials(engine, Redis(), client, USER, body(api_key=THIRD_KEY, api_secret=THIRD_SECRET))
+        assert error.value.detail == "open_orders_exist"
+        status = await live.set_credentials(engine, Redis(), client, USER, body())
+        assert status.credentials_source == "user"
+        cancelled = await live.cancel_order(engine, await fresh.adapter(USER), USER, order.id)
+        assert cancelled.status == "cancelled"
+
+    env.run(scenario)
+
+
+def test_the_account_cannot_change_while_an_exchange_bot_runs_or_holds_a_position(env):
+    async def scenario(engine, client, accounts):
+        bot_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
+                status="running", position_qty=Decimal("0.2"), venue="exchange",
+            ))
+        for change in ({"status": "stopped"}, {"position_qty": Decimal("0")}):
+            with pytest.raises(HTTPException) as error:
+                await live.set_credentials(engine, Redis(), client, USER, body())
+            assert (error.value.status_code, error.value.detail) == (409, "exchange_bots_active")
+            async with engine.begin() as connection:
+                await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(**change))
+        await live.set_credentials(engine, Redis(), client, USER, body())
+        async with engine.begin() as connection:
+            await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(status="running"))
+        with pytest.raises(HTTPException) as error:
+            await live.delete_credentials(engine, USER)
+        assert error.value.detail == "exchange_bots_active"
+
+    env.run(scenario)
+
+
+def test_an_adapter_resolved_before_a_key_change_places_nothing(env):
+    async def scenario(engine, client, accounts):
+        await enable(engine, accounts, USER)
+        stale = await accounts.adapter(USER)
+        await live.set_credentials(engine, Redis(), client, USER, body())
+        with pytest.raises(HTTPException) as error:
+            await live.place_order(engine, stale, USER, limit())
+        assert (error.value.status_code, error.value.detail) == (409, "credentials_changed")
+        stale = await accounts.adapter(USER)
+        await live.delete_credentials(engine, USER)
+        with pytest.raises(HTTPException) as error:
+            await live.place_order(engine, stale, USER, limit())
+        assert error.value.detail == "credentials_changed"
+        assert (env.shared.posts, env.own.posts) == (0, 0)
+        async with engine.connect() as connection:
+            assert await connection.scalar(select(live_orders.c.id)) is None
+        await place(engine, accounts, USER)
+
+    env.run(scenario)
+
+
+def test_a_failing_shared_key_does_not_stop_a_user_with_their_own_key(env):
+    async def scenario(engine, client, accounts):
+        await live.set_credentials(engine, Redis(), client, USER, body())
+        await enable(engine, accounts, USER, OTHER)
+        own, shared = await place(engine, accounts, USER), await place(engine, accounts, OTHER)
+        env.shared.down = True
+        for _ in range(live.MAX_ADAPTER_FAILURES):
+            await live.reconcile(engine, accounts)
+        async with engine.connect() as connection:
+            assert (await connection.execute(select(trading_controls.c.exchange_halt))).scalar_one()
+        env.shared.down = False
+        await live.reconcile(engine, accounts)
+        async with engine.connect() as connection:
+            statuses = dict((await connection.execute(select(live_orders.c.id, live_orders.c.status))).all())
+        # The halt sweep cancels what rests in the shared account and leaves the user's own account alone.
+        assert (statuses[own.id], statuses[shared.id]) == ("new", "cancelled")
+        await place(engine, accounts, USER)
+        with pytest.raises(HTTPException) as error:
+            await place(engine, accounts, OTHER)
+        assert error.value.detail == "exchange_halt"
+
+    env.run(scenario)
+
+
+def test_reconciliation_does_not_take_a_day_baseline_from_an_account_the_user_left(env):
+    async def scenario(engine, client, accounts):
+        await enable(engine, accounts, USER)
+        shared = await accounts.adapter(USER)
+        env.own.balances["USDT"] = ["800", "0"]
+        await live.set_credentials(engine, Redis(), client, USER, body())
+
+        async def baseline():
+            async with engine.connect() as connection:
+                return (await connection.execute(select(live_equity_snapshots.c.equity_usdt))).scalars().all()
+
+        assert await baseline() == []
+        # A pass that began before the switch still holds the shared adapter and counts the user as its own.
+        await live._snapshot_equity(engine, shared, lambda column: column == USER)
+        assert await baseline() == []
+        await live.reconcile(engine, accounts)
+        assert await baseline() == [Decimal("800")]
+
+    env.run(scenario)
+
+
+def test_a_missing_master_key_does_not_move_a_stored_key_to_the_shared_account(env, monkeypatch):
+    async def scenario(engine, client, accounts):
+        await live.set_credentials(engine, Redis(), client, USER, body())
+        monkeypatch.delenv("QT_CREDENTIALS_KEY")
+        fresh = credentials.Accounts(engine, client)
+        assert await fresh.adapter(USER) is None
+        assert (await fresh.adapter(OTHER)).owner is None
+        assert (await live.get_status(engine, USER)).credentials_source == "user"
+
+    env.run(scenario)
+
+
+def test_the_account_cannot_change_while_a_bot_order_is_not_yet_booked_into_its_bot(env):
+    async def scenario(engine, client, accounts):
+        await enable(engine, accounts, USER)
+        bot_id, intent_id = uuid4(), uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
+                status="stopped", venue="exchange",
+            ))
+            await connection.execute(insert(paper_bot_intents).values(
+                id=intent_id, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT",
+                timeframe="15m", open_ts=live._now(), action="BUY",
+            ))
+        adapter = await accounts.adapter(USER)
+        order = await live.place_order(engine, adapter, USER, limit(), order_id=intent_id, bot_id=bot_id)
+        await live.cancel_order(engine, adapter, USER, order.id)
+        with pytest.raises(HTTPException) as error:
+            await live.set_credentials(engine, Redis(), client, USER, body())
+        assert (error.value.status_code, error.value.detail) == (409, "exchange_bots_active")
+        async with engine.begin() as connection:
+            await connection.execute(update(paper_bot_intents).values(status="placed"))
+        await live.set_credentials(engine, Redis(), client, USER, body())
 
     env.run(scenario)
