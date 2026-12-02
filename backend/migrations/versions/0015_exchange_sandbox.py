@@ -20,10 +20,8 @@ def upgrade():
 
 
 def downgrade():
-    # The old key holds one baseline per user and day; keep the bound sandbox's.
-    op.execute(
-        "DELETE FROM live_equity_snapshots WHERE sandbox <> (SELECT sandbox FROM trading_controls WHERE id = 1)"
-    )
+    # The previous revision only reaches the Spot testnet; baselines from another account would mislead it.
+    op.execute("DELETE FROM live_equity_snapshots WHERE sandbox <> 'testnet'")
     op.drop_constraint("live_equity_snapshots_pkey", "live_equity_snapshots", type_="primary")
     op.create_primary_key("live_equity_snapshots_pkey", "live_equity_snapshots", ["username", "day"])
     op.drop_column("live_equity_snapshots", "sandbox")
