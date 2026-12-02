@@ -307,3 +307,11 @@ mirrors `executionReport` events into `live_orders` and `live_fills`.
 than the stored one, so a late stream or REST snapshot cannot undo a fill.
 The stream never halts trading; reconciliation still does. Tested with a fake
 socket; the real sandbox endpoints are unreachable from the dev VM.
+
+2026-12-02: First production run of the user-data stream failed: Binance
+rejects WebSocket API request IDs outside `^[a-zA-Z0-9-_]{1,36}$` with
+`-1135` and a null `id`, and `qt-userDataStream.subscribe.signature` is both
+too long and contains dots, so the worker reconnected in a loop. Request IDs
+are now `uuid4().hex`, a null-ID error reply fails the call, and the fake
+socket enforces the same rule. REST reconciliation kept the mirror correct
+meanwhile.
