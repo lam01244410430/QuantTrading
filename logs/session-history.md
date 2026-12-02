@@ -272,3 +272,10 @@ daily equity baseline carry no account identity. `trading_controls.sandbox`
 changes, reconciliation waits until no mirrored order is open, then rebinds.
 Placing and cancelling exchange orders get `sandbox_switch_pending`
 meanwhile. Day-start equity baselines are keyed by sandbox.
+
+2026-12-02: Added dashboard i18n for English (default), Vietnamese, and
+Chinese. No i18n dependency: `web/src/lib/i18n/messages/{en,vi,zh}.ts` are
+typed against the English keys, `LocaleProvider` reads the `qt_locale` cookie
+in the root layout (so SSR renders the chosen language), and
+`LanguageSwitcher` sits on the login page and the header. Server-originated
+error strings and BFF contract validation messages stay English.

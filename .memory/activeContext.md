@@ -1,5 +1,11 @@
 # Active context
 
+**2026-12-02 — Dashboard i18n.** UI strings live in
+`web/src/lib/i18n/messages/{en,vi,zh}.ts`; components read them with
+`useI18n()` from `locale-provider.tsx`. New UI text needs a key in all three
+files (`web/tests/i18n.test.ts` enforces parity). Locale is the `qt_locale`
+cookie; backend/BFF error strings are not translated.
+
 **2026-12-02 — Binance Demo Trading.** `QT_BINANCE_SANDBOX=demo` points the
 adapter at `demo-api.binance.com` (test funds); default stays the Spot
 testnet. The owner's production keys are Demo Trading keys. Mainnet hosts

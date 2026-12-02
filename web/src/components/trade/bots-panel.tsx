@@ -9,6 +9,8 @@ import { formatQty } from "@/lib/format";
 import { validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
 import type { PaperBot, PaperBotEvent } from "@/lib/types";
+import { tStatus } from "@/lib/i18n/translate";
+import { useI18n } from "@/components/locale-provider";
 
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"];
 export function BotsPanel({ pollMs }: { pollMs: number }) {
@@ -27,6 +29,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [notional, setNotional] = React.useState("100");
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const { t } = useI18n();
 
   const refresh = React.useCallback(async () => {
     const response = await fetch("/api/paper/bots", { cache: "no-store" });
@@ -51,9 +54,9 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     try {
       const response = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
       const data = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) { setError(paperOrderError(response.status, data.error)); return; }
+      if (!response.ok) { setError(paperOrderError(response.status, data.error, t)); return; }
       await refresh();
-    } catch { setError("Network error"); } finally { setBusy(false); }
+    } catch { setError(t("bots.err.network")); } finally { setBusy(false); }
   }
   const params = strategy === "sma_cross"
     ? { fast: Number(fast), slow: Number(slow) }
@@ -62,53 +65,53 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     name, symbol, interval, strategy, params, order_notional_usdt: notional,
   });
   return <section className="space-y-4 p-4">
-    <p className="text-xs text-text-muted">Bots act only on candles that close after they start. All orders are paper orders and pass the same risk checks as manual orders.</p>
+    <p className="text-xs text-text-muted">{t("bots.intro")}</p>
     <form className="grid gap-2 md:grid-cols-4" onSubmit={(event) => {
       event.preventDefault();
       if (!createValidation.valid) return;
       void action("/api/paper/bots", "POST", createValidation.request);
     }}>
-      <label className="space-y-1 text-xs text-text-muted">Name
-        <Input placeholder="Bot name" value={name} onChange={(e) => setName(e.target.value)} required />
+      <label className="space-y-1 text-xs text-text-muted">{t("bots.name")}
+        <Input placeholder={t("bots.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} required />
       </label>
-      <label className="space-y-1 text-xs text-text-muted">Pair
+      <label className="space-y-1 text-xs text-text-muted">{t("markets.pair")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
           {SYMBOLS.map((value) => <option key={value}>{value}</option>)}
         </select>
       </label>
-      <label className="space-y-1 text-xs text-text-muted">Interval
+      <label className="space-y-1 text-xs text-text-muted">{t("common.interval")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={interval} onChange={(e) => setInterval(e.target.value)}>
           {["15m", "1h", "4h", "1d"].map((value) => <option key={value}>{value}</option>)}
         </select>
       </label>
-      <label className="space-y-1 text-xs text-text-muted">Strategy
+      <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-          <option value="sma_cross">SMA cross</option><option value="rsi_reversion">RSI reversion</option>
+          <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option>
         </select>
       </label>
       {strategy === "sma_cross" ? <>
-        <label className="space-y-1 text-xs text-text-muted">Fast SMA
+        <label className="space-y-1 text-xs text-text-muted">{t("common.fastSma")}
           <Input inputMode="numeric" value={fast} onChange={(e) => setFast(e.target.value)} />
         </label>
-        <label className="space-y-1 text-xs text-text-muted">Slow SMA
+        <label className="space-y-1 text-xs text-text-muted">{t("common.slowSma")}
           <Input inputMode="numeric" value={slow} onChange={(e) => setSlow(e.target.value)} />
         </label>
       </> : <>
-        <label className="space-y-1 text-xs text-text-muted">Period
+        <label className="space-y-1 text-xs text-text-muted">{t("common.period")}
           <Input inputMode="numeric" value={period} onChange={(e) => setPeriod(e.target.value)} />
         </label>
-        <label className="space-y-1 text-xs text-text-muted">Oversold
+        <label className="space-y-1 text-xs text-text-muted">{t("common.oversold")}
           <Input inputMode="numeric" value={oversold} onChange={(e) => setOversold(e.target.value)} />
         </label>
-        <label className="space-y-1 text-xs text-text-muted">Overbought
+        <label className="space-y-1 text-xs text-text-muted">{t("common.overbought")}
           <Input inputMode="numeric" value={overbought} onChange={(e) => setOverbought(e.target.value)} />
         </label>
       </>}
-      <label className="space-y-1 text-xs text-text-muted">Order size (USDT)
+      <label className="space-y-1 text-xs text-text-muted">{t("bots.orderSize")}
         <Input inputMode="decimal" value={notional} onChange={(e) => setNotional(e.target.value)} />
-        <span className="block text-[10px] text-text-muted">Minimum 10 USDT</span>
+        <span className="block text-[10px] text-text-muted">{t("bots.minimum")}</span>
       </label>
-      <Button type="submit" disabled={busy || !createValidation.valid}>Create bot</Button>
+      <Button type="submit" disabled={busy || !createValidation.valid}>{t("bots.create")}</Button>
     </form>
     {error && <p role="alert" className="text-sm text-negative">{error}</p>}
     <div className="space-y-2">
@@ -120,15 +123,15 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         return <div key={bot.id} className="rounded border p-3">
         <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setSelected(selected === bot.id ? null : bot.id)}>
           <span><b>{bot.name}</b> · {bot.symbol} · {bot.interval} · {paramsSummary}</span>
-          <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{bot.status}</Badge> <span className="ml-2 font-mono">Position {formatQty(bot.position_qty)} {baseAsset} · {bot.orders_count} orders</span></span>
+          <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{tStatus(t, bot.status)}</Badge> <span className="ml-2 font-mono">{t("bots.summary", { qty: formatQty(bot.position_qty), asset: baseAsset, count: bot.orders_count })}</span></span>
         </button>
         <div className="mt-2 flex gap-2">
-          {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>Stop</Button> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST")}>Start</Button>}
-          <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>Delete</Button>
+          {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST")}>{t("bots.start")}</Button>}
+          <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
         </div>
         {selected === bot.id && <div className="mt-3 border-t pt-2 text-xs">
-          {events.map((event) => <p key={event.id}>{new Date(event.created_at).toLocaleString()} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail)}` : ""}</p>)}
-          {!events.length && <p className="text-text-muted">No bot events.</p>}
+          {events.map((event) => <p key={event.id}>{new Date(event.created_at).toLocaleString()} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail, t)}` : ""}</p>)}
+          {!events.length && <p className="text-text-muted">{t("bots.noEvents")}</p>}
         </div>}
         </div>;
       })}
