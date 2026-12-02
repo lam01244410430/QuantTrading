@@ -311,6 +311,14 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
     adapter = require_adapter(adapter)
     quantity = Decimal(body.quantity)
     limit_price = Decimal(body.limit_price) if body.limit_price is not None else None
+    # Open buys as they stood before the balances were read: a fill the user-data stream mirrors in between
+    # is in neither the balances nor a later read of the orders, and must still count as exposure.
+    async with engine.connect() as connection:
+        before = dict((await connection.execute(
+            select(live_orders.c.id, live_orders.c.filled_quantity).where(
+                live_orders.c.username == username, live_orders.c.status.in_(ACTIVE), live_orders.c.side == "BUY",
+            )
+        )).all())
     try:
         filters = await adapter.filters(body.symbol)
         balances = await adapter.balances()
@@ -328,20 +336,25 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
         controls = await _controls(connection)
         reference = await trading._required_price(connection, body.symbol, now)
         holdings, equity = await _holdings(connection, balances)
-        active = (await connection.execute(
-            select(live_orders).where(live_orders.c.username == username, live_orders.c.status.in_(ACTIVE))
+        rows = (await connection.execute(
+            select(live_orders).where(
+                live_orders.c.username == username,
+                live_orders.c.status.in_(ACTIVE) | live_orders.c.id.in_(list(before)),
+            )
         )).mappings().all()
+        active = [row for row in rows if row["status"] in ACTIVE]
         marks = await _prices(connection, {
-            base_asset(row["symbol"]) for row in active if row["side"] == "BUY" and row["limit_price"] is None
+            base_asset(row["symbol"]) for row in rows if row["side"] == "BUY" and row["limit_price"] is None
         })
         open_buys: dict[str, Decimal] = {}
         with localcontext(ACCOUNTING):
             # A MARKET order is sent as LIMIT IOC at the edge of the price band, so its cost is bounded.
             band = Decimal("1") + (MAX_PRICE_DEVIATION_PCT if body.side == "BUY" else -MAX_PRICE_DEVIATION_PCT) / 100
             protect = limit_price or filters.round_price(reference * band, up=body.side == "SELL")
-            for row in active:
+            for row in rows:
                 if row["side"] == "BUY":
-                    remaining = Decimal(row["quantity"]) - Decimal(row["filled_quantity"])
+                    filled = min(Decimal(row["filled_quantity"]), before.get(row["id"], row["filled_quantity"]))
+                    remaining = Decimal(row["quantity"]) - filled
                     price = row["limit_price"]
                     if price is None:
                         price = marks.get(base_asset(row["symbol"]), reference) * (1 + MAX_PRICE_DEVIATION_PCT / 100)

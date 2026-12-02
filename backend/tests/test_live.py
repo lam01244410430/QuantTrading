@@ -629,3 +629,21 @@ def test_user_stream_only_knows_sandbox_hosts_and_stays_off_in_paper_mode(monkey
         raise AssertionError("paper mode must not connect")
 
     asyncio.run(user_stream.run(None, connect=connect))
+
+
+def test_a_buy_filled_while_the_balances_are_read_still_counts_as_exposure(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings(max_position_notional_usdt="15"))
+        await live.reconcile(engine, adapter)
+        first = await live.place_order(engine, adapter, USER, limit())
+        balances = adapter.balances
+
+        async def stale_balances():
+            found = await balances()
+            await user_stream.apply_event(engine, _report(first, X="FILLED", l="0.1", z="0.1", Z="9.9"))
+            return found
+
+        adapter.balances = stale_balances
+        return await detail(live.place_order(engine, adapter, USER, limit()))
+
+    assert env.run(scenario) == (409, "risk_position_limit")
