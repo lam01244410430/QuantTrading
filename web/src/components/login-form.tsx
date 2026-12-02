@@ -7,9 +7,12 @@ import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { useI18n } from "@/components/locale-provider";
 
 export function LoginForm() {
   const router = useRouter();
+  const { t } = useI18n();
   const [username, setUsername] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -35,9 +38,9 @@ export function LoginForm() {
       if (!response.ok || !payload.ok) {
         const retryAfter = response.headers.get("retry-after");
         if (response.status === 429 && retryAfter) {
-          setError(`Too many sign-in attempts. Retry after ${retryAfter}s.`);
+          setError(t("login.tooMany", { seconds: retryAfter }));
         } else {
-          setError(payload.error || "Sign-in failed.");
+          setError(payload.error || t("login.failed"));
         }
         return;
       }
@@ -45,7 +48,7 @@ export function LoginForm() {
       setPassword("");
       router.refresh();
     } catch {
-      setError("Unable to reach authentication service.");
+      setError(t("login.unreachable"));
     } finally {
       setSubmitting(false);
     }
@@ -53,6 +56,7 @@ export function LoginForm() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-4 py-10">
+      <div className="flex justify-end text-text-muted"><LanguageSwitcher /></div>
       <div className="my-auto">
         <div className="mb-5 flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded bg-accent text-accent-fg">
@@ -60,26 +64,26 @@ export function LoginForm() {
           </div>
           <div>
             <h1 className="font-sans text-xl font-semibold leading-tight text-text">
-              QuantTrading admin
+              {t("login.title")}
             </h1>
             <p className="text-meta text-text-muted">
-              Single-admin sign-in · server-verified session
+              {t("login.subtitle")}
             </p>
           </div>
         </div>
 
         <Card>
           <CardHeader>
-            <CardTitle>Sign in</CardTitle>
+            <CardTitle>{t("login.signIn")}</CardTitle>
             <CardDescription>
-              Credentials are provisioned by the operator in the backend database.
+              {t("login.description")}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form method="post" onSubmit={handleSubmit} className="space-y-4" noValidate>
               <div className="space-y-1.5">
                 <label htmlFor="username" className="block text-meta font-semibold text-text">
-                  Username
+                  {t("login.username")}
                 </label>
                 <Input
                   id="username"
@@ -95,7 +99,7 @@ export function LoginForm() {
 
               <div className="space-y-1.5">
                 <label htmlFor="password" className="block text-meta font-semibold text-text">
-                  Password
+                  {t("login.password")}
                 </label>
                 <Input
                   id="password"
@@ -119,7 +123,7 @@ export function LoginForm() {
               ) : null}
 
               <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? "Signing in…" : "Sign in"}
+                {submitting ? t("login.signingIn") : t("login.signIn")}
               </Button>
             </form>
           </CardContent>
@@ -128,10 +132,10 @@ export function LoginForm() {
 
       <footer className="mt-8 border-t border-border pt-4 text-center text-meta text-text-muted">
         <p>
-          Synthetic backtests and virtual paper trading. No live or testnet orders.
+          {t("login.footer")}
         </p>
         <p className="mt-1">
-          Financial charts powered by{" "}
+          {t("login.chartsBy")}{" "}
           <a
             href="https://www.tradingview.com/"
             target="_blank"

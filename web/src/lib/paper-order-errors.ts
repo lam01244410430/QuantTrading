@@ -1,25 +1,31 @@
-export function paperOrderError(status: number, detail: unknown): string {
+import { translator, type Translate } from "@/lib/i18n/translate";
+
+export function paperOrderError(
+  status: number,
+  detail: unknown,
+  t: Translate = translator("en"),
+): string {
   if (status === 409) {
-    if (detail === "risk_halted") return "Trading is halted. Resume trading before placing orders.";
-    if (detail === "risk_order_notional") return "Order exceeds your maximum order notional.";
-    if (detail === "risk_daily_loss") return "Daily loss limit reached. New Buy orders are paused.";
-    if (detail === "risk_position_limit") return "Order would exceed your maximum position size.";
-    if (detail === "insufficient_liquidity") return "Order book depth is too thin for this market order. Reduce the amount or use a limit order.";
-    if (detail === "live_disabled") return "Exchange orders are disabled for this account. Enable them in the exchange risk settings.";
-    if (detail === "exchange_mode_paper") return "Exchange orders are off: the backend runs in paper mode.";
-    if (detail === "exchange_credentials_missing") return "Exchange API credentials are not configured.";
-    if (detail === "global_halt") return "All trading is halted by the global kill switch.";
-    if (detail === "exchange_halt") return "Exchange orders are halted after repeated exchange failures.";
-    if (detail === "filter_lot_size") return "Order size is below the exchange's minimum quantity.";
-    if (typeof detail === "string" && /^(exchange|filter|sandbox|order|stream|price|risk|max)_[a-z0-9_-]+$/.test(detail)) {
-      return `Refused by the exchange risk gate: ${detail}`;
+    if (detail === "risk_halted") return t("orderErr.riskHalted");
+    if (detail === "risk_order_notional") return t("orderErr.riskOrderNotional");
+    if (detail === "risk_daily_loss") return t("orderErr.riskDailyLoss");
+    if (detail === "risk_position_limit") return t("orderErr.riskPosition");
+    if (detail === "insufficient_liquidity") return t("orderErr.liquidity");
+    if (detail === "live_disabled") return t("orderErr.liveDisabled");
+    if (detail === "exchange_mode_paper") return t("orderErr.exchangeModePaper");
+    if (detail === "exchange_credentials_missing") return t("orderErr.exchangeCredentials");
+    if (detail === "global_halt") return t("orderErr.globalHalt");
+    if (detail === "exchange_halt") return t("orderErr.exchangeHalt");
+    if (detail === "filter_lot_size") return t("orderErr.lotSize");
+    if (typeof detail === "string" && /^(exchange|filter|sandbox|order|stream|price|risk|symbol)_[a-z0-9_-]+$/.test(detail)) {
+      return t("orderErr.exchangeGate", { code: detail });
     }
-    return "Insufficient available balance.";
+    return t("orderErr.balance");
   }
-  if (status === 503 && detail === "depth_unavailable") return "503 — Order book unavailable. Try again in a moment.";
-  if (status === 503) return "503 — Price unavailable. Wait for a recent Binance candle.";
-  if (status === 422 && detail === "min_notional") return "422 — Order notional must be at least 5 USDT.";
-  if (status === 422) return "422 — Check the symbol, quantity, and order fields.";
+  if (status === 503 && detail === "depth_unavailable") return t("orderErr.depth");
+  if (status === 503) return t("orderErr.price");
+  if (status === 422 && detail === "min_notional") return t("orderErr.minNotional");
+  if (status === 422) return t("orderErr.invalid");
   if (typeof detail === "string" && detail) return detail;
-  return `Request failed (${status}).`;
+  return t("orderErr.generic", { status });
 }

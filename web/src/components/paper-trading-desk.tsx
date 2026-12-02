@@ -27,11 +27,13 @@ import { OrdersPanel } from "@/components/trade/orders-panel";
 import { OrderForm } from "@/components/trade/order-form";
 import { formatPrice } from "@/lib/format";
 import { paperOrderError } from "@/lib/paper-order-errors";
+import { useI18n } from "@/components/locale-provider";
 
 const NO_STORE = { cache: "no-store" as const };
 
 export function PaperTradingDesk() {
   const router = useRouter();
+  const { t } = useI18n();
   const [markets, setMarkets] = React.useState<MarketQuote[]>([]);
   const [symbol, setSymbol] = React.useState("BTCUSDT");
   const [interval, setInterval] = React.useState<MarketInterval>("15m");
@@ -122,7 +124,7 @@ export function PaperTradingDesk() {
           ordersPayload,
           candlesPayload,
           riskPayload,
-        ][failedIndex] as Record<string, unknown>).error));
+        ][failedIndex] as Record<string, unknown>).error, t));
       } else {
         setRefreshErrorMessage(null);
         const rows = marketPayload.markets;
@@ -138,7 +140,7 @@ export function PaperTradingDesk() {
       }
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      setRefreshErrorMessage("Network error while refreshing market and paper data.");
+      setRefreshErrorMessage(t("desk.err.refresh"));
     }
   }, [interval, router, symbol]);
 
@@ -214,20 +216,20 @@ export function PaperTradingDesk() {
         error?: string;
       };
       if (!response.ok || !payload.order) {
-        setOrderErrorMessage(paperOrderError(response.status, payload.error));
+        setOrderErrorMessage(paperOrderError(response.status, payload.error, t));
         return;
       }
       setNoticeMessage(
         payload.order.status === "filled"
-          ? `${payload.order.side} ${payload.order.type} order filled at ${formatPrice(payload.order.fill_price)} USDT.`
+          ? t("desk.notice.filled", { side: payload.order.side, type: payload.order.type, price: formatPrice(payload.order.fill_price) })
           : payload.order.status === "partially_filled"
-            ? `${payload.order.side} ${payload.order.type} order partially filled; the rest is open.`
-            : `${payload.order.side} ${payload.order.type} order is open.`
+            ? t("desk.notice.partial", { side: payload.order.side, type: payload.order.type })
+            : t("desk.notice.open", { side: payload.order.side, type: payload.order.type })
       );
       setQuantity("");
       await refresh();
     } catch {
-      setOrderErrorMessage("Network error while submitting paper order.");
+      setOrderErrorMessage(t("desk.err.submit"));
     } finally {
       setSubmitting(false);
     }
@@ -249,26 +251,26 @@ export function PaperTradingDesk() {
         error?: string;
       };
       if (!response.ok || !payload.order) {
-        setOrderErrorMessage(paperOrderError(response.status, payload.error));
+        setOrderErrorMessage(paperOrderError(response.status, payload.error, t));
         await refresh();
         return;
       }
-      setNoticeMessage("Paper order cancelled and its reservation released.");
+      setNoticeMessage(t("desk.notice.cancelled"));
       await refresh();
     } catch {
-      setOrderErrorMessage("Network error while cancelling paper order.");
+      setOrderErrorMessage(t("desk.err.cancel"));
     } finally {
       setCancellingId(null);
     }
   }
 
   return (
-    <section className="space-y-4" aria-label="Manual paper trading desk">
+    <section className="space-y-4" aria-label={t("desk.aria")}>
       <TickerBar symbol={symbol} ticker={ticker} />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[22fr_53fr_25fr] xl:grid-rows-[480px_auto]">
         <Card className="flex h-[480px] min-w-0 flex-col overflow-hidden xl:col-start-1 xl:row-start-1">
-          <CardHeader className="shrink-0"><CardTitle>Order Book</CardTitle></CardHeader>
+          <CardHeader className="shrink-0"><CardTitle>{t("trade.orderBook")}</CardTitle></CardHeader>
           <OrderBook depth={depth} lastPrice={ticker?.last_price ?? null} />
         </Card>
         <TradeChart
@@ -283,7 +285,7 @@ export function PaperTradingDesk() {
           }}
         />
         <Card className="h-[480px] min-w-0 overflow-hidden xl:col-start-3 xl:row-start-1">
-          <CardHeader className="shrink-0"><CardTitle>Markets</CardTitle></CardHeader>
+          <CardHeader className="shrink-0"><CardTitle>{t("trade.markets")}</CardTitle></CardHeader>
           <MarketList markets={markets} selected={symbol} onSelect={(value) => {
             clearOrderFeedback();
             setCandles([]);
@@ -314,7 +316,7 @@ export function PaperTradingDesk() {
           />
         </div>
         <Card className="flex h-[480px] min-w-0 flex-col overflow-hidden xl:col-start-3 xl:row-start-2">
-          <CardHeader className="shrink-0"><CardTitle>Market Trades</CardTitle></CardHeader>
+          <CardHeader className="shrink-0"><CardTitle>{t("trade.marketTrades")}</CardTitle></CardHeader>
           <MarketTradesPanel data={trades} />
         </Card>
       </div>
