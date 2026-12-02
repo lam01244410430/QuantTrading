@@ -181,16 +181,17 @@ async def _switch_account(connection, username: str) -> None:
         live_orders.c.username == username, live_orders.c.status.in_((*ACTIVE, "unknown")),
     )):
         raise HTTPException(409, detail="open_orders_exist")
+    # A bot order that reached the exchange but is not yet booked into the bot's position. Checked before the
+    # positions, so a booking committed in between shows up in one of the two reads.
+    if await connection.scalar(select(func.count()).select_from(
+        paper_bot_intents.join(live_orders, live_orders.c.id == paper_bot_intents.c.id)
+    ).where(live_orders.c.username == username, paper_bot_intents.c.status == "pending")):
+        raise HTTPException(409, detail="exchange_bots_active")
     # A bot's position was bought in the old account; its next sell would come out of the new one.
     if await connection.scalar(select(func.count()).select_from(paper_bots).where(
         paper_bots.c.username == username, paper_bots.c.venue == "exchange",
         (paper_bots.c.status == "running") | (paper_bots.c.position_qty > 0),
     )):
-        raise HTTPException(409, detail="exchange_bots_active")
-    # A bot order that reached the exchange but is not yet booked into the bot's position.
-    if await connection.scalar(select(func.count()).select_from(
-        paper_bot_intents.join(live_orders, live_orders.c.id == paper_bot_intents.c.id)
-    ).where(live_orders.c.username == username, paper_bot_intents.c.status == "pending")):
         raise HTTPException(409, detail="exchange_bots_active")
     # Today's loss limit is measured against the old account; the next reconciliation takes a new baseline.
     await connection.execute(delete(live_equity_snapshots).where(
