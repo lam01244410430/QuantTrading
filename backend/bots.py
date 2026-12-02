@@ -281,6 +281,9 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
     )):
         # An earlier order of this bot has no known outcome yet, so its position is not known either.
         return None
+    if exchange.mode() == "live":
+        # Real-money orders are manual only. The bot's position belongs to a sandbox account and is left as it is.
+        return await reject("live_bots_disabled")
     action, symbol = intent["action"], bot["symbol"]
     position = Decimal(bot["position_qty"])
     if action == "BUY" and position > 0:

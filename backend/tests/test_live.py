@@ -247,6 +247,10 @@ def test_mainnet_orders_are_manual_and_capped_at_20_usdt(live_env):
         bot_id, intent_id = await _exchange_bot()(engine)
         await bots.execute_intents(engine, adapter=adapter)
         intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        # The order gate itself also refuses a bot order, whoever calls it.
+        refused.append(await detail(live.place_order(
+            engine, adapter, USER, market("0.1"), order_id=uuid4(), bot_id=bot_id,
+        )))
         async with engine.connect() as connection:
             blocked = (await connection.execute(
                 select(audit_log.c.detail["reason"].astext).where(audit_log.c.action == "order.blocked")
@@ -255,7 +259,7 @@ def test_mainnet_orders_are_manual_and_capped_at_20_usdt(live_env):
             intent["status"], intent["detail"], position, orders), blocked
 
     refused, posts, placed, bot, blocked = live_env.run(scenario)
-    assert refused == [(409, "live_order_cap")] * 3 and posts == 0
+    assert refused == [(409, "live_order_cap")] * 3 + [(409, "live_bots_disabled")] and posts == 0
     assert placed == ("new", "live", "filled")
     assert bot == ("rejected", "live_bots_disabled", 0, [])
     assert blocked == ["live_order_cap"] * 3 + ["live_bots_disabled"]
@@ -271,6 +275,18 @@ def test_exchange_bots_cannot_be_created_in_live_mode(live_env):
         return await detail(bots.create_bot(engine, USER, body))
 
     assert live_env.run(scenario) == (409, "live_bots_disabled")
+
+
+def test_a_sandbox_bot_keeps_its_position_when_the_backend_moves_to_mainnet(live_env):
+    async def scenario(engine, adapter):
+        # The mainnet account holds no BTC; the bot's 0.2 BTC is in the sandbox account.
+        live_env.fake.balances["BTC"] = ["0", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        await bots.execute_intents(engine, adapter=adapter)
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        return intent["status"], intent["detail"], position, len(orders)
+
+    assert live_env.run(scenario) == ("rejected", "live_bots_disabled", Decimal("0.2"), 0)
 
 
 def test_sandbox_selects_testnet_or_demo_and_nothing_else(monkeypatch):
