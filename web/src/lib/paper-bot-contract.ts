@@ -6,7 +6,7 @@ const INTERVALS = new Set(["15m", "1h", "4h", "1d"]);
 export function validatePaperBot(input: unknown): { valid: true; request: PaperBotRequest } | { valid: false; error: string } {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, error: "Invalid bot request" };
   const body = input as Record<string, unknown>;
-  if (Object.keys(body).some((key) => !["name", "symbol", "interval", "strategy", "params", "order_notional_usdt"].includes(key))) {
+  if (Object.keys(body).some((key) => !["name", "symbol", "interval", "strategy", "params", "order_notional_usdt", "venue"].includes(key))) {
     return { valid: false, error: "Unknown bot field" };
   }
   if (typeof body.name !== "string" || body.name.length < 1 || body.name.length > 64 || /[\u0000-\u001f\u007f-\u009f]/.test(body.name) || !body.name.trim()) {
@@ -42,8 +42,12 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (typeof amount !== "string" || !/^[0-9]{1,10}(\.[0-9]{1,8})?$/.test(amount) || Number(amount) < 10 || Number(amount) > 1_000_000) {
     return { valid: false, error: "Invalid order size" };
   }
+  if (body.venue !== undefined && body.venue !== "paper" && body.venue !== "exchange") {
+    return { valid: false, error: "Invalid venue" };
+  }
   return { valid: true, request: {
     name: body.name, symbol: body.symbol, interval: body.interval as PaperBotInterval,
     strategy: body.strategy as PaperBotStrategy, params: normalized, order_notional_usdt: amount,
+    ...(body.venue === "exchange" ? { venue: "exchange" as const } : {}),
   } };
 }

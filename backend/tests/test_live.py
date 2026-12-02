@@ -7,16 +7,18 @@ from decimal import Decimal
 from os import environ
 from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlsplit
+from uuid import uuid4
 
 import httpx
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import auth, exchange, live, trading, user_stream
+from backend import auth, bots, exchange, live, trading, user_stream
 from backend.database import (
-    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, trading_controls,
+    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
+    paper_bots, paper_trade_orders, trading_controls,
 )
 from backend.schemas import LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest
 
@@ -499,6 +501,178 @@ def test_market_orders_are_sent_as_ioc_limits_inside_the_price_band(env):
     assert [(p["type"], p["timeInForce"], p["price"]) for p in seen] == [("LIMIT", "IOC", "105.00")]
 
 
+def _exchange_bot(action="BUY", position="0"):
+    async def create(engine):
+        bot_id, intent_id, now = uuid4(), uuid4(), datetime.now(timezone.utc)
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
+                status="running", position_qty=Decimal(position), venue="exchange",
+            ))
+            await connection.execute(insert(paper_bot_intents).values(
+                id=intent_id, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT",
+                timeframe="15m", open_ts=now - timedelta(minutes=15), action=action, status="pending",
+            ))
+        return bot_id, intent_id
+    return create
+
+
+async def _bot_state(engine, bot_id, intent_id):
+    async with engine.connect() as connection:
+        intent = (await connection.execute(
+            select(paper_bot_intents).where(paper_bot_intents.c.id == intent_id)
+        )).mappings().one()
+        position = await connection.scalar(select(paper_bots.c.position_qty).where(paper_bots.c.id == bot_id))
+        orders = (await connection.execute(
+            select(live_orders).where(live_orders.c.bot_id == bot_id)
+        )).mappings().all()
+        paper = await connection.scalar(select(func.count()).select_from(paper_trade_orders))
+    return intent, Decimal(position), orders, paper
+
+
+def test_exchange_bot_intent_places_one_sandbox_order_through_the_risk_gate(env):
+    async def scenario(engine, adapter):
+        bot_id, intent_id = await _exchange_bot()(engine)
+        # Exchange orders are off by default: the bot is refused like any other order.
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], intent["detail"], position, orders) == ("rejected", "live_disabled", 0, [])
+
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, paper = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, paper) == ("placed", Decimal("0.2"), 0)
+        assert [(o["id"], o["side"], o["type"], o["status"]) for o in orders] == [
+            (intent_id, "BUY", "MARKET", "filled"),
+        ]
+        return bot_id
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
+def test_exchange_bot_does_not_resubmit_after_an_unknown_outcome(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, orders[0]["status"]) == ("pending", 0, "pending_submit")
+
+        # Still unknown: the retry must not send a second order.
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        assert env.fake.posts == 1
+
+        await live.reconcile(engine, adapter)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, len(orders)) == ("placed", Decimal("0.2"), 1)
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
+def test_exchange_bot_books_a_timed_out_fill_after_the_bot_stopped(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        await bots.set_bot_status(engine, USER, bot_id, "stopped")
+        await live.reconcile(engine, adapter)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position) == ("placed", Decimal("0.2"))
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
+def test_exchange_bot_books_a_timed_out_sell_after_the_balance_is_gone(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0.2", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        env.fake.balances["BTC"] = ["0", "0"]
+        await live.reconcile(engine, adapter)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position, orders[0]["status"]) == ("placed", 0, "filled")
+
+    env.run(scenario)
+
+
+def test_exchange_bot_waits_for_an_unknown_order_before_acting_again(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0.2", "0"]
+        bot_id, first = await _exchange_bot("SELL", "0.2")(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        env.fake.balances["BTC"] = ["0", "0"]
+        second = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bot_intents).values(
+                id=second, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT", timeframe="15m",
+                open_ts=datetime.now(timezone.utc), action="SELL", status="pending",
+            ))
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, *_ = await _bot_state(engine, bot_id, second)
+        assert (intent["status"], position) == ("pending", Decimal("0.2"))
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
+def test_exchange_bot_keeps_its_position_while_the_holdings_are_reserved(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0", "0.2"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], intent["detail"], position) == ("rejected", "insufficient_balance", Decimal("0.2"))
+
+        env.fake.balances["BTC"] = ["0", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], intent["detail"], position) == ("rejected", "filter_lot_size", 0)
+
+    env.run(scenario)
+    assert env.fake.posts == 0
+
+
+def test_exchange_bot_waits_for_a_caller_that_has_the_exchange_client(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _exchange_bot()(engine)
+        assert await bots.execute_intents(engine) == 0
+        intent, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert intent["status"] == "pending"
+
+    env.run(scenario)
+    assert env.fake.posts == 0
+
+
+def test_exchange_bot_sells_what_the_exchange_account_holds(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0.15", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], position) == ("placed", Decimal("0.05"))
+        assert [(o["side"], Decimal(o["quantity"])) for o in orders] == [("SELL", Decimal("0.15"))]
+
+    env.run(scenario)
+
+
 def test_rate_limit_returns_retry_after():
     async def scenario():
         redis = Redis()
@@ -510,6 +684,30 @@ def test_rate_limit_returns_retry_after():
 
     error = asyncio.run(scenario())
     assert (error.status_code, error.detail, error.headers) == (429, "order_rate_limited", {"Retry-After": "60"})
+
+
+def test_open_orders_and_unresolved_breaks_are_listed_first(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        resting = await live.place_order(engine, adapter, USER, limit())
+        for _ in range(2):
+            newer = await live.place_order(engine, adapter, USER, limit())
+            await live.cancel_order(engine, adapter, USER, newer.id)
+        orders = (await live.list_orders(engine, USER, limit=1)).orders
+        del env.fake.orders[resting.client_order_id]
+        await live.reconcile(engine, adapter)
+        old = (await live.list_breaks(engine)).breaks[0]
+        async with engine.begin() as connection:
+            await connection.execute(insert(live.reconciliation_breaks).values(
+                id=uuid4(), kind="balance", ref="later", detail={}, resolved_at=live._now(),
+            ))
+        return resting, orders, old, (await live.list_breaks(engine, limit=1)).breaks
+
+    resting, orders, old, breaks = env.run(scenario)
+    assert [order.id for order in orders] == [resting.id]
+    assert [item.id for item in breaks] == [old.id] and breaks[0].resolved_at is None
+
+
 
 
 def _report(order, **changes):

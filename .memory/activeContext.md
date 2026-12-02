@@ -7,6 +7,15 @@ subscribed with an HMAC signature. `executionReport` events update
 `live_orders` and insert `live_fills`; reconciliation remains the repair
 path and the only source of breaks. Not yet run against a real sandbox.
 
+**2026-12-02 — Exchange sandbox panel.** The Trade view has an `ExchangePanel`
+(`web/src/components/exchange-panel.tsx`) over new BFF routes `/api/live/*`
+and `/api/ops/trading-halt|resume`: sandbox orders, balances, risk limits
+with password confirmation, user and global kill switches, reconciliation
+breaks. `LiveStatus` now reports `sandbox`. Demo Trading was exercised from
+production: resting LIMIT + cancel, MARKET buy/sell, a partial fill completed
+by reconciliation, and an exchange rejection (`-1013` → `exchange_-1013`).
+Next: opt-in exchange bots, user-data WebSocket, per-user credentials.
+
 **2026-12-02 — Dashboard i18n.** UI strings live in
 `web/src/lib/i18n/messages/{en,vi,zh}.ts`; components read them with
 `useI18n()` from `locale-provider.tsx`. New UI text needs a key in all three
@@ -170,3 +179,9 @@ entries, outbox pruning, stream-health percentiles), migration
 status panel. The collector is opt-in (`COMPOSE_PROFILES=stream`); REST
 polling stays the default until `QT_MARKET_SOURCE=stream`. Still paper-only:
 no keys, signed endpoints or orders. Next is Phase 2 (Fourth PR).
+
+**Exchange sandbox bots (2026-12-02).** `paper_bots.venue = exchange` routes a
+bot's intents to `live.place_order` (order ID = intent ID, `live_orders.bot_id`,
+migration `0016`). Executed only by the worker minute tick, which owns the
+exchange client. Not yet run against the real sandbox. Next: user-data
+WebSocket, per-user encrypted credentials; mainnet stays out of scope.

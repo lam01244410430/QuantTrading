@@ -159,6 +159,7 @@ paper_bots = Table(
     Column("order_notional_usdt", Numeric, nullable=False),
     Column("status", String(12), nullable=False),
     Column("position_qty", Numeric, nullable=False, server_default="0"),
+    Column("venue", String(8), nullable=False, server_default="paper"),
     Column("last_candle_open_ts", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
@@ -167,6 +168,7 @@ paper_bots = Table(
     CheckConstraint("order_notional_usdt > 0"),
     CheckConstraint("status IN ('running', 'stopped')"),
     CheckConstraint("position_qty >= 0"),
+    CheckConstraint("venue IN ('paper', 'exchange')", name="ck_paper_bots_venue"),
 )
 Index("ix_paper_bots_owner_created", paper_bots.c.username, paper_bots.c.created_at)
 
@@ -379,6 +381,7 @@ live_orders = Table(
     Column("filled_quantity", Numeric, nullable=False, server_default="0"),
     Column("quote_quantity", Numeric, nullable=False, server_default="0"),
     Column("reject_reason", String(64)),
+    Column("bot_id", ForeignKey("paper_bots.id", ondelete="SET NULL"), index=True),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     CheckConstraint("mode IN ('testnet', 'live')", name="ck_live_orders_mode"),

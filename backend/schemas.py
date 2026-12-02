@@ -230,6 +230,8 @@ class PaperBotBase(BaseModel):
     symbol: PaperSymbol
     interval: BotInterval
     order_notional_usdt: Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
+    # `exchange` sends the bot's orders to the Binance sandbox instead of the paper account.
+    venue: Literal["paper", "exchange"] = "paper"
 
     @model_validator(mode="after")
     def validate_values(self):
@@ -267,6 +269,7 @@ class PaperBot(BaseModel):
     order_notional_usdt: Price
     status: Literal["running", "stopped"]
     position_qty: Price
+    venue: Literal["paper", "exchange"]
     last_candle_open_ts: datetime | None
     created_at: datetime
     orders_count: int
@@ -639,6 +642,7 @@ class LiveOrder(BaseModel):
     filled_quantity: Price
     quote_quantity: Price
     reject_reason: str | None
+    bot_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -708,6 +712,7 @@ class GlobalHaltStatus(TradingControls):
 
 class LiveStatus(BaseModel):
     mode: ExchangeMode
+    sandbox: Literal["testnet", "demo"]
     credentials_configured: bool
     controls: TradingControls
     risk: LiveRiskStatus

@@ -233,6 +233,7 @@ export interface PaperBotRequest {
   strategy: PaperBotStrategy;
   params: Record<string, number>;
   order_notional_usdt: string;
+  venue?: "paper" | "exchange";
 }
 export interface PaperBot {
   id: string;
@@ -244,6 +245,7 @@ export interface PaperBot {
   order_notional_usdt: string;
   status: "running" | "stopped";
   position_qty: string;
+  venue: "paper" | "exchange";
   last_candle_open_ts: string | null;
   created_at: string;
   orders_count: number;
@@ -319,4 +321,84 @@ export interface StreamHealth {
     groups: { name: string; pending: number; lag: number | null }[];
   };
   dead_letters: number;
+}
+
+export type LiveOrderType = "MARKET" | "LIMIT";
+export type LiveOrderStatus =
+  | "pending_submit" | "new" | "partially_filled" | "filled"
+  | "cancelled" | "rejected" | "expired" | "unknown";
+
+export interface LiveOrderRequest {
+  symbol: string;
+  side: PaperSide;
+  type: LiveOrderType;
+  quantity: string;
+  limit_price?: string;
+}
+
+export interface LiveOrder {
+  id: string;
+  mode: "paper" | "testnet" | "live";
+  client_order_id: string;
+  exchange_order_id: number | null;
+  symbol: string;
+  side: PaperSide;
+  type: LiveOrderType;
+  quantity: string;
+  limit_price: string | null;
+  status: LiveOrderStatus;
+  filled_quantity: string;
+  quote_quantity: string;
+  reject_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LiveAccount {
+  mode: "paper" | "testnet" | "live";
+  balances: PaperBalance[];
+  equity_usdt: string;
+}
+
+export interface LiveRiskSettingsUpdate {
+  live_enabled: boolean;
+  max_order_notional_usdt: string;
+  max_position_notional_usdt: string;
+  max_total_exposure_usdt: string;
+  max_open_orders: number;
+  daily_loss_limit_usdt: string;
+  password?: string;
+}
+
+export interface LiveRiskStatus extends Omit<LiveRiskSettingsUpdate, "password"> {
+  halted: boolean;
+  halted_at: string | null;
+  halt_reason: string | null;
+}
+
+export interface TradingControls {
+  global_halt: boolean;
+  exchange_halt: boolean;
+  reason: string | null;
+  set_by: string | null;
+  set_at: string | null;
+}
+
+export interface LiveStatus {
+  mode: "paper" | "testnet" | "live";
+  sandbox: "testnet" | "demo";
+  credentials_configured: boolean;
+  controls: TradingControls;
+  risk: LiveRiskStatus;
+  open_breaks: number;
+  reconciled_at: string | null;
+}
+
+export interface ReconciliationBreak {
+  id: string;
+  kind: string;
+  ref: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+  resolved_at: string | null;
 }

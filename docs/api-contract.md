@@ -159,7 +159,7 @@ not exposed through the BFF yet.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/v1/live/status` | Mode, whether credentials are set, halts, open breaks, last reconciliation |
+| `GET /api/v1/live/status` | Mode, `sandbox` (`testnet` or `demo`), whether credentials are set, halts, open breaks, last reconciliation |
 | `GET`/`PUT /api/v1/live/risk` | Per-user limits; turning `live_enabled` on needs `password` (403 otherwise; 429 after 5 attempts in 15 minutes) |
 | `POST /api/v1/live/risk/halt`, `/resume` | User kill switch; halt cancels open exchange orders |
 | `GET /api/v1/live/account` | Exchange balances and USDT equity |
@@ -167,6 +167,23 @@ not exposed through the BFF yet.
 | `GET /api/v1/live/orders`, `POST /api/v1/live/orders/{id}/cancel` | Mirror of exchange orders; cancel |
 | `GET /api/v1/live/reconciliation`, `POST .../{id}/resolve` | Breaks found by reconciliation |
 | `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders. Resume also lifts `exchange_halt` |
+
+The dashboard reaches these only through the Next.js BFF: `/api/live/status`,
+`/api/live/account`, `/api/live/risk` (`GET`/`PUT`), `/api/live/risk/halt|resume`,
+`/api/live/orders` (`GET`/`POST`), `/api/live/orders/{id}/cancel`,
+`/api/live/reconciliation`, `/api/live/reconciliation/{id}/resolve` and
+`/api/ops/trading-halt|resume`. Each needs the session cookie; state changes
+also need a same-origin request. The BFF validates order and risk bodies with
+an allowlist before forwarding and returns `{ok:false,error}` with the
+backend's status and error code. Order rate limits stay in the backend.
+
+A bot created with `"venue": "exchange"` (default `"paper"`; `409
+exchange_mode_paper` when the backend runs in paper mode) sends its intents to
+the sandbox as MARKET orders through the same risk gate, so it trades only
+while `live_enabled` is on and no halt is set. Its orders appear in
+`GET /api/v1/live/orders` with `bot_id`. The intent ID is the order ID, so an
+intent is never submitted twice; an order with an unknown outcome keeps the
+intent pending until reconciliation settles it.
 
 `controls.exchange_halt` is set after five consecutive exchange failures
 (for example Binance testnet maintenance). It refuses exchange orders only;

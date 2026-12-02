@@ -11,6 +11,15 @@ export function paperOrderError(
     if (detail === "risk_daily_loss") return t("orderErr.riskDailyLoss");
     if (detail === "risk_position_limit") return t("orderErr.riskPosition");
     if (detail === "insufficient_liquidity") return t("orderErr.liquidity");
+    if (detail === "live_disabled") return t("orderErr.liveDisabled");
+    if (detail === "exchange_mode_paper") return t("orderErr.exchangeModePaper");
+    if (detail === "exchange_credentials_missing") return t("orderErr.exchangeCredentials");
+    if (detail === "global_halt") return t("orderErr.globalHalt");
+    if (detail === "exchange_halt") return t("orderErr.exchangeHalt");
+    if (detail === "filter_lot_size") return t("orderErr.lotSize");
+    if (typeof detail === "string" && /^(exchange|filter|sandbox|order|stream|price|risk|symbol)_[a-z0-9_-]+$/.test(detail)) {
+      return t("orderErr.exchangeGate", { code: detail });
+    }
     return t("orderErr.balance");
   }
   if (status === 503 && detail === "depth_unavailable") return t("orderErr.depth");
