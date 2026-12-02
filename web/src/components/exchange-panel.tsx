@@ -27,6 +27,23 @@ export function sandboxLabel(status: Pick<LiveStatus, "mode" | "sandbox">) {
   return status.sandbox === "demo" ? "Binance Demo Trading" : "Binance Spot Test Network";
 }
 
+type CancelCounts = { cancelled_orders: number; failed_cancels: number };
+
+export function haltNotice(scope: string, counts: CancelCounts) {
+  const failed = counts.failed_cancels > 0
+    ? ` ${counts.failed_cancels} could not be cancelled and may still be open on the exchange.` : "";
+  return `${scope} ${counts.cancelled_orders} open exchange order(s) cancelled.${failed}`;
+}
+
+export function cancelNotice(order: Pick<LiveOrder, "status" | "filled_quantity" | "quantity">) {
+  if (order.status === "cancelled") {
+    return Number(order.filled_quantity) > 0
+      ? `Rest of the order cancelled; ${formatQty(order.filled_quantity)} of ${formatQty(order.quantity)} had already filled.`
+      : "Exchange order cancelled.";
+  }
+  return `The order was not cancelled: the exchange reports it as ${order.status}.`;
+}
+
 /** The first reason new exchange orders are refused, or null when they can be placed. */
 export function exchangeBlock(status: LiveStatus): string | null {
   if (status.mode === "paper") return "exchange_mode_paper";
@@ -66,6 +83,7 @@ export function ExchangePanel() {
   const [orders, setOrders] = React.useState<LiveOrder[]>([]);
   const [breaks, setBreaks] = React.useState<ReconciliationBreak[]>([]);
   const [error, setError] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [confirm, setConfirm] = React.useState<"user" | "global" | null>(null);
@@ -84,19 +102,18 @@ export function ExchangePanel() {
       const { status: next } = await call<{ status: LiveStatus }>("/api/live/status");
       setStatus(next);
       if (!dirty.current) { setLimits(riskValues(next.risk)); setEnabled(next.risk.live_enabled); }
-      if (next.mode === "paper") { setError(null); return; }
-      const [orderList, breakList] = await Promise.all([
-        call<{ result: { orders: LiveOrder[] } }>("/api/live/orders?limit=50"),
-        call<{ result: { breaks: ReconciliationBreak[] } }>("/api/live/reconciliation"),
-      ]);
-      setOrders(orderList.result.orders);
+      const breakList = await call<{ result: { breaks: ReconciliationBreak[] } }>("/api/live/reconciliation");
       setBreaks(breakList.result.breaks.filter((item) => !item.resolved_at));
-      if (next.credentials_configured) {
-        setAccount((await call<{ account: LiveAccount }>("/api/live/account")).account);
+      if (next.mode !== "paper") {
+        const orderList = await call<{ result: { orders: LiveOrder[] } }>("/api/live/orders?limit=50");
+        setOrders(orderList.result.orders);
+        if (next.credentials_configured) {
+          setAccount((await call<{ account: LiveAccount }>("/api/live/account")).account);
+        }
       }
-      setError(null);
+      setLoadError(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Exchange status unavailable.");
+      setLoadError(caught instanceof Error ? caught.message : "Exchange status unavailable.");
     }
   }, []);
 
@@ -122,7 +139,7 @@ export function ExchangePanel() {
   if (!status) {
     return <Card><CardHeader><CardTitle>Exchange sandbox</CardTitle></CardHeader>
       <CardContent className="text-sm">
-        {error ? <p role="alert" className="text-negative">{error}</p>
+        {loadError ? <p role="alert" className="text-negative">{loadError}</p>
           : <p className="text-text-muted">Loading exchange status…</p>}
       </CardContent></Card>;
   }
@@ -146,6 +163,7 @@ export function ExchangePanel() {
         </p>
         {blocked && <p role="status" className="rounded border border-border-strong p-3">{liveMessage(blocked, blocked)}</p>}
         {error && <p role="alert" className="text-negative">{error}</p>}
+        {loadError && loadError !== error && <p role="alert" className="text-negative">{loadError}</p>}
         {notice && <p role="status" className="text-positive">{notice}</p>}
 
         {!paper && <>
@@ -203,24 +221,25 @@ export function ExchangePanel() {
               <TableCell>{new Date(order.updated_at).toLocaleString()}</TableCell>
               <TableCell>{OPEN.has(order.status) && <Button type="button" size="sm" variant="outline" disabled={busy}
                 onClick={() => void act(async () => {
-                  await call(`/api/live/orders/${order.id}/cancel`, "POST");
-                  return "Exchange order cancelled.";
+                  const result = await call<{ order: LiveOrder }>(`/api/live/orders/${order.id}/cancel`, "POST");
+                  return cancelNotice(result.order);
                 })}>Cancel</Button>}</TableCell>
             </TableRow>)}
             {orders.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-xs text-text-muted">No exchange orders.</TableCell></TableRow>}
           </TableBody></Table>
 
-          {breaks.length > 0 && <div className="space-y-2" aria-label="Reconciliation breaks">
-            <h3 className="font-medium">Open reconciliation breaks</h3>
-            {breaks.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-negative p-2">
-              <span className="font-mono text-meta">{item.kind} · {item.ref} · {JSON.stringify(item.detail)}</span>
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => {
-                await call(`/api/live/reconciliation/${item.id}/resolve`, "POST");
-                return "Break marked resolved.";
-              })}>Mark resolved</Button>
-            </div>)}
-          </div>}
         </>}
+
+        {breaks.length > 0 && <div className="space-y-2" aria-label="Reconciliation breaks">
+          <h3 className="font-medium">Open reconciliation breaks</h3>
+          {breaks.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-negative p-2">
+            <span className="font-mono text-meta">{item.kind} · {item.ref} · {JSON.stringify(item.detail)}</span>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => {
+              await call(`/api/live/reconciliation/${item.id}/resolve`, "POST");
+              return "Break marked resolved.";
+            })}>Mark resolved</Button>
+          </div>)}
+        </div>}
 
         {limits && <form className="grid items-end gap-3 sm:grid-cols-3" aria-label="Exchange risk settings" onSubmit={(event) => {
           event.preventDefault();
@@ -267,7 +286,8 @@ export function ExchangePanel() {
             })}>Resume my exchange orders</Button>
             : confirm === "user"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
-                await call("/api/live/risk/halt", "POST"); return "Exchange orders halted for this account; open orders cancelled.";
+                const { risk } = await call<{ risk: CancelCounts }>("/api/live/risk/halt", "POST");
+                return haltNotice("Exchange orders halted for this account.", risk);
               })}>Confirm: halt my exchange orders</Button>
               : <Button type="button" variant="destructive" onClick={() => setConfirm("user")}>Halt my exchange orders</Button>}
           {anyHalt
@@ -276,7 +296,8 @@ export function ExchangePanel() {
             })}>Lift {status.controls.global_halt ? "global halt" : "exchange halt"}</Button>
             : confirm === "global"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
-                await call("/api/ops/trading-halt", "POST"); return "Global kill switch on: paper and exchange orders are refused.";
+                const { controls } = await call<{ controls: CancelCounts }>("/api/ops/trading-halt", "POST");
+                return haltNotice("Global kill switch on: paper and exchange orders are refused.", controls);
               })}>Confirm: halt ALL trading (paper too)</Button>
               : <Button type="button" variant="destructive" onClick={() => setConfirm("global")}>Global kill switch</Button>}
           {confirm && <Button type="button" variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>}

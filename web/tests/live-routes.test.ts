@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE_NAME } from "@/lib/backend";
 import { liveMessage } from "@/lib/live-contract";
-import { exchangeBlock, sandboxLabel } from "@/components/exchange-panel";
+import { cancelNotice, exchangeBlock, haltNotice, sandboxLabel } from "@/components/exchange-panel";
 import type { LiveStatus } from "@/lib/types";
 
 let cookie: string | undefined;
@@ -113,6 +113,14 @@ describe("exchange panel state", () => {
     expect(exchangeBlock({ ...status, risk: { ...status.risk, live_enabled: false } })).toBe("live_disabled");
     expect(exchangeBlock({ ...status, controls: { ...status.controls, exchange_halt: true } })).toBe("exchange_halt");
     expect(exchangeBlock({ ...status, mode: "paper" })).toBe("exchange_mode_paper");
+  });
+
+  it("does not claim a cancellation the exchange did not confirm", () => {
+    expect(cancelNotice({ status: "cancelled", filled_quantity: "0", quantity: "1" })).toBe("Exchange order cancelled.");
+    expect(cancelNotice({ status: "cancelled", filled_quantity: "0.4", quantity: "1" })).toMatch(/already filled/);
+    expect(cancelNotice({ status: "filled", filled_quantity: "1", quantity: "1" })).toMatch(/not cancelled.*filled/);
+    expect(haltNotice("Halted.", { cancelled_orders: 2, failed_cancels: 0 })).toBe("Halted. 2 open exchange order(s) cancelled.");
+    expect(haltNotice("Halted.", { cancelled_orders: 1, failed_cancels: 2 })).toMatch(/2 could not be cancelled/);
   });
 
   it("maps backend codes to messages and keeps unknown codes visible", () => {
