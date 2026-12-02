@@ -395,20 +395,24 @@ def test_sandbox_switch_waits_for_open_orders_and_resets_the_day_baseline(env, m
         env.fake.balances["USDT"] = ["400", "0"]                                        # the other account
         await live.reconcile(engine, adapter)
         blocked = await detail(live.place_order(engine, adapter, USER, limit()))
+        uncancelled = await detail(live.cancel_order(engine, adapter, USER, order.id))
+        swept = await live._cancel_all(engine, adapter, None)
         async with engine.connect() as connection:
             held = await connection.scalar(select(live_orders.c.status).where(live_orders.c.id == order.id))
         async with engine.begin() as connection:
             await connection.execute(update(live_orders).values(status="cancelled"))
         await live.reconcile(engine, adapter)
         async with engine.connect() as connection:
-            baseline = await connection.scalar(select(live_equity_snapshots.c.equity_usdt))
+            baselines = dict((await connection.execute(
+                select(live_equity_snapshots.c.sandbox, live_equity_snapshots.c.equity_usdt)
+            )).all())
             bound = await connection.scalar(select(trading_controls.c.sandbox))
-        return blocked, held, baseline, bound, (await live.list_breaks(engine)).breaks
+        return (blocked, uncancelled, swept), held, baselines, bound, (await live.list_breaks(engine)).breaks
 
-    blocked, held, baseline, bound, breaks = env.run(scenario)
-    assert blocked == (409, "sandbox_switch_pending")
+    refused, held, baselines, bound, breaks = env.run(scenario)
+    assert refused == ((409, "sandbox_switch_pending"), (409, "sandbox_switch_pending"), (0, 1))
     assert held == "new" and breaks == []
-    assert (baseline, bound) == (Decimal("400"), "demo")
+    assert baselines == {"testnet": Decimal("1000"), "demo": Decimal("400")} and bound == "demo"
 
 
 def test_password_confirmation_is_throttled(env):

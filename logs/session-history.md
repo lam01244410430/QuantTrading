@@ -269,6 +269,6 @@ adapter allows exactly that one `binance.com` host and still refuses mainnet.
 2026-12-02: Review of the sandbox selector found that the order mirror and the
 daily equity baseline carry no account identity. `trading_controls.sandbox`
 (migration `0015`) now records the bound sandbox; after `QT_BINANCE_SANDBOX`
-changes, reconciliation waits until no mirrored order is open, then drops the
-day's baselines and rebinds. Exchange orders get `sandbox_switch_pending`
-meanwhile.
+changes, reconciliation waits until no mirrored order is open, then rebinds.
+Placing and cancelling exchange orders get `sandbox_switch_pending`
+meanwhile. Day-start equity baselines are keyed by sandbox.

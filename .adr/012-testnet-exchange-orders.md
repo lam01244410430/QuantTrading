@@ -80,7 +80,8 @@ succeeded on the demo host; orders there have not been exercised.
 The order mirror and the daily equity baseline belong to one exchange
 account. `trading_controls.sandbox` (migration `0015`) records which one.
 After `QT_BINANCE_SANDBOX` changes, reconciliation adopts the new sandbox
-only when no mirrored order is still open, and drops that day's equity
-baselines when it does. Until then reconciliation is skipped and exchange
-orders get `409 sandbox_switch_pending`; cancel the open orders under the
-old setting first.
+only when no mirrored order is still open. Until then reconciliation is
+skipped, and placing or cancelling an exchange order gets
+`409 sandbox_switch_pending`; cancel the open orders under the old setting
+first. Day-start equity baselines are keyed by sandbox, so each account
+keeps its own.

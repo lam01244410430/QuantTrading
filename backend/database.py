@@ -344,6 +344,7 @@ live_equity_snapshots = Table(
     metadata,
     Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
     Column("day", Date, primary_key=True),
+    Column("sandbox", String(16), primary_key=True, server_default="testnet"),
     Column("equity_usdt", Numeric, nullable=False),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )

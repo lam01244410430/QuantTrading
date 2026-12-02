@@ -7,7 +7,7 @@ from os import environ
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from starlette.concurrency import run_in_threadpool
 
@@ -189,12 +189,13 @@ async def _holdings(connection, balances) -> tuple[dict[str, Decimal], Decimal]:
 async def _day_start_equity(connection, username: str, equity: Decimal, now: datetime) -> Decimal:
     await connection.execute(
         pg_insert(live_equity_snapshots).values(
-            username=username, day=now.date(), equity_usdt=equity,
+            username=username, day=now.date(), sandbox=exchange.sandbox(), equity_usdt=equity,
         ).on_conflict_do_nothing()
     )
     return Decimal(await connection.scalar(
         select(live_equity_snapshots.c.equity_usdt).where(
             live_equity_snapshots.c.username == username, live_equity_snapshots.c.day == now.date(),
+            live_equity_snapshots.c.sandbox == exchange.sandbox(),
         )
     ))
 
@@ -394,6 +395,10 @@ async def place_order(engine, adapter, username: str, body: LiveOrderRequest) ->
 
 async def _cancel_at_exchange(engine, adapter, order) -> bool:
     """Cancel one mirrored order; True when the exchange confirmed its final state."""
+    async with engine.connect() as connection:
+        # The adapter addresses another account than the one this order rests in.
+        if (await _controls(connection))["sandbox"] != exchange.sandbox():
+            return False
     try:
         try:
             remote = await adapter.cancel_order(order["symbol"], order["client_order_id"])
@@ -431,6 +436,9 @@ async def cancel_order(engine, adapter, username: str, order_id: UUID) -> LiveOr
         raise HTTPException(404, detail="Order not found")
     if order["status"] not in ACTIVE:
         raise HTTPException(409, detail="order_not_open")
+    async with engine.connect() as connection:
+        if (await _controls(connection))["sandbox"] != exchange.sandbox():
+            raise HTTPException(409, detail="sandbox_switch_pending")
     if not await _cancel_at_exchange(engine, adapter, order):
         raise HTTPException(503, detail="exchange_unavailable")
     return _order_model(await _order(engine, order_id))
@@ -625,8 +633,6 @@ async def _bind_sandbox(engine) -> bool:
             return True
         if await connection.scalar(select(func.count()).select_from(live_orders).where(live_orders.c.status.in_(ACTIVE))):
             return False
-        # Today's baseline was taken from the other account.
-        await connection.execute(delete(live_equity_snapshots).where(live_equity_snapshots.c.day == _now().date()))
         await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(sandbox=current))
         await _audit(connection, "system", "controls.sandbox", previous=controls["sandbox"], current=current)
         return True
