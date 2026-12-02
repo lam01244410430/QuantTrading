@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from os import environ
@@ -779,6 +780,9 @@ class FakeSocket:
     async def send(self, raw):
         request = json.loads(raw)
         self.sent.append(request)
+        if not re.fullmatch(r"[a-zA-Z0-9-_]{1,36}", request["id"]):  # Binance's rule; it answers with a null id
+            self.replies.append(json.dumps({"id": None, "status": 400, "error": {"code": -1135}}))
+            return
         result = {"serverTime": 1_700_000_000_000} if request["method"] == "time" else {"subscriptionId": 0}
         self.replies.append(json.dumps({"id": request["id"], "status": 200, "result": result}))
 

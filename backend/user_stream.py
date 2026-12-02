@@ -8,6 +8,7 @@ import random
 import time
 from datetime import datetime, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -56,11 +57,11 @@ async def apply_event(engine, event: dict) -> bool:
 
 
 async def _call(socket, method: str, params: dict | None = None) -> dict:
-    request_id = f"qt-{method}"
+    request_id = uuid4().hex  # Binance accepts only ^[a-zA-Z0-9-_]{1,36}$
     await socket.send(json.dumps({"id": request_id, "method": method, **({"params": params} if params else {})}))
     while True:
         reply = json.loads(await asyncio.wait_for(socket.recv(), 10))
-        if reply.get("id") == request_id:
+        if reply.get("id") == request_id or (reply.get("id") is None and "status" in reply):
             if reply.get("status") != 200:
                 raise RuntimeError(f"{method} refused: {reply.get('status')} {(reply.get('error') or {}).get('code')}")
             return reply["result"]
