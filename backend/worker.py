@@ -165,7 +165,11 @@ async def startup(ctx) -> None:
     exchange.mode()
     ctx["engine"] = create_engine()
     await reconcile(ctx)
+    from . import user_stream
+    ctx["user_stream"] = asyncio.create_task(user_stream.run(ctx["engine"]))
 
 
 async def shutdown(ctx) -> None:
+    ctx["user_stream"].cancel()
+    await asyncio.gather(ctx["user_stream"], return_exceptions=True)
     await ctx["engine"].dispose()

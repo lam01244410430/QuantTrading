@@ -139,9 +139,13 @@ next; Phase 4 needs separate owner approval.
   (pre-trade risk gate, per-user and global kill switches, reconciliation,
   order rate limit, audit log), per [ADR 012](../.adr/012-testnet-exchange-orders.md).
   `QT_EXCHANGE_MODE` defaults to `paper`; `live` is rejected at startup.
+- **User-data stream:** in sandbox mode the worker keeps one WebSocket API
+  subscription (`backend/user_stream.py`, `userDataStream.subscribe.signature`)
+  and applies each `executionReport` to `live_orders`/`live_fills` as it
+  arrives. It never halts or records breaks; a dropped connection reconnects
+  with backoff and reconciliation fills the gap.
 - **Later (owner approval required): mainnet orders**, encrypted per-user
-  credentials, the user-data stream, bot orders on the exchange and the
-  dashboard UI.
+  credentials and bot orders on the exchange.
 
 ## Production gates and hosting (not provisioned)
 

@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-02 — User-data stream.** The worker runs `backend/user_stream.py`
+as a background task in sandbox mode: one WebSocket API connection per
+sandbox (`ws-api.testnet.binance.vision`, `demo-ws-api.binance.com`),
+subscribed with an HMAC signature. `executionReport` events update
+`live_orders` and insert `live_fills`; reconciliation remains the repair
+path and the only source of breaks. Not yet run against a real sandbox.
+
 **2026-12-02 — Exchange sandbox panel.** The Trade view has an `ExchangePanel`
 (`web/src/components/exchange-panel.tsx`) over new BFF routes `/api/live/*`
 and `/api/ops/trading-halt|resume`: sandbox orders, balances, risk limits

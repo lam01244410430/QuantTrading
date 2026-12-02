@@ -51,8 +51,9 @@ testnet part of Phase 4 of the [live roadmap](../docs/roadmap-live.md).
 
 - Credentials are two environment variables for one testnet account, not an
   encrypted per-user `exchange_credentials` table.
-- No user-data WebSocket; order state comes from the order response and the
-  one-minute reconciliation.
+- The user-data WebSocket (`backend/user_stream.py`, added later) only speeds
+  the mirror up; the one-minute reconciliation still repairs anything it
+  misses and is the only source of breaks and halts.
 - Balances are read from the exchange when needed, not mirrored, so there is
   no balance-drift break.
 - Bots still place paper orders only.
