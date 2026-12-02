@@ -276,6 +276,11 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
     The intent ID is the order ID, so a retry after a crash or a timeout finds the first
     attempt instead of submitting twice. Returns None to leave the intent pending.
     """
+    if await connection.scalar(select(func.count()).select_from(live_orders).where(
+        live_orders.c.bot_id == bot["id"], live_orders.c.status.in_(("pending_submit", "unknown")),
+    )):
+        # An earlier order of this bot has no known outcome yet, so its position is not known either.
+        return None
     action, symbol = intent["action"], bot["symbol"]
     position = Decimal(bot["position_qty"])
     if action == "BUY" and position > 0:

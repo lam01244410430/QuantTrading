@@ -607,6 +607,28 @@ def test_exchange_bot_books_a_timed_out_sell_after_the_balance_is_gone(env):
     env.run(scenario)
 
 
+def test_exchange_bot_waits_for_an_unknown_order_before_acting_again(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0.2", "0"]
+        bot_id, first = await _exchange_bot("SELL", "0.2")(engine)
+        env.fake.fail_next_post = True
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        env.fake.balances["BTC"] = ["0", "0"]
+        second = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bot_intents).values(
+                id=second, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT", timeframe="15m",
+                open_ts=datetime.now(timezone.utc), action="SELL", status="pending",
+            ))
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, *_ = await _bot_state(engine, bot_id, second)
+        assert (intent["status"], position) == ("pending", Decimal("0.2"))
+
+    env.run(scenario)
+    assert env.fake.posts == 1
+
+
 def test_exchange_bot_keeps_its_position_while_the_holdings_are_reserved(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())
