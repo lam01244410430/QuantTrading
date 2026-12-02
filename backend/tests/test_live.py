@@ -35,7 +35,8 @@ FILTERS = {"symbols": [{"symbol": "BTCUSDT", "status": "TRADING", "filters": [
 class FakeBinance:
     """In-memory Spot testnet: verifies signatures, keeps orders by client order ID."""
 
-    def __init__(self):
+    def __init__(self, key="key", secret=SECRET):
+        self.key, self.secret = key, secret
         self.orders, self.trades, self.posts = {}, [], 0
         self.balances = {"USDT": ["1000", "0"], "BTC": ["0", "0"]}
         self.fail_next_post = self.down = False
@@ -50,8 +51,8 @@ class FakeBinance:
         if self.down:
             return httpx.Response(503, text="down")
         signed, _, signature = query.rpartition("&signature=")
-        expected = hmac.new(SECRET.encode(), signed.encode(), hashlib.sha256).hexdigest()
-        if request.headers.get("X-MBX-APIKEY") != "key" or signature != expected:
+        expected = hmac.new(self.secret.encode(), signed.encode(), hashlib.sha256).hexdigest()
+        if request.headers.get("X-MBX-APIKEY") != self.key or signature != expected:
             return httpx.Response(401, json={"code": -2014, "msg": "bad signature"})
         params = dict(parse_qsl(signed))
         if path == "/api/v3/account":

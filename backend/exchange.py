@@ -114,6 +114,8 @@ class BinanceSpotAdapter:
         self._offset_ms: int | None = None
         self._filters: dict[str, SymbolFilters] = {}
         self._blocked_until = 0.0
+        # The user whose stored key this is; None for the account shared through the environment.
+        self.owner: str | None = None
 
     @classmethod
     def from_env(cls, client: httpx.AsyncClient):

@@ -286,9 +286,10 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
     if action == "BUY" and position > 0:
         await close("cancelled", "position_open")
         return 0
-    if adapter is None and exchange.mode() != "paper" and exchange.credentials() is not None:
+    if adapter is None and exchange.mode() != "paper":
         # This caller has no exchange client; the worker's minute tick executes the intent.
         return None
+    adapter = await live._for_user(adapter, bot["username"])
     def floor(value):
         step = filters.step_size
         return (value / step).to_integral_value(ROUND_DOWN) * step if step else value

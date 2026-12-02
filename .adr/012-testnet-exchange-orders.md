@@ -49,8 +49,13 @@ testnet part of Phase 4 of the [live roadmap](../docs/roadmap-live.md).
 
 ## Differences from the roadmap
 
-- Credentials are two environment variables for one testnet account, not an
-  encrypted per-user `exchange_credentials` table.
+- Credentials started as two environment variables for one account. Users can
+  now also store their own sandbox key in `exchange_credentials`, encrypted
+  with AES-256-GCM. The master key is `QT_CREDENTIALS_KEY` from the deploy
+  secret, not KMS envelope encryption; the environment key stays as the
+  account for users without a stored key. A user changes account only with no
+  open exchange orders, and a stored key that cannot be decrypted never falls
+  back to the shared account.
 - The user-data WebSocket (`backend/user_stream.py`, added later) only speeds
   the mirror up; the one-minute reconciliation still repairs anything it
   misses and is the only source of breaks and halts.

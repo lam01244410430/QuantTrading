@@ -2,7 +2,7 @@ from os import environ
 
 from sqlalchemy import (
     UUID, BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey,
-    Index, Integer, MetaData, Numeric, SmallInteger, String, Table, Text, UniqueConstraint, func,
+    Index, Integer, LargeBinary, MetaData, Numeric, SmallInteger, String, Table, Text, UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -407,6 +407,18 @@ live_fills = Table(
     Column("fee_asset", String(16), nullable=False),
     Column("liquidity", String(5), nullable=False),
     Column("traded_at", DateTime(timezone=True), nullable=False),
+)
+exchange_credentials = Table(
+    "exchange_credentials",
+    metadata,
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), primary_key=True),
+    Column("sandbox", String(16), nullable=False),
+    # nonce || AES-256-GCM ciphertext, bound to (username, sandbox, column).
+    Column("api_key", LargeBinary, nullable=False),
+    Column("api_secret", LargeBinary, nullable=False),
+    Column("key_hint", String(4), nullable=False),
+    Column("failures", Integer, nullable=False, server_default="0"),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )
 reconciliation_breaks = Table(
     "reconciliation_breaks",

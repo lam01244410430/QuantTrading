@@ -710,10 +710,30 @@ class GlobalHaltStatus(TradingControls):
     failed_cancels: int
 
 
+class LiveCredentialsUpdate(BaseModel):
+    """Write-only: the key and secret are never returned."""
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: Annotated[SecretStr, Field(min_length=16, max_length=128)]
+    api_secret: Annotated[SecretStr, Field(min_length=16, max_length=128)]
+    password: Annotated[SecretStr, Field(min_length=1, max_length=1024)]
+
+    @model_validator(mode="after")
+    def validate_keys(self) -> "LiveCredentialsUpdate":
+        for value in (self.api_key, self.api_secret):
+            if not value.get_secret_value().isascii() or not value.get_secret_value().isalnum():
+                raise ValueError("API key and secret must be letters and digits")
+        return self
+
+
 class LiveStatus(BaseModel):
     mode: ExchangeMode
     sandbox: Literal["testnet", "demo"]
     credentials_configured: bool
+    # "user": the caller's own stored key; "shared": the key from the environment.
+    credentials_source: Literal["user", "shared"] | None = None
+    credentials_key_hint: str | None = None
+    credentials_storage: bool = False
     controls: TradingControls
     risk: LiveRiskStatus
     open_breaks: int

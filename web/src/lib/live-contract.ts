@@ -1,5 +1,5 @@
 import { PAPER_SYMBOLS } from "./paper-contract";
-import type { LiveOrderRequest, LiveRiskSettingsUpdate } from "./types";
+import type { LiveCredentialsUpdate, LiveOrderRequest, LiveRiskSettingsUpdate } from "./types";
 
 const QUANTITY_RE = /^[0-9]{1,10}(\.[0-9]{1,8})?$/;
 const LIMIT_PRICE_RE = /^[0-9]{1,12}(\.[0-9]{1,8})?$/;
@@ -66,6 +66,24 @@ export function validateLiveRisk(input: unknown):
   };
 }
 
+const API_KEY_RE = /^[A-Za-z0-9]{16,128}$/;
+
+export function validateLiveCredentials(input: unknown):
+  | { valid: true; request: LiveCredentialsUpdate }
+  | { valid: false; error: "Invalid exchange credentials" } {
+  const invalid = { valid: false, error: "Invalid exchange credentials" } as const;
+  if (!isRecord(input) || Object.keys(input).some((key) => !["api_key", "api_secret", "password"].includes(key))) {
+    return invalid;
+  }
+  const { api_key: apiKey, api_secret: apiSecret, password } = input;
+  if (
+    typeof apiKey !== "string" || !API_KEY_RE.test(apiKey) ||
+    typeof apiSecret !== "string" || !API_KEY_RE.test(apiSecret) ||
+    typeof password !== "string" || !password || password.length > 1024
+  ) return invalid;
+  return { valid: true, request: { api_key: apiKey, api_secret: apiSecret, password } };
+}
+
 const MESSAGES: Record<string, string> = {
   exchange_mode_paper: "Exchange orders are off: the backend runs in paper mode.",
   exchange_credentials_missing: "Exchange API credentials are not configured.",
@@ -78,7 +96,10 @@ const MESSAGES: Record<string, string> = {
   risk_halted: "Exchange orders are halted for this account.",
   order_rate_limited: "Too many order requests. Try again shortly.",
   order_not_open: "The order is no longer open.",
-  password_confirmation_required: "Enter the account password to enable exchange orders.",
+  password_confirmation_required: "Enter the correct account password to confirm.",
+  credentials_rejected: "The sandbox refused this API key. Check that it belongs to the sandbox shown above.",
+  credentials_storage_disabled: "Storing API keys is not set up on this server.",
+  open_orders_exist: "Cancel your open exchange orders before changing the API key.",
   open_reconciliation_breaks: "Resolve the open reconciliation breaks before resuming.",
   stream_gap: "Market data for this symbol has a gap; orders are blocked until it is repaired.",
 };

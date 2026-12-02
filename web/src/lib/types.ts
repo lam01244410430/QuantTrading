@@ -384,10 +384,19 @@ export interface TradingControls {
   set_at: string | null;
 }
 
+export interface LiveCredentialsUpdate {
+  api_key: string;
+  api_secret: string;
+  password: string;
+}
+
 export interface LiveStatus {
   mode: "paper" | "testnet" | "live";
   sandbox: "testnet" | "demo";
   credentials_configured: boolean;
+  credentials_source: "user" | "shared" | null;
+  credentials_key_hint: string | null;
+  credentials_storage: boolean;
   controls: TradingControls;
   risk: LiveRiskStatus;
   open_breaks: number;

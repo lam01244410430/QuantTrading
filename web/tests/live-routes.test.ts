@@ -14,6 +14,7 @@ vi.mock("next/headers", () => ({
 import { GET as listOrders, POST as placeOrder } from "@/app/api/live/orders/route";
 import { POST as cancelOrder } from "@/app/api/live/orders/[id]/cancel/route";
 import { PUT as putRisk } from "@/app/api/live/risk/route";
+import { DELETE as deleteKey, PUT as putKey } from "@/app/api/live/credentials/route";
 import { POST as haltAll } from "@/app/api/ops/trading-halt/route";
 
 const headers = {
@@ -97,9 +98,40 @@ describe("exchange sandbox BFF routes", () => {
   });
 });
 
+describe("exchange credentials BFF route", () => {
+  const originalFetch = globalThis.fetch;
+  beforeEach(() => { cookie = "valid-token"; });
+  afterEach(() => { globalThis.fetch = originalFetch; vi.restoreAllMocks(); });
+  const key = { api_key: "a".repeat(64), api_secret: "b".repeat(64), password: "pw" };
+
+  it("validates the key, needs same origin, and never echoes it back", async () => {
+    const seen: { method?: string; body: unknown }[] = [];
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({ credentials_source: "user", credentials_key_hint: "aaaa" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    for (const body of [
+      { ...key, api_key: "short" }, { ...key, api_secret: "has space ".repeat(3) },
+      { api_key: key.api_key, api_secret: key.api_secret }, { ...key, sandbox: "live" },
+    ]) expect((await putKey(post("/api/live/credentials", body, headers, "PUT"))).status).toBe(422);
+    const crossSite = { ...headers, origin: "https://evil.example.com" };
+    expect((await putKey(post("/api/live/credentials", key, crossSite, "PUT"))).status).toBe(403);
+    expect((await deleteKey(post("/api/live/credentials", undefined, crossSite, "DELETE"))).status).toBe(403);
+    expect(seen).toEqual([]);
+    const saved = await putKey(post("/api/live/credentials", key, headers, "PUT"));
+    const text = await saved.text();
+    expect(saved.status).toBe(200);
+    expect(text).not.toContain(key.api_key);
+    expect(text).not.toContain(key.api_secret);
+    expect((await deleteKey(post("/api/live/credentials", undefined, headers, "DELETE"))).status).toBe(200);
+    expect(seen).toEqual([{ method: "PUT", body: key }, { method: "DELETE", body: undefined }]);
+  });
+});
+
 describe("exchange panel state", () => {
   const status: LiveStatus = {
     mode: "testnet", sandbox: "demo", credentials_configured: true,
+    credentials_source: "shared", credentials_key_hint: null, credentials_storage: true,
     controls: { global_halt: false, exchange_halt: false, reason: null, set_by: null, set_at: null },
     risk: { ...risk, halted: false, halted_at: null, halt_reason: null },
     open_breaks: 0, reconciled_at: null,

@@ -1,6 +1,6 @@
 import { knowledgeError, proxyKnowledge } from "@/lib/knowledge-route";
 
-type Method = "GET" | "POST" | "PUT";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 export const liveError = knowledgeError;
 

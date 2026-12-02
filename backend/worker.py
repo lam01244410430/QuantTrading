@@ -11,7 +11,7 @@ from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
 
-from . import exchange, live, market, runs
+from . import credentials, exchange, live, market, runs
 from .coin_backtest import simulate_coin
 from .database import candles, create_engine
 from .metrics import compute_metrics
@@ -145,24 +145,25 @@ async def scheduled_market_tick(ctx) -> None:
     except Exception:
         logger.warning("Limit-order matching failed")
     try:
-        if exchange.mode() == "paper" or exchange.credentials() is None:
+        if exchange.mode() == "paper":
             await run_paper_bots(ctx["engine"])
         else:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                await run_paper_bots(ctx["engine"], adapter=exchange.BinanceSpotAdapter.from_env(client))
+                await run_paper_bots(ctx["engine"], adapter=credentials.Accounts(ctx["engine"], client))
     except Exception:
         logger.warning("Paper bot execution failed")
 
 
 async def reconcile_exchange(ctx) -> None:
-    if exchange.mode() == "paper" or exchange.credentials() is None:
+    if exchange.mode() == "paper":
         return
     async with httpx.AsyncClient(timeout=10.0) as client:
-        await live.reconcile(ctx["engine"], exchange.BinanceSpotAdapter.from_env(client))
+        await live.reconcile(ctx["engine"], credentials.Accounts(ctx["engine"], client))
 
 
 async def startup(ctx) -> None:
     exchange.mode()
+    credentials.master_key()
     ctx["engine"] = create_engine()
     await reconcile(ctx)
     from . import user_stream

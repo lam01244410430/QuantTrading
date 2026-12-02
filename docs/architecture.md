@@ -144,8 +144,13 @@ next; Phase 4 needs separate owner approval.
   and applies each `executionReport` to `live_orders`/`live_fills` as it
   arrives. It never halts or records breaks; a dropped connection reconnects
   with backoff and reconciliation fills the gap.
-- **Later (owner approval required): mainnet orders**, encrypted per-user
-  credentials and bot orders on the exchange.
+- **Per-user sandbox keys.** A user can store their own sandbox API key
+  (`exchange_credentials`, AES-256-GCM under `QT_CREDENTIALS_KEY`, write-only
+  API). `backend/credentials.py` picks the adapter per user: the stored key,
+  else the key from the environment. Reconciliation, kill switches, bots and
+  the user-data stream work per exchange account; repeated failures of a
+  user's own key halt that user only.
+- **Later (owner approval required): mainnet orders.**
 
 ## Production gates and hosting (not provisioned)
 
