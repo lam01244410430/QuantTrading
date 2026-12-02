@@ -27,7 +27,8 @@
 - [x] Phase 4 user-data stream: the worker mirrors `executionReport` events from the sandbox WebSocket API. Tested against a fake socket only.
 - [x] Phase 4: encrypted per-user sandbox credentials (`exchange_credentials`, migration `0017`, `QT_CREDENTIALS_KEY`); verified on Demo Trading from production.
 - [x] Phase 4: credential review fixes (migration `0018`, `account_id`): same-account key rotation with open orders, key change blocked by exchange bots, `credentials_changed` guard, `exchange_halt` scoped to the shared account.
-- [ ] Mainnet needs separate owner approval.
+- [x] Mainnet code path (ADR 013): `QT_EXCHANGE_MODE=live` + `QT_LIVE_TRADING=real-money`, manual orders only, 20 USDT cap. Fake-exchange tests only; not deployed.
+- [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 
-Mainnet trading and billing remain outside scope.
+Mainnet bots and billing remain outside scope.

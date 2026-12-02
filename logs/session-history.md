@@ -339,3 +339,11 @@ the user's settings lock and refuse with `credentials_changed` or skip.
 key. A stored row without a readable master key no longer falls back to the
 shared account. Tested with fake exchanges; the stored production key has a
 NULL `account_id` until it is saved again.
+2026-12-03: Mainnet code path (ADR 013). `QT_EXCHANGE_MODE=live` is accepted
+only with `QT_LIVE_TRADING=real-money`; it uses `api.binance.com`,
+`ws-api.binance.com` and `QT_BINANCE_LIVE_API_KEY`/`_SECRET`, with stored keys
+bound to the environment `mainnet`. Orders are manual only
+(`live_bots_disabled`) and capped at 20 USDT each (`live_order_cap`);
+switching into or out of mainnet turns `live_enabled` off for every user. The
+panel shows a real-money warning. No migration. Tested with fake exchanges
+only; not deployed and no mainnet request was made.

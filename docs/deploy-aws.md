@@ -132,7 +132,11 @@ Optional overrides supported in the same JSON object: `QT_LOGIN_LIMIT`,
 **Binance Spot testnet orders (optional, off by default).** Add these three
 keys to the same JSON object and redeploy; without them the backend stays in
 `paper` mode. Use keys created at <https://testnet.binance.vision>, never
-mainnet keys. `QT_EXCHANGE_MODE=live` is rejected at startup (ADR 012).
+mainnet keys. `QT_EXCHANGE_MODE=live` is real money: it is refused at startup unless the
+secret also has `QT_LIVE_TRADING=real-money`, and it reads
+`QT_BINANCE_LIVE_API_KEY`/`QT_BINANCE_LIVE_API_SECRET` instead (ADR 013).
+Create that key with Spot trading only, withdrawals off, restricted to the
+instance IP.
 Binance refuses requests from some regions with HTTP 451, so the EC2
 instance must be in a region Binance serves.
 

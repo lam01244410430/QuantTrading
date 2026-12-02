@@ -1,4 +1,4 @@
-"""Signed Binance Spot REST adapter. Only Binance's test-fund environments are reachable from this build."""
+"""Signed Binance Spot REST adapter. Mainnet is reachable only in the explicitly acknowledged `live` mode."""
 import hashlib
 import hmac
 import time
@@ -14,6 +14,10 @@ TESTNET_URL = "https://testnet.binance.vision"
 SANDBOX_URLS = {"testnet": TESTNET_URL, "demo": "https://demo-api.binance.com"}
 SANDBOX_HOSTS = frozenset(urlsplit(url).hostname for url in SANDBOX_URLS.values())
 MODES = ("paper", "testnet", "live")
+# Real money. Reached only with QT_EXCHANGE_MODE=live and QT_LIVE_TRADING set to LIVE_ACK.
+LIVE_URL = "https://api.binance.com"
+LIVE_ENVIRONMENT = "mainnet"
+LIVE_ACK = "real-money"
 RECV_WINDOW_MS = 5000
 ORDER_NOT_FOUND = -2013
 UNKNOWN_ORDER = -2011
@@ -36,12 +40,15 @@ def mode() -> str:
     value = environ.get("QT_EXCHANGE_MODE", "paper").strip().lower() or "paper"
     if value not in MODES:
         raise ValueError("QT_EXCHANGE_MODE must be paper, testnet or live")
-    if value == "live":
-        raise ValueError("QT_EXCHANGE_MODE=live is not enabled in this build")
+    if value == "live" and environ.get("QT_LIVE_TRADING", "").strip() != LIVE_ACK:
+        raise ValueError(f"QT_EXCHANGE_MODE=live places real-money orders; it also needs QT_LIVE_TRADING={LIVE_ACK}")
     return value
 
 
 def sandbox() -> str:
+    """The exchange environment orders go to: a sandbox, or LIVE_ENVIRONMENT in `live` mode."""
+    if mode() == "live":
+        return LIVE_ENVIRONMENT
     value = environ.get("QT_BINANCE_SANDBOX", "testnet").strip().lower() or "testnet"
     if value not in SANDBOX_URLS:
         raise ValueError("QT_BINANCE_SANDBOX must be testnet or demo")
@@ -49,12 +56,14 @@ def sandbox() -> str:
 
 
 def sandbox_url() -> str:
-    return SANDBOX_URLS[sandbox()]
+    return LIVE_URL if mode() == "live" else SANDBOX_URLS[sandbox()]
 
 
 def credentials() -> tuple[str, str] | None:
-    key = environ.get("QT_BINANCE_TESTNET_API_KEY", "").strip()
-    secret = environ.get("QT_BINANCE_TESTNET_API_SECRET", "").strip()
+    # Separate variables, so a sandbox key is never sent to mainnet or the reverse.
+    prefix = "QT_BINANCE_LIVE_API_" if mode() == "live" else "QT_BINANCE_TESTNET_API_"
+    key = environ.get(prefix + "KEY", "").strip()
+    secret = environ.get(prefix + "SECRET", "").strip()
     return (key, secret) if key and secret else None
 
 
@@ -107,7 +116,8 @@ def parse_filters(payload: dict, symbol: str) -> SymbolFilters:
 class BinanceSpotAdapter:
     def __init__(self, client: httpx.AsyncClient, api_key: str, api_secret: str, base_url: str = TESTNET_URL):
         host = urlsplit(base_url).hostname or ""
-        if host not in SANDBOX_HOSTS and host.endswith(("binance.com", "binance.us")):
+        live_host = mode() == "live" and base_url.rstrip("/") == LIVE_URL
+        if host not in SANDBOX_HOSTS and not live_host and host.endswith(("binance.com", "binance.us")):
             raise ValueError("live Binance hosts are not allowed")
         self._client, self._key, self._secret = client, api_key, api_secret.encode()
         self._base = base_url.rstrip("/")
@@ -122,7 +132,7 @@ class BinanceSpotAdapter:
     @classmethod
     def from_env(cls, client: httpx.AsyncClient):
         found = credentials()
-        if mode() != "testnet" or found is None:
+        if mode() == "paper" or found is None:
             return None
         return cls(client, *found, sandbox_url())
 

@@ -398,6 +398,9 @@ async def create_bot(engine, username, body: PaperBotCreate):
             raise HTTPException(409, detail="bot_limit")
         if body.venue == "exchange" and exchange.mode() == "paper":
             raise HTTPException(409, detail="exchange_mode_paper")
+        if body.venue == "exchange" and exchange.mode() == "live":
+            # Real-money orders are manual only.
+            raise HTTPException(409, detail="live_bots_disabled")
         values = body.model_dump()
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",

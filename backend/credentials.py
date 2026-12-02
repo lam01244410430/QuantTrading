@@ -52,7 +52,7 @@ class Accounts:
 
     async def _rows(self, username: str | None = None):
         key = master_key()
-        if exchange.mode() != "testnet":
+        if exchange.mode() == "paper":
             return key, []
         query = select(exchange_credentials).where(exchange_credentials.c.sandbox == exchange.sandbox())
         if username is not None:

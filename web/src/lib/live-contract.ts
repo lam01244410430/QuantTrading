@@ -1,6 +1,9 @@
 import { PAPER_SYMBOLS } from "./paper-contract";
 import type { LiveCredentialsUpdate, LiveOrderRequest, LiveRiskSettingsUpdate } from "./types";
 
+// Mirrors backend/live.py LIVE_MAX_ORDER_NOTIONAL_USDT.
+export const LIVE_MAX_ORDER_NOTIONAL_USDT = 20;
+
 const QUANTITY_RE = /^[0-9]{1,10}(\.[0-9]{1,8})?$/;
 const LIMIT_PRICE_RE = /^[0-9]{1,12}(\.[0-9]{1,8})?$/;
 const LIMIT_RE = /^[0-9]{1,7}(\.[0-9]{1,8})?$/;
@@ -85,6 +88,8 @@ export function validateLiveCredentials(input: unknown):
 }
 
 const MESSAGES: Record<string, string> = {
+  live_order_cap: `A real-money order may be worth at most ${LIVE_MAX_ORDER_NOTIONAL_USDT} USDT.`,
+  live_bots_disabled: "Bots cannot place real-money orders.",
   exchange_mode_paper: "Exchange orders are off: the backend runs in paper mode.",
   exchange_credentials_missing: "Exchange API credentials are not configured.",
   exchange_unavailable: "The exchange did not answer. Check the order list before retrying.",
