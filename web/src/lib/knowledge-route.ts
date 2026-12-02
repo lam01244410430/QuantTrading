@@ -4,7 +4,7 @@ import { backendFetch, SESSION_COOKIE_NAME } from "@/lib/backend";
 import { isSecureRequest, verifySameOrigin } from "@/lib/csrf";
 
 const HEADERS = { "Cache-Control": "no-store" };
-type Method = "GET" | "POST" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 function unauthorized(request: Request) {
   const response = NextResponse.json(

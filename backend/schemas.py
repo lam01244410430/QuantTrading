@@ -708,6 +708,7 @@ class GlobalHaltStatus(TradingControls):
 
 class LiveStatus(BaseModel):
     mode: ExchangeMode
+    sandbox: Literal["testnet", "demo"]
     credentials_configured: bool
     controls: TradingControls
     risk: LiveRiskStatus

@@ -279,3 +279,11 @@ typed against the English keys, `LocaleProvider` reads the `qt_locale` cookie
 in the root layout (so SSR renders the chosen language), and
 `LanguageSwitcher` sits on the login page and the header. Server-originated
 error strings and BFF contract validation messages stay English.
+
+2026-12-02: Exercised Binance Demo Trading from production with test funds:
+an exchange-side rejection (BTCUSDT below min notional, `-1013`, mirrored as
+`rejected`/`exchange_-1013`, no remote order) and a partial fill (AVAXUSDT
+LIMIT BUY 7.41: 3.94 taker, then 3.47 maker; reconciliation moved the mirror
+from `partially_filled` to `filled` with both trades). Cancelling the rest of
+a partial fill is still untested. Added the dashboard `ExchangePanel` and BFF
+routes `/api/live/*`, `/api/ops/trading-halt|resume`; `LiveStatus.sandbox`.
