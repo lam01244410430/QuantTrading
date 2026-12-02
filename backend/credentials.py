@@ -52,7 +52,7 @@ class Accounts:
 
     async def _rows(self, username: str | None = None):
         key = master_key()
-        if exchange.mode() != "testnet" or key is None:
+        if exchange.mode() != "testnet":
             return key, []
         query = select(exchange_credentials).where(exchange_credentials.c.sandbox == exchange.sandbox())
         if username is not None:
@@ -60,10 +60,13 @@ class Accounts:
         async with self._engine.connect() as connection:
             return key, (await connection.execute(query.order_by(exchange_credentials.c.username))).mappings().all()
 
-    def _build(self, key: bytes, row) -> exchange.BinanceSpotAdapter | None:
+    def _build(self, key: bytes | None, row) -> exchange.BinanceSpotAdapter | None:
         cached = self._own.get(row["username"])
         if cached is not None and cached[0] == row["updated_at"]:
             return cached[1]
+        if key is None:
+            # The master key is gone: the stored key is unusable, and its owner does not move to the shared account.
+            return None
         try:
             pair = [
                 decrypt(key, row[field], row["username"], row["sandbox"], field)
@@ -73,7 +76,7 @@ class Accounts:
             # Encrypted under another master key: unusable until the user saves the key again.
             return None
         adapter = exchange.BinanceSpotAdapter(self._client, *pair, exchange.sandbox_url())
-        adapter.owner = row["username"]
+        adapter.owner, adapter.generation = row["username"], row["updated_at"]
         self._own[row["username"]] = (row["updated_at"], adapter)
         return adapter
 

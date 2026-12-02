@@ -16,7 +16,7 @@ from quanttrading.engine import ACCOUNTING
 from . import auth, credentials, exchange, trading
 from .database import (
     admins, audit_log, exchange_credentials, live_equity_snapshots, live_fills, live_orders, live_risk_settings,
-    market_series_state, reconciliation_breaks, trading_controls,
+    market_series_state, paper_bots, reconciliation_breaks, trading_controls,
 )
 from .exchange import ExchangeError, ExchangeUnavailable
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, SYMBOLS, base_asset
@@ -142,7 +142,7 @@ async def get_status(engine, username: str) -> LiveStatus:
             select(exchange_credentials.c.key_hint).where(
                 exchange_credentials.c.username == username, exchange_credentials.c.sandbox == exchange.sandbox(),
             )
-        )).scalar() if credentials.master_key() is not None else None
+        )).scalar()
         source = "user" if own is not None else "shared" if exchange.credentials() is not None else None
         return LiveStatus(
             mode=exchange.mode(), sandbox=exchange.sandbox(), credentials_configured=source is not None,
@@ -162,13 +162,31 @@ async def _confirm_password(connection, redis, username: str, password) -> None:
         raise HTTPException(403, detail="password_confirmation_required")
 
 
+async def _bound(connection, username: str, adapter) -> bool:
+    """Whether `adapter` is still the account `username` trades through. Call it under the user's settings lock."""
+    stored = await connection.scalar(select(exchange_credentials.c.updated_at).where(
+        exchange_credentials.c.username == username, exchange_credentials.c.sandbox == exchange.sandbox(),
+    ))
+    if adapter.owner is None:
+        return stored is None
+    return adapter.owner == username and stored == adapter.generation
+
+
 async def _switch_account(connection, username: str) -> None:
-    """Orders and the day baseline belong to one exchange account; the user may change it only while flat."""
-    await _settings(connection, username, lock=True)
+    """Orders, bot positions and the day baseline belong to one exchange account; it changes only while flat.
+
+    The caller holds the user's settings lock.
+    """
     if await connection.scalar(select(func.count()).select_from(live_orders).where(
         live_orders.c.username == username, live_orders.c.status.in_((*ACTIVE, "unknown")),
     )):
         raise HTTPException(409, detail="open_orders_exist")
+    # A bot's position was bought in the old account; its next sell would come out of the new one.
+    if await connection.scalar(select(func.count()).select_from(paper_bots).where(
+        paper_bots.c.username == username, paper_bots.c.venue == "exchange",
+        (paper_bots.c.status == "running") | (paper_bots.c.position_qty > 0),
+    )):
+        raise HTTPException(409, detail="exchange_bots_active")
     # Today's loss limit is measured against the old account; the next reconciliation takes a new baseline.
     await connection.execute(delete(live_equity_snapshots).where(
         live_equity_snapshots.c.username == username, live_equity_snapshots.c.day == _now().date(),
@@ -187,19 +205,27 @@ async def set_credentials(engine, redis, client, username: str, body: LiveCreden
         await _confirm_password(connection, redis, username, body.password)
     api_key, api_secret = body.api_key.get_secret_value(), body.api_secret.get_secret_value()
     try:
-        await exchange.BinanceSpotAdapter(client, api_key, api_secret, exchange.sandbox_url()).balances()
+        account_id = await exchange.BinanceSpotAdapter(client, api_key, api_secret, exchange.sandbox_url()).account_id()
     except ExchangeError:
         raise HTTPException(422, detail="credentials_rejected") from None
     except ExchangeUnavailable:
         raise HTTPException(503, detail="exchange_unavailable") from None
     sandbox = exchange.sandbox()
     values = {
-        "sandbox": sandbox, "key_hint": api_key[-4:], "failures": 0, "updated_at": _now(),
+        "sandbox": sandbox, "key_hint": api_key[-4:], "failures": 0, "updated_at": _now(), "account_id": account_id,
         "api_key": credentials.encrypt(key, api_key, username, sandbox, "api_key"),
         "api_secret": credentials.encrypt(key, api_secret, username, sandbox, "api_secret"),
     }
     async with engine.begin() as connection:
-        await _switch_account(connection, username)
+        await _settings(connection, username, lock=True)
+        current = (await connection.execute(
+            select(exchange_credentials.c.sandbox, exchange_credentials.c.account_id)
+            .where(exchange_credentials.c.username == username)
+        )).first()
+        # Another key for the account already in use moves nothing, so it is accepted with orders open:
+        # it is how a revoked or unreadable key is replaced.
+        if current is None or account_id is None or tuple(current) != (sandbox, account_id):
+            await _switch_account(connection, username)
         await connection.execute(
             pg_insert(exchange_credentials).values(username=username, **values)
             .on_conflict_do_update(index_elements=["username"], set_=values)
@@ -211,6 +237,7 @@ async def set_credentials(engine, redis, client, username: str, body: LiveCreden
 async def delete_credentials(engine, username: str) -> LiveStatus:
     """Forget the user's stored key; the user is back on the shared account, if there is one."""
     async with engine.begin() as connection:
+        await _settings(connection, username, lock=True)
         await _switch_account(connection, username)
         removed = await connection.execute(
             delete(exchange_credentials).where(exchange_credentials.c.username == username)
@@ -280,12 +307,13 @@ def pretrade_violation(
     quantity: Decimal,
     reference_price: Decimal, free_base: Decimal, free_quote: Decimal, holdings: dict[str, Decimal],
     open_buys: dict[str, Decimal], open_orders: int, day_start_equity: Decimal, equity: Decimal,
-    series_status: str | None,
+    series_status: str | None, own_account: bool = False,
 ) -> str | None:
     """The one gate every exchange order passes before it is recorded or sent."""
     if controls["global_halt"]:
         return "global_halt"
-    if controls["exchange_halt"]:
+    # `exchange_halt` is tripped by the shared key failing; a user's own key has its own failure halt.
+    if controls["exchange_halt"] and not own_account:
         return "exchange_halt"
     if controls["sandbox"] != exchange.sandbox():
         return "sandbox_switch_pending"
@@ -464,7 +492,9 @@ async def place_order(
                     if price is None:
                         price = marks.get(base_asset(row["symbol"]), reference) * (1 + MAX_PRICE_DEVIATION_PCT / 100)
                     open_buys[row["symbol"]] = open_buys.get(row["symbol"], Decimal("0")) + remaining * Decimal(price)
-        violation = pretrade_violation(
+        # The key may have been saved or removed since the caller resolved `adapter`; the lock above orders the two.
+        violation = (None if await _bound(connection, username, adapter) else "credentials_changed") or pretrade_violation(
+            own_account=adapter.owner is not None,
             controls=controls, settings=settings, symbol=body.symbol, side=body.side,
             limit_price=limit_price, protect_price=protect, quantity=quantity, reference_price=reference,
             free_base=balances.get(base, zero)["free"], free_quote=balances.get(QUOTE_ASSET, zero)["free"],
@@ -737,21 +767,27 @@ async def _snapshot_equity(engine, adapter, mine) -> None:
             )
         )).scalars().all()
         for username in users:
-            await _day_start_equity(connection, username, equity, _now())
+            # A key saved or removed since this pass began moved the user to another account.
+            await _settings(connection, username, lock=True)
+            if await _bound(connection, username, adapter):
+                await _day_start_equity(connection, username, equity, _now())
 
 
 async def _sweep_halted(engine, source) -> None:
     """While a halt is active nothing may rest at the exchange, whatever set the halt."""
+    own = set(await source.owners()) if isinstance(source, credentials.Accounts) else set()
     async with engine.connect() as connection:
         controls = await _controls(connection)
-        if controls["global_halt"] or controls["exchange_halt"]:
-            users = [None]
-        else:
-            users = (await connection.execute(
-                select(live_risk_settings.c.username).where(live_risk_settings.c.halted)
-            )).scalars().all()
-    for username in users:
-        await _cancel_all(engine, source, username)
+        halted = set((await connection.execute(
+            select(live_risk_settings.c.username).where(live_risk_settings.c.halted)
+        )).scalars().all())
+        open_for = (await connection.execute(
+            select(live_orders.c.username).where(live_orders.c.status.in_(ACTIVE)).distinct()
+        )).scalars().all()
+    for username in open_for:
+        # The exchange halt concerns the shared account only.
+        if controls["global_halt"] or username in halted or (controls["exchange_halt"] and username not in own):
+            await _cancel_all(engine, source, username)
 
 
 async def _bind_sandbox(engine) -> bool:

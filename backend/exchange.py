@@ -116,6 +116,8 @@ class BinanceSpotAdapter:
         self._blocked_until = 0.0
         # The user whose stored key this is; None for the account shared through the environment.
         self.owner: str | None = None
+        # `updated_at` of the stored key this adapter was built from; None for the shared key.
+        self.generation = None
 
     @classmethod
     def from_env(cls, client: httpx.AsyncClient):
@@ -212,6 +214,11 @@ class BinanceSpotAdapter:
             item["asset"]: {"free": Decimal(item["free"]), "locked": Decimal(item["locked"])}
             for item in account["balances"]
         }
+
+    async def account_id(self) -> str | None:
+        """The exchange's own ID of the account behind this key; it survives a key rotation."""
+        uid = (await self._send("GET", "/api/v3/account", {"omitZeroBalances": "true"}, signed=True)).get("uid")
+        return str(uid) if uid else None
 
     async def my_trades(self, symbol: str, order_id: int) -> list[dict]:
         return await self._send("GET", "/api/v3/myTrades", {"symbol": symbol, "orderId": order_id}, signed=True)

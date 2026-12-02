@@ -49,7 +49,8 @@ export function exchangeBlock(status: LiveStatus): string | null {
   if (status.mode === "paper") return "exchange_mode_paper";
   if (!status.credentials_configured) return "exchange_credentials_missing";
   if (status.controls.global_halt) return "global_halt";
-  if (status.controls.exchange_halt) return "exchange_halt";
+  // The exchange halt is tripped by the shared key; a user with their own key is not behind it.
+  if (status.controls.exchange_halt && status.credentials_source !== "user") return "exchange_halt";
   if (!status.risk.live_enabled) return "live_disabled";
   if (status.risk.halted) return "risk_halted";
   return null;

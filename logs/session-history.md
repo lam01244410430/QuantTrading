@@ -326,3 +326,16 @@ user has open exchange orders. `credentials.Accounts` replaces the single
 unknown order in a user's own account halts that user instead of everything,
 and the user-data stream holds one subscription per account. Tested with fake
 exchanges only.
+
+2026-12-03: Review fixes for per-user credentials. `exchange_credentials`
+gains `account_id` (migration `0018`), the exchange's `uid` read when a key is
+saved. A key for the same account replaces the stored one even with orders
+open, so a revoked or undecryptable key no longer traps them; any other
+change is also refused while an exchange bot runs or holds a position
+(`exchange_bots_active`). Adapters carry the `updated_at` of the row they
+were built from; `place_order` and the day-baseline snapshot re-check it under
+the user's settings lock and refuse with `credentials_changed` or skip.
+`exchange_halt` and its cancel sweep now apply only to users on the shared
+key. A stored row without a readable master key no longer falls back to the
+shared account. Tested with fake exchanges; the stored production key has a
+NULL `account_id` until it is saved again.
