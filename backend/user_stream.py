@@ -18,8 +18,9 @@ from . import credentials, exchange, live
 from .database import exchange_credentials, live_fills, live_orders, trading_controls
 
 logger = logging.getLogger(__name__)
-# Test-fund environments only, matching exchange.SANDBOX_URLS.
+# One per exchange environment, matching exchange.SANDBOX_URLS and exchange.LIVE_URL.
 SANDBOX_WS_URLS = {
+    exchange.LIVE_ENVIRONMENT: "wss://ws-api.binance.com:443/ws-api/v3",
     "testnet": "wss://ws-api.testnet.binance.vision/ws-api/v3",
     "demo": "wss://demo-ws-api.binance.com/ws-api/v3",
 }

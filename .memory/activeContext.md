@@ -198,3 +198,10 @@ bot's intents to `live.place_order` (order ID = intent ID, `live_orders.bot_id`,
 migration `0016`). Executed only by the worker minute tick, which owns the
 exchange client. Not yet run against the real sandbox. Next: user-data
 WebSocket, per-user encrypted credentials; mainnet stays out of scope.
+
+**Mainnet manual orders (2026-12-03, ADR 013).** `QT_EXCHANGE_MODE=live` now
+starts only with `QT_LIVE_TRADING=real-money`, uses `QT_BINANCE_LIVE_API_*`
+and the environment name `mainnet`. Manual orders only (`live_bots_disabled`),
+fixed 20 USDT cap (`live_order_cap`), `live_enabled` reset for everyone on a
+switch into or out of mainnet. Not deployed, not run against mainnet;
+production stays on Demo Trading.

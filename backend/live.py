@@ -37,6 +37,8 @@ MAX_PRICE_DEVIATION_PCT = Decimal(environ.get("QT_MAX_PRICE_DEVIATION_PCT", "5")
 ORDER_RATE_LIMIT = int(environ.get("QT_ORDER_RATE_LIMIT", "30"))
 ORDER_RATE_WINDOW_SECONDS = 60
 MAX_ADAPTER_FAILURES = 5
+# Real-money orders: a fixed ceiling per order, not configurable, on top of the user's own risk limits.
+LIVE_MAX_ORDER_NOTIONAL_USDT = Decimal("20")
 # A signed request older than the recvWindow can no longer be accepted by the exchange.
 SUBMIT_GRACE = timedelta(seconds=60)
 FILL_SYNC_WINDOW = timedelta(days=1)
@@ -498,8 +500,17 @@ async def place_order(
                     if price is None:
                         price = marks.get(base_asset(row["symbol"]), reference) * (1 + MAX_PRICE_DEVIATION_PCT / 100)
                     open_buys[row["symbol"]] = open_buys.get(row["symbol"], Decimal("0")) + remaining * Decimal(price)
+            # Real money: manual orders only, each priced at its worst case under the fixed ceiling.
+            live_violation = None
+            if exchange.mode() == "live":
+                if bot_id is not None:
+                    live_violation = "live_bots_disabled"
+                elif quantity * max(protect, reference) > LIVE_MAX_ORDER_NOTIONAL_USDT:
+                    live_violation = "live_order_cap"
         # The key may have been saved or removed since the caller resolved `adapter`; the lock above orders the two.
-        violation = (None if await _bound(connection, username, adapter) else "credentials_changed") or pretrade_violation(
+        violation = (
+            None if await _bound(connection, username, adapter) else "credentials_changed"
+        ) or live_violation or pretrade_violation(
             own_account=adapter.owner is not None,
             controls=controls, settings=settings, symbol=body.symbol, side=body.side,
             limit_price=limit_price, protect_price=protect, quantity=quantity, reference_price=reference,
@@ -808,6 +819,9 @@ async def _bind_sandbox(engine) -> bool:
         if await connection.scalar(select(func.count()).select_from(live_orders).where(live_orders.c.status.in_(ACTIVE))):
             return False
         await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(sandbox=current))
+        if exchange.LIVE_ENVIRONMENT in (current, controls["sandbox"]):
+            # Consent given for test funds is not consent for real money (or the reverse): everyone opts in again.
+            await connection.execute(update(live_risk_settings).values(live_enabled=False))
         await _audit(connection, "system", "controls.sandbox", previous=controls["sandbox"], current=current)
         return True
 

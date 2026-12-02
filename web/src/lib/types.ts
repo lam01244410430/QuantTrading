@@ -392,7 +392,7 @@ export interface LiveCredentialsUpdate {
 
 export interface LiveStatus {
   mode: "paper" | "testnet" | "live";
-  sandbox: "testnet" | "demo";
+  sandbox: "testnet" | "demo" | "mainnet";
   credentials_configured: boolean;
   credentials_source: "user" | "shared" | null;
   credentials_key_hint: string | null;

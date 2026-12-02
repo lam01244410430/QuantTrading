@@ -21,7 +21,7 @@ from backend.database import (
     admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
     paper_bots, paper_trade_orders, trading_controls,
 )
-from backend.schemas import LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest
+from backend.schemas import LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest, SmaCrossBotCreate
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
 USER, PASSWORD, SECRET = "owner", "correct horse", "testnet-secret"
@@ -163,14 +163,130 @@ async def detail(awaitable):
     return raised.value.status_code, raised.value.detail
 
 
-def test_mode_defaults_to_paper_and_live_is_refused(monkeypatch):
+def test_mode_defaults_to_paper_and_live_needs_the_acknowledgement(monkeypatch):
     monkeypatch.delenv("QT_EXCHANGE_MODE", raising=False)
+    monkeypatch.delenv("QT_LIVE_TRADING", raising=False)
     assert exchange.mode() == "paper"
     monkeypatch.setenv("QT_EXCHANGE_MODE", "live")
-    with pytest.raises(ValueError):
-        exchange.mode()
-    with pytest.raises(ValueError):
-        exchange.BinanceSpotAdapter(None, "k", "s", "https://api.binance.com")
+    for acknowledgement in (None, "", "true", "1", "REAL-MONEY"):
+        if acknowledgement is not None:
+            monkeypatch.setenv("QT_LIVE_TRADING", acknowledgement)
+        with pytest.raises(ValueError):
+            exchange.mode()
+    # The acknowledgement alone opens nothing.
+    monkeypatch.setenv("QT_LIVE_TRADING", "real-money")
+    for mode in ("paper", "testnet"):
+        monkeypatch.setenv("QT_EXCHANGE_MODE", mode)
+        assert exchange.sandbox() == "testnet"
+        with pytest.raises(ValueError):
+            exchange.BinanceSpotAdapter(None, "k", "s", "https://api.binance.com")
+
+
+def test_live_mode_uses_the_mainnet_host_and_only_the_live_key_variables(monkeypatch):
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "live")
+    monkeypatch.setenv("QT_LIVE_TRADING", "real-money")
+    monkeypatch.setenv("QT_BINANCE_SANDBOX", "demo")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_KEY", "sandbox-key")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_SECRET", "sandbox-secret")
+    monkeypatch.delenv("QT_BINANCE_LIVE_API_KEY", raising=False)
+    monkeypatch.delenv("QT_BINANCE_LIVE_API_SECRET", raising=False)
+    assert (exchange.sandbox(), exchange.sandbox_url()) == ("mainnet", "https://api.binance.com")
+    # A sandbox key is never sent to mainnet.
+    assert exchange.credentials() is None and exchange.BinanceSpotAdapter.from_env(None) is None
+    monkeypatch.setenv("QT_BINANCE_LIVE_API_KEY", "live-key")
+    monkeypatch.setenv("QT_BINANCE_LIVE_API_SECRET", "live-secret")
+    adapter = exchange.BinanceSpotAdapter.from_env(None)
+    assert (adapter._base, adapter._key) == ("https://api.binance.com", "live-key")
+    assert urlsplit(user_stream.SANDBOX_WS_URLS["mainnet"]).hostname == "ws-api.binance.com"
+    for url in ("https://api.binance.us", "https://api1.binance.com", "https://fapi.binance.com"):
+        with pytest.raises(ValueError):
+            exchange.BinanceSpotAdapter(None, "k", "s", url)
+
+
+@pytest.fixture
+def live_env(env, monkeypatch):
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "live")
+    monkeypatch.setenv("QT_LIVE_TRADING", "real-money")
+    monkeypatch.setenv("QT_BINANCE_LIVE_API_KEY", "key")
+    monkeypatch.setenv("QT_BINANCE_LIVE_API_SECRET", SECRET)
+    return env
+
+
+def test_switching_to_mainnet_makes_every_user_opt_in_again(live_env, monkeypatch):
+    async def scenario(engine, adapter):
+        monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
+        await live.update_risk(engine, Redis(), USER, settings())
+        monkeypatch.setenv("QT_EXCHANGE_MODE", "live")
+        await live.reconcile(engine, adapter)
+        refused = await detail(live.place_order(engine, adapter, USER, market()))
+        async with engine.connect() as connection:
+            bound = await connection.scalar(select(trading_controls.c.sandbox))
+        await live.update_risk(engine, Redis(), USER, settings())
+        monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
+        await live.reconcile(engine, adapter)
+        back = await detail(live.place_order(engine, adapter, USER, market()))
+        return refused, bound, back, (await live.get_status(engine, USER)).sandbox
+
+    assert live_env.run(scenario) == ((409, "live_disabled"), "mainnet", (409, "live_disabled"), "testnet")
+    assert live_env.fake.posts == 0
+
+
+def test_mainnet_orders_are_manual_and_capped_at_20_usdt(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        # The user's own limits are far above the fixed ceiling; the ceiling still wins.
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="1000"))
+        refused = [
+            await detail(live.place_order(engine, adapter, USER, limit("100", "0.21"))),      # 21 USDT
+            await detail(live.place_order(engine, adapter, USER, market("0.2"))),            # 21 at the band edge
+            await detail(live.place_order(engine, adapter, USER, limit("50", "0.3"))),       # 30 at the market price
+        ]
+        posts = live_env.fake.posts
+        resting = await live.place_order(engine, adapter, USER, limit("100", "0.2"))          # exactly 20 USDT
+        filled = await live.place_order(engine, adapter, USER, market("0.19"))
+        bot_id, intent_id = await _exchange_bot()(engine)
+        await bots.execute_intents(engine, adapter=adapter)
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        # The order gate itself also refuses a bot order, whoever calls it.
+        refused.append(await detail(live.place_order(
+            engine, adapter, USER, market("0.1"), order_id=uuid4(), bot_id=bot_id,
+        )))
+        async with engine.connect() as connection:
+            blocked = (await connection.execute(
+                select(audit_log.c.detail["reason"].astext).where(audit_log.c.action == "order.blocked")
+            )).scalars().all()
+        return refused, posts, (resting.status, resting.mode, filled.status), (
+            intent["status"], intent["detail"], position, orders), blocked
+
+    refused, posts, placed, bot, blocked = live_env.run(scenario)
+    assert refused == [(409, "live_order_cap")] * 3 + [(409, "live_bots_disabled")] and posts == 0
+    assert placed == ("new", "live", "filled")
+    assert bot == ("rejected", "live_bots_disabled", 0, [])
+    assert blocked == ["live_order_cap"] * 3 + ["live_bots_disabled"]
+    assert live_env.fake.posts == 2
+
+
+def test_exchange_bots_cannot_be_created_in_live_mode(live_env):
+    async def scenario(engine, _adapter):
+        body = SmaCrossBotCreate(
+            name="Mainnet bot", symbol="BTCUSDT", interval="15m", strategy="sma_cross",
+            params={"fast": 5, "slow": 20}, order_notional_usdt="20", venue="exchange",
+        )
+        return await detail(bots.create_bot(engine, USER, body))
+
+    assert live_env.run(scenario) == (409, "live_bots_disabled")
+
+
+def test_a_sandbox_bot_keeps_its_position_when_the_backend_moves_to_mainnet(live_env):
+    async def scenario(engine, adapter):
+        # The mainnet account holds no BTC; the bot's 0.2 BTC is in the sandbox account.
+        live_env.fake.balances["BTC"] = ["0", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        await bots.execute_intents(engine, adapter=adapter)
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        return intent["status"], intent["detail"], position, len(orders)
+
+    assert live_env.run(scenario) == ("rejected", "live_bots_disabled", Decimal("0.2"), 0)
 
 
 def test_sandbox_selects_testnet_or_demo_and_nothing_else(monkeypatch):
@@ -823,9 +939,9 @@ def test_user_stream_session_signs_the_subscription_and_applies_events(env):
 
 
 def test_user_stream_only_knows_sandbox_hosts_and_stays_off_in_paper_mode(monkeypatch):
-    assert set(user_stream.SANDBOX_WS_URLS) == set(exchange.SANDBOX_URLS)
+    assert set(user_stream.SANDBOX_WS_URLS) == {*exchange.SANDBOX_URLS, exchange.LIVE_ENVIRONMENT}
     assert {urlsplit(url).hostname for url in user_stream.SANDBOX_WS_URLS.values()} == {
-        "ws-api.testnet.binance.vision", "demo-ws-api.binance.com",
+        "ws-api.testnet.binance.vision", "demo-ws-api.binance.com", "ws-api.binance.com",
     }
     monkeypatch.setenv("QT_EXCHANGE_MODE", "paper")
 

@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted for the Spot **testnet** only. Mainnet (`live`) orders are not
-implemented and need a separate owner approval and ADR. Implements the
+Accepted for the Spot **testnet** only. Mainnet (`live`) orders are covered
+by [ADR 013](013-mainnet-manual-orders.md). Implements the
 testnet part of Phase 4 of the [live roadmap](../docs/roadmap-live.md).
 
 ## Decision

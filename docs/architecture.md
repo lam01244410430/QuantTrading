@@ -138,7 +138,7 @@ next; Phase 4 needs separate owner approval.
   (signed Binance Spot REST, testnet host only) and `backend/live.py`
   (pre-trade risk gate, per-user and global kill switches, reconciliation,
   order rate limit, audit log), per [ADR 012](../.adr/012-testnet-exchange-orders.md).
-  `QT_EXCHANGE_MODE` defaults to `paper`; `live` is rejected at startup.
+  `QT_EXCHANGE_MODE` defaults to `paper`; `live` needs `QT_LIVE_TRADING=real-money`.
 - **User-data stream:** in sandbox mode the worker keeps one WebSocket API
   subscription (`backend/user_stream.py`, `userDataStream.subscribe.signature`)
   and applies each `executionReport` to `live_orders`/`live_fills` as it
@@ -150,7 +150,11 @@ next; Phase 4 needs separate owner approval.
   else the key from the environment. Reconciliation, kill switches, bots and
   the user-data stream work per exchange account; repeated failures of a
   user's own key halt that user only.
-- **Later (owner approval required): mainnet orders.**
+- **Mainnet (opt-in, not deployed).** `QT_EXCHANGE_MODE=live` with
+  `QT_LIVE_TRADING=real-money` and its own key variables reaches Binance
+  mainnet: manual orders only, a fixed 20 USDT cap per order, no bots, per
+  [ADR 013](../.adr/013-mainnet-manual-orders.md).
+- **Later (owner approval required): mainnet bots and a higher cap.**
 
 ## Production gates and hosting (not provisioned)
 
@@ -178,7 +182,8 @@ requests share the BFF's peer limit. The BFF must overwrite
 it must not forward the incoming client's header.
 
 Virtual paper execution is the default order behavior. Binance Spot testnet
-orders are opt-in (`QT_EXCHANGE_MODE=testnet`, ADR 012). Mainnet orders and
-billing remain out of scope and require separate owner approval and design. The proposed
+orders are opt-in (`QT_EXCHANGE_MODE=testnet`, ADR 012). Mainnet orders exist only behind
+`QT_EXCHANGE_MODE=live` plus `QT_LIVE_TRADING=real-money` (ADR 013) and are not deployed;
+billing remains out of scope and requires separate owner approval and design. The proposed
 design for that approval is Phase 4 of the [live roadmap](roadmap-live.md). This
 implementation is not an AWS deployment.

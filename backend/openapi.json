@@ -1618,7 +1618,8 @@
           "sandbox": {
             "enum": [
               "testnet",
-              "demo"
+              "demo",
+              "mainnet"
             ],
             "title": "Sandbox",
             "type": "string"

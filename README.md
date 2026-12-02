@@ -69,8 +69,10 @@ is implemented for the Binance Spot **testnet** only and is off by default.
 `QT_BINANCE_TESTNET_API_KEY`/`QT_BINANCE_TESTNET_API_SECRET` set, the backend
 can send orders to the Binance Spot testnet, which uses test funds with no
 real value. Set `QT_BINANCE_SANDBOX=demo` when the keys come from Binance Demo
-Trading (`demo-api.binance.com`, also test funds). `QT_EXCHANGE_MODE=live` is rejected at startup: this build cannot
-place real-money orders. Keep testnet keys in the environment only and never
+Trading (`demo-api.binance.com`, also test funds). `QT_EXCHANGE_MODE=live` places **real-money** orders on Binance mainnet and
+is refused at startup unless `QT_LIVE_TRADING=real-money` and the
+`QT_BINANCE_LIVE_API_*` keys are set; it allows manual orders only, at most
+20 USDT each (ADR 013). Keep exchange keys in the environment only and never
 commit them. Not trading or investment advice.
 
 ## Local synthetic dashboard backend

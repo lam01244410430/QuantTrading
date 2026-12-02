@@ -728,7 +728,8 @@ class LiveCredentialsUpdate(BaseModel):
 
 class LiveStatus(BaseModel):
     mode: ExchangeMode
-    sandbox: Literal["testnet", "demo"]
+    # "mainnet" (real money) only in `live` mode.
+    sandbox: Literal["testnet", "demo", "mainnet"]
     credentials_configured: bool
     # "user": the caller's own stored key; "shared": the key from the environment.
     credentials_source: Literal["user", "shared"] | None = None

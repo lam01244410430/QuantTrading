@@ -154,7 +154,9 @@ tables; synthetic replay continues using its existing tables.
 ## Exchange orders (Binance Spot testnet only)
 
 Off unless `QT_EXCHANGE_MODE=testnet` and both testnet key variables are set;
-`live` is rejected at startup. All routes need the admin session. They are
+`live` (Binance mainnet, real money) is refused at startup unless
+`QT_LIVE_TRADING=real-money`; `sandbox` is then `mainnet`, orders are manual
+only and capped at 20 USDT each (ADR 013). All routes need the admin session. They are
 not exposed through the BFF yet.
 
 | Route | Purpose |
@@ -191,7 +193,7 @@ intent pending until reconciliation settles it.
 paper orders continue.
 
 Order errors: `409` with `exchange_mode_paper`, `global_halt`, `exchange_halt`, `sandbox_switch_pending`,
-`live_disabled`, `risk_halted`, `stream_gap`, `risk_open_orders`,
+`live_disabled`, `live_order_cap`, `live_bots_disabled`, `risk_halted`, `stream_gap`, `risk_open_orders`,
 `risk_price_band`, `risk_order_notional`, `insufficient_balance`,
 `risk_daily_loss`, `risk_position_limit`, `risk_total_exposure`,
 `filter_lot_size`, `filter_price`, `filter_notional` or `exchange_rejected`; `429 order_rate_limited` with `Retry-After`; `503` with

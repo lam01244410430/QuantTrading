@@ -281,6 +281,9 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
     )):
         # An earlier order of this bot has no known outcome yet, so its position is not known either.
         return None
+    if exchange.mode() == "live":
+        # Real-money orders are manual only. The bot's position belongs to a sandbox account and is left as it is.
+        return await reject("live_bots_disabled")
     action, symbol = intent["action"], bot["symbol"]
     position = Decimal(bot["position_qty"])
     if action == "BUY" and position > 0:
@@ -398,6 +401,9 @@ async def create_bot(engine, username, body: PaperBotCreate):
             raise HTTPException(409, detail="bot_limit")
         if body.venue == "exchange" and exchange.mode() == "paper":
             raise HTTPException(409, detail="exchange_mode_paper")
+        if body.venue == "exchange" and exchange.mode() == "live":
+            # Real-money orders are manual only.
+            raise HTTPException(409, detail="live_bots_disabled")
         values = body.model_dump()
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",

@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPrice, formatQty } from "@/lib/format";
-import { liveMessage } from "@/lib/live-contract";
+import { LIVE_MAX_ORDER_NOTIONAL_USDT, liveMessage } from "@/lib/live-contract";
 import { PAPER_SYMBOLS } from "@/lib/paper-contract";
 import type {
   LiveAccount, LiveOrder, LiveOrderType, LiveRiskStatus, LiveStatus, PaperSide, ReconciliationBreak,
@@ -24,6 +24,7 @@ const LIMIT_FIELDS = [
 
 export function sandboxLabel(status: Pick<LiveStatus, "mode" | "sandbox">) {
   if (status.mode === "paper") return "Paper only";
+  if (status.mode === "live") return "Binance mainnet · REAL MONEY";
   return status.sandbox === "demo" ? "Binance Demo Trading" : "Binance Spot Test Network";
 }
 
@@ -150,21 +151,26 @@ export function ExchangePanel() {
 
   const blocked = exchangeBlock(status);
   const paper = status.mode === "paper";
+  const real = status.mode === "live";
+  const keyName = real ? "mainnet" : "sandbox";
   const anyHalt = status.controls.global_halt || status.controls.exchange_halt;
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-        <CardTitle>Exchange sandbox</CardTitle>
+        <CardTitle>{real ? "Exchange (real money)" : "Exchange sandbox"}</CardTitle>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge>{sandboxLabel(status)}</Badge>
+          <Badge variant={real ? "negative" : undefined}>{sandboxLabel(status)}</Badge>
           {!paper && <Badge variant={blocked ? "negative" : "positive"}>{blocked ? "ORDERS BLOCKED" : "ORDERS ENABLED"}</Badge>}
           {status.open_breaks > 0 && <Badge variant="negative">{status.open_breaks} BREAKS</Badge>}
         </div>
       </CardHeader>
       <CardContent className="space-y-5 text-sm">
-        <p className="text-text-muted">
-          Test funds only. Orders go to the Binance sandbox account; mainnet is not reachable from this app.
-        </p>
+        {real ? <p role="alert" className="rounded border border-negative p-3 text-negative">
+          Real money. Orders go to the Binance mainnet account and a filled order cannot be undone.
+          Manual orders only, at most {LIVE_MAX_ORDER_NOTIONAL_USDT} USDT each; bots cannot place them.
+        </p> : <p className="text-text-muted">
+          Test funds only. Orders go to the Binance sandbox account.
+        </p>}
         {blocked && <p role="status" className="rounded border border-border-strong p-3">{liveMessage(blocked, blocked)}</p>}
         {error && <p role="alert" className="text-negative">{error}</p>}
         {loadError && loadError !== error && <p role="alert" className="text-negative">{loadError}</p>}
@@ -208,7 +214,7 @@ export function ExchangePanel() {
               <Input value={type === "LIMIT" ? limitPrice : ""} inputMode="decimal" pattern="[0-9]{1,12}(\.[0-9]{1,8})?"
                 required={type === "LIMIT"} disabled={type === "MARKET"}
                 onChange={(event) => setLimitPrice(event.target.value)} /></label>
-            <Button type="submit" disabled={busy || blocked !== null}>Place sandbox order</Button>
+            <Button type="submit" disabled={busy || blocked !== null}>{real ? "Place REAL order" : "Place sandbox order"}</Button>
           </form>
 
           <Table><TableHeader><TableRow>
@@ -291,24 +297,24 @@ export function ExchangePanel() {
             setApiSecret(""); setKeyPassword("");
             await call("/api/live/credentials", "PUT", body);
             setApiKey("");
-            return "Your sandbox API key was checked with the exchange and saved.";
+            return `Your ${keyName} API key was checked with the exchange and saved.`;
           });
         }}>
           <p className="text-text-muted sm:col-span-3">
             {status.credentials_source === "user"
-              ? `Orders use your own sandbox API key ending in ${status.credentials_key_hint}.`
+              ? `Orders use your own ${keyName} API key ending in ${status.credentials_key_hint}.`
               : status.credentials_source === "shared"
-                ? "Orders use the sandbox account shared by this server."
-                : "No sandbox API key is available for this account."}
+                ? `Orders use the ${keyName} account shared by this server.`
+                : `No ${keyName} API key is available for this account.`}
             {" "}A saved key is stored encrypted and is never shown again.
           </p>
           {status.credentials_storage ? <>
-            <label className="space-y-1 text-xs text-text-muted">Sandbox API key
+            <label className="space-y-1 text-xs text-text-muted">{real ? "Mainnet" : "Sandbox"} API key
               <Input value={apiKey} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
                 title="16 to 128 letters and digits"
                 onChange={(event) => setApiKey(event.target.value.trim())} />
             </label>
-            <label className="space-y-1 text-xs text-text-muted">Sandbox API secret
+            <label className="space-y-1 text-xs text-text-muted">{real ? "Mainnet" : "Sandbox"} API secret
               <Input type="password" value={apiSecret} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
                 title="16 to 128 letters and digits"
                 onChange={(event) => setApiSecret(event.target.value.trim())} />
