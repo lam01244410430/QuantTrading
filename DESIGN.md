@@ -9,7 +9,7 @@
 
 ## 1. Product and scope
 
-QuantTrading provides a SYNTH CLI and dashboard backtests on public Binance Spot candles, plus a manual paper-trading terminal. Trade orders use virtual balances only. The interface must not imply that it uses exchange credentials or places live or testnet orders.
+QuantTrading provides a SYNTH CLI and dashboard backtests on public Binance Spot candles, plus a manual paper-trading terminal. Trade orders in the interface use virtual balances only. The backend has opt-in Binance Spot testnet endpoints with no UI yet; the interface must not imply that it places real-money orders, and any future testnet UI must be labelled as testnet.
 
 The dashboard is one authenticated application with two client-side views: **Trade** and **Backtest**. The backtest view supports SYNTH and historical coin simulations.
 

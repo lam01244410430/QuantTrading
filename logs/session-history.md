@@ -235,3 +235,13 @@ resting BUY can always finish inside its reservation. Bot BUY orders are
 sized by walking the asks (`trading.buy_quantity_for`) instead of dividing
 by the last 1m close. Phase 4 has not been
 started.
+
+2026-12-02: Implemented the testnet part of roadmap Phase 4 on
+`devin/1796154074-testnet-adapter`. `backend/exchange.py` is a signed Binance
+Spot REST adapter that only accepts the testnet host; `backend/live.py` adds
+the pre-trade risk gate, per-user and global kill switches, one-minute
+reconciliation with automatic halts, a per-user order rate limit and
+`audit_log` (migration `0013_live_trading`, routes under `/api/v1/live` and
+`/api/v1/ops`). `QT_EXCHANGE_MODE=live` is rejected at startup. Verified with
+a fake exchange only: the VM gets HTTP 451 from the real testnet. ADR 012
+lists what differs from the roadmap.

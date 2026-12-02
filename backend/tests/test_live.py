@@ -1,0 +1,456 @@
+import asyncio
+import hashlib
+import hmac
+import json
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from os import environ
+from types import SimpleNamespace
+from urllib.parse import parse_qsl
+
+import httpx
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import delete, insert, select, update
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from backend import auth, exchange, live, trading
+from backend.database import (
+    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, trading_controls,
+)
+from backend.schemas import LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest
+
+pytestmark = pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
+USER, PASSWORD, SECRET = "owner", "correct horse", "testnet-secret"
+FILTERS = {"symbols": [{"symbol": "BTCUSDT", "status": "TRADING", "filters": [
+    {"filterType": "PRICE_FILTER", "minPrice": "0.01", "maxPrice": "1000000", "tickSize": "0.01"},
+    {"filterType": "LOT_SIZE", "minQty": "0.00001", "maxQty": "9000", "stepSize": "0.00001"},
+    {"filterType": "NOTIONAL", "minNotional": "5"},
+]}]}
+
+
+class FakeBinance:
+    """In-memory Spot testnet: verifies signatures, keeps orders by client order ID."""
+
+    def __init__(self):
+        self.orders, self.trades, self.posts = {}, [], 0
+        self.balances = {"USDT": ["1000", "0"], "BTC": ["0", "0"]}
+        self.fail_next_post = self.down = False
+        self.fill_market = True
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path, query = request.url.path, request.url.query.decode()
+        if path == "/api/v3/time":
+            return httpx.Response(200, json={"serverTime": int(datetime.now(timezone.utc).timestamp() * 1000)})
+        if path == "/api/v3/exchangeInfo":
+            return httpx.Response(200, json=FILTERS)
+        if self.down:
+            return httpx.Response(503, text="down")
+        signed, _, signature = query.rpartition("&signature=")
+        expected = hmac.new(SECRET.encode(), signed.encode(), hashlib.sha256).hexdigest()
+        if request.headers.get("X-MBX-APIKEY") != "key" or signature != expected:
+            return httpx.Response(401, json={"code": -2014, "msg": "bad signature"})
+        params = dict(parse_qsl(signed))
+        if path == "/api/v3/account":
+            return httpx.Response(200, json={"balances": [
+                {"asset": asset, "free": free, "locked": locked} for asset, (free, locked) in self.balances.items()
+            ]})
+        if path == "/api/v3/openOrders":
+            return httpx.Response(200, json=[o for o in self.orders.values() if o["status"] == "NEW"])
+        if path == "/api/v3/myTrades":
+            return httpx.Response(200, json=[t for t in self.trades if t["orderId"] == int(params["orderId"])])
+        if request.method == "POST":
+            self.posts += 1
+            order = {
+                "symbol": params["symbol"], "orderId": 1000 + self.posts, "side": params["side"],
+                "clientOrderId": params["newClientOrderId"], "status": "NEW",
+                "executedQty": "0", "cummulativeQuoteQty": "0",
+            }
+            if params["timeInForce"] == "IOC" and self.fill_market:
+                order |= {"status": "FILLED", "executedQty": params["quantity"], "cummulativeQuoteQty": "10"}
+                self.trades.append({
+                    "id": 7000 + self.posts, "orderId": order["orderId"], "price": "100", "qty": params["quantity"],
+                    "commission": "0.01", "commissionAsset": "USDT", "isMaker": False, "time": 1_700_000_000_000,
+                })
+            self.orders[order["clientOrderId"]] = order
+            if self.fail_next_post:
+                self.fail_next_post = False
+                return httpx.Response(504, text="timeout")
+            return httpx.Response(200, json=order)
+        order = self.orders.get(params["origClientOrderId"])
+        if order is None:
+            code = -2011 if request.method == "DELETE" else -2013
+            return httpx.Response(400, json={"code": code, "msg": "Unknown order sent."})
+        if request.method == "DELETE":
+            order["status"] = "CANCELED"
+        return httpx.Response(200, json=order)
+
+
+@pytest.fixture
+def env(replay_database, monkeypatch):
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_KEY", "key")
+    monkeypatch.setenv("QT_BINANCE_TESTNET_API_SECRET", SECRET)
+
+    async def price(_connection, _symbol, _now=None):
+        return Decimal("100")
+
+    async def candle(_connection, _symbol):
+        return SimpleNamespace(close=Decimal("100"), open_ts=datetime.now(timezone.utc))
+
+    monkeypatch.setattr(trading, "_required_price", price)
+    monkeypatch.setattr(trading, "_latest_candle", candle)
+    fake = FakeBinance()
+
+    def run(scenario):
+        async def main():
+            engine = create_async_engine(replay_database)
+            client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: fake.handler(request)))
+            try:
+                async with engine.begin() as connection:
+                    if await connection.scalar(select(admins.c.username)) is None:
+                        await connection.execute(insert(admins).values(
+                            username=USER, password_hash=auth.hash_password(PASSWORD),
+                        ))
+                adapter = exchange.BinanceSpotAdapter(client, "key", SECRET, "https://fake.test")
+                return await scenario(engine, adapter)
+            finally:
+                await client.aclose()
+                await engine.dispose()
+        return asyncio.run(main())
+
+    return SimpleNamespace(run=run, fake=fake)
+
+
+class NoBooks:
+    async def get(self, _symbol):
+        return None
+
+
+class Redis:
+    def __init__(self):
+        self.count = 0
+
+    async def eval(self, _script, _keys, _key, limit, window):
+        self.count += 1
+        return window if self.count > limit else 0
+
+
+def settings(**changes):
+    return LiveRiskSettingsUpdate(**({
+        "live_enabled": True, "max_order_notional_usdt": "50", "max_position_notional_usdt": "200",
+        "max_total_exposure_usdt": "500", "max_open_orders": 5, "daily_loss_limit_usdt": "50",
+        "password": PASSWORD,
+    } | changes))
+
+
+def market(quantity="0.1", side="BUY"):
+    return LiveOrderRequest(symbol="BTCUSDT", side=side, type="MARKET", quantity=quantity)
+
+
+def limit(price="99", quantity="0.1"):
+    return LiveOrderRequest(symbol="BTCUSDT", side="BUY", type="LIMIT", quantity=quantity, limit_price=price)
+
+
+async def detail(awaitable):
+    with pytest.raises(HTTPException) as raised:
+        await awaitable
+    return raised.value.status_code, raised.value.detail
+
+
+def test_mode_defaults_to_paper_and_live_is_refused(monkeypatch):
+    monkeypatch.delenv("QT_EXCHANGE_MODE", raising=False)
+    assert exchange.mode() == "paper"
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "live")
+    with pytest.raises(ValueError):
+        exchange.mode()
+    with pytest.raises(ValueError):
+        exchange.BinanceSpotAdapter(None, "k", "s", "https://api.binance.com")
+
+
+def test_filters_reject_bad_steps_ticks_and_notional():
+    filters = exchange.parse_filters(FILTERS, "BTCUSDT")
+    assert filters.violation(Decimal("0.1"), Decimal("100"), limit=True) is None
+    assert filters.violation(Decimal("0.100001"), Decimal("100"), limit=True) == "filter_lot_size"
+    assert filters.violation(Decimal("0.1"), Decimal("100.001"), limit=True) == "filter_price"
+    assert filters.violation(Decimal("0.01"), Decimal("100"), limit=False) == "filter_notional"
+
+
+def test_orders_are_refused_until_enabled_with_the_password(env):
+    async def scenario(engine, adapter):
+        assert await detail(live.place_order(engine, adapter, USER, market())) == (409, "live_disabled")
+        assert await detail(live.update_risk(engine, Redis(), USER, settings(password=None))) == (
+            403, "password_confirmation_required")
+        assert await detail(live.update_risk(engine, Redis(), USER, settings(password="wrong"))) == (
+            403, "password_confirmation_required")
+        assert (await live.update_risk(engine, Redis(), USER, settings())).live_enabled is True
+        order = await live.place_order(engine, adapter, USER, market())
+        async with engine.connect() as connection:
+            fills = (await connection.execute(select(live_fills))).mappings().all()
+            actions = (await connection.execute(select(audit_log.c.action).order_by(audit_log.c.id))).scalars().all()
+        return order, fills, actions
+
+    order, fills, actions = env.run(scenario)
+    assert (order.status, order.mode, order.filled_quantity, order.exchange_order_id) == (
+        "filled", "testnet", "0.10000000", 1001)
+    assert order.client_order_id.startswith("qt-") and len(order.client_order_id) <= 36
+    assert [(fill["trade_id"], fill["liquidity"]) for fill in fills] == [(7001, "taker")]
+    assert actions == ["order.blocked", "risk.update", "order.submit"]
+    assert env.fake.posts == 1
+
+
+def test_paper_mode_never_reaches_the_exchange(env, monkeypatch):
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "paper")
+
+    async def scenario(engine, adapter):
+        return await detail(live.place_order(engine, adapter, USER, market()))
+
+    assert env.run(scenario) == (409, "exchange_mode_paper")
+    assert env.fake.posts == 0
+
+
+def test_risk_limits_block_before_submission(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings(max_open_orders=2))
+        results = [
+            await detail(live.place_order(engine, adapter, USER, market("0.6"))),       # 60 > 50
+            await detail(live.place_order(engine, adapter, USER, limit("90"))),         # 10% from mid
+            await detail(live.place_order(engine, adapter, USER, market(side="SELL"))), # no BTC
+            await detail(live.place_order(engine, adapter, USER, market("0.01"))),      # below min notional
+        ]
+        env.fake.balances["BTC"] = ["1.8", "0"]                                         # 180 held
+        results.append(await detail(live.place_order(engine, adapter, USER, market("0.3"))))
+        await live.update_risk(engine, Redis(), USER, settings(
+            max_open_orders=2, max_position_notional_usdt="1000", max_total_exposure_usdt="190"))
+        results.append(await detail(live.place_order(engine, adapter, USER, market("0.3"))))
+        env.fake.balances["BTC"] = ["0", "0"]
+        await live.place_order(engine, adapter, USER, limit())
+        await live.place_order(engine, adapter, USER, limit())
+        results.append(await detail(live.place_order(engine, adapter, USER, limit())))
+        return results
+
+    assert env.run(scenario) == [
+        (409, "risk_order_notional"), (409, "risk_price_band"), (409, "insufficient_balance"),
+        (409, "filter_notional"), (409, "risk_position_limit"), (409, "risk_total_exposure"),
+        (409, "risk_open_orders"),
+    ]
+    assert env.fake.posts == 2
+
+
+def test_daily_loss_limit_blocks_new_buys(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.place_order(engine, adapter, USER, limit())      # snapshots 1000 USDT for the day
+        env.fake.balances["USDT"] = ["940", "0"]
+        return await detail(live.place_order(engine, adapter, USER, limit()))
+
+    assert env.run(scenario) == (409, "risk_daily_loss")
+
+
+def test_user_kill_switch_cancels_exchange_orders_and_blocks_new_ones(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        halted = await live.halt_user(engine, adapter, USER)
+        blocked = await detail(live.place_order(engine, adapter, USER, limit()))
+        await live.resume_user(engine, USER)
+        again = await live.place_order(engine, adapter, USER, limit())
+        cancelled = await live.cancel_order(engine, adapter, USER, again.id)
+        return order, halted, blocked, cancelled
+
+    order, halted, blocked, cancelled = env.run(scenario)
+    assert (halted.halted, halted.halt_reason, halted.cancelled_orders, halted.failed_cancels) == (
+        True, "manual", 1, 0)
+    assert env.fake.orders[order.client_order_id]["status"] == "CANCELED"
+    assert blocked == (409, "risk_halted")
+    assert cancelled.status == "cancelled"
+
+
+def test_global_kill_switch_blocks_exchange_and_paper_orders(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.place_order(engine, adapter, USER, limit())
+        halted = await live.halt_global(engine, adapter, USER)
+        blocked = await detail(live.place_order(engine, adapter, USER, limit()))
+        paper = await detail(trading.create_order(engine, USER, PaperOrderRequest(
+            symbol="BTCUSDT", side="BUY", type="LIMIT", quantity="1", limit_price="100",
+        ), NoBooks()))
+        resumed = await live.resume_global(engine, USER)
+        return halted, blocked, paper, resumed
+
+    halted, blocked, paper, resumed = env.run(scenario)
+    assert (halted.global_halt, halted.cancelled_orders) == (True, 1)
+    assert blocked == (409, "global_halt") and paper == (409, "global_halt")
+    assert resumed.global_halt is False
+
+
+def test_a_timed_out_submission_is_recovered_by_client_order_id_without_resubmitting(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.fail_next_post = True
+        pending = await live.place_order(engine, adapter, USER, market())
+        breaks = await live.reconcile(engine, adapter)
+        return pending, breaks, (await live.list_orders(engine, USER)).orders[0]
+
+    pending, breaks, order = env.run(scenario)
+    assert pending.status == "pending_submit"
+    assert (breaks, order.status, order.filled_quantity, env.fake.posts) == (0, "filled", "0.10000000", 1)
+
+
+def test_an_order_that_never_reached_the_exchange_is_closed_after_the_grace_period(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.fail_next_post = True
+        pending = await live.place_order(engine, adapter, USER, market())
+        del env.fake.orders[pending.client_order_id]
+        assert await live.reconcile(engine, adapter) == 0
+        first = (await live.list_orders(engine, USER)).orders[0].status
+        async with engine.begin() as connection:
+            await connection.execute(update(live_orders).values(
+                created_at=datetime.now(timezone.utc) - timedelta(minutes=2)))
+        assert await live.reconcile(engine, adapter) == 0
+        return first, (await live.list_orders(engine, USER)).orders[0]
+
+    first, order = env.run(scenario)
+    assert first == "pending_submit"
+    assert (order.status, order.reject_reason) == ("rejected", "not_submitted")
+
+
+def test_reconciliation_breaks_halt_trading_until_resolved(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        del env.fake.orders[order.client_order_id]
+        env.fake.orders["manual"] = {
+            "symbol": "BTCUSDT", "orderId": 55, "side": "BUY", "clientOrderId": "manual",
+            "status": "NEW", "executedQty": "0", "cummulativeQuoteQty": "0",
+        }
+        first = await live.reconcile(engine, adapter)
+        second = await live.reconcile(engine, adapter)
+        status = await live.get_status(engine, USER)
+        blocked = await detail(live.resume_global(engine, USER))
+        breaks = (await live.list_breaks(engine)).breaks
+        for item in breaks:
+            await live.resolve_break(engine, USER, item.id)
+        await live.resume_global(engine, USER)
+        await live.resume_user(engine, USER)
+        return first, second, status, blocked, sorted(item.kind for item in breaks), await live.get_status(engine, USER)
+
+    first, second, status, blocked, kinds, after = env.run(scenario)
+    assert (first, second) == (2, 0)
+    assert kinds == ["missing_exchange_order", "unknown_exchange_order"]
+    assert (status.risk.halted, status.risk.halt_reason, status.controls.global_halt, status.open_breaks) == (
+        True, "reconciliation_missing_exchange_order", True, 2)
+    assert blocked == (409, "open_reconciliation_breaks")
+    assert (after.risk.halted, after.controls.global_halt, after.open_breaks) == (False, False, 0)
+    assert after.reconciled_at is not None
+
+
+def test_repeated_adapter_failures_trip_the_global_halt(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.down = True
+        for _ in range(live.MAX_ADAPTER_FAILURES):
+            await live.reconcile(engine, adapter)
+        async with engine.connect() as connection:
+            return (await connection.execute(select(trading_controls))).mappings().one()
+
+    controls = env.run(scenario)
+    assert (controls["global_halt"], controls["reason"]) == (True, "adapter_failures")
+
+
+def test_password_confirmation_is_throttled(env):
+    async def scenario(engine, adapter):
+        redis = Redis()
+        for _ in range(live.CONFIRM_LIMIT):
+            await detail(live.update_risk(engine, redis, USER, settings(password="wrong")))
+        return await detail(live.update_risk(engine, redis, USER, settings()))
+
+    assert env.run(scenario) == (429, "order_rate_limited")
+
+
+def test_a_partial_fill_cancelled_later_keeps_its_trades(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        remote = env.fake.orders[order.client_order_id]
+        remote |= {"status": "PARTIALLY_FILLED", "executedQty": "0.04", "cummulativeQuoteQty": "3.96"}
+        env.fake.trades.append({
+            "id": 9001, "orderId": remote["orderId"], "price": "99", "qty": "0.04",
+            "commission": "0", "commissionAsset": "BTC", "isMaker": True, "time": 1_700_000_000_000,
+        })
+        cancelled = await live.cancel_order(engine, adapter, USER, order.id)
+        async with engine.connect() as connection:
+            fills = (await connection.execute(select(live_fills.c.trade_id, live_fills.c.liquidity))).all()
+        return cancelled, [tuple(fill) for fill in fills], await live.reconcile(engine, adapter)
+
+    cancelled, fills, breaks = env.run(scenario)
+    assert (cancelled.status, cancelled.filled_quantity) == ("cancelled", "0.04000000")
+    assert fills == [(9001, "maker")] and breaks == 0
+
+
+def test_reconcile_cancels_orders_resting_under_a_halt_and_fixes_the_day_baseline(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+        async with engine.begin() as connection:
+            await connection.execute(delete(live_equity_snapshots))
+            await live._set_user_halt(connection, USER, "test")
+        await live.reconcile(engine, adapter)
+        async with engine.connect() as connection:
+            baseline = await connection.scalar(select(live_equity_snapshots.c.equity_usdt))
+        return (await live.list_orders(engine, USER)).orders[0].status, baseline, order
+
+    status, baseline, order = env.run(scenario)
+    assert (status, baseline) == ("cancelled", Decimal("1000"))
+    assert env.fake.orders[order.client_order_id]["status"] == "CANCELED"
+
+
+def test_market_sell_is_valued_at_the_reference_price_and_stale_prices_delay_the_baseline(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["1", "0"]
+        blocked = await detail(live.place_order(engine, adapter, USER, market("0.52", side="SELL")))  # 52 > 50
+
+        async def stale(_connection, _symbol):
+            return SimpleNamespace(close=Decimal("1"), open_ts=datetime.now(timezone.utc) - timedelta(hours=1))
+
+        async with engine.begin() as connection:
+            await connection.execute(delete(live_equity_snapshots))
+        monkeypatch.setattr(trading, "_latest_candle", stale)
+        await live.reconcile(engine, adapter)
+        async with engine.connect() as connection:
+            return blocked, await connection.scalar(select(live_equity_snapshots.c.equity_usdt))
+
+    assert env.run(scenario) == ((409, "risk_order_notional"), None)
+
+
+def test_market_orders_are_sent_as_ioc_limits_inside_the_price_band(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.place_order(engine, adapter, USER, market())
+
+    seen = []
+    handler = env.fake.handler
+
+    def spy(request):
+        if request.method == "POST":
+            seen.append(dict(parse_qsl(request.url.query.decode())))
+        return handler(request)
+
+    env.fake.handler = spy
+    env.run(scenario)
+    assert [(p["type"], p["timeInForce"], p["price"]) for p in seen] == [("LIMIT", "IOC", "105.00")]
+
+
+def test_rate_limit_returns_retry_after():
+    async def scenario():
+        redis = Redis()
+        for _ in range(live.ORDER_RATE_LIMIT):
+            await live.admit(redis, USER)
+        with pytest.raises(HTTPException) as raised:
+            await live.admit(redis, USER)
+        return raised.value
+
+    error = asyncio.run(scenario())
+    assert (error.status_code, error.detail, error.headers) == (429, "order_rate_limited", {"Retry-After": "60"})

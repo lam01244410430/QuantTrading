@@ -14,6 +14,7 @@ class WorkerSettings:
     cron_jobs = [
         cron(worker.reconcile, second=set(range(0, 60, runs.REAP_INTERVAL))),
         cron(worker.scheduled_market_tick, second=5, timeout=130),
+        cron(worker.reconcile_exchange, second=35, timeout=50),
         cron(knowledge.weekly_recrawl, weekday="sun", hour=3, minute=0, timeout=172800),
     ]
     on_startup = worker.startup

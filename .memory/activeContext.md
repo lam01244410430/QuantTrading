@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-02 — Phase 4 testnet orders (Sixth PR).** On
+`devin/1796154074-testnet-adapter`, `backend/exchange.py` signs Binance Spot
+testnet REST calls and `backend/live.py` holds the risk gate, kill switches,
+reconciliation and audit log (migration `0013_live_trading`, ADR 012).
+`QT_EXCHANGE_MODE` defaults to `paper`; `live` fails at startup. The global
+halt also blocks paper orders. Tests use a fake exchange because the dev VM
+gets HTTP 451 from `testnet.binance.vision`; nothing ran against the real
+testnet. Next: owner runs it against the testnet from an eligible host;
+mainnet needs separate approval.
+
 **2026-12-02 — Phase 2 review fixes.** On `devin/1796153522-review-fixes`:
 the `0011_paper_fills` downgrade unlocks partial-fill reservations, resting
 BUY fills waive per-fill fee rounding dust (`ROUNDING_DUST`), and bot BUY

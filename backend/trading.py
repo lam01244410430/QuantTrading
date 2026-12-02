@@ -16,7 +16,7 @@ from quanttrading.execution import TAKER, FeeModel, Fill, SlippageModel, resting
 
 from .database import (
     candles, paper_balances, paper_bots, paper_equity_snapshots, paper_risk_settings,
-    paper_trade_fills, paper_trade_orders,
+    paper_trade_fills, paper_trade_orders, trading_controls,
 )
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, MarketDataUnavailable, base_asset, live_market_data
 from .schemas import (
@@ -413,6 +413,8 @@ async def _place_order(
     )).mappings().one()
     if settings["halted"]:
         raise HTTPException(409, detail="risk_halted")
+    if await connection.scalar(select(trading_controls.c.global_halt).where(trading_controls.c.id == 1)):
+        raise HTTPException(409, detail="global_halt")
     fill_price = None
     fills: list[Fill] = []
     if body.type == "MARKET":

@@ -11,7 +11,7 @@ from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
 
-from . import market, runs
+from . import exchange, live, market, runs
 from .coin_backtest import simulate_coin
 from .database import candles, create_engine
 from .metrics import compute_metrics
@@ -150,7 +150,15 @@ async def scheduled_market_tick(ctx) -> None:
         logger.warning("Paper bot execution failed")
 
 
+async def reconcile_exchange(ctx) -> None:
+    if exchange.mode() == "paper" or exchange.credentials() is None:
+        return
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        await live.reconcile(ctx["engine"], exchange.BinanceSpotAdapter.from_env(client))
+
+
 async def startup(ctx) -> None:
+    exchange.mode()
     ctx["engine"] = create_engine()
     await reconcile(ctx)
 

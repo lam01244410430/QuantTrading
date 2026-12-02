@@ -17,7 +17,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, events, knowledge, market, runs, streams, trading
+from . import auth, bots, events, exchange, knowledge, live, market, runs, streams, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
@@ -28,6 +28,9 @@ from .schemas import (
     PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
+    GlobalHaltStatus, LiveAccount, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
+    LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
+    TradingControls,
 )
 from .synthetic import candle_series, decimal_text
 from quanttrading.engine import ACCOUNTING
@@ -41,6 +44,7 @@ async def lifespan(app: FastAPI):
     app.state.login_capacity = CapacityLimiter(HASH_CONCURRENCY)
     engine = app.state.engine = create_engine()
     market_client = app.state.market_client = httpx.AsyncClient(timeout=5.0)
+    app.state.exchange = exchange.BinanceSpotAdapter.from_env(market_client)
     try:
         redis = app.state.redis = await create_pool(
             runs.redis_settings(), job_serializer=runs.serialize_job, job_deserializer=json.loads,
@@ -423,6 +427,100 @@ async def cancel_paper_order(id: UUID, request: Request, admin: CurrentAdmin) ->
 @router.get("/paper/orders/{id}/fills", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
 async def list_paper_order_fills(id: UUID, request: Request, admin: CurrentAdmin) -> PaperTradeFillList:
     return await trading.list_fills(request.app.state.engine, admin.admin.username, id)
+
+
+LIVE_BLOCKED = UNAUTHORIZED | {
+    409: {"description": "Exchange mode is paper, a halt is active, or a risk limit refused the order"},
+    429: {"description": "Order rate limit exceeded"},
+    503: {"description": "Exchange, credentials or rate limiter unavailable"},
+}
+
+
+@router.get("/live/status", tags=["live"], responses=UNAUTHORIZED)
+async def live_status(request: Request, admin: CurrentAdmin) -> LiveStatus:
+    return await live.get_status(request.app.state.engine, admin.admin.username)
+
+
+@router.get("/live/risk", tags=["live"], responses=UNAUTHORIZED)
+async def live_risk(request: Request, admin: CurrentAdmin) -> LiveRiskStatus:
+    return await live.get_risk(request.app.state.engine, admin.admin.username)
+
+
+@router.put(
+    "/live/risk", tags=["live"],
+    responses=UNAUTHORIZED | {
+        403: {"description": "Enabling exchange orders needs the account password"},
+        429: {"description": "Too many password confirmations"},
+    },
+)
+async def update_live_risk(body: LiveRiskSettingsUpdate, request: Request, admin: CurrentAdmin) -> LiveRiskStatus:
+    return await live.update_risk(request.app.state.engine, request.app.state.redis, admin.admin.username, body)
+
+
+@router.post("/live/risk/halt", tags=["live"], responses=UNAUTHORIZED)
+async def halt_live_risk(request: Request, admin: CurrentAdmin) -> LiveHaltStatus:
+    return await live.halt_user(request.app.state.engine, request.app.state.exchange, admin.admin.username)
+
+
+@router.post(
+    "/live/risk/resume", tags=["live"],
+    responses=UNAUTHORIZED | {409: {"description": "Unresolved reconciliation breaks"}},
+)
+async def resume_live_risk(request: Request, admin: CurrentAdmin) -> LiveRiskStatus:
+    return await live.resume_user(request.app.state.engine, admin.admin.username)
+
+
+@router.get("/live/account", tags=["live"], responses=LIVE_BLOCKED)
+async def live_account(request: Request, _admin: CurrentAdmin) -> LiveAccount:
+    return await live.get_account(request.app.state.engine, request.app.state.exchange)
+
+
+@router.post("/live/orders", tags=["live"], status_code=201, responses=LIVE_BLOCKED)
+async def create_live_order(body: LiveOrderRequest, request: Request, admin: CurrentAdmin) -> LiveOrder:
+    live.require_adapter(request.app.state.exchange)
+    await live.admit(request.app.state.redis, admin.admin.username)
+    return await live.place_order(
+        request.app.state.engine, request.app.state.exchange, admin.admin.username, body,
+    )
+
+
+@router.get("/live/orders", tags=["live"], responses=UNAUTHORIZED)
+async def list_live_orders(
+    request: Request, admin: CurrentAdmin, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> LiveOrderList:
+    return await live.list_orders(request.app.state.engine, admin.admin.username, limit=limit)
+
+
+@router.post("/live/orders/{id}/cancel", tags=["live"], responses=LIVE_BLOCKED | NOT_FOUND)
+async def cancel_live_order(id: UUID, request: Request, admin: CurrentAdmin) -> LiveOrder:
+    live.require_adapter(request.app.state.exchange)
+    await live.admit(request.app.state.redis, admin.admin.username)
+    return await live.cancel_order(
+        request.app.state.engine, request.app.state.exchange, admin.admin.username, id,
+    )
+
+
+@router.get("/live/reconciliation", tags=["live"], responses=UNAUTHORIZED)
+async def live_reconciliation(request: Request, _admin: CurrentAdmin) -> ReconciliationBreakList:
+    return await live.list_breaks(request.app.state.engine)
+
+
+@router.post("/live/reconciliation/{id}/resolve", tags=["live"], responses=UNAUTHORIZED | NOT_FOUND)
+async def resolve_live_break(id: UUID, request: Request, admin: CurrentAdmin) -> ReconciliationBreak:
+    return await live.resolve_break(request.app.state.engine, admin.admin.username, id)
+
+
+@router.post("/ops/trading-halt", tags=["ops"], responses=UNAUTHORIZED)
+async def halt_all_trading(request: Request, admin: CurrentAdmin) -> GlobalHaltStatus:
+    return await live.halt_global(request.app.state.engine, request.app.state.exchange, admin.admin.username)
+
+
+@router.post(
+    "/ops/trading-resume", tags=["ops"],
+    responses=UNAUTHORIZED | {409: {"description": "Unresolved reconciliation breaks"}},
+)
+async def resume_all_trading(request: Request, admin: CurrentAdmin) -> TradingControls:
+    return await live.resume_global(request.app.state.engine, admin.admin.username)
 
 
 @router.post(
