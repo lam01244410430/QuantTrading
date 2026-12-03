@@ -26,11 +26,15 @@ def request(**fields):
 def test_date_range_needs_both_ends_and_a_bounded_number_of_bars():
     hour = 3600
     assert request(start_time=0, end_time=RANGE_MAX_BARS * hour).end_time == RANGE_MAX_BARS * hour
+    assert request(start_time=1, end_time=RANGE_MAX_BARS * hour + 2)
     for fields, message in (
         ({"start_time": 0}, "both a start and an end"),
         ({"end_time": 10 * hour}, "both a start and an end"),
         ({"start_time": 5 * hour, "end_time": 5 * hour}, "at least two bars"),
         ({"start_time": 0, "end_time": (RANGE_MAX_BARS + 1) * hour}, "at most"),
+        # Off-grid bounds: opens are counted, not elapsed intervals.
+        ({"start_time": hour - 1, "end_time": RANGE_MAX_BARS * hour + hour + 1}, "at most"),
+        ({"start_time": 1, "end_time": 2 * hour - 1}, "at least two bars"),
     ):
         with pytest.raises(ValidationError, match=message):
             request(**fields)

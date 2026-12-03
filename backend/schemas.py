@@ -579,7 +579,9 @@ class BacktestRequest(BaseModel):
         if self.start_time is not None or self.end_time is not None:
             if self.start_time is None or self.end_time is None:
                 raise ValueError("a date range needs both a start and an end")
-            history = (self.end_time - self.start_time) // INTERVAL_SECONDS[self.interval]
+            # Candle opens in [start, end): opens sit on multiples of the interval.
+            step = INTERVAL_SECONDS[self.interval]
+            history = -(-self.end_time // step) - -(-self.start_time // step)
             if history < 2:
                 raise ValueError("date range must cover at least two bars")
             if history > RANGE_MAX_BARS:
