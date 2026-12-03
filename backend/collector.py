@@ -240,8 +240,10 @@ class Collector:
         after it, so the newest bar of the last page stays open.
         """
         step = STEPS[series.timeframe]
-        async with self.engine.begin() as connection:
-            await self.set_state(connection, series, "backfilling")
+        # A known gap stays `gap` until the repair page arrives, so orders and bots keep waiting.
+        if series.status != "gap":
+            async with self.engine.begin() as connection:
+                await self.set_state(connection, series, "backfilling")
         if series.cursor is None:
             rows = await self.fetch(series, SEED_BARS)
             for row in rows[:-1]:
