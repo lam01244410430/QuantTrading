@@ -361,3 +361,8 @@ chart. The chart treats the newest candle as open: it moves the bands but
 gives no signal and does not change the holding state. The chart card sizes
 the plot to the space left under its header. The `0019` downgrade also deletes
 `ma_deviation` backtest runs, which the older request schema rejects.
+2026-12-03: Chart markers carry no text. Strategy signals are green entry
+circles, yellow target circles and red stop squares; paper fills stay arrows.
+The header names the latest entry, the latest exit and the latest paper fill,
+because marker text overprinted on neighbouring candles and was clipped at the
+right edge. The MA(99) legend sits on a light chip.

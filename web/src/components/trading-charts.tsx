@@ -365,6 +365,7 @@ export function MarketCandleChart({
   const [entryPct, setEntryPct] = React.useState(String(MA_DEVIATION_DEFAULTS.entry_pct));
   const [stopPct, setStopPct] = React.useState(String(MA_DEVIATION_DEFAULTS.stop_pct));
   const [analysis, setAnalysis] = React.useState<MaDeviationState | null>(null);
+  const [latestFill, setLatestFill] = React.useState<string | null>(null);
   const [latestSignals, setLatestSignals] = React.useState<MaDeviationSignal[]>([]);
   const rule = React.useMemo(() => {
     const params = { ...MA_DEVIATION_DEFAULTS, entry_pct: Number(entryPct), stop_pct: Number(stopPct) };
@@ -449,14 +450,20 @@ export function MarketCandleChart({
     chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
     const candleTimes = data.map((point) => Number(point.time));
-    const markers: SeriesMarker<Time>[] = mapFilledOrdersToCandles(orders, symbol, candleTimes)
-      .map(({ order, time }) => ({
-        time: time as UTCTimestamp as Time,
-        position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
-        color: order.side === "BUY" ? positive : negative,
-        shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
-        text: `${order.side} ${formatQty(order.quantity)} @ ${formatPrice(order.fill_price)}`,
-      }));
+    // Marker text is clipped at the right edge, where recent fills sit; the header names the latest fill instead.
+    const fills = mapFilledOrdersToCandles(orders, symbol, candleTimes);
+    const lastFill = fills.reduce<(typeof fills)[number] | null>(
+      (latest, fill) => (latest === null || fill.time >= latest.time ? fill : latest), null,
+    )?.order;
+    setLatestFill(lastFill
+      ? `${lastFill.side === "BUY" ? "▲" : "▼"} ${lastFill.side} ${formatQty(lastFill.quantity)} @ ${formatPrice(lastFill.fill_price)}`
+      : null);
+    const markers: SeriesMarker<Time>[] = fills.map(({ order, time }) => ({
+      time: time as UTCTimestamp as Time,
+      position: order.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
+      color: order.side === "BUY" ? positive : negative,
+      shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
+    }));
     let state: MaDeviationState | null = null;
     let latest: MaDeviationSignal[] = [];
     const signalColors = { entry: positive, target: accent, stop: negative };
@@ -503,10 +510,11 @@ export function MarketCandleChart({
         <div className="min-w-0 flex-1">
           <CardTitle>{symbol} · {interval} Binance Spot candles</CardTitle>
           <CardDescription>Open bars refresh every {interval === "1m" ? 10 : 30} seconds. Volume and moving averages are calculated from visible candles.</CardDescription>
-          <div className="mt-1 flex gap-3 font-mono text-[10px]">
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px]">
             <span className="text-accent">MA(7) {maValues[0]}</span>
             <span className="text-text-muted">MA(25) {maValues[1]}</span>
             <span className="rounded bg-[var(--surface)] px-1 text-text">MA(99) {maValues[2]}</span>
+            {latestFill && <span className={latestFill.startsWith("▲") ? "text-[var(--positive)]" : "text-[var(--negative)]"}>{latestFill}</span>}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]" aria-label={t("chart.analysis")}>
             <label className="flex items-center gap-1">
