@@ -249,6 +249,16 @@
             ],
             "title": "Params"
           },
+          "portfolio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "position_size": {
             "default": "50",
             "title": "Position Size",
@@ -378,6 +388,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/BacktestMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "portfolio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortfolioReport"
               },
               {
                 "type": "null"
@@ -3125,6 +3145,157 @@
         "title": "PaperTradeOrderList",
         "type": "object"
       },
+      "PortfolioReport": {
+        "properties": {
+          "correlation": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Correlation",
+            "type": "array"
+          },
+          "rebalance_bars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rebalance Bars"
+          },
+          "rebalances": {
+            "title": "Rebalances",
+            "type": "integer"
+          },
+          "symbols": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioSymbol"
+            },
+            "title": "Symbols",
+            "type": "array"
+          },
+          "weighting": {
+            "enum": [
+              "equal",
+              "inverse_volatility"
+            ],
+            "title": "Weighting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "weighting",
+          "rebalance_bars",
+          "rebalances",
+          "symbols",
+          "correlation"
+        ],
+        "title": "PortfolioReport",
+        "type": "object"
+      },
+      "PortfolioRequest": {
+        "additionalProperties": false,
+        "description": "Several coins on one capital base; the first symbol is the request's `symbol`.",
+        "properties": {
+          "rebalance_bars": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rebalance Bars"
+          },
+          "symbols": {
+            "items": {
+              "enum": [
+                "BTCUSDT",
+                "ETHUSDT",
+                "BNBUSDT",
+                "SOLUSDT",
+                "XRPUSDT",
+                "DOGEUSDT",
+                "ADAUSDT",
+                "TRXUSDT",
+                "LINKUSDT",
+                "AVAXUSDT"
+              ],
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Symbols",
+            "type": "array"
+          },
+          "weighting": {
+            "default": "equal",
+            "enum": [
+              "equal",
+              "inverse_volatility"
+            ],
+            "title": "Weighting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "title": "PortfolioRequest",
+        "type": "object"
+      },
+      "PortfolioSymbol": {
+        "properties": {
+          "average_weight_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Average Weight Pct",
+            "type": "string"
+          },
+          "buy_hold_return_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Buy Hold Return Pct",
+            "type": "string"
+          },
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "net_pnl": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Net Pnl",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "fills",
+          "net_pnl",
+          "average_weight_pct",
+          "buy_hold_return_pct"
+        ],
+        "title": "PortfolioSymbol",
+        "type": "object"
+      },
       "ReconciliationBreak": {
         "properties": {
           "created_at": {
@@ -3413,6 +3584,21 @@
             "title": "Id",
             "type": "integer"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "signal",
+                  "rebalance"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "notional": {
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
             "title": "Notional",
@@ -3435,6 +3621,17 @@
             "description": "UTC Unix seconds",
             "title": "Signal Time",
             "type": "integer"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
           },
           "units": {
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",

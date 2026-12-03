@@ -15,6 +15,7 @@ from quanttrading.validation import Rejected, parameters, validate
 from . import credentials, exchange, history, live, market, robustness, runs
 from .coin_backtest import simulate_coin
 from .database import candles, create_engine
+from .portfolio import align, simulate_portfolio
 from .metrics import BARS_PER_YEAR, compute_metrics
 from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
 from .synthetic import FIXTURE, closed_series, source_bytes
@@ -61,6 +62,16 @@ def simulate_result(raw: bytes, request: BacktestRequest) -> BacktestResult:
     })
 
 
+def coverage_of(rows, interval: str) -> HistoryCoverage | None:
+    if not rows:
+        return None
+    first, last = rows[0]["open_ts"], rows[-1]["open_ts"]
+    return HistoryCoverage(
+        first_time=int(first.timestamp()), last_time=int(last.timestamp()),
+        bars=len(rows), missing_bars=(last - first) // history.STEPS[interval] + 1 - len(rows),
+    )
+
+
 async def load_bars(connection, request: BacktestRequest):
     """Closed bars for a coin run and what they cover.
 
@@ -83,13 +94,7 @@ async def load_bars(connection, request: BacktestRequest):
         while segment_start > 0 and rows[segment_start]["open_ts"] - rows[segment_start - 1]["open_ts"] == step:
             segment_start -= 1
         rows = rows[segment_start:]
-    if not rows:
-        return rows, None
-    first, last = rows[0]["open_ts"], rows[-1]["open_ts"]
-    return rows, HistoryCoverage(
-        first_time=int(first.timestamp()), last_time=int(last.timestamp()),
-        bars=len(rows), missing_bars=(last - first) // step + 1 - len(rows),
-    )
+    return rows, coverage_of(rows, request.interval)
 
 
 async def run_backtest(ctx, run_id: str) -> None:
@@ -118,11 +123,27 @@ async def run_backtest(ctx, run_id: str) -> None:
                     else params["period"]
                 )
                 search = request.walk_forward
+                if request.portfolio:
+                    series = {request.symbol: rows}
+                    async with engine.connect() as connection:
+                        for symbol in request.portfolio.symbols[1:]:
+                            series[symbol], _ = await load_bars(
+                                connection, request.model_copy(update={"symbol": symbol}),
+                            )
+                    series = align(series)
+                    rows = series[request.symbol]
+                    # The run covers the bars every coin has.
+                    coverage = coverage_of(rows, request.interval)
                 if len(rows) < (search.train_bars + search.test_bars if search else warmup + 2):
                     await runs.finish_run(engine, rid, error="insufficient_data")
                     return
                 simulate = (
                     partial(walk_forward, search=search, interval=request.interval) if search
+                    else partial(
+                        lambda _rows, source_label, **options: simulate_portfolio(series, **options),
+                        interval=request.interval, weighting=request.portfolio.weighting,
+                        rebalance_bars=request.portfolio.rebalance_bars,
+                    ) if request.portfolio
                     else simulate_coin
                 )
                 if request.strategy == "consensus" and history.STEPS[request.interval] <= timedelta(hours=1):
