@@ -278,3 +278,19 @@ def test_compose_walk_forward_run(monkeypatch):
                     candles.c.open_ts.in_(stamps),
                 ))
         asyncio.run(with_engine(cleanup))
+
+
+def test_sized_train_windows_see_the_bars_before_them(monkeypatch):
+    from backend import walk_forward as module
+    calls = []
+
+    def spy(rows, **kwargs):
+        calls.append((len(rows), kwargs["start"]))
+        return simulate_coin(rows, **kwargs)
+    monkeypatch.setattr(module, "simulate_coin", spy)
+    walk_forward(
+        bars(random_closes(135)), strategy="sma_cross", params=STRATEGIES["sma_cross"],
+        search=search(), interval="1h", risk_pct=Decimal("1"), **COSTS,
+    )
+    # Folds start at 15, 35, 55: each train run gets 14 earlier bars and trades from its own first bar.
+    assert calls[0] == (60 + 14, 14) and (60 + 14, 14) in calls[9:18]

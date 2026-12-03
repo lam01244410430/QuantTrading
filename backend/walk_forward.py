@@ -16,6 +16,7 @@ from .schemas import (
     BacktestResult, WalkForwardFold, WalkForwardReport, WalkForwardRequest, WalkForwardSegment,
     parameter_grid,
 )
+from .sizing import ATR_PERIOD
 from .strategies import decide, indicators
 
 _QUANTUM = Decimal("0.0001")
@@ -92,7 +93,8 @@ def walk_forward(
             tried = []
             for candidate in grid:
                 # Only the train window is passed, so a fold costs the same however long the history is.
-                result = run(lambda _index: candidate, start, end, start)
+                # The bars before the window only feed the volatility of its first entries.
+                result = run(lambda _index: candidate, start, end, max(0, start - ATR_PERIOD))
                 curve = equities(result)
                 gain = curve[-1] / curve[0]
                 sharpe = pure.sharpe(curve, bars_per_year)
