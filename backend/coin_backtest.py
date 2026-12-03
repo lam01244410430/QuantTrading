@@ -10,7 +10,7 @@ from quanttrading.execution import FeeModel, SlippageModel, bar_fill, totals
 
 from .metrics import compute_metrics
 from .schemas import BacktestResult, BacktestSummary, EquityPoint, SimulatedFill
-from .strategies import signal
+from .strategies import decide, indicators
 
 _QUANTITY_QUANTUM = Decimal("0.00000001")
 _CSV_FIELDS = ("open_ts", "open", "high", "low", "close", "volume")
@@ -105,10 +105,12 @@ def simulate_coin(
 
         record_equity(bars[start])
         closes = [Decimal(bar["close"]) for bar in bars]
+        # One pass per series; `strategies.signal` on each prefix would be quadratic on long ranges.
+        values = indicators(strategy, params, closes) if decide_at is None else None
         for index in range(start, len(bars) - 1):
             action = (
                 decide_at(index, position > 0) if decide_at is not None
-                else signal(strategy, params, closes[:index + 1], position > 0)
+                else decide(strategy, params, values[index], closes[index], position > 0)
             )
             if action is not None:
                 fill_bar = bars[index + 1]

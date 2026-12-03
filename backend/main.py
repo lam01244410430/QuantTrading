@@ -17,10 +17,11 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, credentials, events, knowledge, live, market, runs, streams, trading
+from . import auth, bots, credentials, events, history, knowledge, live, market, runs, streams, trading
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
+    BacktestInterval, HistoryCoverage, PaperSymbol,
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
@@ -157,7 +158,7 @@ async def candles(
     _admin: CurrentAdmin,
     symbol: Annotated[str, Query(pattern=r"^[A-Z0-9._-]{1,16}$")] = "SYNTH",
     interval: MarketInterval = "15m",
-    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    limit: Annotated[int, Query(ge=1, le=10000)] = 200,
     end: Annotated[
         int | None,
         Query(ge=0, le=253402300799, description="UTC Unix seconds"),
@@ -185,6 +186,21 @@ async def candles(
         )
         for row in reversed(rows)
     ])
+
+
+@router.get("/candles/coverage", tags=["candles"], responses=UNAUTHORIZED | NOT_FOUND)
+async def candle_coverage(
+    request: Request,
+    _admin: CurrentAdmin,
+    symbol: PaperSymbol,
+    interval: BacktestInterval,
+) -> HistoryCoverage:
+    """Stored closed history of a coin series, for choosing a backtest date range."""
+    async with request.app.state.engine.connect() as connection:
+        found = await history.coverage(connection, symbol, interval)
+    if found is None:
+        raise HTTPException(404, detail="Candle series not found")
+    return HistoryCoverage(**found)
 
 
 def _live_market_data(request: Request, kind: str, symbol: str, limit: int | None = None):

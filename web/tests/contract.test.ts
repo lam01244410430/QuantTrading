@@ -239,3 +239,35 @@ describe("walk-forward request", () => {
     expect(validateBacktestRequest({ walk_forward: { grid: { fast: [5] } } }).valid).toBe(false);
   });
 });
+
+describe("date range request", () => {
+  const coin = { symbol: "BTCUSDT", interval: "1d", strategy: "sma_cross" };
+  const day = 86400;
+
+  it("passes a range through and omits it otherwise", () => {
+    const result = validateBacktestRequest({ ...coin, start_time: 0, end_time: 400 * day });
+    expect(result.valid).toBe(true);
+    expect(result.request).toMatchObject({ start_time: 0, end_time: 400 * day });
+    expect(validateBacktestRequest(coin).request).not.toHaveProperty("start_time");
+  });
+
+  it.each([
+    [{ start_time: 0 }, "Choose both a start and an end date."],
+    [{ start_time: day, end_time: day }, "The end date must be after the start date."],
+    [{ start_time: 0, end_time: 10001 * day }, "The date range holds more than 10000 bars; shorten it or use a longer interval."],
+  ])("explains %j", (range, message) => {
+    const result = validateBacktestRequest({ ...coin, ...range });
+    expect(result.issues[0]).toMatchObject({ column: "date_range", message });
+  });
+
+  it("sizes walk-forward windows against the range", () => {
+    const walk_forward = { train_bars: 900, test_bars: 500, grid: { fast: [5, 7] } };
+    expect(validateBacktestRequest({ ...coin, walk_forward, start_time: 0, end_time: 2000 * day }).valid).toBe(true);
+    expect(validateBacktestRequest({ ...coin, walk_forward, start_time: 0, end_time: 1000 * day }).issues[0].message)
+      .toBe("Train and test bars together must fit in the date range.");
+  });
+
+  it("is refused for SYNTH", () => {
+    expect(validateBacktestRequest({ start_time: 0, end_time: 10 * day }).valid).toBe(false);
+  });
+});

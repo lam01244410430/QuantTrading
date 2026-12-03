@@ -14,6 +14,16 @@ export interface BacktestRequest {
   params?: Record<string, number> | null;
   allocation_pct?: string;
   walk_forward?: WalkForwardRequest | null;
+  /** UTC Unix seconds; `end_time` is exclusive. Both or neither. */
+  start_time?: number | null;
+  end_time?: number | null;
+}
+
+export interface HistoryCoverage {
+  first_time: number;
+  last_time: number;
+  bars: number;
+  missing_bars: number;
 }
 
 export interface WalkForwardRequest {
@@ -96,6 +106,7 @@ export interface BacktestResult {
   fills: SimulatedFill[];
   metrics?: BacktestMetrics | null;
   walk_forward?: WalkForwardReport | null;
+  history?: HistoryCoverage | null;
 }
 
 export interface BacktestMetrics {
