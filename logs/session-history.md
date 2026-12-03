@@ -347,3 +347,22 @@ bound to the environment `mainnet`. Orders are manual only
 switching into or out of mainnet turns `live_enabled` off for every user. The
 panel shows a real-money warning. No migration. Tested with fake exchanges
 only; not deployed and no mainnet request was made.
+2026-12-03: `ma_deviation` strategy. Buys a close `entry_pct` below the
+`period`-bar average (default 25, 5%) unless it is already past `stop_pct`
+(10%); sells back at the average (`exit_pct`, 0%) or at the stop. Available to
+coin backtests and paper bots; migration `0019` widens the bot strategy check
+and its downgrade deletes `ma_deviation` bots. The Trade chart draws the same
+rule from `web/src/lib/ma-deviation.ts`: entry and stop bands, trend of the
+average over five bars, and entry/target/stop markers on closed candles.
+Backend and web tests pass; the chart was not yet checked in a browser.
+2026-12-03: Review fixes for `ma_deviation`. The rule now compares the close
+with price levels instead of a rounded percentage, in the backend and on the
+chart. The chart treats the newest candle as open: it moves the bands but
+gives no signal and does not change the holding state. The chart card sizes
+the plot to the space left under its header. The `0019` downgrade also deletes
+`ma_deviation` backtest runs, which the older request schema rejects.
+2026-12-03: Chart markers carry no text. Strategy signals are green entry
+circles, yellow target circles and red stop squares; paper fills stay arrows.
+The header names the latest entry, the latest exit and the latest paper fill,
+because marker text overprinted on neighbouring candles and was clipped at the
+right edge. The MA(99) legend sits on a light chip.

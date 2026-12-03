@@ -28,6 +28,7 @@
 - [x] Phase 4: encrypted per-user sandbox credentials (`exchange_credentials`, migration `0017`, `QT_CREDENTIALS_KEY`); verified on Demo Trading from production.
 - [x] Phase 4: credential review fixes (migration `0018`, `account_id`): same-account key rotation with open orders, key change blocked by exchange bots, `credentials_changed` guard, `exchange_halt` scoped to the shared account.
 - [x] Mainnet code path (ADR 013): `QT_EXCHANGE_MODE=live` + `QT_LIVE_TRADING=real-money`, manual orders only, 20 USDT cap. Fake-exchange tests only; not deployed.
+- [x] `ma_deviation` strategy (migration `0019`) for coin backtests and paper bots, and the same rule drawn on the Trade chart (entry/stop bands, trend, entry/target/stop markers). Chart not yet checked in a browser.
 - [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 

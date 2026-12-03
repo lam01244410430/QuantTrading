@@ -135,7 +135,12 @@ export function DashboardClient({
   const initialParams = initialDetail?.request.params ?? {};
   const [fast, setFast] = React.useState(String(initialParams.fast ?? 7));
   const [slow, setSlow] = React.useState(String(initialParams.slow ?? 25));
-  const [period, setPeriod] = React.useState(String(initialParams.period ?? 14));
+  const initialMa = initialDetail?.request.strategy === "ma_deviation" ? initialParams : {};
+  const [maPeriod, setMaPeriod] = React.useState(String(initialMa.period ?? 25));
+  const [entryPct, setEntryPct] = React.useState(String(initialMa.entry_pct ?? 5));
+  const [exitPct, setExitPct] = React.useState(String(initialMa.exit_pct ?? 0));
+  const [stopPct, setStopPct] = React.useState(String(initialMa.stop_pct ?? 10));
+  const [period, setPeriod] = React.useState(String(initialDetail?.request.strategy === "ma_deviation" ? 14 : initialParams.period ?? 14));
   const [oversold, setOversold] = React.useState(String(initialParams.oversold ?? 30));
   const [overbought, setOverbought] = React.useState(String(initialParams.overbought ?? 70));
   const [allocationPct, setAllocationPct] = React.useState(
@@ -323,6 +328,8 @@ export function DashboardClient({
         strategy,
         params: strategy === "sma_cross"
           ? { fast: Number(fast), slow: Number(slow) }
+          : strategy === "ma_deviation"
+          ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
           : {
               period: Number(period),
               oversold: Number(oversold),
@@ -416,7 +423,12 @@ export function DashboardClient({
       setStrategy(detail.request.strategy ?? "sma_cross");
       setFast(String(detail.request.params?.fast ?? 7));
       setSlow(String(detail.request.params?.slow ?? 25));
-      setPeriod(String(detail.request.params?.period ?? 14));
+      if (detail.request.strategy === "ma_deviation") {
+        setMaPeriod(String(detail.request.params?.period ?? 25));
+        setEntryPct(String(detail.request.params?.entry_pct ?? 5));
+        setExitPct(String(detail.request.params?.exit_pct ?? 0));
+        setStopPct(String(detail.request.params?.stop_pct ?? 10));
+      } else setPeriod(String(detail.request.params?.period ?? 14));
       setOversold(String(detail.request.params?.oversold ?? 30));
       setOverbought(String(detail.request.params?.overbought ?? 70));
       setAllocationPct(detail.request.allocation_pct ?? "100");
@@ -454,6 +466,7 @@ export function DashboardClient({
     setInterval(DEFAULT_BACKTEST_REQUEST.interval);
     setStrategy("sma_cross");
     setFast("7"); setSlow("25"); setPeriod("14");
+    setMaPeriod("25"); setEntryPct("5"); setExitPct("0"); setStopPct("10");
     setOversold("30"); setOverbought("70"); setAllocationPct("100");
     setStartingCapital(DEFAULT_BACKTEST_REQUEST.starting_capital);
     setPositionSize(DEFAULT_BACKTEST_REQUEST.position_size);
@@ -563,12 +576,16 @@ export function DashboardClient({
                 {symbol !== "SYNTH" ? <>
                   <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("common.strategy")}
                     <select value={strategy} onChange={(e) => setStrategy(e.target.value as BacktestStrategy)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
-                      <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option>
+                      <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option>
                     </select>
                   </label>
                   {strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.fastSma")}<Input value={fast} onChange={(e) => setFast(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.slowSma")}<Input value={slow} onChange={(e) => setSlow(e.target.value)} inputMode="numeric" /></label>
+                  </div> : strategy === "ma_deviation" ? <div className="grid grid-cols-2 gap-2">
+                    {([["common.maPeriod", maPeriod, setMaPeriod], ["common.entryPct", entryPct, setEntryPct],
+                      ["common.exitPct", exitPct, setExitPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
+                      <label key={key} className="space-y-1 text-meta text-[var(--text-muted)]">{t(key)}<Input value={value} onChange={(e) => set(e.target.value)} inputMode="numeric" /></label>)}
                   </div> : <div className="grid grid-cols-3 gap-2">
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.period")}<Input value={period} onChange={(e) => setPeriod(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.oversold")}<Input value={oversold} onChange={(e) => setOversold(e.target.value)} inputMode="numeric" /></label>

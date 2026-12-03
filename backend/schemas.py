@@ -224,6 +224,29 @@ class RsiReversionParams(BaseModel):
     overbought: Annotated[int, Field(ge=51, le=99)] = 70
 
 
+class MaDeviationParams(BaseModel):
+    """Percentages are distances below the moving average: enter at `entry_pct`, leave at `exit_pct` or `stop_pct`."""
+    model_config = ConfigDict(extra="forbid")
+    period: Annotated[int, Field(ge=5, le=200)] = 25
+    entry_pct: Annotated[int, Field(ge=1, le=50)] = 5
+    exit_pct: Annotated[int, Field(ge=0, le=49)] = 0
+    stop_pct: Annotated[int, Field(ge=2, le=90)] = 10
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        if not self.exit_pct < self.entry_pct < self.stop_pct:
+            raise ValueError("exit_pct must be less than entry_pct, and entry_pct less than stop_pct")
+        return self
+
+
+STRATEGY_PARAMS = {
+    "sma_cross": SmaCrossParams,
+    "rsi_reversion": RsiReversionParams,
+    "ma_deviation": MaDeviationParams,
+}
+Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation"]
+
+
 class PaperBotBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Annotated[str, Field(min_length=1, max_length=64)]
@@ -253,8 +276,13 @@ class RsiReversionBotCreate(PaperBotBase):
     params: RsiReversionParams = Field(default_factory=RsiReversionParams)
 
 
+class MaDeviationBotCreate(PaperBotBase):
+    strategy: Literal["ma_deviation"]
+    params: MaDeviationParams = Field(default_factory=MaDeviationParams)
+
+
 PaperBotCreate = Annotated[
-    Union[SmaCrossBotCreate, RsiReversionBotCreate],
+    Union[SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate],
     Field(discriminator="strategy"),
 ]
 
@@ -264,7 +292,7 @@ class PaperBot(BaseModel):
     name: str
     symbol: PaperSymbol
     interval: BotInterval
-    strategy: Literal["sma_cross", "rsi_reversion"]
+    strategy: Strategy
     params: dict[str, int]
     order_notional_usdt: Price
     status: Literal["running", "stopped"]
@@ -468,7 +496,7 @@ class BacktestRequest(BaseModel):
     starting_capital: Annotated[str, Field(pattern=r"^[0-9]{1,10}(?:\.[0-9]{1,2})?$")] = "10000.00"
     position_size: str = "50"
     fee_rate: Annotated[str, Field(pattern=r"^[0-9]{1,2}(?:\.[0-9]{1,8})?$")] = "0.001"
-    strategy: Literal["sma_cross", "rsi_reversion"] | None = None
+    strategy: Strategy | None = None
     params: dict[str, object] | None = None
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
     slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
@@ -503,9 +531,7 @@ class BacktestRequest(BaseModel):
             raise ValueError("strategy parameters must be integers")
         if self.params is None and "params" in self.model_fields_set:
             raise ValueError("strategy parameters cannot be null")
-        params_model = (
-            SmaCrossParams if self.strategy == "sma_cross" else RsiReversionParams
-        ).model_validate(self.params or {})
+        params_model = STRATEGY_PARAMS[self.strategy].model_validate(self.params or {})
         self.params = params_model.model_dump()
         return self
 

@@ -26,6 +26,10 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [period, setPeriod] = React.useState("14");
   const [oversold, setOversold] = React.useState("30");
   const [overbought, setOverbought] = React.useState("70");
+  const [maPeriod, setMaPeriod] = React.useState("25");
+  const [entryPct, setEntryPct] = React.useState("5");
+  const [exitPct, setExitPct] = React.useState("0");
+  const [stopPct, setStopPct] = React.useState("10");
   const [notional, setNotional] = React.useState("100");
   const [venue, setVenue] = React.useState("paper");
   const [error, setError] = React.useState("");
@@ -61,6 +65,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   }
   const params = strategy === "sma_cross"
     ? { fast: Number(fast), slow: Number(slow) }
+    : strategy === "ma_deviation"
+    ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
   const createValidation = validatePaperBot({
     name, symbol, interval, strategy, params, order_notional_usdt: notional, venue,
@@ -87,7 +93,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-          <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option>
+          <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option>
         </select>
       </label>
       {strategy === "sma_cross" ? <>
@@ -97,6 +103,12 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         <label className="space-y-1 text-xs text-text-muted">{t("common.slowSma")}
           <Input inputMode="numeric" value={slow} onChange={(e) => setSlow(e.target.value)} />
         </label>
+      </> : strategy === "ma_deviation" ? <>
+        {([["common.maPeriod", maPeriod, setMaPeriod], ["common.entryPct", entryPct, setEntryPct],
+          ["common.exitPct", exitPct, setExitPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
+          <label key={key} className="space-y-1 text-xs text-text-muted">{t(key)}
+            <Input inputMode="numeric" value={value} onChange={(e) => set(e.target.value)} />
+          </label>)}
       </> : <>
         <label className="space-y-1 text-xs text-text-muted">{t("common.period")}
           <Input inputMode="numeric" value={period} onChange={(e) => setPeriod(e.target.value)} />
@@ -124,6 +136,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       {bots.map((bot) => {
         const paramsSummary = bot.strategy === "sma_cross"
           ? `SMA ${bot.params.fast}/${bot.params.slow}`
+          : bot.strategy === "ma_deviation"
+          ? `MA ${bot.params.period} · −${bot.params.entry_pct}% / −${bot.params.exit_pct}% / −${bot.params.stop_pct}%`
           : `RSI ${bot.params.period} · ${bot.params.oversold}/${bot.params.overbought}`;
         const baseAsset = bot.symbol.replace(/USDT$/, "");
         return <div key={bot.id} className="rounded border p-3">

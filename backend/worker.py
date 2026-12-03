@@ -97,7 +97,8 @@ async def run_backtest(ctx, run_id: str) -> None:
                 params = request.params or {}
                 warmup = (
                     params["slow"] if request.strategy == "sma_cross"
-                    else params["period"] + 1
+                    else params["period"] + 1 if request.strategy == "rsi_reversion"
+                    else params["period"]
                 )
                 if len(rows) < warmup + 2:
                     await runs.finish_run(engine, rid, error="insufficient_data")

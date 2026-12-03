@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-03 — MA-deviation strategy and chart analysis.** `ma_deviation`
+(`backend/strategies.py`) buys when the close is `entry_pct` or more below the
+`period`-bar average but still above `stop_pct`, and sells at `exit_pct` below
+the average or at the stop. Coin backtests and paper bots accept it (migration
+`0019` widens `ck_paper_bots_strategy`). `web/src/lib/ma-deviation.ts` mirrors
+the rule for `MarketCandleChart`, which draws the entry and stop bands, the
+trend of the average and entry/target/stop markers on closed candles. The
+markers are the rule applied to past candles, not a forecast, and the chart
+places no orders. Mainnet bots stay disabled.
+
 **2026-12-02 — User-data stream.** The worker runs `backend/user_stream.py`
 as a background task in sandbox mode: one WebSocket API connection per
 sandbox (`ws-api.testnet.binance.vision`, `demo-ws-api.binance.com`),

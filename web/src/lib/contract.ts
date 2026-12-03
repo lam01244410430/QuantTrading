@@ -1,3 +1,4 @@
+import { MA_DEVIATION_DEFAULTS, validMaDeviation } from "./ma-deviation";
 import type {
   BacktestRequest,
   BacktestStrategy,
@@ -227,7 +228,7 @@ function validateCoinBacktestRequest(
   if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
     issues.push(issue("interval", "Select a supported candle interval."));
   }
-  if (strategy !== "sma_cross" && strategy !== "rsi_reversion") {
+  if (strategy !== "sma_cross" && strategy !== "rsi_reversion" && strategy !== "ma_deviation") {
     issues.push(issue("strategy", "Select a strategy."));
   }
   if (
@@ -238,9 +239,9 @@ function validateCoinBacktestRequest(
   ) {
     issues.push(issue("allocation_pct", "Must be between 1 and 100 with at most 2 decimals."));
   }
-  const defaults = strategy === "rsi_reversion"
+  const defaults: Record<string, number> = strategy === "rsi_reversion"
     ? { period: 14, oversold: 30, overbought: 70 }
-    : { fast: 7, slow: 25 };
+    : strategy === "ma_deviation" ? { ...MA_DEVIATION_DEFAULTS } : { fast: 7, slow: 25 };
   let params: Record<string, number> | null = null;
   if (record.params === null || (Object.hasOwn(record, "params") && record.params === undefined)) {
     issues.push(issue("params", "Strategy parameters cannot be null."));
@@ -256,7 +257,7 @@ function validateCoinBacktestRequest(
       }
       const normalized: Record<string, number> = {};
       for (const key of keys) {
-        const value = Object.hasOwn(supplied, key) ? supplied[key] : defaults[key as keyof typeof defaults];
+        const value = Object.hasOwn(supplied, key) ? supplied[key] : defaults[key];
         if (typeof value !== "number" || !Number.isInteger(value)) {
           issues.push(issue("params", "Strategy parameters must be integers."));
         } else {
@@ -271,6 +272,8 @@ function validateCoinBacktestRequest(
         if (normalized.period < 2 || normalized.period > 100 || normalized.oversold < 1 || normalized.oversold > 49 || normalized.overbought < 51 || normalized.overbought > 99) {
           issues.push(issue("params", "RSI parameters are outside their allowed ranges."));
         }
+      } else if (strategy === "ma_deviation" && !validMaDeviation(normalized)) {
+        issues.push(issue("params", "MA period must be 5–200, with exit % below entry % below stop %."));
       }
       params = normalized;
     }

@@ -50,4 +50,21 @@ def signal(
             return "BUY"
         if position_open and rsi > params.get("overbought", 70):
             return "SELL"
+        return None
+    if strategy == "ma_deviation":
+        period = params.get("period", 25)
+        if len(closes) < period:
+            return None
+        average = _sma(closes[-period:])
+        if average <= 0:
+            return None
+        # Price levels rather than a rounded percentage, so a close exactly on a level counts.
+        def level(key, default):
+            return average * (100 - Decimal(params.get(key, default))) / 100
+        close, stop = closes[-1], level("stop_pct", 10)
+        if not position_open:
+            # At or below the stop band the fall is treated as still running: no entry there.
+            return "BUY" if stop < close <= level("entry_pct", 5) else None
+        if close >= level("exit_pct", 0) or close <= stop:
+            return "SELL"
     return None
