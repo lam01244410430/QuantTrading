@@ -10,10 +10,12 @@ from sqlalchemy.dialects.postgresql import insert
 from . import exchange, live, market, trading
 from .database import candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
-from .strategies import signal
+from .strategies import btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit
 
 INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
              "4h": timedelta(hours=4), "1d": timedelta(days=1)}
+GUARD_SYMBOL = "BTCUSDT"
+GUARD_WINDOW = timedelta(hours=1)
 logger = logging.getLogger(__name__)
 
 
@@ -39,6 +41,8 @@ async def run_paper_bots(engine, now: datetime | None = None, books=None, adapte
     for bot_id in bot_ids:
         try:
             async with engine.begin() as connection:
+                await guard(connection, bot_id, now)
+            async with engine.begin() as connection:
                 await decide(connection, bot_id, now)
         except Exception:
             logger.exception("Paper bot failed bot_id=%s", bot_id)
@@ -59,6 +63,91 @@ async def on_candle(connection, event_id, current, _signal, now: datetime | None
     ).order_by(paper_bots.c.created_at, paper_bots.c.id))).scalars().all()
     for bot_id in bot_ids:
         await decide(connection, bot_id, now or datetime.now(timezone.utc))
+
+
+async def _set_state(connection, bot, now, **changes):
+    state = {key: value for key, value in {**bot["state"], **changes}.items() if value is not None}
+    await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(state=state, updated_at=now))
+
+
+async def _btc_drop(connection, params, now: datetime) -> bool:
+    """Whether Bitcoin's 1m close fell by the bot's threshold over the last hour; False without both prices."""
+    async def close(at, oldest):
+        return await connection.scalar(select(candles.c.close).where(
+            candles.c.exchange == market.EXCHANGE, candles.c.market == market.MARKET,
+            candles.c.symbol == GUARD_SYMBOL, candles.c.timeframe == "1m",
+            candles.c.open_ts <= at, candles.c.open_ts >= oldest,
+        ).order_by(candles.c.open_ts.desc()).limit(1))
+    stale = timedelta(minutes=5)
+    return btc_guard_hit(
+        params, await close(now - GUARD_WINDOW, now - GUARD_WINDOW - stale), await close(now, now - stale),
+    )
+
+
+async def _pending(connection, bot_id) -> bool:
+    return bool(await connection.scalar(select(func.count()).select_from(paper_bot_intents).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+    )))
+
+
+async def _exit_behind_pending(connection, bot_id) -> bool:
+    """Whether a sale already waiting covers the strategy exit.
+
+    A waiting stop sells everything and keeps its lockout. A waiting Bitcoin guard sale would sell
+    only half, so it becomes the full exit.
+    """
+    pending = (await connection.execute(select(paper_bot_intents.c.id, paper_bot_intents.c.detail).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+    ))).all()
+    if not pending:
+        return False
+    widened = 0
+    for intent_id, detail in pending:
+        if detail == "btc_guard":
+            widened += (await connection.execute(update(paper_bot_intents).where(
+                paper_bot_intents.c.id == intent_id, paper_bot_intents.c.status == "pending",
+            ).values(detail=None))).rowcount
+    return widened > 0 or any(detail != "btc_guard" for _, detail in pending)
+
+
+async def guard(connection, bot_id, now: datetime) -> bool:
+    """Minute check of a consensus bot's open position: hard stop, then the Bitcoin drop guard.
+
+    Writes a SELL intent whose `detail` names the rule; `btc_guard` sells half the position.
+    """
+    bot = (await connection.execute(select(paper_bots).where(
+        paper_bots.c.id == bot_id, paper_bots.c.status == "running", paper_bots.c.strategy == "consensus",
+    ).with_for_update(skip_locked=True))).mappings().first()
+    if bot is None or Decimal(bot["position_qty"]) <= 0:
+        return False
+    if await _pending(connection, bot_id):
+        return False
+    reason = None
+    entry = bot["state"].get("entry_price")
+    if entry:
+        try:
+            price = await trading._required_price(connection, bot["symbol"], now)
+        except HTTPException:
+            price = None
+        if bot["state"].get("stopping") or price is not None and stop_hit(bot["params"], Decimal(entry), price):
+            # A stop that filled in part keeps selling even if the price recovers.
+            reason = "stop_loss"
+    if reason is None:
+        halved = bot["state"].get("guard_at")
+        if (halved is None or datetime.fromisoformat(halved) <= now - GUARD_WINDOW) and await _btc_drop(
+            connection, bot["params"], now,
+        ):
+            reason = "btc_guard"
+            await _set_state(connection, bot, now, guard_at=now.isoformat())
+    if reason is None:
+        return False
+    # `open_ts` is the moment of the check: it cannot equal a candle open, which keys the strategy's own intents.
+    await connection.execute(insert(paper_bot_intents).values(
+        id=uuid4(), bot_id=bot_id, exchange=market.EXCHANGE, market=market.MARKET,
+        symbol=bot["symbol"], timeframe=bot["interval"], open_ts=now,
+        action="SELL", status="pending", detail=reason, created_at=now,
+    ))
+    return True
 
 
 async def decide(connection, bot_id, now: datetime) -> bool:
@@ -108,10 +197,23 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     await connection.execute(update(paper_bots).where(
         paper_bots.c.id == bot_id,
     ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
-    action = signal(
-        bot["strategy"], bot["params"], [Decimal(row["close"]) for row in rows],
-        position > 0,
-    )
+    closes = [Decimal(row["close"]) for row in rows]
+    if bot["strategy"] == "consensus":
+        action = None
+        if position > 0:
+            if consensus_exit(bot["state"].get("voters", []), closes) and not await _exit_behind_pending(
+                connection, bot_id,
+            ):
+                action = "SELL"
+        elif not (voters := consensus_votes(closes)):
+            # A stopped-out bot waits for the signal that lost to end before it may enter again.
+            if bot["state"].get("stopped"):
+                await _set_state(connection, bot, now, stopped=None)
+        elif not bot["state"].get("stopped") and not await _btc_drop(connection, bot["params"], now):
+            action = "BUY"
+            await _set_state(connection, bot, now, voters=voters)
+    else:
+        action = signal(bot["strategy"], bot["params"], closes, position > 0)
     if action is None:
         return False
     created = await connection.scalar(insert(paper_bot_intents).values(
@@ -211,6 +313,9 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         await close("expired", "stale_candle")
         return 0
     action = intent["action"]
+    if action == "BUY" and bot["strategy"] == "consensus" and await _btc_drop(connection, bot["params"], now):
+        # Bitcoin started falling while the entry waited.
+        return await reject("btc_guard")
     if bot["venue"] == "exchange":
         return await _execute_exchange(engine, connection, intent, bot, now, adapter, close, reject)
     position_qty = await _position(connection, bot, now)
@@ -227,12 +332,19 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         book = await books.get(bot["symbol"])
         if book is None:
             return await reject("depth_unavailable")
-        quantity = trading.buy_quantity_for(Decimal(bot["order_notional_usdt"]), book)
+        budget = Decimal(bot["order_notional_usdt"])
+        if bot["strategy"] == "consensus":
+            await trading._ensure_balances(connection, bot["username"], {market.QUOTE_ASSET})
+            free = await connection.scalar(select(paper_balances.c.free).where(
+                paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
+            )) or Decimal("0")
+            budget = min(budget, _tier_budget(bot, Decimal(free)))
+        quantity = trading.buy_quantity_for(budget, book)
         if quantity <= 0:
             return await reject("insufficient_liquidity")
     else:
         free_quantity, _ = await _balance(connection, bot)
-        quantity = _floor8(min(position_qty, free_quantity))
+        quantity = _floor8(min(position_qty * _sell_share(intent), free_quantity))
         if quantity <= 0:
             return await reject("insufficient_balance")
     body = PaperOrderRequest(
@@ -249,9 +361,34 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
     await connection.execute(update(paper_bots).where(
         paper_bots.c.id == bot["id"],
     ).values(position_qty=position, updated_at=now))
-    await _event(connection, bot["id"], intent["open_ts"], action, order_id=order["id"], now=now)
-    await close("placed", order_id=order["id"])
+    if bot["strategy"] == "consensus":
+        price = order["fill_price"] or await trading._required_price(connection, bot["symbol"], now)
+        await _book_entry(connection, bot, intent, position, price, now)
+    await _event(connection, bot["id"], intent["open_ts"], action, order_id=order["id"], detail=intent["detail"], now=now)
+    await close("placed", intent["detail"], order_id=order["id"])
     return 1
+
+
+def _tier_budget(bot, free_quote: Decimal) -> Decimal:
+    """Entry size of a consensus bot: the tier's share of free USDT for the number of agreeing strategies."""
+    return free_quote * consensus_tier_pct(bot["params"], len(bot["state"].get("voters", []))) / 100
+
+
+def _sell_share(intent) -> Decimal:
+    return Decimal("0.5") if intent["detail"] == "btc_guard" else Decimal("1")
+
+
+async def _book_entry(connection, bot, intent, position: Decimal, price, now) -> None:
+    """Keep the entry price while a consensus position is open; clear the position's state when it closes."""
+    if intent["action"] == "BUY":
+        await _set_state(connection, bot, now, entry_price=format(Decimal(price), "f"), guard_at=None)
+    elif position <= 0:
+        await _set_state(
+            connection, bot, now, entry_price=None, voters=None, guard_at=None, stopping=None,
+            stopped=True if intent["detail"] == "stop_loss" or bot["state"].get("stopping") else None,
+        )
+    elif intent["detail"] == "stop_loss":
+        await _set_state(connection, bot, now, stopping=True)
 
 
 async def _settle_exchange(connection, intent, bot, order, now, close, reject) -> int | None:
@@ -261,11 +398,14 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject) -
     filled, action, position = Decimal(order["filled_quantity"]), intent["action"], Decimal(bot["position_qty"])
     if filled <= 0:
         return await reject((order["reject_reason"] or f"order_{order['status']}")[:64])
+    position = position + filled if action == "BUY" else max(Decimal("0"), position - filled)
     await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
-        position_qty=position + filled if action == "BUY" else max(Decimal("0"), position - filled),
-        updated_at=now,
+        position_qty=position, updated_at=now,
     ))
-    await _event(connection, bot["id"], intent["open_ts"], action, detail="exchange", now=now)
+    if bot["strategy"] == "consensus":
+        price = Decimal(order["quote_quantity"]) / filled or await trading._required_price(connection, bot["symbol"], now)
+        await _book_entry(connection, bot, intent, position, price, now)
+    await _event(connection, bot["id"], intent["open_ts"], action, detail=intent["detail"] or "exchange", now=now)
     await close("placed", "exchange")
     return 1
 
@@ -302,12 +442,16 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         filters = await adapter.filters(symbol)
         if action == "BUY":
             price = await trading._required_price(connection, symbol, now)
-            quantity = Decimal(bot["order_notional_usdt"]) / price
+            budget = Decimal(bot["order_notional_usdt"])
+            if bot["strategy"] == "consensus":
+                quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
+                budget = min(budget, _tier_budget(bot, quote["free"]))
+            quantity = budget / price
         else:
             base = (await adapter.balances()).get(market.base_asset(symbol)) or {
                 "free": Decimal("0"), "locked": Decimal("0"),
             }
-            quantity = min(position, base["free"])
+            quantity = min(position * _sell_share(intent), base["free"])
         quantity = floor(quantity)
         if quantity <= 0 or quantity < filters.min_quantity:
             if action == "BUY":
@@ -318,6 +462,8 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
                 await connection.execute(update(paper_bots).where(
                     paper_bots.c.id == bot["id"],
                 ).values(position_qty=Decimal("0"), updated_at=now))
+                if bot["strategy"] == "consensus":
+                    await _book_entry(connection, bot, intent, Decimal("0"), None, now)
                 return await reject("filter_lot_size")
             # The holdings are reserved by another open order; the position stays.
             return await reject("insufficient_balance")

@@ -51,3 +51,28 @@ def test_ma_deviation_counts_a_close_exactly_on_a_level():
         assert signal("ma_deviation", params, [other, other, last], held) == expected
     third = Decimal(1) / 3
     assert signal("ma_deviation", {**params, "exit_pct": 0}, [third, third, third], True) == "SELL"
+
+
+def test_consensus_counts_agreeing_strategies_and_sizes_by_tier():
+    from backend.strategies import consensus_exit, consensus_tier_pct, consensus_votes
+
+    flat = [Decimal(100)] * 30
+    assert consensus_votes(flat) == []
+    assert consensus_votes(flat + [Decimal(96)]) == ["rsi_reversion"]
+    dip = flat + [Decimal(94)]
+    assert consensus_votes(dip) == ["rsi_reversion", "ma_deviation"]
+    assert [consensus_tier_pct({}, votes) for votes in (1, 2, 3)] == [5, 8, 40]
+    assert consensus_tier_pct({"tier2_pct": 10}, 2) == 10
+    assert not consensus_exit(["rsi_reversion", "ma_deviation"], dip)
+    # Back at the average: the dip-buying member that opened the position closes it.
+    assert consensus_exit(["ma_deviation"], dip + [Decimal(100)])
+    assert not consensus_exit(["sma_cross"], dip + [Decimal(100)])
+
+
+def test_stop_and_bitcoin_guard_thresholds_are_inclusive():
+    from backend.strategies import btc_guard_hit, stop_hit
+
+    assert stop_hit({}, Decimal(100), Decimal(80)) and not stop_hit({}, Decimal(100), Decimal("80.01"))
+    assert stop_hit({"stop_loss_pct": 5}, Decimal(100), Decimal(95))
+    assert btc_guard_hit({}, Decimal(100), Decimal("97.5")) and not btc_guard_hit({}, Decimal(100), Decimal("97.51"))
+    assert not btc_guard_hit({}, None, Decimal(90)) and not btc_guard_hit({}, Decimal(100), None)

@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from functools import partial
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from hashlib import sha256
 from os import environ
@@ -114,6 +114,7 @@ async def run_backtest(ctx, run_id: str) -> None:
                 warmup = (
                     params["slow"] if request.strategy == "sma_cross"
                     else params["period"] + 1 if request.strategy == "rsi_reversion"
+                    else 26 if request.strategy == "consensus"
                     else params["period"]
                 )
                 search = request.walk_forward
@@ -124,6 +125,15 @@ async def run_backtest(ctx, run_id: str) -> None:
                     partial(walk_forward, search=search, interval=request.interval) if search
                     else simulate_coin
                 )
+                if request.strategy == "consensus" and history.STEPS[request.interval] <= timedelta(hours=1):
+                    # The Bitcoin drop guard is a one-hour rule, so it applies to bars of an hour or less.
+                    async with engine.connect() as connection:
+                        guard_closes = {row.open_ts: row.close for row in await connection.execute(
+                            closed_series("BTCUSDT", request.interval).with_only_columns(
+                                candles.c.open_ts, candles.c.close,
+                            ).where(candles.c.open_ts >= rows[0]["open_ts"] - timedelta(hours=1))
+                        )}
+                    simulate = partial(simulate, guard_closes=guard_closes, guard_window=timedelta(hours=1))
                 result = await asyncio.to_thread(
                     simulate,
                     rows,

@@ -320,3 +320,49 @@ def test_ma_deviation_run_buys_the_dip_and_sells_back_at_the_average():
         starting_capital=Decimal("1000"), source_label="binance-spot:BTCUSDT:1h",
     )
     assert [(fill.side, Decimal(fill.price)) for fill in result.fills] == [("BUY", Decimal("94")), ("SELL", Decimal("99"))]
+
+
+def consensus_run(closes, **kwargs):
+    return simulate_coin(
+        bars(closes), strategy="consensus", params={}, allocation_pct=Decimal("100"), fee_rate=Decimal("0"),
+        starting_capital=Decimal("1000"), source_label="binance-spot:ETHUSDT:1h", **kwargs,
+    )
+
+
+def test_consensus_sizes_the_entry_by_tier_and_cuts_at_the_stop():
+    # Two members agree on the dip to 94: 8% of cash at the next open. The fall to 75 is past the 20% stop.
+    result = consensus_run([100] * 30 + [94, 94, 75, 75, 75])
+    buy, sell = result.fills
+    assert (buy.side, buy.price, buy.notional) == ("BUY", "94", "79.99999908")
+    assert (sell.side, sell.units, sell.price) == ("SELL", buy.units, "75")
+    assert result.summary.final_position_units == "0"
+
+
+def test_consensus_halves_once_on_a_bitcoin_drop_and_blocks_entries_during_it():
+    closes = [100] * 30 + [94, 94, 94, 94, 94]
+    series = bars(closes)
+    btc = {bar["open_ts"]: Decimal(100) for bar in series}
+    btc[series[32]["open_ts"]] = Decimal(97)  # -3% against the bar an hour earlier
+    btc[series[33]["open_ts"]] = Decimal(94)  # and again: no second halving inside the hour
+    result = consensus_run(closes, guard_closes=btc, guard_window=timedelta(hours=1))
+    assert [fill.side for fill in result.fills] == ["BUY", "SELL", "SELL"]
+    assert Decimal(result.fills[1].units) * 2 == pytest.approx(Decimal(result.fills[0].units), abs=Decimal("0.00000002"))
+
+    blocked = dict(btc)
+    blocked[series[30]["open_ts"]] = Decimal(97)
+    assert consensus_run(closes[:32], guard_closes=blocked, guard_window=timedelta(hours=1)).fills == []
+
+
+def test_consensus_bitcoin_guard_ignores_closes_across_a_hole_in_the_candles():
+    closes = [100] * 30 + [94, 94, 94, 94, 94]
+    series = bars(closes)
+    for bar in series[32:]:
+        bar["open_ts"] += timedelta(hours=1)
+    btc = {bar["open_ts"]: Decimal(100) for bar in series}
+    btc[series[32]["open_ts"]] = Decimal(97)  # two hours after the previous stored bar
+    result = simulate_coin(
+        series, strategy="consensus", params={}, allocation_pct=Decimal("100"), fee_rate=Decimal("0"),
+        starting_capital=Decimal("1000"), source_label="binance-spot:ETHUSDT:1h",
+        guard_closes=btc, guard_window=timedelta(hours=1),
+    )
+    assert [fill.side for fill in result.fills] == ["BUY"]

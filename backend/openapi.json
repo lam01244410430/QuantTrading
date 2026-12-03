@@ -286,7 +286,8 @@
                 "enum": [
                   "sma_cross",
                   "rsi_reversion",
-                  "ma_deviation"
+                  "ma_deviation",
+                  "consensus"
                 ],
                 "type": "string"
               },
@@ -615,6 +616,118 @@
           "candles"
         ],
         "title": "CandleList",
+        "type": "object"
+      },
+      "ConsensusBotCreate": {
+        "additionalProperties": false,
+        "description": "`order_notional_usdt` is the ceiling of one entry; the tier decides the size below it.",
+        "properties": {
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ConsensusParams"
+          },
+          "strategy": {
+            "const": "consensus",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange"
+            ],
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "strategy"
+        ],
+        "title": "ConsensusBotCreate",
+        "type": "object"
+      },
+      "ConsensusParams": {
+        "additionalProperties": false,
+        "description": "Entry size by agreeing strategies (share of free USDT), hard stop, and the Bitcoin one-hour drop guard.",
+        "properties": {
+          "btc_drop_bps": {
+            "default": 250,
+            "maximum": 5000.0,
+            "minimum": 50.0,
+            "title": "Btc Drop Bps",
+            "type": "integer"
+          },
+          "stop_loss_pct": {
+            "default": 20,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Stop Loss Pct",
+            "type": "integer"
+          },
+          "tier1_pct": {
+            "default": 5,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Tier1 Pct",
+            "type": "integer"
+          },
+          "tier2_pct": {
+            "default": 8,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Tier2 Pct",
+            "type": "integer"
+          },
+          "tier3_pct": {
+            "default": 40,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Tier3 Pct",
+            "type": "integer"
+          }
+        },
+        "title": "ConsensusParams",
         "type": "object"
       },
       "EquityPoint": {
@@ -2301,7 +2414,8 @@
             "enum": [
               "sma_cross",
               "rsi_reversion",
-              "ma_deviation"
+              "ma_deviation",
+              "consensus"
             ],
             "title": "Strategy",
             "type": "string"
@@ -5622,6 +5736,7 @@
               "schema": {
                 "discriminator": {
                   "mapping": {
+                    "consensus": "#/components/schemas/ConsensusBotCreate",
                     "ma_deviation": "#/components/schemas/MaDeviationBotCreate",
                     "rsi_reversion": "#/components/schemas/RsiReversionBotCreate",
                     "sma_cross": "#/components/schemas/SmaCrossBotCreate"
@@ -5637,6 +5752,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/MaDeviationBotCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConsensusBotCreate"
                   }
                 ],
                 "title": "Body"

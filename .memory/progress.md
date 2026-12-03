@@ -35,6 +35,8 @@
 - [x] Quant roadmap Q1: grid search with walk-forward validation for coin backtests (ADR 014) and its dashboard report.
 - [x] Quant roadmap Q2: paged history backfill with hole repair and date-range coin backtests (ADR 015).
 - [ ] Quant roadmap Q3–Q6 ([roadmap](../docs/roadmap-quant.md)): statistical tests, risk-based sizing, portfolio backtest, research-to-bot gate.
+- [x] `consensus` bot and backtest (ADR 016, migration `0020`): tiered entry size, hard stop, Bitcoin drop guard.
+- [ ] Mainnet bots with a 50 USDT total cap (owner request); needs an ADR replacing the manual-only rule of ADR 013.
 - [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 

@@ -13,6 +13,7 @@ export const WALK_FORWARD_GRIDS: Record<BacktestStrategy, Record<string, string>
   sma_cross: { fast: "5, 7, 10, 15", slow: "20, 25, 40, 60" },
   rsi_reversion: { period: "7, 14, 21", oversold: "20, 25, 30, 35", overbought: "65, 70, 75, 80" },
   ma_deviation: { period: "10, 25, 50", entry_pct: "3, 5, 8", exit_pct: "", stop_pct: "10, 15, 20" },
+  consensus: {},
 };
 
 const PARAMETER_LABELS: Record<string, MessageKey> = {
