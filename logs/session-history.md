@@ -437,3 +437,5 @@ stop keeps selling, the strategy exit waits behind a queued stop, and the
 Bitcoin guard is rechecked when an entry executes. Mainnet bots unchanged.
 
 2026-12-03: Merged `main` (walk-forward, deep history) into the consensus branch. The consensus ADR is now 016. `simulate_coin` keeps `start`/`decide_at` and the guard arguments, and reads member signals from precomputed indicators. `consensus` with `walk_forward` is rejected by the API and the BFF; the dashboard hides the walk-forward fields for it. Compose tests: 261 passed; web: 147 passed.
+
+2026-12-03: Review fix: the backtest Bitcoin guard now compares closes one hour apart by time (`guard_window`) instead of by bar count, so holes in a dated range do not stretch the window or the cooldown.

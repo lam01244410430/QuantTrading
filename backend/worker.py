@@ -131,12 +131,9 @@ async def run_backtest(ctx, run_id: str) -> None:
                         guard_closes = {row.open_ts: row.close for row in await connection.execute(
                             closed_series("BTCUSDT", request.interval).with_only_columns(
                                 candles.c.open_ts, candles.c.close,
-                            ).where(candles.c.open_ts >= rows[0]["open_ts"])
+                            ).where(candles.c.open_ts >= rows[0]["open_ts"] - timedelta(hours=1))
                         )}
-                    simulate = partial(
-                        simulate, guard_closes=guard_closes,
-                        guard_bars=int(timedelta(hours=1) / history.STEPS[request.interval]),
-                    )
+                    simulate = partial(simulate, guard_closes=guard_closes, guard_window=timedelta(hours=1))
                 result = await asyncio.to_thread(
                     simulate,
                     rows,

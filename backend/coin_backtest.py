@@ -1,6 +1,6 @@
 import csv
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN, localcontext
 from hashlib import sha256
 from io import StringIO
@@ -56,13 +56,14 @@ def simulate_coin(
     start: int = 0,
     decide_at=None,
     guard_closes: Mapping[datetime, Decimal] | None = None,
-    guard_bars: int = 0,
+    guard_window: timedelta | None = None,
 ) -> BacktestResult:
     """Simulate from bar `start`; earlier bars only feed the indicators.
 
     `decide_at(index, position_open)` replaces the strategy signal when given.
     `consensus` sizes entries by tier instead of `allocation_pct`, and checks its stop on bar closes.
-    `guard_closes` (Bitcoin closes by bar open time) with `guard_bars` bars per hour enables the Bitcoin drop guard.
+    `guard_closes` (Bitcoin closes by bar open time) with `guard_window` enables the Bitcoin drop guard. The window
+    is measured in time, so a hole in the candles hides the guard rather than stretching it.
     """
     if not bars[start:]:
         raise ValueError("insufficient_data")
@@ -122,11 +123,10 @@ def simulate_coin(
             return decide(name, {}, members[name][index], closes[index], position_open)
 
         def btc_drop(index):
-            if not guard_closes or guard_bars <= 0 or index < guard_bars:
+            if not guard_closes or not guard_window:
                 return False
-            return btc_guard_hit(
-                params, guard_closes.get(bars[index - guard_bars]["open_ts"]), guard_closes.get(bars[index]["open_ts"]),
-            )
+            time = bars[index]["open_ts"]
+            return btc_guard_hit(params, guard_closes.get(time - guard_window), guard_closes.get(time))
 
         for index in range(start, len(bars) - 1):
             share = Decimal("1")
@@ -141,8 +141,10 @@ def simulate_coin(
                     action, stopped = "SELL", True
                 elif any(member(name, index, True) == "SELL" for name in voters):
                     action = "SELL"
-                elif btc_drop(index) and (halved_at is None or index - halved_at >= guard_bars):
-                    action, share, halved_at = "SELL", Decimal("0.5"), index
+                elif btc_drop(index) and (
+                    halved_at is None or bars[index]["open_ts"] - halved_at >= guard_window
+                ):
+                    action, share, halved_at = "SELL", Decimal("0.5"), bars[index]["open_ts"]
             else:
                 voters = [name for name in CONSENSUS_MEMBERS if member(name, index, False) == "BUY"]
                 # After a stop, wait for the signal that lost to end before entering again.

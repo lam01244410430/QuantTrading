@@ -344,10 +344,25 @@ def test_consensus_halves_once_on_a_bitcoin_drop_and_blocks_entries_during_it():
     btc = {bar["open_ts"]: Decimal(100) for bar in series}
     btc[series[32]["open_ts"]] = Decimal(97)  # -3% against the bar an hour earlier
     btc[series[33]["open_ts"]] = Decimal(94)  # and again: no second halving inside the hour
-    result = consensus_run(closes, guard_closes=btc, guard_bars=1)
+    result = consensus_run(closes, guard_closes=btc, guard_window=timedelta(hours=1))
     assert [fill.side for fill in result.fills] == ["BUY", "SELL", "SELL"]
     assert Decimal(result.fills[1].units) * 2 == pytest.approx(Decimal(result.fills[0].units), abs=Decimal("0.00000002"))
 
     blocked = dict(btc)
     blocked[series[30]["open_ts"]] = Decimal(97)
-    assert consensus_run(closes[:32], guard_closes=blocked, guard_bars=1).fills == []
+    assert consensus_run(closes[:32], guard_closes=blocked, guard_window=timedelta(hours=1)).fills == []
+
+
+def test_consensus_bitcoin_guard_ignores_closes_across_a_hole_in_the_candles():
+    closes = [100] * 30 + [94, 94, 94, 94, 94]
+    series = bars(closes)
+    for bar in series[32:]:
+        bar["open_ts"] += timedelta(hours=1)
+    btc = {bar["open_ts"]: Decimal(100) for bar in series}
+    btc[series[32]["open_ts"]] = Decimal(97)  # two hours after the previous stored bar
+    result = simulate_coin(
+        series, strategy="consensus", params={}, allocation_pct=Decimal("100"), fee_rate=Decimal("0"),
+        starting_capital=Decimal("1000"), source_label="binance-spot:ETHUSDT:1h",
+        guard_closes=btc, guard_window=timedelta(hours=1),
+    )
+    assert [fill.side for fill in result.fills] == ["BUY"]

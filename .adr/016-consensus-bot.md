@@ -31,7 +31,8 @@ wallets, holder counts) are not available for Binance Spot pairs.
   other intent. `paper_bots.state` (migration `0020`) keeps the entry price,
   the voters and the time of the last halving.
 - Coin backtests apply the same rules on bar closes; the Bitcoin guard applies
-  to intervals of one hour or less.
+  to intervals of one hour or less and compares Bitcoin closes exactly one hour
+  apart by time, so a hole in the stored candles skips the check.
 
 ## Consequences
 
