@@ -190,6 +190,14 @@ cd /opt/quanttrading
 sudo AWS_REGION=ap-southeast-1 ./deploy/deploy-aws.sh
 ```
 
+The script starts the stream collector too (`COMPOSE_PROFILES=stream` by
+default). REST polling and cron bots stay on unless `QT_MARKET_SOURCE` or
+`QT_BOTS_SOURCE` is set to `stream`. To deploy without the collector, pass
+`COMPOSE_PROFILES=` and stop a running one with
+`docker stop quanttrading-collector-1`. While a series is in `gap`, exchange
+orders for that symbol are refused with `stream_gap` until the collector
+repairs it.
+
 Verify that only ports `80` and `443` are published and all services are
 healthy:
 

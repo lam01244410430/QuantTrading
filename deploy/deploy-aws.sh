@@ -148,6 +148,9 @@ COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.prod.yml)
 if [[ -f "${REPO_ROOT}/deploy/gcp-wif.json" ]]; then
   COMPOSE_ARGS+=(-f docker-compose.gcp.yml)
 fi
+# Production runs the stream collector; COMPOSE_PROFILES= (empty) deploys without it
+# (an already running collector must then be stopped by hand).
+export COMPOSE_PROFILES="${COMPOSE_PROFILES-stream}"
 docker compose "${COMPOSE_ARGS[@]}" --env-file "${ENV_FILE}" up --build -d --wait
 
 echo "Production Compose stack is up and healthy."
