@@ -73,7 +73,7 @@ export function PortfolioFields({ form, onChange, symbol, sized }: {
         })}
       </div>
       {others.length > 0 ? (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid gap-2">
           <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("pf.weighting")}
             <select
               value={form.weighting}
