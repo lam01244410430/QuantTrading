@@ -25,5 +25,10 @@ describe("stream health panel", () => {
     expect(streamState({ ...base, series: { ...base.series, backfilling: 2 } })).toBe("backfilling");
     expect(streamState({ ...base, series: { ...base.series, backfilling: 2, gap: 1 } })).toBe("degraded");
     expect(streamState({ ...base, collector: { ...base.collector, connected: false } })).toBe("offline");
+    expect(streamState({
+      ...base,
+      collector: { ...base.collector, connected: false, last_message_age_seconds: null },
+      series: { ...base.series, live: 0, backfilling: 0, gap: 0 },
+    })).toBe("not_running");
   });
 });
