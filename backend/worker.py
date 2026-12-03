@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from functools import partial
 from datetime import datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -17,6 +18,7 @@ from .database import candles, create_engine
 from .metrics import compute_metrics
 from .schemas import BacktestRequest, BacktestResult
 from .synthetic import FIXTURE, closed_series, source_bytes
+from .walk_forward import walk_forward
 
 logger = logging.getLogger(__name__)
 
@@ -100,11 +102,16 @@ async def run_backtest(ctx, run_id: str) -> None:
                     else params["period"] + 1 if request.strategy == "rsi_reversion"
                     else params["period"]
                 )
-                if len(rows) < warmup + 2:
+                search = request.walk_forward
+                if len(rows) < (search.train_bars + search.test_bars if search else warmup + 2):
                     await runs.finish_run(engine, rid, error="insufficient_data")
                     return
+                simulate = (
+                    partial(walk_forward, search=search, interval=request.interval) if search
+                    else simulate_coin
+                )
                 result = await asyncio.to_thread(
-                    simulate_coin,
+                    simulate,
                     rows,
                     strategy=request.strategy,
                     params=params,

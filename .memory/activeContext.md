@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-03 — Quant roadmap, phase Q1: walk-forward.** [docs/roadmap-quant.md](../docs/roadmap-quant.md)
+plans six phases (walk-forward, deep history, statistical tests, risk-based
+sizing, portfolio backtest, research-to-bot gate). Q1 is in: a coin backtest
+with `walk_forward` searches a parameter grid on each train window and
+reports one run over the test windows only (`backend/walk_forward.py`,
+ADR 014). `simulate_coin` takes `start` and `decide_at`;
+`strategies.indicators`/`decide` give the same decisions as `signal` from a
+precomputed series. The Backtests form has a walk-forward option and a report
+card. Next: Q2, paged history backfill and date-range backtests.
+
 **2026-12-03 — MA-deviation strategy and chart analysis.** `ma_deviation`
 (`backend/strategies.py`) buys when the close is `entry_pct` or more below the
 `period`-bar average but still above `stop_pct`, and sells at `exit_pct` below

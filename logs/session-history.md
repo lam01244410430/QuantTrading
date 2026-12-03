@@ -399,3 +399,17 @@ keeps the collector container. `QT_MARKET_SOURCE=rest` and
 2026-12-03: Collector gap retry no longer resets a `gap` series to
 `backfilling` before the REST repair page arrives, so exchange orders and cron
 bots stay blocked until the missing candles are back.
+2026-12-03: Quant roadmap and phase Q1 (Devin). Added `docs/roadmap-quant.md`.
+Coin backtests accept `walk_forward` (train/test bars, objective, parameter
+grid): `backend/walk_forward.py` picks the best grid point on each train
+window and returns one simulation over the test windows, with per-fold
+in-sample and out-of-sample figures (ADR 014). `simulate_coin` gained `start`
+and `decide_at`; `strategies.indicators`/`decide` are tested to decide exactly
+like `signal`. Dashboard: walk-forward fields in the Backtests form and a
+report card, in English, Vietnamese and Chinese. Checks: Compose backend
+tests, web typecheck, Vitest and build.
+Review fixes: a fold's out-of-sample figures stop at its own last bar, fixed
+parameters are validated only in combination with the grid, and requests whose
+windows exceed 1000 bars or whose train window is under twice the longest
+warm-up are refused. Checked at commit d20f1c4 in a browser on a local stack:
+form, a BTCUSDT run and its report.

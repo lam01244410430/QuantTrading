@@ -6,7 +6,7 @@ from quanttrading.engine import ACCOUNTING
 
 from .schemas import BacktestMetrics, EquityPoint, SimulatedFill
 
-_BARS_PER_YEAR = {"15m": 35040, "1h": 8760, "4h": 2190, "1d": 365}
+BARS_PER_YEAR = {"15m": 35040, "1h": 8760, "4h": 2190, "1d": 365}
 _METRIC_QUANTUM = Decimal("0.0001")
 
 
@@ -26,7 +26,7 @@ def compute_metrics(
 ) -> BacktestMetrics:
     if not equity_curve:
         raise ValueError("equity curve is empty")
-    bars_per_year = _BARS_PER_YEAR.get(interval)
+    bars_per_year = BARS_PER_YEAR.get(interval)
     if bars_per_year is None:
         raise ValueError("unsupported interval")
 

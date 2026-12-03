@@ -292,6 +292,16 @@
             ],
             "default": "SYNTH",
             "title": "Symbol"
+          },
+          "walk_forward": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WalkForwardRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "BacktestRequest",
@@ -325,6 +335,16 @@
           },
           "summary": {
             "$ref": "#/components/schemas/BacktestSummary"
+          },
+          "walk_forward": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WalkForwardReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3532,6 +3552,217 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WalkForwardFold": {
+        "properties": {
+          "in_sample": {
+            "$ref": "#/components/schemas/WalkForwardSegment"
+          },
+          "out_of_sample": {
+            "$ref": "#/components/schemas/WalkForwardSegment"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "test_end": {
+            "description": "UTC Unix seconds",
+            "title": "Test End",
+            "type": "integer"
+          },
+          "test_start": {
+            "description": "UTC Unix seconds",
+            "title": "Test Start",
+            "type": "integer"
+          },
+          "train_start": {
+            "description": "UTC Unix seconds",
+            "title": "Train Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train_start",
+          "test_start",
+          "test_end",
+          "params",
+          "in_sample",
+          "out_of_sample"
+        ],
+        "title": "WalkForwardFold",
+        "type": "object"
+      },
+      "WalkForwardReport": {
+        "properties": {
+          "combinations": {
+            "title": "Combinations",
+            "type": "integer"
+          },
+          "efficiency": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efficiency"
+          },
+          "folds": {
+            "items": {
+              "$ref": "#/components/schemas/WalkForwardFold"
+            },
+            "title": "Folds",
+            "type": "array"
+          },
+          "in_sample_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Sample Sharpe"
+          },
+          "objective": {
+            "enum": [
+              "sharpe",
+              "return"
+            ],
+            "title": "Objective",
+            "type": "string"
+          },
+          "out_of_sample_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out Of Sample Sharpe"
+          },
+          "profitable_folds": {
+            "title": "Profitable Folds",
+            "type": "integer"
+          },
+          "test_bars": {
+            "title": "Test Bars",
+            "type": "integer"
+          },
+          "train_bars": {
+            "title": "Train Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train_bars",
+          "test_bars",
+          "objective",
+          "combinations",
+          "folds",
+          "in_sample_sharpe",
+          "out_of_sample_sharpe",
+          "efficiency",
+          "profitable_folds"
+        ],
+        "title": "WalkForwardReport",
+        "type": "object"
+      },
+      "WalkForwardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "grid": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            "maxProperties": 4,
+            "minProperties": 1,
+            "title": "Grid",
+            "type": "object"
+          },
+          "objective": {
+            "default": "sharpe",
+            "enum": [
+              "sharpe",
+              "return"
+            ],
+            "title": "Objective",
+            "type": "string"
+          },
+          "test_bars": {
+            "default": 100,
+            "maximum": 500.0,
+            "minimum": 10.0,
+            "title": "Test Bars",
+            "type": "integer"
+          },
+          "train_bars": {
+            "default": 300,
+            "maximum": 900.0,
+            "minimum": 50.0,
+            "title": "Train Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "grid"
+        ],
+        "title": "WalkForwardRequest",
+        "type": "object"
+      },
+      "WalkForwardSegment": {
+        "properties": {
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "max_drawdown_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Drawdown Pct",
+            "type": "string"
+          },
+          "return_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Return Pct",
+            "type": "string"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          }
+        },
+        "required": [
+          "return_pct",
+          "sharpe",
+          "max_drawdown_pct",
+          "fills"
+        ],
+        "title": "WalkForwardSegment",
         "type": "object"
       }
     },
