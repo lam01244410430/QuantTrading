@@ -74,10 +74,16 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   async function pickResearch(id: string) {
     setError("");
     if (!id) { setResearch(null); return; }
-    const response = await fetch(`/api/runs/${id}`, { cache: "no-store" });
-    const data = await response.json().catch(() => ({})) as { run?: BacktestDetail };
+    // The form cannot be submitted with the old parameters while the run loads.
+    setBusy(true);
+    let response: Response | null = null;
+    let data: { run?: BacktestDetail } = {};
+    try {
+      response = await fetch(`/api/runs/${id}`, { cache: "no-store" });
+      data = await response.json().catch(() => ({})) as { run?: BacktestDetail };
+    } catch { /* reported below */ } finally { setBusy(false); }
     const chosen = data.run?.result?.walk_forward?.folds.at(-1)?.params;
-    if (!response.ok || !chosen) { setError(t("research.err.notFound")); void loadRuns(); return; }
+    if (!response?.ok || !chosen) { setError(t("research.err.notFound")); void loadRuns(); return; }
     const text = (key: string) => String(chosen[key]);
     if (strategy === "sma_cross") { setFast(text("fast")); setSlow(text("slow")); }
     else if (strategy === "ma_deviation") { setMaPeriod(text("period")); setEntryPct(text("entry_pct")); setExitPct(text("exit_pct")); setStopPct(text("stop_pct")); }
@@ -182,7 +188,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           : <span className="block text-[10px] text-text-muted">{t("sizing.hint")}</span>}
       </label>}
       {strategy === "consensus" ? null : <label className="space-y-1 text-xs text-text-muted md:col-span-2">{t("research.label")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={picked?.id ?? ""} onChange={(e) => void pickResearch(e.target.value)} data-testid="bot-research-run">
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={picked?.id ?? ""} disabled={busy} onChange={(e) => void pickResearch(e.target.value)} data-testid="bot-research-run">
           <option value="">{t("research.none")}</option>
           {candidates.map((run) => <option key={run.id} value={run.id}>
             {formatDateTime(run.created_at, locale)} · {Object.entries(run.request.walk_forward?.grid ?? {}).map(([key, values]) => `${key} ${values.join("/")}`).join(" · ")}
