@@ -90,6 +90,26 @@ async def _pending(connection, bot_id) -> bool:
     )))
 
 
+async def _exit_behind_pending(connection, bot_id) -> bool:
+    """Whether a sale already waiting covers the strategy exit.
+
+    A waiting stop sells everything and keeps its lockout. A waiting Bitcoin guard sale would sell
+    only half, so it becomes the full exit.
+    """
+    pending = (await connection.execute(select(paper_bot_intents.c.id, paper_bot_intents.c.detail).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+    ))).all()
+    if not pending:
+        return False
+    widened = 0
+    for intent_id, detail in pending:
+        if detail == "btc_guard":
+            widened += (await connection.execute(update(paper_bot_intents).where(
+                paper_bot_intents.c.id == intent_id, paper_bot_intents.c.status == "pending",
+            ).values(detail=None))).rowcount
+    return widened > 0 or any(detail != "btc_guard" for _, detail in pending)
+
+
 async def guard(connection, bot_id, now: datetime) -> bool:
     """Minute check of a consensus bot's open position: hard stop, then the Bitcoin drop guard.
 
@@ -181,8 +201,9 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     if bot["strategy"] == "consensus":
         action = None
         if position > 0:
-            # A stop or guard sale still waiting goes first; the exit is looked at again on the next candle.
-            if not await _pending(connection, bot_id) and consensus_exit(bot["state"].get("voters", []), closes):
+            if consensus_exit(bot["state"].get("voters", []), closes) and not await _exit_behind_pending(
+                connection, bot_id,
+            ):
                 action = "SELL"
         elif not (voters := consensus_votes(closes)):
             # A stopped-out bot waits for the signal that lost to end before it may enter again.
@@ -441,6 +462,8 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
                 await connection.execute(update(paper_bots).where(
                     paper_bots.c.id == bot["id"],
                 ).values(position_qty=Decimal("0"), updated_at=now))
+                if bot["strategy"] == "consensus":
+                    await _book_entry(connection, bot, intent, Decimal("0"), None, now)
                 return await reject("filter_lot_size")
             # The holdings are reserved by another open order; the position stays.
             return await reject("insufficient_balance")

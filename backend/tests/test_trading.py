@@ -1633,3 +1633,16 @@ def test_consensus_entry_is_refused_when_bitcoin_drops_while_it_waits(client, he
     event = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"][0]
     assert (event["action"], event["detail"]) == ("REJECTED", "btc_guard")
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+
+
+def test_consensus_exit_turns_a_waiting_bitcoin_guard_sale_into_the_full_exit(client, headers):
+    bot = _open_consensus_position(client, headers)
+    assert _run_bot_cycle() == 1
+    bought = client.get("/paper/orders?limit=50", headers=headers).json()["orders"][0]["quantity"]
+    _consensus_exit_candle(stopping=False)
+    _insert_one_minute("104", minutes_ago=61)  # the 1m close is 100 now: -3.8% in the hour
+    assert _run_bot_cycle() == 1
+    sell = client.get("/paper/orders?limit=50", headers=headers).json()["orders"][0]
+    assert (sell["side"], sell["quantity"]) == ("SELL", bought)
+    events = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"]
+    assert [(event["action"], event["detail"]) for event in events] == [("SELL", None), ("BUY", None)]

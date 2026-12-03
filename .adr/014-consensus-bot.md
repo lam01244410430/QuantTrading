@@ -44,5 +44,6 @@ wallets, holder counts) are not available for Binance Spot pairs.
 ## Review follow-up
 
 - A stop that fills only in part (Demo) keeps selling on later minute checks even if the price recovers, and the bot counts as stopped once the position is closed.
-- While a stop or guard sale is waiting, the strategies' own exit is not queued; it is looked at again on the next candle.
+- While a stop is waiting, the strategies' own exit is not queued, so the stop keeps its lockout. A waiting Bitcoin guard sale becomes the full exit instead of selling half.
+- A Demo position that is closed because no sellable lot is left clears the bot's position state, including an unfinished stop.
 - The Bitcoin guard is checked again when a queued entry executes; the entry is rejected with `btc_guard`.
