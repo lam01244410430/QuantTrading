@@ -288,9 +288,10 @@ def test_sized_train_windows_see_the_bars_before_them(monkeypatch):
         calls.append((len(rows), kwargs["start"]))
         return simulate_coin(rows, **kwargs)
     monkeypatch.setattr(module, "simulate_coin", spy)
+    request = search()
     walk_forward(
-        bars(random_closes(135)), strategy="sma_cross", params=STRATEGIES["sma_cross"],
-        search=search(), interval="1h", risk_pct=Decimal("1"), **COSTS,
+        bars(random_closes(135)), strategy=request.strategy, params=request.params,
+        search=request.walk_forward, interval=request.interval, risk_pct=Decimal("1"), **COSTS,
     )
     # Folds start at 15, 35, 55: each train run gets 14 earlier bars and trades from its own first bar.
     assert calls[0] == (60 + 14, 14) and (60 + 14, 14) in calls[9:18]
