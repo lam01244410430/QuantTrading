@@ -58,11 +58,13 @@ def signal(
         average = _sma(closes[-period:])
         if average <= 0:
             return None
-        deviation = (closes[-1] - average) / average * 100
-        stop = -Decimal(params.get("stop_pct", 10))
+        # Price levels rather than a rounded percentage, so a close exactly on a level counts.
+        def level(key, default):
+            return average * (100 - Decimal(params.get(key, default))) / 100
+        close, stop = closes[-1], level("stop_pct", 10)
         if not position_open:
             # At or below the stop band the fall is treated as still running: no entry there.
-            return "BUY" if stop < deviation <= -Decimal(params.get("entry_pct", 5)) else None
-        if deviation >= -Decimal(params.get("exit_pct", 0)) or deviation <= stop:
+            return "BUY" if stop < close <= level("entry_pct", 5) else None
+        if close >= level("exit_pct", 0) or close <= stop:
             return "SELL"
     return None

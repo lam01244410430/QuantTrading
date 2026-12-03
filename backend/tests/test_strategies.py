@@ -40,3 +40,14 @@ def test_ma_deviation_enters_below_the_average_and_leaves_at_it_or_at_the_stop()
     assert signal("ma_deviation", params, crash, True) == "SELL"
     assert signal("ma_deviation", params, crash, False) is None
     assert signal("ma_deviation", params, series(100, 100, 92), False) is None
+
+
+def test_ma_deviation_counts_a_close_exactly_on_a_level():
+    params = {"period": 3, "entry_pct": 5, "exit_pct": 0, "stop_pct": 10}
+    # other = 80/3 is not exact, so a rounded percentage could land just off the level.
+    for pct, held, expected in ((95, False, "BUY"), (90, True, "SELL"), (90, False, None), (100, True, "SELL")):
+        last = Decimal(pct)
+        other = (Decimal(300) - last) / 2  # average is exactly 100
+        assert signal("ma_deviation", params, [other, other, last], held) == expected
+    third = Decimal(1) / 3
+    assert signal("ma_deviation", {**params, "exit_pct": 0}, [third, third, third], True) == "SELL"
