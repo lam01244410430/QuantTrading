@@ -331,9 +331,10 @@ function searchIssue(strategy: string, fixed: Record<string, number>, search: Wa
   }
   sets = sets.filter((set) => strategyIssue(strategy, set) === null);
   if (sets.length === 0) return "No value combination in the grid is a valid parameter set.";
-  const warmup = Math.max(...sets.map((set) =>
+  const warmup = sets.reduce((longest, set) => Math.max(
+    longest,
     strategy === "sma_cross" ? set.slow + 1 : strategy === "rsi_reversion" ? set.period + 1 : set.period
-  ));
+  ), 0);
   if (2 * warmup > search.train_bars) return "Train bars must be at least twice the longest indicator period.";
   const folds = Math.floor((1000 - search.train_bars) / search.test_bars);
   return sets.length * folds * search.train_bars > 250000

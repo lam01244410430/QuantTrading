@@ -226,6 +226,15 @@ describe("walk-forward request", () => {
     expect(validateBacktestRequest({ ...coin, walk_forward }).issues[0].message).toBe(message);
   });
 
+  it("rejects the largest grid without throwing", () => {
+    const twenty = (from: number) => Array.from({ length: 20 }, (_, index) => from + index);
+    const result = validateBacktestRequest({
+      symbol: "BTCUSDT", interval: "1h", strategy: "ma_deviation",
+      walk_forward: { grid: { period: twenty(5), entry_pct: twenty(21), exit_pct: twenty(0), stop_pct: twenty(51) } },
+    });
+    expect(result.issues[0].message).toBe("The search is too large; use fewer values or fewer, longer windows.");
+  });
+
   it("is refused for SYNTH", () => {
     expect(validateBacktestRequest({ walk_forward: { grid: { fast: [5] } } }).valid).toBe(false);
   });
