@@ -392,6 +392,13 @@ The market chart title and description were still English; they now use
 `QT_BOTS_SOURCE=cron`); candles come from REST polling. `streamState` now
 returns `not_running` when the collector never sent a message and no series is
 tracked, and the panel explains that REST polling is in use.
+2026-12-03: Stream collector enabled on production at the owner's request.
+`deploy/deploy-aws.sh` now defaults `COMPOSE_PROFILES=stream`, so every deploy
+keeps the collector container. `QT_MARKET_SOURCE=rest` and
+`QT_BOTS_SOURCE=cron` are unchanged. Local Compose keeps the collector opt-in.
+2026-12-03: Collector gap retry no longer resets a `gap` series to
+`backfilling` before the REST repair page arrives, so exchange orders and cron
+bots stay blocked until the missing candles are back.
 2026-12-03: Quant roadmap and phase Q1 (Devin). Added `docs/roadmap-quant.md`.
 Coin backtests accept `walk_forward` (train/test bars, objective, parameter
 grid): `backend/walk_forward.py` picks the best grid point on each train
@@ -401,3 +408,9 @@ and `decide_at`; `strategies.indicators`/`decide` are tested to decide exactly
 like `signal`. Dashboard: walk-forward fields in the Backtests form and a
 report card, in English, Vietnamese and Chinese. Checks: Compose backend
 tests, web typecheck, Vitest and build.
+||||||| ee984b2
+Review fixes: a fold's out-of-sample figures stop at its own last bar, fixed
+parameters are validated only in combination with the grid, and requests whose
+windows exceed 1000 bars or whose train window is under twice the longest
+warm-up are refused. Checked at commit d20f1c4 in a browser on a local stack:
+form, a BTCUSDT run and its report.
