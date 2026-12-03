@@ -101,13 +101,16 @@ def walk_forward(
             chosen.append(best)
 
         first_test = starts[0] + search.train_bars
-        result = run(lambda index: chosen[(index - first_test) // search.test_bars][1], first_test, len(bars))
+        # A decision at a bar's close fills on the next bar, so it uses that bar's fold.
+        result = run(
+            lambda index: chosen[(index + 1 - first_test) // search.test_bars][1], first_test, len(bars),
+        )
         curve = equities(result)
         times = [point.time for point in result.equity_curve]
         folds = []
         for number, (start, (_, candidate, in_sample, _)) in enumerate(zip(starts, chosen)):
             low = number * search.test_bars
-            high = min(low + search.test_bars, len(curve) - 1)
+            high = low + search.test_bars - 1
             folds.append(WalkForwardFold(
                 train_start=_timestamp(bars[start]["open_ts"]),
                 test_start=times[low],
@@ -115,8 +118,9 @@ def walk_forward(
                 params=candidate,
                 in_sample=in_sample,
                 out_of_sample=_segment(
-                    curve[low:high + 1],
-                    sum(times[low] < fill.fill_time <= times[high] for fill in result.fills),
+                    # From the close before the window to its last close; the first window starts flat.
+                    curve[max(low - 1, 0):high + 1],
+                    sum(times[low] <= fill.fill_time <= times[high] for fill in result.fills),
                     bars_per_year,
                 ),
             ))

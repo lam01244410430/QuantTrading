@@ -12,7 +12,7 @@ import type { BacktestStrategy, WalkForwardReport, WalkForwardRequest } from "@/
 export const WALK_FORWARD_GRIDS: Record<BacktestStrategy, Record<string, string>> = {
   sma_cross: { fast: "5, 7, 10, 15", slow: "20, 25, 40, 60" },
   rsi_reversion: { period: "7, 14, 21", oversold: "20, 25, 30, 35", overbought: "65, 70, 75, 80" },
-  ma_deviation: { period: "10, 25, 50", entry_pct: "3, 5, 8", stop_pct: "10, 15, 20" },
+  ma_deviation: { period: "10, 25, 50", entry_pct: "3, 5, 8", exit_pct: "", stop_pct: "10, 15, 20" },
 };
 
 const PARAMETER_LABELS: Record<string, MessageKey> = {
@@ -22,10 +22,17 @@ const PARAMETER_LABELS: Record<string, MessageKey> = {
   oversold: "common.oversold",
   overbought: "common.overbought",
   entry_pct: "common.entryPct",
+  exit_pct: "common.exitPct",
   stop_pct: "common.stopPct",
 };
 
-export type WalkForwardForm = { enabled: boolean; trainBars: string; testBars: string; grid: Record<string, string> };
+export type WalkForwardForm = {
+  enabled: boolean;
+  trainBars: string;
+  testBars: string;
+  objective: "sharpe" | "return";
+  grid: Record<string, string>;
+};
 
 export function walkForwardForm(strategy: BacktestStrategy, request?: WalkForwardRequest | null): WalkForwardForm {
   const grid = { ...WALK_FORWARD_GRIDS[strategy] };
@@ -36,6 +43,7 @@ export function walkForwardForm(strategy: BacktestStrategy, request?: WalkForwar
     enabled: Boolean(request),
     trainBars: String(request?.train_bars ?? 300),
     testBars: String(request?.test_bars ?? 100),
+    objective: request?.objective ?? "sharpe",
     grid,
   };
 }
@@ -47,7 +55,7 @@ export function walkForwardRequest(form: WalkForwardForm): WalkForwardRequest {
     const values = text.split(",").map((value) => value.trim()).filter(Boolean);
     if (values.length > 0) grid[name] = values.map((value) => (/^\d+$/.test(value) ? Number(value) : Number.NaN));
   }
-  return { train_bars: Number(form.trainBars), test_bars: Number(form.testBars), objective: "sharpe", grid };
+  return { train_bars: Number(form.trainBars), test_bars: Number(form.testBars), objective: form.objective, grid };
 }
 
 export function WalkForwardFields({
@@ -70,7 +78,7 @@ export function WalkForwardFields({
       </label>
       {form.enabled ? (
         <>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <label className="space-y-1 text-meta text-[var(--text-muted)]">
               {t("wf.trainBars")}
               <Input value={form.trainBars} onChange={(event) => onChange({ ...form, trainBars: event.target.value })} inputMode="numeric" />
@@ -78,6 +86,17 @@ export function WalkForwardFields({
             <label className="space-y-1 text-meta text-[var(--text-muted)]">
               {t("wf.testBars")}
               <Input value={form.testBars} onChange={(event) => onChange({ ...form, testBars: event.target.value })} inputMode="numeric" />
+            </label>
+            <label className="space-y-1 text-meta text-[var(--text-muted)]">
+              {t("wf.objective")}
+              <select
+                value={form.objective}
+                onChange={(event) => onChange({ ...form, objective: event.target.value as WalkForwardForm["objective"] })}
+                className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-2 text-sm text-[var(--text)]"
+              >
+                <option value="sharpe">Sharpe</option>
+                <option value="return">{t("wf.objectiveReturn")}</option>
+              </select>
             </label>
           </div>
           {Object.entries(form.grid).map(([name, value]) => (

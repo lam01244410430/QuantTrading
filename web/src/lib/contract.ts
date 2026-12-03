@@ -247,6 +247,7 @@ function validateCoinBacktestRequest(
   const defaults: Record<string, number> = strategy === "rsi_reversion"
     ? { period: 14, oversold: 30, overbought: 70 }
     : strategy === "ma_deviation" ? { ...MA_DEVIATION_DEFAULTS } : { fast: 7, slow: 25 };
+  const searching = record.walk_forward !== undefined && record.walk_forward !== null;
   let params: Record<string, number> | null = null;
   if (record.params === null || (Object.hasOwn(record, "params") && record.params === undefined)) {
     issues.push(issue("params", "Strategy parameters cannot be null."));
@@ -269,24 +270,19 @@ function validateCoinBacktestRequest(
           normalized[key] = value;
         }
       }
-      if (strategy === "sma_cross") {
-        if (normalized.fast < 2 || normalized.fast > 200 || normalized.slow < 3 || normalized.slow > 400 || normalized.fast >= normalized.slow) {
-          issues.push(issue("params", "Fast SMA must be 2–200 and less than slow SMA (3–400)."));
-        }
-      } else if (strategy === "rsi_reversion") {
-        if (normalized.period < 2 || normalized.period > 100 || normalized.oversold < 1 || normalized.oversold > 49 || normalized.overbought < 51 || normalized.overbought > 99) {
-          issues.push(issue("params", "RSI parameters are outside their allowed ranges."));
-        }
-      } else if (strategy === "ma_deviation" && !validMaDeviation(normalized)) {
-        issues.push(issue("params", "MA period must be 5–200, with exit % below entry % below stop %."));
-      }
+      const problem = strategyIssue(strategy as string, normalized);
+      if (problem && !searching) issues.push(issue("params", problem));
       params = normalized;
     }
   }
 
-  const walkForward = record.walk_forward === undefined || record.walk_forward === null
-    ? null
-    : validateWalkForward(record.walk_forward, Object.keys(defaults), issues);
+  const walkForward = searching
+    ? validateWalkForward(record.walk_forward, Object.keys(defaults), issues)
+    : null;
+  if (walkForward && params && issues.length === 0) {
+    const problem = searchIssue(strategy as string, params, walkForward);
+    if (problem) issues.push(issue("walk_forward", problem));
+  }
 
   const base = validateBacktestRequest({
     interval: "1d",
@@ -311,6 +307,40 @@ function validateCoinBacktestRequest(
   };
 }
 
+function strategyIssue(strategy: string, values: Record<string, number>): string | null {
+  if (strategy === "sma_cross") {
+    return values.fast < 2 || values.fast > 200 || values.slow < 3 || values.slow > 400 || values.fast >= values.slow
+      ? "Fast SMA must be 2–200 and less than slow SMA (3–400)."
+      : null;
+  }
+  if (strategy === "rsi_reversion") {
+    return values.period < 2 || values.period > 100 || values.oversold < 1 || values.oversold > 49 ||
+      values.overbought < 51 || values.overbought > 99
+      ? "RSI parameters are outside their allowed ranges."
+      : null;
+  }
+  return validMaDeviation(values) ? null : "MA period must be 5–200, with exit % below entry % below stop %.";
+}
+
+/** Mirrors the backend limits, which answer only "Invalid request". */
+function searchIssue(strategy: string, fixed: Record<string, number>, search: WalkForwardRequest): string | null {
+  let sets: Record<string, number>[] = [fixed];
+  for (const name of Object.keys(search.grid).sort()) {
+    const values = [...new Set(search.grid[name])];
+    sets = sets.flatMap((set) => values.map((value) => ({ ...set, [name]: value })));
+  }
+  sets = sets.filter((set) => strategyIssue(strategy, set) === null);
+  if (sets.length === 0) return "No value combination in the grid is a valid parameter set.";
+  const warmup = Math.max(...sets.map((set) =>
+    strategy === "sma_cross" ? set.slow + 1 : strategy === "rsi_reversion" ? set.period + 1 : set.period
+  ));
+  if (2 * warmup > search.train_bars) return "Train bars must be at least twice the longest indicator period.";
+  const folds = Math.floor((1000 - search.train_bars) / search.test_bars);
+  return sets.length * folds * search.train_bars > 250000
+    ? "The search is too large; use fewer values or fewer, longer windows."
+    : null;
+}
+
 function wholeNumber(value: unknown, low: number, high: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= low && value <= high;
 }
@@ -332,6 +362,7 @@ function validateWalkForward(
   if (Object.keys(extra).length > 0) return fail("Walk-forward settings must be an object.");
   if (!wholeNumber(train_bars, 50, 900)) return fail("Train bars must be a whole number from 50 to 900.");
   if (!wholeNumber(test_bars, 10, 500)) return fail("Test bars must be a whole number from 10 to 500.");
+  if (train_bars + test_bars > 1000) return fail("Train and test bars together must be at most 1000.");
   if (objective !== "sharpe" && objective !== "return") return fail("Walk-forward settings must be an object.");
   if (!grid || typeof grid !== "object" || Array.isArray(grid)) {
     return fail("List at least one value to try for a parameter.");

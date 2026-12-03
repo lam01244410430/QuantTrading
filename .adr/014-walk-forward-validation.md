@@ -17,6 +17,11 @@ sample (`backend/walk_forward.py`, `walk_forward` on `POST /backtests`).
 - The reported run is one simulation across all test windows that switches to
   each fold's parameters at its boundary. An open position is carried over and
   managed by the next fold's rule, so fees and cash are continuous.
+- A fold's out-of-sample figures run from the close before its test window to
+  the window's last close. The first window starts flat at its first close.
+- A request is refused when `train_bars` is less than twice the longest
+  indicator warm-up in the grid, so every candidate makes decisions in every
+  train window, and when `train_bars + test_bars` exceeds the 1000 loaded bars.
 - Indicators are computed once per parameter set over the whole series
   (`strategies.indicators`) and read per bar (`strategies.decide`). They
   depend only on earlier closes, so a train window never sees a test bar.

@@ -125,6 +125,33 @@ def test_request_rejects_bad_or_oversized_searches(walk):
         BacktestRequest(symbol="SYNTH", walk_forward={"grid": {"fast": [2]}})
 
 
+def test_request_validates_combined_sets_and_window_limits():
+    fixed = {"symbol": "BTCUSDT", "interval": "1h", "strategy": "sma_cross", "params": {"fast": 30}}
+    with pytest.raises(ValidationError):
+        BacktestRequest(**fixed)
+    request = BacktestRequest(**fixed, walk_forward={"grid": {"slow": [40, 60]}})
+    assert request.params == {"fast": 30, "slow": 25}
+    for walk in (
+        {"train_bars": 100, "grid": {"slow": [60]}},
+        {"train_bars": 600, "test_bars": 450, "grid": {"slow": [40]}},
+        {"grid": {"slow": [20]}},
+    ):
+        with pytest.raises(ValidationError):
+            BacktestRequest(**fixed, walk_forward=walk)
+    with pytest.raises(ValidationError):
+        BacktestRequest(**{**fixed, "params": {"fast": 30, "period": 5}}, walk_forward={"grid": {"slow": [40]}})
+
+
+def test_a_test_window_return_stops_at_its_own_last_bar():
+    series = bars(random_closes(135))
+    result = run(series, search())
+    curve = [Decimal(point.equity) for point in result.equity_curve]
+    for number, fold in enumerate(result.walk_forward.folds):
+        first, last = max(number * 20 - 1, 0), number * 20 + 19
+        assert fold.test_end == result.equity_curve[last].time
+        assert abs(Decimal(fold.out_of_sample.return_pct) - (curve[last] / curve[first] - 1) * 100) < Decimal("0.0001")
+
+
 def test_report_is_stitched_from_test_windows_only_and_is_deterministic():
     series = bars(random_closes(135))
     request = search()

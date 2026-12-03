@@ -494,6 +494,13 @@ WALK_FORWARD_MAX_BARS = 1000
 WALK_FORWARD_BUDGET = 250_000
 
 
+def warmup_bars(strategy: str, params: dict) -> int:
+    """Closes a strategy needs before its first decision."""
+    if strategy == "sma_cross":
+        return params["slow"] + 1
+    return params["period"] + 1 if strategy == "rsi_reversion" else params["period"]
+
+
 def parameter_grid(strategy: str, base: dict, grid: dict[str, list[int]]) -> list[dict]:
     """Every valid parameter set of the grid, in a fixed order; `base` fills the fixed ones."""
     model = STRATEGY_PARAMS[strategy]
@@ -568,16 +575,26 @@ class BacktestRequest(BaseModel):
             raise ValueError("strategy parameters must be integers")
         if self.params is None and "params" in self.model_fields_set:
             raise ValueError("strategy parameters cannot be null")
-        params_model = STRATEGY_PARAMS[self.strategy].model_validate(self.params or {})
-        self.params = params_model.model_dump()
-        if self.walk_forward is not None:
-            search = self.walk_forward
-            combinations = len(parameter_grid(self.strategy, self.params, search.grid))
-            if not combinations:
-                raise ValueError("walk-forward grid has no valid parameter set")
-            folds = max((WALK_FORWARD_MAX_BARS - search.train_bars) // search.test_bars, 1)
-            if combinations * folds * search.train_bars > WALK_FORWARD_BUDGET:
-                raise ValueError("walk-forward search is too large; use fewer grid values or folds")
+        model = STRATEGY_PARAMS[self.strategy]
+        search = self.walk_forward
+        if search is None:
+            self.params = model.model_validate(self.params or {}).model_dump()
+            return self
+        # Searched parameters replace the fixed ones, so only the combined sets are validated.
+        unknown = sorted(set(self.params or {}) - set(model.model_fields))
+        if unknown:
+            raise ValueError(f"unknown strategy parameters: {', '.join(unknown)}")
+        self.params = {name: field.default for name, field in model.model_fields.items()} | (self.params or {})
+        if search.train_bars + search.test_bars > WALK_FORWARD_MAX_BARS:
+            raise ValueError(f"train and test bars together must be at most {WALK_FORWARD_MAX_BARS}")
+        combinations = parameter_grid(self.strategy, self.params, search.grid)
+        if not combinations:
+            raise ValueError("walk-forward grid has no valid parameter set")
+        if 2 * max(warmup_bars(self.strategy, candidate) for candidate in combinations) > search.train_bars:
+            raise ValueError("train bars must be at least twice the longest indicator period")
+        folds = (WALK_FORWARD_MAX_BARS - search.train_bars) // search.test_bars
+        if len(combinations) * folds * search.train_bars > WALK_FORWARD_BUDGET:
+            raise ValueError("walk-forward search is too large; use fewer grid values or folds")
         return self
 
 
