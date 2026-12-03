@@ -44,3 +44,50 @@ describe("i18n", () => {
     expect(paperOrderError(500, null, translator("zh"))).toBe("请求失败（500）。");
   });
 });
+
+describe("server errors, exchange codes and dates", () => {
+  it("translates known server texts and passes unknown ones through", async () => {
+    const { tError } = await import("@/lib/i18n/translate");
+    const { SERVER_ERROR_KEYS } = await import("@/lib/i18n/server-errors");
+    const vi = translator("vi");
+    expect(tError(vi, "Invalid username or password.")).toBe("Sai tên đăng nhập hoặc mật khẩu.");
+    expect(tError(translator("zh"), "Unauthorized")).toBe("未登录或会话已过期。");
+    expect(tError(vi, "upstream exploded: 0x1f")).toBe("upstream exploded: 0x1f");
+    expect(tError(vi, "toString")).toBe("toString");
+    const en = translator("en");
+    for (const [text, key] of Object.entries(SERVER_ERROR_KEYS)) expect(en(key)).toBe(text);
+  });
+
+  it("translates exchange codes and keeps unknown codes visible", async () => {
+    const { liveMessage } = await import("@/lib/live-contract");
+    const vi = translator("vi");
+    expect(liveMessage("exchange_halt", "x", vi)).toBe("Lệnh sàn đang bị dừng vì sàn lỗi nhiều lần liên tiếp.");
+    expect(liveMessage("live_order_cap", "x", translator("zh"))).toContain("20 USDT");
+    expect(liveMessage("filter_notional", "x", vi)).toBe("Bị từ chối: filter_notional");
+    expect(liveMessage("refused", "x", vi)).toBe("Bị từ chối: refused");
+    expect(liveMessage("Invalid exchange order", "x", vi)).toBe("Lệnh sàn không hợp lệ.");
+    expect(liveMessage(undefined, "dự phòng", vi)).toBe("dự phòng");
+  });
+
+  it("translates exchange notices", async () => {
+    const { cancelNotice, haltNotice, sandboxLabel } = await import("@/components/exchange-panel");
+    const vi = translator("vi");
+    expect(sandboxLabel({ mode: "live", sandbox: "testnet" }, vi)).toBe("Binance mainnet · TIỀN THẬT");
+    expect(cancelNotice({ status: "filled", filled_quantity: "1", quantity: "1" }, vi)).toMatch(/không được hủy/);
+    expect(haltNotice("Đã dừng.", { cancelled_orders: 1, failed_cancels: 2 }, vi))
+      .toBe("Đã dừng. Đã hủy 1 lệnh sàn đang mở. 2 lệnh không hủy được và có thể vẫn đang mở trên sàn.");
+  });
+
+  it("formats dates in the selected locale", async () => {
+    const { formatDateTime, formatTime } = await import("@/lib/format");
+    const iso = "2026-12-03T07:34:10Z";
+    const expected = (tag: string) => new Date(iso).toLocaleString(tag, { hour12: false });
+    expect(formatDateTime(iso, "vi")).toBe(expected("vi-VN"));
+    expect(formatDateTime(iso, "zh")).toBe(expected("zh-CN"));
+    expect(formatDateTime(iso, "en")).toBe(expected("en-GB"));
+    expect(formatDateTime(iso, "vi")).not.toBe(formatDateTime(iso, "zh"));
+    expect(formatTime(Date.parse(iso), "en")).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    expect(formatDateTime(null, "vi")).toBe("—");
+    expect(formatDateTime("nope", "vi")).toBe("—");
+  });
+});

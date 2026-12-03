@@ -1,3 +1,5 @@
+import { DATE_LOCALE, type Locale } from "@/lib/i18n/locales";
+
 type NumericInput = string | number | null | undefined;
 
 export function formatUtcSeconds(
@@ -71,4 +73,18 @@ export function formatCompact(value: NumericInput): string {
   if (!suffix) return number.toLocaleString("en-US", { maximumFractionDigits: 2 });
   const scaled = (number / scale).toFixed(2).replace(/\.?0+$/, "");
   return `${scaled}${suffix}`;
+}
+
+function toDate(value: string | number | null | undefined): Date | null {
+  if (value === null || value === undefined || value === "") return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatDateTime(value: string | number | null | undefined, locale: Locale): string {
+  return toDate(value)?.toLocaleString(DATE_LOCALE[locale], { hour12: false }) ?? "—";
+}
+
+export function formatTime(value: string | number | null | undefined, locale: Locale): string {
+  return toDate(value)?.toLocaleTimeString(DATE_LOCALE[locale], { hour12: false }) ?? "—";
 }

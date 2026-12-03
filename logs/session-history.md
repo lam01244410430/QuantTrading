@@ -366,3 +366,21 @@ circles, yellow target circles and red stop squares; paper fills stay arrows.
 The header names the latest entry, the latest exit and the latest paper fill,
 because marker text overprinted on neighbouring candles and was clipped at the
 right edge. The MA(99) legend sits on a light chip.
+2026-12-03: Restore drill. The newest S3 backup
+(`quanttrading-20261203T073410Z.sql.gz`) was restored on the production host
+into a throwaway `timescale/timescaledb:2.19.3-pg16` container with no
+network, bracketed by `timescaledb_pre_restore()`/`_post_restore()`. It loaded
+in 11 s with all 30 public tables, Alembic `0018_credential_account_id`, one
+hypertable and the `vector`/`timescaledb` extensions; the container and dump
+were removed afterwards and the live database was not touched. Wait for the
+new server with `pg_isready -h 127.0.0.1`: the socket check passes during the
+init restart.
+2026-12-03: i18n completion. `ExchangePanel` reads all text from the
+dictionaries. Exchange error codes are `live.err.<code>` keys read by
+`liveMessage(code, fallback, t)`; English texts sent by the BFF and backend
+are mapped to `srv.*` keys in `web/src/lib/i18n/server-errors.ts` and
+translated where shown with `tError(t, text)`, unknown texts passing through.
+Dates and times use `formatDateTime`/`formatTime` with the selected locale
+(24-hour). Numbers stay dot-decimal in every locale, because the inputs only
+accept that form. Web tests, typecheck and build pass; not checked in a
+browser.

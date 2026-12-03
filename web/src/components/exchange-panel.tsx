@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatPrice, formatQty } from "@/lib/format";
+import { useI18n } from "@/components/locale-provider";
+import { formatPrice, formatQty, formatDateTime, formatTime } from "@/lib/format";
+import { tError, translator, tStatus, type Translate } from "@/lib/i18n/translate";
 import { LIVE_MAX_ORDER_NOTIONAL_USDT, liveMessage } from "@/lib/live-contract";
 import { PAPER_SYMBOLS } from "@/lib/paper-contract";
 import type {
@@ -16,33 +18,38 @@ import type {
 const REFRESH_MS = 15_000;
 const OPEN: ReadonlySet<string> = new Set(["pending_submit", "new", "partially_filled"]);
 const LIMIT_FIELDS = [
-  ["max_order_notional_usdt", "Max order (USDT)"],
-  ["max_position_notional_usdt", "Max position (USDT)"],
-  ["max_total_exposure_usdt", "Max exposure (USDT)"],
-  ["daily_loss_limit_usdt", "Daily loss (USDT)"],
+  ["max_order_notional_usdt", "exchange.risk.maxOrder"],
+  ["max_position_notional_usdt", "exchange.risk.maxPosition"],
+  ["max_total_exposure_usdt", "exchange.risk.maxExposure"],
+  ["daily_loss_limit_usdt", "exchange.risk.dailyLoss"],
 ] as const;
 
-export function sandboxLabel(status: Pick<LiveStatus, "mode" | "sandbox">) {
-  if (status.mode === "paper") return "Paper only";
-  if (status.mode === "live") return "Binance mainnet · REAL MONEY";
-  return status.sandbox === "demo" ? "Binance Demo Trading" : "Binance Spot Test Network";
+const EN = translator("en");
+
+export function sandboxLabel(status: Pick<LiveStatus, "mode" | "sandbox">, t: Translate = EN) {
+  if (status.mode === "paper") return t("exchange.label.paper");
+  if (status.mode === "live") return t("exchange.label.mainnet");
+  return t(status.sandbox === "demo" ? "exchange.label.demo" : "exchange.label.testnet");
 }
 
 type CancelCounts = { cancelled_orders: number; failed_cancels: number };
 
-export function haltNotice(scope: string, counts: CancelCounts) {
+export function haltNotice(scope: string, counts: CancelCounts, t: Translate = EN) {
   const failed = counts.failed_cancels > 0
-    ? ` ${counts.failed_cancels} could not be cancelled and may still be open on the exchange.` : "";
-  return `${scope} ${counts.cancelled_orders} open exchange order(s) cancelled.${failed}`;
+    ? ` ${t("exchange.halt.failed", { count: counts.failed_cancels })}` : "";
+  return `${scope} ${t("exchange.halt.cancelled", { count: counts.cancelled_orders })}${failed}`;
 }
 
-export function cancelNotice(order: Pick<LiveOrder, "status" | "filled_quantity" | "quantity">) {
+export function cancelNotice(
+  order: Pick<LiveOrder, "status" | "filled_quantity" | "quantity">,
+  t: Translate = EN,
+) {
   if (order.status === "cancelled") {
     return Number(order.filled_quantity) > 0
-      ? `Rest of the order cancelled; ${formatQty(order.filled_quantity)} of ${formatQty(order.quantity)} had already filled.`
-      : "Exchange order cancelled.";
+      ? t("exchange.cancel.partial", { filled: formatQty(order.filled_quantity), quantity: formatQty(order.quantity) })
+      : t("exchange.cancel.done");
   }
-  return `The order was not cancelled: the exchange reports it as ${order.status}.`;
+  return t("exchange.cancel.not", { status: tStatus(t, order.status) });
 }
 
 /** The first reason new exchange orders are refused, or null when they can be placed. */
@@ -67,6 +74,19 @@ function riskValues(risk: LiveRiskStatus) {
   };
 }
 
+/** A refused request; `code` is the server's error code or text, translated where it is shown. */
+class LiveCallError extends Error {
+  constructor(readonly code: string | undefined) { super(code ?? "exchange_request_failed"); }
+}
+
+function errorText(caught: unknown, fallback: string, t: Translate) {
+  if (caught instanceof LiveCallError) return liveMessage(caught.code, fallback, t);
+  return caught instanceof Error ? tError(t, caught.message) : fallback;
+}
+
+/** Text kept as a function of the translator, so it follows a language switch. */
+type Message = (t: Translate) => string;
+
 async function call<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method, cache: "no-store",
@@ -75,18 +95,22 @@ async function call<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE" =
   });
   const payload = await response.json().catch(() => ({})) as T & { ok?: boolean; error?: string };
   if (response.status === 401) { window.location.reload(); throw new Error("Unauthorized"); }
-  if (!response.ok || !payload.ok) throw new Error(liveMessage(payload.error, "Exchange request failed."));
+  if (!response.ok || !payload.ok) throw new LiveCallError(payload.error);
   return payload;
 }
 
 export function ExchangePanel() {
+  const { t, locale } = useI18n();
   const [status, setStatus] = React.useState<LiveStatus | null>(null);
   const [account, setAccount] = React.useState<LiveAccount | null>(null);
   const [orders, setOrders] = React.useState<LiveOrder[]>([]);
   const [breaks, setBreaks] = React.useState<ReconciliationBreak[]>([]);
-  const [error, setError] = React.useState<string | null>(null);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
+  const [failure, setFailure] = React.useState<Message | null>(null);
+  const [loadFailure, setLoadFailure] = React.useState<Message | null>(null);
+  const [pendingNotice, setNotice] = React.useState<Message | null>(null);
+  const error = failure?.(t) ?? null;
+  const loadError = loadFailure?.(t) ?? null;
+  const notice = pendingNotice?.(t) ?? null;
   const [busy, setBusy] = React.useState(false);
   const [confirm, setConfirm] = React.useState<"user" | "global" | null>(null);
   const [symbol, setSymbol] = React.useState<string>("BTCUSDT");
@@ -116,9 +140,9 @@ export function ExchangePanel() {
           setAccount((await call<{ account: LiveAccount }>("/api/live/account")).account);
         }
       }
-      setLoadError(null);
+      setLoadFailure(null);
     } catch (caught) {
-      setLoadError(caught instanceof Error ? caught.message : "Exchange status unavailable.");
+      setLoadFailure(() => (t: Translate) => errorText(caught, t("exchange.err.status"), t));
     }
   }, []);
 
@@ -128,12 +152,13 @@ export function ExchangePanel() {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  async function act(run: () => Promise<string>) {
-    setBusy(true); setError(null); setNotice(null);
+  async function act(run: () => Promise<Message>) {
+    setBusy(true); setFailure(null); setNotice(null);
     try {
-      setNotice(await run());
+      const message = await run();
+      setNotice(() => message);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Exchange request failed.");
+      setFailure(() => (t: Translate) => errorText(caught, t("exchange.err.request"), t));
     } finally {
       setConfirm(null);
       await refresh();
@@ -142,116 +167,117 @@ export function ExchangePanel() {
   }
 
   if (!status) {
-    return <Card><CardHeader><CardTitle>Exchange sandbox</CardTitle></CardHeader>
+    return <Card><CardHeader><CardTitle>{t("exchange.title.sandbox")}</CardTitle></CardHeader>
       <CardContent className="text-sm">
         {loadError ? <p role="alert" className="text-negative">{loadError}</p>
-          : <p className="text-text-muted">Loading exchange status…</p>}
+          : <p className="text-text-muted">{t("exchange.loading")}</p>}
       </CardContent></Card>;
   }
 
   const blocked = exchangeBlock(status);
   const paper = status.mode === "paper";
   const real = status.mode === "live";
-  const keyName = real ? "mainnet" : "sandbox";
+  const keyName = t(real ? "exchange.key.mainnet" : "exchange.key.sandbox");
   const anyHalt = status.controls.global_halt || status.controls.exchange_halt;
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-        <CardTitle>{real ? "Exchange (real money)" : "Exchange sandbox"}</CardTitle>
+        <CardTitle>{t(real ? "exchange.title.real" : "exchange.title.sandbox")}</CardTitle>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={real ? "negative" : undefined}>{sandboxLabel(status)}</Badge>
-          {!paper && <Badge variant={blocked ? "negative" : "positive"}>{blocked ? "ORDERS BLOCKED" : "ORDERS ENABLED"}</Badge>}
-          {status.open_breaks > 0 && <Badge variant="negative">{status.open_breaks} BREAKS</Badge>}
+          <Badge variant={real ? "negative" : undefined}>{sandboxLabel(status, t)}</Badge>
+          {!paper && <Badge variant={blocked ? "negative" : "positive"}>{t(blocked ? "exchange.badge.blocked" : "exchange.badge.enabled")}</Badge>}
+          {status.open_breaks > 0 && <Badge variant="negative">{t("exchange.badge.breaks", { count: status.open_breaks })}</Badge>}
         </div>
       </CardHeader>
       <CardContent className="space-y-5 text-sm">
         {real ? <p role="alert" className="rounded border border-negative p-3 text-negative">
-          Real money. Orders go to the Binance mainnet account and a filled order cannot be undone.
-          Manual orders only, at most {LIVE_MAX_ORDER_NOTIONAL_USDT} USDT each; bots cannot place them.
+          {t("exchange.warn.real", { max: LIVE_MAX_ORDER_NOTIONAL_USDT })}
         </p> : <p className="text-text-muted">
-          Test funds only. Orders go to the Binance sandbox account.
+          {t("exchange.note.sandbox")}
         </p>}
-        {blocked && <p role="status" className="rounded border border-border-strong p-3">{liveMessage(blocked, blocked)}</p>}
+        {blocked && <p role="status" className="rounded border border-border-strong p-3">{liveMessage(blocked, blocked, t)}</p>}
         {error && <p role="alert" className="text-negative">{error}</p>}
         {loadError && loadError !== error && <p role="alert" className="text-negative">{loadError}</p>}
         {notice && <p role="status" className="text-positive">{notice}</p>}
 
         {!paper && <>
           <p className="font-mono text-meta text-text-muted">
-            Equity {formatPrice(account?.equity_usdt)} USDT
-            {(account?.balances ?? []).map((item) => ` · ${item.asset} ${formatQty(item.free)}${Number(item.locked) > 0 ? ` (+${formatQty(item.locked)} locked)` : ""}`).join("")}
-            {" "}· reconciled {status.reconciled_at ? new Date(status.reconciled_at).toLocaleTimeString() : "never"}
+            {t("common.equity")} {formatPrice(account?.equity_usdt)} USDT
+            {(account?.balances ?? []).map((item) => ` · ${item.asset} ${formatQty(item.free)}${Number(item.locked) > 0 ? ` ${t("exchange.locked", { amount: formatQty(item.locked) })}` : ""}`).join("")}
+            {" "}· {t("exchange.reconciled", { time: status.reconciled_at ? formatTime(status.reconciled_at, locale) : t("exchange.never") })}
           </p>
 
-          <form className="grid items-end gap-3 sm:grid-cols-6" aria-label="Exchange order" onSubmit={(event) => {
+          <form className="grid items-end gap-3 sm:grid-cols-6" aria-label={t("exchange.form.order")} onSubmit={(event) => {
             event.preventDefault();
             void act(async () => {
               const body = { symbol, side, type, quantity, ...(type === "LIMIT" ? { limit_price: limitPrice } : {}) };
               const { order } = await call<{ order: LiveOrder }>("/api/live/orders", "POST", body);
               setQuantity("");
-              return `Order ${order.status}: ${order.side} ${formatQty(order.quantity)} ${order.symbol}.`;
+              return (t) => t("exchange.notice.order", {
+                status: tStatus(t, order.status), side: order.side, quantity: formatQty(order.quantity), symbol: order.symbol,
+              });
             });
           }}>
-            <label className="space-y-1 text-xs text-text-muted">Market
+            <label className="space-y-1 text-xs text-text-muted">{t("exchange.form.market")}
               <select className="h-9 w-full rounded border border-border-strong bg-surface px-2 text-sm text-text"
                 value={symbol} onChange={(event) => setSymbol(event.target.value)}>
                 {PAPER_SYMBOLS.map((item) => <option key={item}>{item}</option>)}
               </select></label>
-            <label className="space-y-1 text-xs text-text-muted">Side
+            <label className="space-y-1 text-xs text-text-muted">{t("common.side")}
               <select className="h-9 w-full rounded border border-border-strong bg-surface px-2 text-sm text-text"
                 value={side} onChange={(event) => setSide(event.target.value as PaperSide)}>
                 <option>BUY</option><option>SELL</option>
               </select></label>
-            <label className="space-y-1 text-xs text-text-muted">Type
+            <label className="space-y-1 text-xs text-text-muted">{t("exchange.form.type")}
               <select className="h-9 w-full rounded border border-border-strong bg-surface px-2 text-sm text-text"
                 value={type} onChange={(event) => setType(event.target.value as LiveOrderType)}>
                 <option>LIMIT</option><option>MARKET</option>
               </select></label>
-            <label className="space-y-1 text-xs text-text-muted">Amount
+            <label className="space-y-1 text-xs text-text-muted">{t("common.amount")}
               <Input value={quantity} inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,8})?" required
                 onChange={(event) => setQuantity(event.target.value)} /></label>
-            <label className="space-y-1 text-xs text-text-muted">Limit price
+            <label className="space-y-1 text-xs text-text-muted">{t("exchange.form.limitPrice")}
               <Input value={type === "LIMIT" ? limitPrice : ""} inputMode="decimal" pattern="[0-9]{1,12}(\.[0-9]{1,8})?"
                 required={type === "LIMIT"} disabled={type === "MARKET"}
                 onChange={(event) => setLimitPrice(event.target.value)} /></label>
-            <Button type="submit" disabled={busy || blocked !== null}>{real ? "Place REAL order" : "Place sandbox order"}</Button>
+            <Button type="submit" disabled={busy || blocked !== null}>{t(real ? "exchange.submit.real" : "exchange.submit.sandbox")}</Button>
           </form>
 
           <Table><TableHeader><TableRow>
-            <TableHead>Market</TableHead><TableHead>Side</TableHead><TableHead>Type</TableHead><TableHead>Status</TableHead>
-            <TableHead>Filled / Amount</TableHead><TableHead>Limit</TableHead><TableHead>Quote</TableHead>
-            <TableHead>Updated</TableHead><TableHead />
+            <TableHead>{t("exchange.form.market")}</TableHead><TableHead>{t("common.side")}</TableHead><TableHead>{t("exchange.form.type")}</TableHead><TableHead>{t("common.status")}</TableHead>
+            <TableHead>{t("exchange.col.filledAmount")}</TableHead><TableHead>{t("exchange.col.limit")}</TableHead><TableHead>{t("exchange.col.quote")}</TableHead>
+            <TableHead>{t("exchange.col.updated")}</TableHead><TableHead />
           </TableRow></TableHeader><TableBody>
             {orders.map((order) => <TableRow key={order.id}>
               <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
-              <TableCell>{order.status}{order.reject_reason ? ` (${order.reject_reason})` : ""}</TableCell>
+              <TableCell>{tStatus(t, order.status)}{order.reject_reason ? ` (${order.reject_reason})` : ""}</TableCell>
               <TableCell className="font-mono">{formatQty(order.filled_quantity)} / {formatQty(order.quantity)}</TableCell>
               <TableCell className="font-mono">{formatPrice(order.limit_price)}</TableCell>
               <TableCell className="font-mono">{formatPrice(order.quote_quantity)}</TableCell>
-              <TableCell>{new Date(order.updated_at).toLocaleString()}</TableCell>
+              <TableCell>{formatDateTime(order.updated_at, locale)}</TableCell>
               <TableCell>{OPEN.has(order.status) && <Button type="button" size="sm" variant="outline" disabled={busy}
                 onClick={() => void act(async () => {
                   const result = await call<{ order: LiveOrder }>(`/api/live/orders/${order.id}/cancel`, "POST");
-                  return cancelNotice(result.order);
-                })}>Cancel</Button>}</TableCell>
+                  return (t) => cancelNotice(result.order, t);
+                })}>{t("common.cancel")}</Button>}</TableCell>
             </TableRow>)}
-            {orders.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-xs text-text-muted">No exchange orders.</TableCell></TableRow>}
+            {orders.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-xs text-text-muted">{t("exchange.empty")}</TableCell></TableRow>}
           </TableBody></Table>
 
         </>}
 
-        {breaks.length > 0 && <div className="space-y-2" aria-label="Reconciliation breaks">
-          <h3 className="font-medium">Open reconciliation breaks</h3>
+        {breaks.length > 0 && <div className="space-y-2" aria-label={t("exchange.breaks.label")}>
+          <h3 className="font-medium">{t("exchange.breaks.title")}</h3>
           {breaks.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-negative p-2">
             <span className="font-mono text-meta">{item.kind} · {item.ref} · {JSON.stringify(item.detail)}</span>
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => {
               await call(`/api/live/reconciliation/${item.id}/resolve`, "POST");
-              return "Break marked resolved.";
-            })}>Mark resolved</Button>
+              return (t) => t("exchange.breaks.resolved");
+            })}>{t("exchange.breaks.resolve")}</Button>
           </div>)}
         </div>}
 
-        {limits && <form className="grid items-end gap-3 sm:grid-cols-3" aria-label="Exchange risk settings" onSubmit={(event) => {
+        {limits && <form className="grid items-end gap-3 sm:grid-cols-3" aria-label={t("exchange.risk.form")} onSubmit={(event) => {
           event.preventDefault();
           void act(async () => {
             await call("/api/live/risk", "PUT", {
@@ -265,31 +291,31 @@ export function ExchangePanel() {
             });
             dirty.current = false;
             setPassword("");
-            return "Exchange risk settings saved.";
+            return (t) => t("exchange.risk.saved");
           });
         }}>
           {LIMIT_FIELDS.map(([key, label]) => <label key={key} className="space-y-1 text-xs text-text-muted">
-            {label}<Input value={limits[key]} inputMode="decimal" pattern="[0-9]{1,7}(\.[0-9]{1,8})?" required
+            {t(label)}<Input value={limits[key]} inputMode="decimal" pattern="[0-9]{1,7}(\.[0-9]{1,8})?" required
               onChange={(event) => { dirty.current = true; setLimits({ ...limits, [key]: event.target.value }); }} />
           </label>)}
-          <label className="space-y-1 text-xs text-text-muted">Max open orders
+          <label className="space-y-1 text-xs text-text-muted">{t("exchange.risk.maxOpen")}
             <Input value={limits.max_open_orders} inputMode="numeric" pattern="[1-9]|[1-4][0-9]|50" required
               onChange={(event) => { dirty.current = true; setLimits({ ...limits, max_open_orders: event.target.value }); }} />
           </label>
           <label className="flex h-9 items-center gap-2 text-sm">
             <input type="checkbox" checked={enabled}
               onChange={(event) => { dirty.current = true; setEnabled(event.target.checked); }} />
-            Allow exchange orders for this account
+            {t("exchange.risk.allow")}
           </label>
           {enabled && !status.risk.live_enabled && <label className="space-y-1 text-xs text-text-muted">
-            Account password (required to enable)
+            {t("exchange.risk.password")}
             <Input type="password" autoComplete="current-password" value={password} required maxLength={1024}
               onChange={(event) => setPassword(event.target.value)} />
           </label>}
-          <div className="sm:col-span-3"><Button type="submit" disabled={busy}>Save exchange risk settings</Button></div>
+          <div className="sm:col-span-3"><Button type="submit" disabled={busy}>{t("exchange.risk.save")}</Button></div>
         </form>}
 
-        {!paper && <form className="grid items-end gap-3 sm:grid-cols-3" aria-label="Exchange API key" onSubmit={(event) => {
+        {!paper && <form className="grid items-end gap-3 sm:grid-cols-3" aria-label={t("exchange.key.form")} onSubmit={(event) => {
           event.preventDefault();
           void act(async () => {
             const body = { api_key: apiKey, api_secret: apiSecret, password: keyPassword };
@@ -297,69 +323,69 @@ export function ExchangePanel() {
             setApiSecret(""); setKeyPassword("");
             await call("/api/live/credentials", "PUT", body);
             setApiKey("");
-            return `Your ${keyName} API key was checked with the exchange and saved.`;
+            return (t) => t("exchange.key.saved", { name: t(real ? "exchange.key.mainnet" : "exchange.key.sandbox") });
           });
         }}>
           <p className="text-text-muted sm:col-span-3">
             {status.credentials_source === "user"
-              ? `Orders use your own ${keyName} API key ending in ${status.credentials_key_hint}.`
+              ? t("exchange.key.user", { name: keyName, hint: status.credentials_key_hint ?? "" })
               : status.credentials_source === "shared"
-                ? `Orders use the ${keyName} account shared by this server.`
-                : `No ${keyName} API key is available for this account.`}
-            {" "}A saved key is stored encrypted and is never shown again.
+                ? t("exchange.key.shared", { name: keyName })
+                : t("exchange.key.none", { name: keyName })}
+            {" "}{t("exchange.key.stored")}
           </p>
           {status.credentials_storage ? <>
-            <label className="space-y-1 text-xs text-text-muted">{real ? "Mainnet" : "Sandbox"} API key
+            <label className="space-y-1 text-xs text-text-muted">{t("exchange.key.apiKey", { name: keyName })}
               <Input value={apiKey} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
-                title="16 to 128 letters and digits"
+                title={t("exchange.key.pattern")}
                 onChange={(event) => setApiKey(event.target.value.trim())} />
             </label>
-            <label className="space-y-1 text-xs text-text-muted">{real ? "Mainnet" : "Sandbox"} API secret
+            <label className="space-y-1 text-xs text-text-muted">{t("exchange.key.apiSecret", { name: keyName })}
               <Input type="password" value={apiSecret} autoComplete="off" required pattern="[A-Za-z0-9]{16,128}"
-                title="16 to 128 letters and digits"
+                title={t("exchange.key.pattern")}
                 onChange={(event) => setApiSecret(event.target.value.trim())} />
             </label>
-            <label className="space-y-1 text-xs text-text-muted">Account password
+            <label className="space-y-1 text-xs text-text-muted">{t("exchange.key.password")}
               <Input type="password" autoComplete="current-password" value={keyPassword} required maxLength={1024}
                 onChange={(event) => setKeyPassword(event.target.value)} />
             </label>
             <div className="flex flex-wrap gap-2 sm:col-span-3">
-              <Button type="submit" disabled={busy}>Save my API key</Button>
+              <Button type="submit" disabled={busy}>{t("exchange.key.save")}</Button>
               {status.credentials_source === "user" && <Button type="button" variant="destructive" disabled={busy}
                 onClick={() => void act(async () => {
-                  await call("/api/live/credentials", "DELETE"); return "Your stored API key was removed.";
-                })}>Remove my API key</Button>}
+                  await call("/api/live/credentials", "DELETE"); return (t) => t("exchange.key.removed");
+                })}>{t("exchange.key.remove")}</Button>}
             </div>
-          </> : <p className="text-text-muted sm:col-span-3">Storing your own key is not set up on this server.</p>}
+          </> : <p className="text-text-muted sm:col-span-3">{t("exchange.key.disabled")}</p>}
         </form>}
 
         <div className="flex flex-wrap gap-2">
           {status.risk.halted
             ? <Button type="button" disabled={busy} onClick={() => void act(async () => {
-              await call("/api/live/risk/resume", "POST"); return "Exchange orders resumed for this account.";
-            })}>Resume my exchange orders</Button>
+              await call("/api/live/risk/resume", "POST"); return (t) => t("exchange.halt.resumedMine");
+            })}>{t("exchange.halt.resumeMine")}</Button>
             : confirm === "user"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
                 const { risk } = await call<{ risk: CancelCounts }>("/api/live/risk/halt", "POST");
-                return haltNotice("Exchange orders halted for this account.", risk);
-              })}>Confirm: halt my exchange orders</Button>
-              : <Button type="button" variant="destructive" onClick={() => setConfirm("user")}>Halt my exchange orders</Button>}
+                return (t) => haltNotice(t("exchange.halt.mineDone"), risk, t);
+              })}>{t("exchange.halt.confirmMine")}</Button>
+              : <Button type="button" variant="destructive" onClick={() => setConfirm("user")}>{t("exchange.halt.mine")}</Button>}
           {anyHalt && <Button type="button" disabled={busy} onClick={() => void act(async () => {
-            await call("/api/ops/trading-resume", "POST"); return "Global and exchange halts lifted.";
-          })}>Lift {status.controls.global_halt ? "global halt" : "exchange halt"}</Button>}
+            await call("/api/ops/trading-resume", "POST"); return (t) => t("exchange.halt.lifted");
+          })}>{t(status.controls.global_halt ? "exchange.halt.liftGlobal" : "exchange.halt.liftExchange")}</Button>}
           {/* The exchange halt leaves users with their own key trading, so the global switch stays available. */}
           {status.controls.global_halt
             ? null
             : confirm === "global"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
                 const { controls } = await call<{ controls: CancelCounts }>("/api/ops/trading-halt", "POST");
-                return haltNotice("Global kill switch on: paper and exchange orders are refused.", controls);
-              })}>Confirm: halt ALL trading (paper too)</Button>
-              : <Button type="button" variant="destructive" onClick={() => setConfirm("global")}>Global kill switch</Button>}
-          {confirm && <Button type="button" variant="outline" onClick={() => setConfirm(null)}>Cancel</Button>}
+                return (t) => haltNotice(t("exchange.halt.globalDone"), controls, t);
+              })}>{t("exchange.halt.confirmGlobal")}</Button>
+              : <Button type="button" variant="destructive" onClick={() => setConfirm("global")}>{t("exchange.halt.global")}</Button>}
+          {confirm && <Button type="button" variant="outline" onClick={() => setConfirm(null)}>{t("common.cancel")}</Button>}
         </div>
         {anyHalt && status.controls.reason && <p className="font-mono text-meta text-text-muted">
-          Halt reason: {status.controls.reason}{status.controls.set_by ? ` (by ${status.controls.set_by})` : ""}
+          {t("exchange.halt.reason", { reason: status.controls.reason })}{status.controls.set_by ? ` ${t("exchange.halt.by", { user: status.controls.set_by })}` : ""}
         </p>}
       </CardContent>
     </Card>

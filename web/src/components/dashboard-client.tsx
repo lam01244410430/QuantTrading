@@ -55,6 +55,7 @@ import {
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { tStatus, type Translate } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
+import { tError } from "@/lib/i18n/translate";
 
 interface DashboardClientProps {
   user: AuthUser;
@@ -271,7 +272,7 @@ export function DashboardClient({
             error?: string;
           };
           if (!res.ok || !payload.ok || !payload.run) {
-            setErrorMessage(payload.error ?? t("backtest.err.statusFetch"));
+            setErrorMessage(payload.error ? tError(t, payload.error) : t("backtest.err.statusFetch"));
             return;
           }
 
@@ -368,7 +369,7 @@ export function DashboardClient({
         if (payload.errors) {
           setFieldIssues(payload.errors);
         }
-        setErrorMessage(payload.error ?? t("backtest.err.submit"));
+        setErrorMessage(payload.error ? tError(t, payload.error) : t("backtest.err.submit"));
         return;
       }
 
@@ -412,7 +413,7 @@ export function DashboardClient({
         error?: string;
       };
       if (!response.ok || !payload.ok || !payload.run) {
-        setErrorMessage(payload.error ?? t("backtest.err.loadRun"));
+        setErrorMessage(payload.error ? tError(t, payload.error) : t("backtest.err.loadRun"));
         return;
       }
 
@@ -664,7 +665,7 @@ export function DashboardClient({
                     {fieldIssues.map((issue, idx) => (
                       <div key={`${issue.column}-${idx}`}>
                         <span className="font-mono font-semibold">{issue.column}</span>:{" "}
-                        {issue.message}
+                        {tError(t, issue.message)}
                       </div>
                     ))}
                   </div>

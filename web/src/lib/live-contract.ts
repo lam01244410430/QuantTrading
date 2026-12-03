@@ -1,3 +1,5 @@
+import { en } from "@/lib/i18n/messages/en";
+import { tError, translator, type MessageKey, type Translate } from "@/lib/i18n/translate";
 import { PAPER_SYMBOLS } from "./paper-contract";
 import type { LiveCredentialsUpdate, LiveOrderRequest, LiveRiskSettingsUpdate } from "./types";
 
@@ -87,31 +89,15 @@ export function validateLiveCredentials(input: unknown):
   return { valid: true, request: { api_key: apiKey, api_secret: apiSecret, password } };
 }
 
-const MESSAGES: Record<string, string> = {
-  live_order_cap: `A real-money order may be worth at most ${LIVE_MAX_ORDER_NOTIONAL_USDT} USDT.`,
-  live_bots_disabled: "Bots cannot place real-money orders.",
-  exchange_mode_paper: "Exchange orders are off: the backend runs in paper mode.",
-  exchange_credentials_missing: "Exchange API credentials are not configured.",
-  exchange_unavailable: "The exchange did not answer. Check the order list before retrying.",
-  exchange_rejected: "The exchange rejected the order.",
-  global_halt: "All trading is halted by the global kill switch.",
-  exchange_halt: "Exchange orders are halted after repeated exchange failures.",
-  sandbox_switch_pending: "A sandbox switch is pending; exchange orders are blocked until it completes.",
-  live_disabled: "Exchange orders are disabled for this account. Enable them in the risk settings.",
-  risk_halted: "Exchange orders are halted for this account.",
-  order_rate_limited: "Too many order requests. Try again shortly.",
-  order_not_open: "The order is no longer open.",
-  password_confirmation_required: "Enter the correct account password to confirm.",
-  credentials_rejected: "The sandbox refused this API key. Check that it belongs to the sandbox shown above.",
-  credentials_storage_disabled: "Storing API keys is not set up on this server.",
-  open_orders_exist: "Cancel your open exchange orders before changing the API key.",
-  exchange_bots_active: "Stop your exchange bots and wait until they hold no position before changing the API key.",
-  credentials_changed: "Your API key changed while the order was being placed. Try again.",
-  open_reconciliation_breaks: "Resolve the open reconciliation breaks before resuming.",
-  stream_gap: "Market data for this symbol has a gap; orders are blocked until it is repaired.",
-};
-
-export function liveMessage(code: string | undefined, fallback: string): string {
+export function liveMessage(
+  code: string | undefined,
+  fallback: string,
+  t: Translate = translator("en"),
+): string {
   if (!code) return fallback;
-  return MESSAGES[code] ?? (/^[a-z0-9_-]+$/.test(code) ? `Refused: ${code}` : code);
+  const key = `live.err.${code}`;
+  if (key !== "live.err.refused" && Object.hasOwn(en, key)) {
+    return t(key as MessageKey, { max: LIVE_MAX_ORDER_NOTIONAL_USDT });
+  }
+  return /^[a-z0-9_-]+$/.test(code) ? t("live.err.refused", { code }) : tError(t, code);
 }

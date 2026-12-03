@@ -23,3 +23,10 @@ export function isLocale(value: unknown): value is Locale {
 export function resolveLocale(value: unknown): Locale {
   return isLocale(value) ? value : DEFAULT_LOCALE;
 }
+
+/** Locale tags for dates and times. Numbers stay in the dot-decimal form the inputs accept. */
+export const DATE_LOCALE: Record<Locale, string> = {
+  en: "en-GB",
+  vi: "vi-VN",
+  zh: "zh-CN",
+};

@@ -43,7 +43,11 @@ refuses an adapter older than the stored row (`credentials_changed`);
 `web/src/lib/i18n/messages/{en,vi,zh}.ts`; components read them with
 `useI18n()` from `locale-provider.tsx`. New UI text needs a key in all three
 files (`web/tests/i18n.test.ts` enforces parity). Locale is the `qt_locale`
-cookie; backend/BFF error strings are not translated.
+cookie.
+A new server or BFF error text needs an entry in
+`web/src/lib/i18n/server-errors.ts` (`tError`), a new exchange code a
+`live.err.<code>` key (`liveMessage`). Format dates with
+`formatDateTime`/`formatTime(value, locale)`; numbers stay dot-decimal.
 
 **2026-12-02 — Binance Demo Trading.** `QT_BINANCE_SANDBOX=demo` points the
 adapter at `demo-api.binance.com` (test funds); default stays the Spot
