@@ -384,3 +384,11 @@ Dates and times use `formatDateTime`/`formatTime` with the selected locale
 (24-hour). Numbers stay dot-decimal in every locale, because the inputs only
 accept that form. Web tests, typecheck and build pass; not checked in a
 browser.
+2026-12-03: Production check after sign-in (English, Vietnamese, Chinese).
+The market chart title and description were still English; they now use
+`chart.marketTitle` and `chart.marketDesc`. The stream health panel showed
+"offline" on production because the collector is opt-in
+(`COMPOSE_PROFILES=stream`) and is not started there (`QT_MARKET_SOURCE=rest`,
+`QT_BOTS_SOURCE=cron`); candles come from REST polling. `streamState` now
+returns `not_running` when the collector never sent a message and no series is
+tracked, and the panel explains that REST polling is in use.
