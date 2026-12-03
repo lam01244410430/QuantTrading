@@ -1,4 +1,4 @@
-"""Statistical robustness of a finished coin run (ADR 016).
+"""Statistical robustness of a finished coin run (ADR 017).
 
 Resampling statistics, not accounting: floats and a fixed seed, so the same
 run always reports the same figures.
@@ -96,15 +96,19 @@ def deflated_sharpe(returns: Sequence[float], trials: int, trial_variance: float
 
 
 def trade_returns(fills) -> list[float]:
-    """Net return of each BUY then SELL round trip, fees included."""
-    result, buy = [], None
+    """Net return of each round trip, fees included; a position sold in parts is one trip."""
+    result = []
+    cost = proceeds = units = Decimal("0")
     for fill in fills:
         if fill.side == "BUY":
-            buy = fill
-        elif buy is not None:
-            cost = Decimal(buy.notional) + Decimal(buy.fee)
-            result.append(float((Decimal(fill.notional) - Decimal(fill.fee)) / cost - 1))
-            buy = None
+            cost += Decimal(fill.notional) + Decimal(fill.fee)
+            units += Decimal(fill.units)
+        elif cost:
+            proceeds += Decimal(fill.notional) - Decimal(fill.fee)
+            units -= Decimal(fill.units)
+            if units <= 0:
+                result.append(float(proceeds / cost - 1))
+                cost = proceeds = units = Decimal("0")
     return result
 
 

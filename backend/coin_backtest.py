@@ -1,6 +1,6 @@
 import csv
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN, localcontext
 from hashlib import sha256
 from io import StringIO
@@ -10,7 +10,7 @@ from quanttrading.execution import FeeModel, SlippageModel, bar_fill, totals
 
 from .metrics import compute_metrics
 from .schemas import BacktestResult, BacktestSummary, EquityPoint, SimulatedFill
-from .strategies import decide, indicators
+from .strategies import CONSENSUS_MEMBERS, btc_guard_hit, consensus_tier_pct, decide, indicators, stop_hit
 
 _QUANTITY_QUANTUM = Decimal("0.00000001")
 _CSV_FIELDS = ("open_ts", "open", "high", "low", "close", "volume")
@@ -55,10 +55,15 @@ def simulate_coin(
     slippage_bps: Decimal = Decimal("0"),
     start: int = 0,
     decide_at=None,
+    guard_closes: Mapping[datetime, Decimal] | None = None,
+    guard_window: timedelta | None = None,
 ) -> BacktestResult:
     """Simulate from bar `start`; earlier bars only feed the indicators.
 
     `decide_at(index, position_open)` replaces the strategy signal when given.
+    `consensus` sizes entries by tier instead of `allocation_pct`, and checks its stop on bar closes.
+    `guard_closes` (Bitcoin closes by bar open time) with `guard_window` enables the Bitcoin drop guard. The window
+    is measured in time, so a hole in the candles hides the guard rather than stretching it.
     """
     if not bars[start:]:
         raise ValueError("insufficient_data")
@@ -106,12 +111,46 @@ def simulate_coin(
         record_equity(bars[start])
         closes = [Decimal(bar["close"]) for bar in bars]
         # One pass per series; `strategies.signal` on each prefix would be quadratic on long ranges.
-        values = indicators(strategy, params, closes) if decide_at is None else None
+        consensus = strategy == "consensus" and decide_at is None
+        values = indicators(strategy, params, closes) if decide_at is None and not consensus else None
+        members = {name: indicators(name, {}, closes) for name in CONSENSUS_MEMBERS} if consensus else {}
+        voters: list[str] = []
+        entry = Decimal("0")
+        halved_at = None
+        stopped = False
+
+        def member(name, index, position_open):
+            return decide(name, {}, members[name][index], closes[index], position_open)
+
+        def btc_drop(index):
+            if not guard_closes or not guard_window:
+                return False
+            time = bars[index]["open_ts"]
+            return btc_guard_hit(params, guard_closes.get(time - guard_window), guard_closes.get(time))
+
         for index in range(start, len(bars) - 1):
-            action = (
-                decide_at(index, position > 0) if decide_at is not None
-                else decide(strategy, params, values[index], closes[index], position > 0)
-            )
+            share = Decimal("1")
+            if not consensus:
+                action = (
+                    decide_at(index, position > 0) if decide_at is not None
+                    else decide(strategy, params, values[index], closes[index], position > 0)
+                )
+            elif position > 0:
+                action = None
+                if stop_hit(params, entry, closes[index]):
+                    action, stopped = "SELL", True
+                elif any(member(name, index, True) == "SELL" for name in voters):
+                    action = "SELL"
+                elif btc_drop(index) and (
+                    halved_at is None or bars[index]["open_ts"] - halved_at >= guard_window
+                ):
+                    action, share, halved_at = "SELL", Decimal("0.5"), bars[index]["open_ts"]
+            else:
+                voters = [name for name in CONSENSUS_MEMBERS if member(name, index, False) == "BUY"]
+                # After a stop, wait for the signal that lost to end before entering again.
+                stopped = stopped and bool(voters)
+                action = "BUY" if voters and not stopped and not btc_drop(index) else None
+                allocation = consensus_tier_pct(params, len(voters)) / Decimal("100")
             if action is not None:
                 fill_bar = bars[index + 1]
                 price = Decimal(fill_bar["open"])
@@ -128,11 +167,14 @@ def simulate_coin(
                     _, notional, fee = totals(bar_fill(action, quantity, price), fees)
                     cash -= notional + fee
                     position += quantity
+                    entry, halved_at = price, None
                 else:
-                    quantity = position
+                    quantity = (position * share).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN)
+                    if quantity == 0:
+                        quantity = position
                     _, notional, fee = totals(bar_fill(action, quantity, price), fees)
                     cash += notional - fee
-                    position = Decimal("0")
+                    position = position - quantity if quantity < position else Decimal("0")
                 total_fees += fee
                 fills.append(SimulatedFill(
                     id=len(fills) + 1,

@@ -1,11 +1,18 @@
 # Active context
 
 **2026-12-03 — Quant roadmap, phase Q3: statistical robustness.** Coin
-backtest results carry `robustness` (`backend/robustness.py`, ADR 016): block
+backtest results carry `robustness` (`backend/robustness.py`, ADR 017): block
 bootstrap range of Sharpe and return, trade-order Monte Carlo drawdown, and
 the deflated Sharpe for the walk-forward grid size, all with a fixed seed.
 The Backtests page shows them in a card with a verdict. Next: Q4,
 volatility-targeted sizing.
+
+**2026-12-03 — Consensus bot (ADR 016).** Strategy `consensus` sizes an entry
+at 5/8/40% of free USDT by how many of the three strategies agree, sells
+everything 20% below the entry (checked each minute on the 1m price), and
+sells half when Bitcoin falls 2.5% in an hour. Migration `0020` adds
+`paper_bots.state`. Paper and Demo only; mainnet bots stay disabled. The owner
+asked for mainnet bots with a 50 USDT total cap: not built yet.
 
 **2026-12-03 — Quant roadmap, phase Q2: deep history.** The worker cron
 `backfill_history` pages older Binance candles into `candles` and re-requests

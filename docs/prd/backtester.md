@@ -4,7 +4,7 @@
 
 The authenticated dashboard also supports historical strategy simulations on
 closed Binance Spot candles for the ten allowlisted `*USDT` pairs. These
-paper-only runs use the server-side SMA-cross, RSI-reversion or MA-deviation signals, fill
+paper-only runs use the server-side SMA-cross, RSI-reversion, MA-deviation or consensus signals, fill
 at the next candle open, and report performance metrics. They do not submit
 exchange orders. The canonical CLI and `quanttrading/` engine remain unchanged.
 

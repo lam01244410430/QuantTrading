@@ -1,4 +1,4 @@
-# ADR 016: Statistical robustness of coin backtests
+# ADR 017: Statistical robustness of coin backtests
 
 ## Status
 

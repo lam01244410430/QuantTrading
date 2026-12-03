@@ -17,8 +17,8 @@ def curve(drift, seed=7, bars=400):
 def fills(returns):
     result = []
     for value in returns:
-        result.append(SimpleNamespace(side="BUY", notional="1000", fee="1"))
-        result.append(SimpleNamespace(side="SELL", notional=str(1001 * (1 + value) + 1), fee="1"))
+        result.append(SimpleNamespace(side="BUY", notional="1000", fee="1", units="2"))
+        result.append(SimpleNamespace(side="SELL", notional=str(1001 * (1 + value) + 1), fee="1", units="2"))
     return result
 
 
@@ -53,6 +53,15 @@ def test_trade_order_changes_drawdown_but_not_the_outcome():
     # No order is worse than every loss in a row, and losses always cost at least the largest one.
     assert drawdowns[0] >= 8 - 1e-9 and drawdowns[-1] <= (1 - worst_case) * 100 + 1e-9
     assert drawdowns[0] < drawdowns[-1]
+
+
+def test_position_sold_in_parts_is_one_trade():
+    parts = [
+        SimpleNamespace(side="BUY", notional="1000", fee="0", units="2"),
+        SimpleNamespace(side="SELL", notional="450", fee="0", units="1"),
+        SimpleNamespace(side="SELL", notional="650", fee="0", units="1"),
+    ]
+    assert robustness.trade_returns(parts) == pytest.approx([0.1])
 
 
 def test_more_trials_deflate_the_sharpe():

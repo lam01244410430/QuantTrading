@@ -427,9 +427,28 @@ Q2 review fixes: the backfill's "nothing more" cache is module-level because
 ARQ copies the job context, run charts load the span of the run's equity
 curve, and date ranges count candle opens.
 
-Quant roadmap Q3 (ADR 016): `backend/robustness.py` adds a `robustness`
+Quant roadmap Q3 (ADR 017): `backend/robustness.py` adds a `robustness`
 report to coin backtest results: block-bootstrap 5–95% range of Sharpe and
 return, max drawdown under shuffled trade order, and the deflated Sharpe for
 the walk-forward grid size, with a fixed seed. Dashboard: a robustness card
 with a verdict, in English, Vietnamese and Chinese. Checks: Compose backend
 tests, web typecheck, Vitest and build.
+
+2026-12-03: Consensus bot (ADR 016). Strategy `consensus` for paper/Demo bots
+and coin backtests: entry 5/8/40% of free USDT by agreeing strategies, hard
+stop 20% below the entry on the 1m price, half sold when Bitcoin falls 2.5% in
+an hour, no re-entry after a stop until the BUY votes end. Migration `0020`
+adds `paper_bots.state`. On 2,999 1h Binance bars to 2026-12-03 (0.1% fee,
+5 bps slippage) it returned between -1.4% and +0.4% on BTC, ETH, SOL, DOGE and
+XRP with a 1.5-2.9% maximum drawdown, against -11% to -22% for holding.
+Backend and web tests pass. Bot form, three languages and backtest checked in a
+local browser on paper; the worker's stop and guard were not seen firing
+there, and the Demo path of both is untested. After review: a partly filled
+stop keeps selling, the strategy exit waits behind a queued stop, and the
+Bitcoin guard is rechecked when an entry executes. Mainnet bots unchanged.
+
+2026-12-03: Merged `main` (walk-forward, deep history) into the consensus branch. The consensus ADR is now 016. `simulate_coin` keeps `start`/`decide_at` and the guard arguments, and reads member signals from precomputed indicators. `consensus` with `walk_forward` is rejected by the API and the BFF; the dashboard hides the walk-forward fields for it. Compose tests: 261 passed; web: 147 passed.
+
+2026-12-03: Review fix: the backtest Bitcoin guard now compares closes one hour apart by time (`guard_window`) instead of by bar count, so holes in a dated range do not stretch the window or the cooldown.
+
+2026-12-03: Merged `main` again after PR #44 (Q2 review fixes); only `docs/api-contract.md` conflicted. Compose tests: 262 passed and one deadlock error from the local worker writing candles during the run; `test_trading.py` passes (67) with the worker stopped. Web: 148 passed.

@@ -967,3 +967,27 @@ def test_a_buy_filled_while_the_balances_are_read_still_counts_as_exposure(env):
         return await detail(live.place_order(engine, adapter, USER, limit()))
 
     assert env.run(scenario) == (409, "risk_position_limit")
+
+
+def test_consensus_exchange_bot_ends_a_stop_when_no_sellable_lot_is_left(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0", "0"]
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        async with engine.begin() as connection:
+            await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
+                strategy="consensus", params={},
+                state={"entry_price": "100", "voters": ["rsi_reversion"], "stopping": True},
+            ))
+            await connection.execute(update(paper_bot_intents).where(
+                paper_bot_intents.c.id == intent_id,
+            ).values(detail="stop_loss"))
+        assert await bots.execute_intents(engine, adapter=adapter) == 0
+        intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        assert (intent["status"], intent["detail"], position) == ("rejected", "filter_lot_size", 0)
+        async with engine.connect() as connection:
+            assert await connection.scalar(select(paper_bots.c.state).where(paper_bots.c.id == bot_id)) == {
+                "stopped": True,
+            }
+
+    env.run(scenario)
