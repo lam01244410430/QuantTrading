@@ -552,4 +552,11 @@ export const vi: Record<MessageKey, string> = {
   "rb.verdict.good": "Sharpe khác 0 một cách rõ ràng: cả khoảng đều dương.",
   "rb.verdict.unclear": "Sharpe không phân biệt được với 0: kết quả có thể chỉ do may mắn.",
   "rb.verdict.bad": "Sharpe âm một cách chắc chắn: chiến lược thua lỗ trên dữ liệu này.",
+  "sizing.riskPct": "Rủi ro mỗi nến % (khối lượng theo biến động)",
+  "sizing.off": "Tắt",
+  "sizing.hint": "Không bắt buộc. Mỗi lệnh vào được giảm sao cho một biến động trung bình của nến (ATR 14 nến) chỉ làm mất tỷ lệ này trên ngân sách của lệnh; không bao giờ vượt ngân sách.",
+  "sizing.badge": "rủi ro {pct}%/nến",
+  "srv.riskRange": "Phải lớn hơn 0 và không quá 100, tối đa 2 chữ số thập phân.",
+  "orderErr.volatility": "Chưa đủ nến để đo biến động cho khối lượng vào lệnh.",
+  "srv.riskInvalid": "Khối lượng theo biến động không hợp lệ",
 };

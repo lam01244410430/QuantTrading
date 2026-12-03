@@ -257,6 +257,19 @@ class ConsensusParams(BaseModel):
         return self
 
 
+# Percent of an entry's budget that one average bar move (ATR) may cost; sizes the entry by volatility.
+RiskPct = Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")]
+
+
+def check_risk_pct(value: str | None, strategy: str | None) -> None:
+    if value is None:
+        return
+    if not 0 < Decimal(value) <= 100:
+        raise ValueError("risk_pct must be above 0 and at most 100")
+    if strategy == "consensus":
+        raise ValueError("risk_pct: consensus sizes its entries by tier")
+
+
 STRATEGY_PARAMS = {
     "sma_cross": SmaCrossParams,
     "rsi_reversion": RsiReversionParams,
@@ -280,9 +293,11 @@ class PaperBotBase(BaseModel):
     # `exchange` sends the bot's orders to the Binance sandbox instead of the paper account;
     # `live` sends them to Binance mainnet (consensus bots only, ADR 017).
     venue: Literal["paper", "exchange", "live"] = "paper"
+    risk_pct: RiskPct | None = None
 
     @model_validator(mode="after")
     def validate_values(self):
+        check_risk_pct(self.risk_pct, getattr(self, "strategy", None))
         if not self.name.isprintable() or not self.name.strip():
             raise ValueError("name must contain printable characters")
         amount = Decimal(self.order_notional_usdt)
@@ -333,6 +348,7 @@ class PaperBot(BaseModel):
     status: Literal["running", "stopped"]
     position_qty: Price
     venue: Literal["paper", "exchange", "live"]
+    risk_pct: SignedDecimal | None = None
     last_candle_open_ts: datetime | None
     created_at: datetime
     orders_count: int
@@ -577,6 +593,7 @@ class BacktestRequest(BaseModel):
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
     slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
     walk_forward: WalkForwardRequest | None = None
+    risk_pct: RiskPct | None = None
     start_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds")] | None = None
     end_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds, exclusive")] | None = None
 
@@ -607,7 +624,10 @@ class BacktestRequest(BaseModel):
                 raise ValueError("SYNTH does not accept walk-forward")
             if self.start_time is not None or self.end_time is not None:
                 raise ValueError("SYNTH does not accept a date range")
+            if self.risk_pct is not None:
+                raise ValueError("risk_pct: SYNTH does not accept volatility sizing")
             return self
+        check_risk_pct(self.risk_pct, self.strategy)
         history = WALK_FORWARD_MAX_BARS
         if self.start_time is not None or self.end_time is not None:
             if self.start_time is None or self.end_time is None:

@@ -9,6 +9,7 @@ from quanttrading.engine import ACCOUNTING
 from quanttrading.execution import FeeModel, SlippageModel, bar_fill, totals
 
 from .metrics import compute_metrics
+from .sizing import ATR_PERIOD, entry_budget
 from .schemas import BacktestResult, BacktestSummary, EquityPoint, SimulatedFill
 from .strategies import CONSENSUS_MEMBERS, btc_guard_hit, consensus_tier_pct, decide, indicators, stop_hit
 
@@ -57,11 +58,13 @@ def simulate_coin(
     decide_at=None,
     guard_closes: Mapping[datetime, Decimal] | None = None,
     guard_window: timedelta | None = None,
+    risk_pct: Decimal | None = None,
 ) -> BacktestResult:
     """Simulate from bar `start`; earlier bars only feed the indicators.
 
     `decide_at(index, position_open)` replaces the strategy signal when given.
     `consensus` sizes entries by tier instead of `allocation_pct`, and checks its stop on bar closes.
+    `risk_pct` scales each entry down by the volatility at its signal bar (`sizing.entry_budget`).
     `guard_closes` (Bitcoin closes by bar open time) with `guard_window` enables the Bitcoin drop guard. The window
     is measured in time, so a hole in the candles hides the guard rather than stretching it.
     """
@@ -158,8 +161,11 @@ def simulate_coin(
                     raise ValueError("invalid candle price")
                 price = slippage.price(action, price)
                 if action == "BUY":
+                    budget = entry_budget(
+                        cash * allocation, bars[max(0, index - ATR_PERIOD):index + 1], risk_pct,
+                    ) or Decimal("0")
                     quantity = (
-                        cash * allocation / (Decimal("1") + fee_rate) / price
+                        budget / (Decimal("1") + fee_rate) / price
                     ).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN)
                     if quantity == 0:
                         record_equity(fill_bar)

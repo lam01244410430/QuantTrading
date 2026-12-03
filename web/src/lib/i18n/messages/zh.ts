@@ -552,4 +552,11 @@ export const zh: Record<MessageKey, string> = {
   "rb.verdict.good": "夏普比率显著不为零：整个区间为正。",
   "rb.verdict.unclear": "夏普比率与零无法区分：结果可能只是运气。",
   "rb.verdict.bad": "夏普比率稳定为负：该策略在此数据上亏损。",
+  "sizing.riskPct": "每根K线风险 %（按波动定仓）",
+  "sizing.off": "关闭",
+  "sizing.hint": "可选。每次入场都会缩减，使一根K线的平均波动（14 根 ATR）只损失该预算的这一比例；不会超过预算。",
+  "sizing.badge": "风险 {pct}%/K线",
+  "srv.riskRange": "必须大于 0 且不超过 100，最多 2 位小数。",
+  "orderErr.volatility": "K线数量不足，无法测量波动以确定入场数量。",
+  "srv.riskInvalid": "按波动定仓的设置无效",
 };

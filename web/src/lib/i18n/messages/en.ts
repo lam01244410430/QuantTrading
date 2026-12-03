@@ -550,6 +550,13 @@ export const en = {
   "rb.verdict.good": "The Sharpe ratio is distinguishable from zero: the whole range is positive.",
   "rb.verdict.unclear": "The Sharpe ratio is not distinguishable from zero: the result could be luck.",
   "rb.verdict.bad": "The Sharpe ratio is reliably negative: the strategy loses on this data.",
+  "sizing.riskPct": "Risk per bar % (volatility sizing)",
+  "sizing.off": "Off",
+  "sizing.hint": "Optional. Each entry is cut so that one average bar move (14-bar ATR) costs this share of its budget; never more than the budget.",
+  "sizing.badge": "risk {pct}%/bar",
+  "srv.riskRange": "Must be above 0 and at most 100 with at most 2 decimals.",
+  "orderErr.volatility": "Not enough candles yet to measure volatility for the entry size.",
+  "srv.riskInvalid": "Invalid volatility sizing",
 } as const;
 
 export type MessageKey = keyof typeof en;
