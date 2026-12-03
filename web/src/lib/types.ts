@@ -13,6 +13,8 @@ export interface BacktestRequest {
   strategy?: BacktestStrategy | null;
   params?: Record<string, number> | null;
   allocation_pct?: string;
+  /** Percent of an entry's budget one average bar move (ATR) may cost; omitted for fixed sizing. */
+  risk_pct?: string | null;
   walk_forward?: WalkForwardRequest | null;
   /** UTC Unix seconds; `end_time` is exclusive. Both or neither. */
   start_time?: number | null;
@@ -299,6 +301,7 @@ export interface PaperBotRequest {
   params: Record<string, number>;
   order_notional_usdt: string;
   venue?: "paper" | "exchange";
+  risk_pct?: string;
 }
 export interface PaperBot {
   id: string;
@@ -311,6 +314,7 @@ export interface PaperBot {
   status: "running" | "stopped";
   position_qty: string;
   venue: "paper" | "exchange";
+  risk_pct?: string | null;
   last_candle_open_ts: string | null;
   created_at: string;
   orders_count: number;

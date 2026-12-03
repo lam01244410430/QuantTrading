@@ -254,6 +254,18 @@
             "title": "Position Size",
             "type": "string"
           },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
+          },
           "slippage_bps": {
             "default": "0",
             "pattern": "^[0-9]{1,4}(?:\\.[0-9]{1,2})?$",
@@ -655,6 +667,18 @@
           },
           "params": {
             "$ref": "#/components/schemas/ConsensusParams"
+          },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
           },
           "strategy": {
             "const": "consensus",
@@ -1930,6 +1954,18 @@
           "params": {
             "$ref": "#/components/schemas/MaDeviationParams"
           },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
+          },
           "strategy": {
             "const": "ma_deviation",
             "title": "Strategy",
@@ -2411,6 +2447,18 @@
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
             "title": "Position Qty",
             "type": "string"
+          },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
           },
           "status": {
             "enum": [
@@ -3259,6 +3307,18 @@
           "params": {
             "$ref": "#/components/schemas/RsiReversionParams"
           },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
+          },
           "strategy": {
             "const": "rsi_reversion",
             "title": "Strategy",
@@ -3418,6 +3478,18 @@
           },
           "params": {
             "$ref": "#/components/schemas/SmaCrossParams"
+          },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
           },
           "strategy": {
             "const": "sma_cross",

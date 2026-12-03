@@ -161,6 +161,7 @@ paper_bots = Table(
     Column("position_qty", Numeric, nullable=False, server_default="0"),
     Column("venue", String(8), nullable=False, server_default="paper"),
     Column("state", JSONB, nullable=False, server_default="{}"),
+    Column("risk_pct", Numeric),
     Column("last_candle_open_ts", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
@@ -170,6 +171,7 @@ paper_bots = Table(
     CheckConstraint("status IN ('running', 'stopped')"),
     CheckConstraint("position_qty >= 0"),
     CheckConstraint("venue IN ('paper', 'exchange')", name="ck_paper_bots_venue"),
+    CheckConstraint("risk_pct > 0 AND risk_pct <= 100", name="ck_paper_bots_risk_pct"),
 )
 Index("ix_paper_bots_owner_created", paper_bots.c.username, paper_bots.c.created_at)
 

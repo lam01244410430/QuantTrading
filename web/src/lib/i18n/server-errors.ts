@@ -52,6 +52,8 @@ export const SERVER_ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   "SYNTH does not accept a strategy.": "srv.synthNoStrategy",
   "SYNTH does not accept strategy parameters.": "srv.synthNoParams",
   "Must be between 1 and 100 with at most 2 decimals.": "srv.allocationRange",
+  "Must be above 0 and at most 100 with at most 2 decimals.": "srv.riskRange",
+  "Invalid volatility sizing": "srv.riskInvalid",
   "Select a supported Binance Spot pair.": "srv.selectPair",
   "Select a supported candle interval.": "srv.selectInterval",
   "Select a strategy.": "srv.selectStrategy",

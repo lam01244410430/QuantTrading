@@ -140,6 +140,7 @@ async def run_backtest(ctx, run_id: str) -> None:
                     strategy=request.strategy,
                     params=params,
                     allocation_pct=Decimal(request.allocation_pct),
+                    risk_pct=Decimal(request.risk_pct) if request.risk_pct else None,
                     fee_rate=Decimal(request.fee_rate),
                     starting_capital=Decimal(request.starting_capital),
                     source_label=f"binance-spot:{request.symbol}:{request.interval}",

@@ -1508,6 +1508,41 @@ def test_bot_buy_is_sized_from_the_best_ask(client, headers):
     assert (order["quantity"], order["fill_price"]) == ("0.80000000", "125.00000000")
 
 
+def test_bot_and_backtest_size_a_volatility_entry_identically(client, headers):
+    from backend.coin_backtest import simulate_coin
+    from backend.tests.test_sizing import CLOSES, bars
+
+    baseline = _insert_bot_series(CLOSES[:-1])
+    bot = client.post("/paper/bots", headers=headers, json={
+        "name": "Sized", "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross",
+        "params": {"fast": 2, "slow": 3}, "order_notional_usdt": "1000", "risk_pct": "1",
+    })
+    assert bot.status_code == 201, bot.text
+    assert bot.json()["risk_pct"] == "1"
+    _insert_bot_series(CLOSES, latest_open=baseline + timedelta(minutes=15))
+    set_book(bid="124", ask="125")
+    assert _run_bot_cycle() == 1
+    order = client.get("/paper/orders?limit=1", headers=headers).json()["orders"][0]
+    backtest = simulate_coin(
+        bars(CLOSES, next_open=125), strategy="sma_cross", params={"fast": 2, "slow": 3},
+        allocation_pct=Decimal("100"), fee_rate=Decimal("0"), starting_capital=Decimal("1000"),
+        source_label="binance-spot:BTCUSDT:15m", risk_pct=Decimal("1"),
+    )
+    assert order["quantity"] == backtest.fills[0].units
+    assert Decimal(order["quantity"]) < 8
+
+
+def test_sized_bot_rejects_an_entry_before_volatility_is_known(client, headers):
+    baseline = _insert_bot_series([3, 2, 1, 3])
+    client.post("/paper/bots", headers=headers, json={
+        "name": "Sized", "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross",
+        "params": {"fast": 2, "slow": 3}, "order_notional_usdt": "100", "risk_pct": "1",
+    })
+    _insert_bot_series([3, 2, 1, 3, 4], latest_open=baseline + timedelta(minutes=15))
+    assert _run_bot_cycle() == 0
+    assert client.get("/paper/orders?limit=1", headers=headers).json()["orders"] == []
+
+
 def test_bot_buy_that_walks_several_asks_stays_inside_its_budget(client, headers):
     baseline = _insert_bot_series([3, 2, 1, 3])
     _create_sma_bot(client, headers)

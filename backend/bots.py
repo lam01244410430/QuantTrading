@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from . import exchange, live, market, trading
 from .database import candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
+from .sizing import ATR_PERIOD, entry_budget
 from .strategies import btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit
 
 INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
@@ -332,7 +333,9 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         book = await books.get(bot["symbol"])
         if book is None:
             return await reject("depth_unavailable")
-        budget = Decimal(bot["order_notional_usdt"])
+        budget = await _risk_budget(connection, bot, intent)
+        if budget is None:
+            return await reject("volatility_unavailable")
         if bot["strategy"] == "consensus":
             await trading._ensure_balances(connection, bot["username"], {market.QUOTE_ASSET})
             free = await connection.scalar(select(paper_balances.c.free).where(
@@ -367,6 +370,24 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
     await _event(connection, bot["id"], intent["open_ts"], action, order_id=order["id"], detail=intent["detail"], now=now)
     await close("placed", intent["detail"], order_id=order["id"])
     return 1
+
+
+async def _risk_budget(connection, bot, intent) -> Decimal | None:
+    """The bot's order budget scaled by the volatility at the intent's candle; None when it cannot be measured."""
+    budget = Decimal(bot["order_notional_usdt"])
+    if bot["risk_pct"] is None:
+        return budget
+    rows = (await connection.execute(
+        select(candles.c.high, candles.c.low, candles.c.close).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == bot["symbol"],
+            candles.c.timeframe == bot["interval"],
+            candles.c.is_closed.is_(True),
+            candles.c.open_ts <= intent["open_ts"],
+        ).order_by(candles.c.open_ts.desc()).limit(ATR_PERIOD + 1)
+    )).mappings().all()
+    return entry_budget(budget, list(reversed(rows)), bot["risk_pct"])
 
 
 def _tier_budget(bot, free_quote: Decimal) -> Decimal:
@@ -442,7 +463,9 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         filters = await adapter.filters(symbol)
         if action == "BUY":
             price = await trading._required_price(connection, symbol, now)
-            budget = Decimal(bot["order_notional_usdt"])
+            budget = await _risk_budget(connection, bot, intent)
+            if budget is None:
+                return await reject("volatility_unavailable")
             if bot["strategy"] == "consensus":
                 quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
                 budget = min(budget, _tier_budget(bot, quote["free"]))
@@ -518,7 +541,8 @@ async def _bot_models(connection, username, *, bot_id=None):
         paper_bots.c.created_at.desc(),
     ))).mappings().all()
     return [PaperBot.model_validate({
-        **{key: (format(value, "f") if key in ("order_notional_usdt", "position_qty") else value)
+        **{key: (format(value, "f") if key in ("order_notional_usdt", "position_qty")
+                 else format(value.normalize(), "f") if key == "risk_pct" and value is not None else value)
            for key, value in row.items() if key != "orders_count"},
         "orders_count": row["orders_count"],
     }) for row in rows]

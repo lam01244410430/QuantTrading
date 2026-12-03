@@ -17,6 +17,7 @@ export function paperOrderError(
     if (detail === "global_halt") return t("orderErr.globalHalt");
     if (detail === "exchange_halt") return t("orderErr.exchangeHalt");
     if (detail === "filter_lot_size") return t("orderErr.lotSize");
+    if (detail === "volatility_unavailable") return t("orderErr.volatility");
     if (typeof detail === "string" && /^(exchange|filter|sandbox|order|stream|price|risk|symbol)_[a-z0-9_-]+$/.test(detail)) {
       return t("orderErr.exchangeGate", { code: detail });
     }

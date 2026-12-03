@@ -50,10 +50,16 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "strategy",
   "params",
   "allocation_pct",
+  "risk_pct",
   "walk_forward",
   "start_time",
   "end_time",
 ]);
+
+/** Volatility sizing: percent of the entry budget one average bar move may cost. */
+export function validRiskPct(value: unknown): value is string {
+  return typeof value === "string" && ALLOCATION_RE.test(value) && Number(value) > 0 && Number(value) <= 100;
+}
 
 export function validateBacktestRequest(
   input: Partial<BacktestRequest> | Record<string, unknown>
@@ -254,6 +260,12 @@ function validateCoinBacktestRequest(
   ) {
     issues.push(issue("allocation_pct", "Must be between 1 and 100 with at most 2 decimals."));
   }
+  const risk = record.risk_pct ?? undefined;
+  if (risk !== undefined && !validRiskPct(risk)) {
+    issues.push(issue("risk_pct", "Must be above 0 and at most 100 with at most 2 decimals."));
+  } else if (risk !== undefined && strategy === "consensus") {
+    issues.push(issue("risk_pct", "Consensus sizes its entries by tier."));
+  }
   const defaults: Record<string, number> = strategy === "rsi_reversion"
     ? { period: 14, oversold: 30, overbought: 70 }
     : strategy === "ma_deviation" ? { ...MA_DEVIATION_DEFAULTS }
@@ -333,6 +345,7 @@ function validateCoinBacktestRequest(
       strategy: strategy as BacktestStrategy,
       params,
       allocation_pct: allocation as string,
+      ...(risk !== undefined ? { risk_pct: risk as string } : {}),
       ...(walkForward ? { walk_forward: walkForward } : {}),
       ...(ranged ? { start_time: start as number, end_time: end as number } : {}),
     },

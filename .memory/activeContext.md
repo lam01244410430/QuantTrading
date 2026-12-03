@@ -1,5 +1,11 @@
 # Active context
 
+**2026-12-03 — Quant roadmap, phase Q4: volatility-targeted sizing.** Coin
+backtests and bots take an optional `risk_pct`; both size an entry with
+`backend/sizing.py: entry_budget` (ADR 018), which cuts the budget so one
+14-bar ATR move costs that percent of it. Without it sizing is unchanged.
+Migration `0021` adds `paper_bots.risk_pct`. Next: Q5, portfolio backtest.
+
 **2026-12-03 — Quant roadmap, phase Q3: statistical robustness.** Coin
 backtest results carry `robustness` (`backend/robustness.py`, ADR 017): block
 bootstrap range of Sharpe and return, trade-order Monte Carlo drawdown, and

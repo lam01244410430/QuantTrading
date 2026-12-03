@@ -452,3 +452,5 @@ Bitcoin guard is rechecked when an entry executes. Mainnet bots unchanged.
 2026-12-03: Review fix: the backtest Bitcoin guard now compares closes one hour apart by time (`guard_window`) instead of by bar count, so holes in a dated range do not stretch the window or the cooldown.
 
 2026-12-03: Merged `main` again after PR #44 (Q2 review fixes); only `docs/api-contract.md` conflicted. Compose tests: 262 passed and one deadlock error from the local worker writing candles during the run; `test_trading.py` passes (67) with the worker stopped. Web: 148 passed.
+
+2026-12-03: Quant roadmap Q4 (ADR 018): optional `risk_pct` on coin backtests and bots. `backend/sizing.py: entry_budget` cuts an entry's budget by the 14-bar ATR at the signal bar and is called by both `simulate_coin` and the bot executor; a Compose test checks they buy the same quantity for the same bars. Migration `0021` adds `paper_bots.risk_pct`. Fixed sizing, consensus and SYNTH are unchanged. Form fields in three languages. Checks: Compose backend tests, web typecheck, Vitest and build.
