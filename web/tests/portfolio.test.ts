@@ -20,6 +20,7 @@ describe("portfolio backtests", () => {
     const result = check({ portfolio: { symbols: ["BTCUSDT", "ETHUSDT"], weighting: "equal", rebalance_bars: 7 } });
     expect(result.valid).toBe(true);
     expect(result.request?.portfolio?.symbols).toEqual(["BTCUSDT", "ETHUSDT"]);
+    expect(check({ portfolio: { symbols: ["BTCUSDT", "ETHUSDT"] } }).valid).toBe(true);
     expect(check({}).request && "portfolio" in check({}).request!).toBe(false);
   });
 

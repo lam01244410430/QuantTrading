@@ -375,7 +375,7 @@ function portfolioIssue(
     || symbols.some((coin) => !COIN_SYMBOLS.has(coin)) || new Set(symbols).size !== symbols.length
     || symbols[0] !== symbol
   ) return "Pick up to 10 different coins, starting with the run's coin.";
-  if (weighting !== "equal" && weighting !== "inverse_volatility") return "Select a portfolio weighting.";
+  if (weighting !== undefined && weighting !== "equal" && weighting !== "inverse_volatility") return "Select a portfolio weighting.";
   if ((rebalance ?? null) !== null) {
     if (!Number.isInteger(rebalance) || (rebalance as number) < 1 || (rebalance as number) > 10000) {
       return "Rebalance interval must be a whole number of bars from 1 to 10000.";
