@@ -8,9 +8,10 @@ from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from . import exchange, live, market, trading
-from .database import candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import backtests, candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import LIVE_BOT_ENTRY_NOTIONAL_USDT, LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .sizing import ATR_PERIOD, entry_budget
+from .walk_forward import verdict
 from .strategies import btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit
 
 INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
@@ -550,9 +551,13 @@ async def _bot_models(connection, username, *, bot_id=None):
     live_count = select(func.count()).select_from(live_orders).where(
         live_orders.c.bot_id == paper_bots.c.id,
     ).scalar_subquery()
+    report = select(backtests.c.result["walk_forward"]).where(
+        backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
+    ).scalar_subquery()
     query = select(
         paper_bots,
         (func.count(paper_trade_orders.c.id) + live_count).label("orders_count"),
+        report.label("report"),
     ).outerjoin(paper_trade_orders, paper_trade_orders.c.bot_id == paper_bots.c.id)
     query = query.where(paper_bots.c.username == username)
     if bot_id:
@@ -563,9 +568,36 @@ async def _bot_models(connection, username, *, bot_id=None):
     return [PaperBot.model_validate({
         **{key: (format(value, "f") if key in ("order_notional_usdt", "position_qty")
                  else format(value.normalize(), "f") if key == "risk_pct" and value is not None else value)
-           for key, value in row.items() if key != "orders_count"},
+           for key, value in row.items() if key not in ("orders_count", "report", "research_run_id")},
         "orders_count": row["orders_count"],
+        "research": _research(row["research_run_id"], row["report"]),
     }) for row in rows]
+
+
+def _research(run_id, report):
+    if not report:
+        return None
+    return {
+        "run_id": run_id, "verdict": verdict(report), "folds": len(report["folds"]),
+        **{key: report[key] for key in ("out_of_sample_sharpe", "efficiency", "profitable_folds")},
+    }
+
+
+async def _check_research(connection, username, body):
+    """The run must be this user's finished walk-forward of the same market whose last window chose `body.params`."""
+    run = (await connection.execute(select(backtests.c.request, backtests.c.result).where(
+        backtests.c.id == body.research_run_id, backtests.c.username == username,
+        backtests.c.status == "succeeded",
+    ))).mappings().first()
+    report = run and (run["result"] or {}).get("walk_forward")
+    if not report or not report["folds"]:
+        raise HTTPException(409, detail="research_not_found")
+    request = run["request"]
+    same = all(request.get(key) == getattr(body, key) for key in ("symbol", "interval", "strategy"))
+    sized = Decimal(request["risk_pct"]) if request.get("risk_pct") else None
+    mine = Decimal(body.risk_pct) if body.risk_pct else None
+    if not same or sized != mine or report["folds"][-1]["params"] != body.params.model_dump():
+        raise HTTPException(409, detail="research_mismatch")
 
 
 async def list_bots(engine, username):
@@ -594,6 +626,8 @@ async def create_bot(engine, username, body: PaperBotCreate):
         if (body.venue == "live") != (exchange.mode() == "live") and body.venue != "paper":
             # A sandbox bot cannot run on mainnet, and a real-money bot runs only there.
             raise HTTPException(409, detail="live_bots_disabled")
+        if body.research_run_id is not None:
+            await _check_research(connection, username, body)
         values = body.model_dump()
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",

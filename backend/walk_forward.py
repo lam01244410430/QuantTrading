@@ -156,3 +156,14 @@ def walk_forward(
         )
     return result.model_copy(update={"walk_forward": report})
 
+
+def verdict(report) -> str:
+    """`good`: profitable out of sample in most windows and at least half as good as in sample.
+
+    `bad`: no out-of-sample edge. `weak`: anything between. `report` is a WalkForwardReport or its JSON.
+    """
+    read = report.get if isinstance(report, dict) else lambda key: getattr(report, key)
+    if Decimal(read("out_of_sample_sharpe") or 0) <= 0:
+        return "bad"
+    solid = Decimal(read("efficiency") or 0) >= Decimal("0.5")
+    return "good" if solid and read("profitable_folds") * 2 > len(read("folds")) else "weak"

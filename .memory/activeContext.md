@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-03 — Quant roadmap, phase Q6: research-to-bot gate.** A bot can
+record the walk-forward run whose last window chose its parameters
+(`research_run_id`, migration `0023`, ADR 020). The API refuses a run of
+another market, sizing or parameter set; bots list a `research` verdict and
+the Bots panel warns on every bot without a `good` one. Warning only; consensus
+and mainnet bots cannot link research. The quant roadmap is complete.
+
 **2026-12-03 — Quant roadmap, phase Q5: portfolio backtest.** A coin backtest
 takes an optional `portfolio` (symbols, `equal` or `inverse_volatility`
 weighting, `rebalance_bars`) and runs `backend/portfolio.py:

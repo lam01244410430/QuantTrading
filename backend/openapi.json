@@ -582,6 +582,67 @@
         "title": "BacktestSummary",
         "type": "object"
       },
+      "BotResearch": {
+        "description": "Out-of-sample result of the walk-forward run a bot's parameters come from.",
+        "properties": {
+          "efficiency": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efficiency"
+          },
+          "folds": {
+            "title": "Folds",
+            "type": "integer"
+          },
+          "out_of_sample_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out Of Sample Sharpe"
+          },
+          "profitable_folds": {
+            "title": "Profitable Folds",
+            "type": "integer"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "good",
+              "weak",
+              "bad"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "verdict",
+          "out_of_sample_sharpe",
+          "efficiency",
+          "profitable_folds",
+          "folds"
+        ],
+        "title": "BotResearch",
+        "type": "object"
+      },
       "Candle": {
         "properties": {
           "close": {
@@ -687,6 +748,18 @@
           },
           "params": {
             "$ref": "#/components/schemas/ConsensusParams"
+          },
+          "research_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Run Id"
           },
           "risk_pct": {
             "anyOf": [
@@ -1975,6 +2048,18 @@
           "params": {
             "$ref": "#/components/schemas/MaDeviationParams"
           },
+          "research_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Run Id"
+          },
           "risk_pct": {
             "anyOf": [
               {
@@ -2469,6 +2554,16 @@
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
             "title": "Position Qty",
             "type": "string"
+          },
+          "research": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotResearch"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "risk_pct": {
             "anyOf": [
@@ -3481,6 +3576,18 @@
           "params": {
             "$ref": "#/components/schemas/RsiReversionParams"
           },
+          "research_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Run Id"
+          },
           "risk_pct": {
             "anyOf": [
               {
@@ -3679,6 +3786,18 @@
           },
           "params": {
             "$ref": "#/components/schemas/SmaCrossParams"
+          },
+          "research_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Run Id"
           },
           "risk_pct": {
             "anyOf": [

@@ -6,13 +6,15 @@ import type { PaperBotInterval, PaperBotRequest, PaperBotStrategy } from "./type
 const SYMBOLS = new Set(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"]);
 const INTERVALS = new Set(["15m", "1h", "4h", "1d"]);
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export const LIVE_BOT_ENTRY_NOTIONAL_USDT = 10;
 export const LIVE_BOT_CAPITAL_USDT = 50;
 
 export function validatePaperBot(input: unknown): { valid: true; request: PaperBotRequest } | { valid: false; error: string } {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, error: "Invalid bot request" };
   const body = input as Record<string, unknown>;
-  if (Object.keys(body).some((key) => !["name", "symbol", "interval", "strategy", "params", "order_notional_usdt", "venue", "risk_pct"].includes(key))) {
+  if (Object.keys(body).some((key) => !["name", "symbol", "interval", "strategy", "params", "order_notional_usdt", "venue", "risk_pct", "research_run_id"].includes(key))) {
     return { valid: false, error: "Unknown bot field" };
   }
   if (typeof body.name !== "string" || body.name.length < 1 || body.name.length > 64 || /[\u0000-\u001f\u007f-\u009f]/.test(body.name) || !body.name.trim()) {
@@ -66,10 +68,16 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (body.risk_pct !== undefined && (!validRiskPct(body.risk_pct) || body.strategy === "consensus")) {
     return { valid: false, error: "Invalid volatility sizing" };
   }
+  if (body.research_run_id !== undefined && (
+    typeof body.research_run_id !== "string" || !UUID_RE.test(body.research_run_id) || body.strategy === "consensus"
+  )) {
+    return { valid: false, error: "Invalid research run" };
+  }
   return { valid: true, request: {
     name: body.name, symbol: body.symbol, interval: body.interval as PaperBotInterval,
     strategy: body.strategy as PaperBotStrategy, params: normalized, order_notional_usdt: amount,
     ...(body.venue === "exchange" || body.venue === "live" ? { venue: body.venue } : {}),
     ...(body.risk_pct !== undefined ? { risk_pct: body.risk_pct } : {}),
+    ...(body.research_run_id !== undefined ? { research_run_id: body.research_run_id } : {}),
   } };
 }

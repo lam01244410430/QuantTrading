@@ -15,7 +15,7 @@ from backend.coin_backtest import simulate_coin
 from backend.database import backtests, candles, create_engine
 from backend.schemas import BacktestRequest, parameter_grid
 from backend.strategies import decide, indicators, signal
-from backend.walk_forward import fold_starts, walk_forward
+from backend.walk_forward import verdict, fold_starts, walk_forward
 from backend.worker import run_backtest
 from quanttrading.engine import ACCOUNTING
 
@@ -200,6 +200,15 @@ def test_each_fold_picks_the_grid_point_with_the_best_train_objective():
                 value = metrics.sharpe if objective == "sharpe" else metrics.return_pct
                 scores[tuple(candidate.values())] = Decimal(value or "0")
             assert scores[tuple(fold.params.values())] == max(scores.values())
+
+
+def test_verdict_needs_an_out_of_sample_edge_in_most_windows():
+    report = {"out_of_sample_sharpe": "0.9", "efficiency": "0.6", "profitable_folds": 2, "folds": [{}, {}, {}]}
+    assert verdict(report) == "good"
+    assert verdict({**report, "profitable_folds": 1}) == "weak"
+    assert verdict({**report, "efficiency": None}) == "weak"
+    assert verdict({**report, "out_of_sample_sharpe": "0"}) == "bad"
+    assert verdict({**report, "out_of_sample_sharpe": None}) == "bad"
 
 
 def test_too_few_bars_is_insufficient_data():
