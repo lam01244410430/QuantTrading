@@ -249,7 +249,7 @@ def simulate_portfolio(
             execution_model=execution_model,
         )
         metrics = compute_metrics(equity_curve, fills, interval, capital)
-        if not single:
+        if not single or rebalances:
             trips = trade_returns(fills)
             metrics = metrics.model_copy(update={
                 "round_trips": len(trips),
