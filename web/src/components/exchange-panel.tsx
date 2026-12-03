@@ -323,7 +323,7 @@ export function ExchangePanel() {
             setApiSecret(""); setKeyPassword("");
             await call("/api/live/credentials", "PUT", body);
             setApiKey("");
-            return (t) => t("exchange.key.saved", { name: keyName });
+            return (t) => t("exchange.key.saved", { name: t(real ? "exchange.key.mainnet" : "exchange.key.sandbox") });
           });
         }}>
           <p className="text-text-muted sm:col-span-3">
