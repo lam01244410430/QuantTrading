@@ -392,3 +392,10 @@ The market chart title and description were still English; they now use
 `QT_BOTS_SOURCE=cron`); candles come from REST polling. `streamState` now
 returns `not_running` when the collector never sent a message and no series is
 tracked, and the panel explains that REST polling is in use.
+2026-12-03: Stream collector enabled on production at the owner's request.
+`deploy/deploy-aws.sh` now defaults `COMPOSE_PROFILES=stream`, so every deploy
+keeps the collector container. `QT_MARKET_SOURCE=rest` and
+`QT_BOTS_SOURCE=cron` are unchanged. Local Compose keeps the collector opt-in.
+2026-12-03: Collector gap retry no longer resets a `gap` series to
+`backfilling` before the REST repair page arrives, so exchange orders and cron
+bots stay blocked until the missing candles are back.
