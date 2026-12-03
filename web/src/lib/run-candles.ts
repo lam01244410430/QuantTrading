@@ -6,10 +6,8 @@ export function runCandleQuery(
 ): { symbol: string; interval: MarketInterval; limit: number; end?: number; start?: number } | null {
   const { symbol, interval } = run.request;
   if (symbol === "SYNTH") return { symbol, interval, limit: 200 };
-  const result = run.result;
-  const lastPoint = result?.equity_curve[result.equity_curve.length - 1];
-  if (!result || !lastPoint) return null;
-  return result.history
-    ? { symbol, interval, limit: 10000, start: result.history.first_time, end: result.history.last_time }
-    : { symbol, interval, limit: Math.min(result.summary.bars, 10000), end: lastPoint.time };
+  const curve = run.result?.equity_curve ?? [];
+  if (curve.length === 0) return null;
+  // The reported span: a walk-forward curve starts at its first test bar, after the train window.
+  return { symbol, interval, limit: 10000, start: curve[0].time, end: curve[curve.length - 1].time };
 }
