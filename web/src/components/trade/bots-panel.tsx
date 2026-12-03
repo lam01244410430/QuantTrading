@@ -133,17 +133,17 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         <Input placeholder={t("bots.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} required />
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("markets.pair")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={symbol} onChange={(e) => { setSymbol(e.target.value); setResearch(null); }}>
           {SYMBOLS.map((value) => <option key={value}>{value}</option>)}
         </select>
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.interval")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={interval} onChange={(e) => setInterval(e.target.value)}>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={interval} onChange={(e) => { setInterval(e.target.value); setResearch(null); }}>
           {["15m", "1h", "4h", "1d"].map((value) => <option key={value}>{value}</option>)}
         </select>
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => { setStrategy(e.target.value); setResearch(null); }}>
           <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="consensus">{t("strategy.consensus")}</option>
         </select>
       </label>
