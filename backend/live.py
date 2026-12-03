@@ -437,10 +437,8 @@ async def _order(engine, order_id: UUID):
 
 async def _live_bot_capital(connection, username: str) -> Decimal:
     """USDT the user's real-money bots have put into open positions and entries not yet booked."""
-    held = (await connection.execute(select(paper_bots.c.position_qty, paper_bots.c.state).where(
-        paper_bots.c.username == username, paper_bots.c.venue == "live", paper_bots.c.position_qty > 0,
-    ))).all()
-    # An entry that reached the exchange counts in full until its fill is booked into the bot.
+    # An entry that reached the exchange counts in full until its fill is booked into the bot. Read before the
+    # positions, so a booking committed in between is counted twice rather than not at all.
     unbooked = await connection.scalar(select(func.count()).select_from(
         paper_bot_intents.join(live_orders, live_orders.c.id == paper_bot_intents.c.id)
         .join(paper_bots, paper_bots.c.id == paper_bot_intents.c.bot_id)
@@ -448,6 +446,9 @@ async def _live_bot_capital(connection, username: str) -> Decimal:
         live_orders.c.username == username, live_orders.c.side == "BUY",
         paper_bot_intents.c.status == "pending", paper_bots.c.venue == "live",
     ))
+    held = (await connection.execute(select(paper_bots.c.position_qty, paper_bots.c.state).where(
+        paper_bots.c.username == username, paper_bots.c.venue == "live", paper_bots.c.position_qty > 0,
+    ))).all()
     return sum(
         # A position with no recorded entry price counts as a whole entry.
         (
