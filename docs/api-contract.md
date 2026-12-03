@@ -192,12 +192,19 @@ while `live_enabled` is on and no halt is set. Its orders appear in
 intent is never submitted twice; an order with an unknown outcome keeps the
 intent pending until reconciliation settles it.
 
+`"venue": "live"` creates a real-money bot ([ADR 017](../.adr/017-mainnet-consensus-bots.md)): `consensus` only,
+`order_notional_usdt` exactly `10`, and only while the backend runs in `live` mode (`409 live_bots_disabled`
+otherwise, as for an `exchange` bot on mainnet). Each entry is 10 USDT and the user's `live` bots together hold at
+most 50 USDT; a further entry is rejected with `live_bot_capital`. A Bitcoin-guard half sale below the symbol's
+minimum notional sells the whole position. A `live` bot that still holds a position cannot be deleted
+(`409 bot_position_open`) while the account holds a sellable lot of its coin.
+
 `controls.exchange_halt` is set after five consecutive exchange failures
 (for example Binance testnet maintenance). It refuses exchange orders only;
 paper orders continue.
 
 Order errors: `409` with `exchange_mode_paper`, `global_halt`, `exchange_halt`, `sandbox_switch_pending`,
-`live_disabled`, `live_order_cap`, `live_bots_disabled`, `risk_halted`, `stream_gap`, `risk_open_orders`,
+`live_disabled`, `live_order_cap`, `live_bots_disabled`, `live_bot_capital`, `risk_halted`, `stream_gap`, `risk_open_orders`,
 `risk_price_band`, `risk_order_notional`, `insufficient_balance`,
 `risk_daily_loss`, `risk_position_limit`, `risk_total_exposure`,
 `filter_lot_size`, `filter_price`, `filter_notional` or `exchange_rejected`; `429 order_rate_limited` with `Retry-After`; `503` with

@@ -370,7 +370,7 @@ async def stop_paper_bot(id: UUID, request: Request, admin: CurrentAdmin) -> Pap
 
 @router.delete("/paper/bots/{id}", tags=["paper"], status_code=204, responses=UNAUTHORIZED | NOT_FOUND)
 async def delete_paper_bot(id: UUID, request: Request, admin: CurrentAdmin) -> Response:
-    await bots.remove_bot(request.app.state.engine, admin.admin.username, id)
+    await bots.remove_bot(request.app.state.engine, admin.admin.username, id, await _exchange(request, admin))
     return Response(status_code=204)
 
 

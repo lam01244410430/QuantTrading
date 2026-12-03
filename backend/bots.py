@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from . import exchange, live, market, trading
 from .database import candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
-from .schemas import LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
+from .schemas import LIVE_BOT_ENTRY_NOTIONAL_USDT, LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .strategies import btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit
 
 INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
@@ -160,7 +160,7 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     if bot is None:
         return False
     # An exchange bot's holdings live at the exchange; they are checked when the intent executes.
-    position = Decimal(bot["position_qty"]) if bot["venue"] == "exchange" else await _position(connection, bot, now)
+    position = Decimal(bot["position_qty"]) if bot["venue"] != "paper" else await _position(connection, bot, now)
     interval = INTERVALS[bot["interval"]]
     rows = (await connection.execute(
         select(candles).where(
@@ -298,7 +298,7 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         # The bot row is locked (a stop/start or another tick holds it and may be
         # waiting for this intent): leave the intent pending for the next pass.
         return None
-    if bot["venue"] == "exchange":
+    if bot["venue"] != "paper":
         # An order already sent for this intent is booked even if the bot stopped or the candle aged.
         sent = (await connection.execute(
             select(live_orders).where(live_orders.c.id == intent["id"])
@@ -316,7 +316,7 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
     if action == "BUY" and bot["strategy"] == "consensus" and await _btc_drop(connection, bot["params"], now):
         # Bitcoin started falling while the entry waited.
         return await reject("btc_guard")
-    if bot["venue"] == "exchange":
+    if bot["venue"] != "paper":
         return await _execute_exchange(engine, connection, intent, bot, now, adapter, close, reject)
     position_qty = await _position(connection, bot, now)
     if action == "BUY" and position_qty > 0:
@@ -421,8 +421,10 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
     )):
         # An earlier order of this bot has no known outcome yet, so its position is not known either.
         return None
-    if exchange.mode() == "live":
-        # Real-money orders are manual only. The bot's position belongs to a sandbox account and is left as it is.
+    real_money = bot["venue"] == "live"
+    if real_money != (exchange.mode() == "live") or real_money and bot["strategy"] != "consensus":
+        # A sandbox bot never trades real money and a real-money bot never trades the sandbox:
+        # the bot's position belongs to the other account and is left as it is.
         return await reject("live_bots_disabled")
     action, symbol = intent["action"], bot["symbol"]
     position = Decimal(bot["position_qty"])
@@ -443,7 +445,11 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         if action == "BUY":
             price = await trading._required_price(connection, symbol, now)
             budget = Decimal(bot["order_notional_usdt"])
-            if bot["strategy"] == "consensus":
+            if real_money:
+                # A fixed entry, sized so that its worst fill inside the price band stays under it.
+                budget = LIVE_BOT_ENTRY_NOTIONAL_USDT
+                price = price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100)
+            elif bot["strategy"] == "consensus":
                 quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
                 budget = min(budget, _tier_budget(bot, quote["free"]))
             quantity = budget / price
@@ -451,7 +457,21 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             base = (await adapter.balances()).get(market.base_asset(symbol)) or {
                 "free": Decimal("0"), "locked": Decimal("0"),
             }
+            if base["free"] + base["locked"] < position:
+                # The account holds less than was booked (a fee taken in the coin): the bot cannot own more.
+                position = base["free"] + base["locked"]
+                await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
+                    position_qty=position, updated_at=now,
+                ))
+                bot = {**bot, "position_qty": position}
             quantity = min(position * _sell_share(intent), base["free"])
+            if _sell_share(intent) < 1:
+                # A half the exchange would refuse as too small is sold as the whole position.
+                worst = await trading._required_price(connection, symbol, now) * (
+                    1 - live.MAX_PRICE_DEVIATION_PCT / 100
+                )
+                if floor(quantity) * worst < filters.min_notional:
+                    quantity = min(position, base["free"])
         quantity = floor(quantity)
         if quantity <= 0 or quantity < filters.min_quantity:
             if action == "BUY":
@@ -547,8 +567,8 @@ async def create_bot(engine, username, body: PaperBotCreate):
             raise HTTPException(409, detail="bot_limit")
         if body.venue == "exchange" and exchange.mode() == "paper":
             raise HTTPException(409, detail="exchange_mode_paper")
-        if body.venue == "exchange" and exchange.mode() == "live":
-            # Real-money orders are manual only.
+        if (body.venue == "live") != (exchange.mode() == "live") and body.venue != "paper":
+            # A sandbox bot cannot run on mainnet, and a real-money bot runs only there.
             raise HTTPException(409, detail="live_bots_disabled")
         values = body.model_dump()
         result = await connection.execute(insert(paper_bots).values(
@@ -594,7 +614,21 @@ async def set_bot_status(engine, username, bot_id, status):
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
 
 
-async def remove_bot(engine, username, bot_id):
+async def _holds_position(bot, adapter) -> bool:
+    """Whether the exchange account still holds a sellable lot of a real-money bot's coin."""
+    if adapter is None or exchange.mode() != "live":
+        return True
+    try:
+        base = (await adapter.balances()).get(market.base_asset(bot["symbol"]))
+        minimum = (await adapter.filters(bot["symbol"])).min_quantity
+    except (exchange.ExchangeError, exchange.ExchangeUnavailable):
+        return True
+    return base is not None and base["free"] + base["locked"] >= max(minimum, Decimal("0")) and (
+        base["free"] + base["locked"] > 0
+    )
+
+
+async def remove_bot(engine, username, bot_id, adapter=None):
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
             paper_bots.c.id == bot_id, paper_bots.c.username == username,
@@ -603,6 +637,10 @@ async def remove_bot(engine, username, bot_id):
             raise HTTPException(404, detail="Not found")
         if bot["status"] == "running":
             raise HTTPException(409, detail="bot_running")
+        if bot["venue"] == "live" and Decimal(bot["position_qty"]) > 0 and await _holds_position(bot, adapter):
+            # Its position counts toward the real-money ceiling until the bot sells it,
+            # or until the account no longer holds the coin (sold by hand).
+            raise HTTPException(409, detail="bot_position_open")
         await connection.execute(delete(paper_bots).where(paper_bots.c.id == bot_id))
 
 
