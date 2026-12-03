@@ -457,6 +457,13 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             base = (await adapter.balances()).get(market.base_asset(symbol)) or {
                 "free": Decimal("0"), "locked": Decimal("0"),
             }
+            if base["free"] + base["locked"] < position:
+                # The account holds less than was booked (a fee taken in the coin): the bot cannot own more.
+                position = base["free"] + base["locked"]
+                await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
+                    position_qty=position, updated_at=now,
+                ))
+                bot = {**bot, "position_qty": position}
             quantity = min(position * _sell_share(intent), base["free"])
             if _sell_share(intent) < 1:
                 # A half the exchange would refuse as too small is sold as the whole position.
@@ -616,6 +623,9 @@ async def remove_bot(engine, username, bot_id):
             raise HTTPException(404, detail="Not found")
         if bot["status"] == "running":
             raise HTTPException(409, detail="bot_running")
+        if bot["venue"] == "live" and Decimal(bot["position_qty"]) > 0:
+            # Its position counts toward the real-money ceiling until the bot sells it.
+            raise HTTPException(409, detail="bot_position_open")
         await connection.execute(delete(paper_bots).where(paper_bots.c.id == bot_id))
 
 

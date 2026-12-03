@@ -344,15 +344,35 @@ def test_mainnet_bot_sells_everything_when_half_is_under_the_exchange_minimum(li
         large = await _live_bot(engine, "SELL", "0.2", "btc_guard")
         stop = await _live_bot(engine, "SELL", "0.09523", "stop_loss")
         await bots.execute_intents(engine, adapter=adapter)
-        return [
+        states = [
             ((state := await _bot_state(engine, *bot))[0]["status"], state[1], state[2][0]["quantity"])
             for bot in (small, large, stop)
         ]
+        # A stopped real-money bot that still holds coins stays, so its position keeps counting toward the total.
+        async with engine.begin() as connection:
+            await connection.execute(update(paper_bots).values(status="stopped"))
+        held = await detail(bots.remove_bot(engine, USER, large[0]))
+        await bots.remove_bot(engine, USER, small[0])
+        return states, held
 
-    assert live_env.run(scenario) == [
+    assert live_env.run(scenario) == ([
         ("placed", 0, Decimal("0.09523")), ("placed", Decimal("0.1"), Decimal("0.1")),
         ("placed", 0, Decimal("0.09523")),
-    ]
+    ], (409, "bot_position_open"))
+
+
+def test_exchange_bot_position_shrinks_to_what_the_account_holds_before_a_sale(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings())
+        # The buy fee was taken in BTC: the account holds less than the booked fill.
+        live_env.fake.balances["BTC"] = ["0.09513", "0"]
+        bot = await _live_bot(engine, "SELL", "0.09523", "stop_loss")
+        await bots.execute_intents(engine, adapter=adapter)
+        intent, position, orders, _ = await _bot_state(engine, *bot)
+        return intent["status"], position, orders[0]["quantity"]
+
+    assert live_env.run(scenario) == ("placed", 0, Decimal("0.09513"))
 
 
 def test_real_money_bots_are_consensus_bots_with_the_fixed_entry(live_env, monkeypatch):
@@ -885,7 +905,8 @@ def test_exchange_bot_sells_what_the_exchange_account_holds(env):
         bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
         assert await bots.execute_intents(engine, adapter=adapter) == 1
         intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
-        assert (intent["status"], position) == ("placed", Decimal("0.05"))
+        # The bot cannot own more than the account holds, so nothing is left booked after the sale.
+        assert (intent["status"], position) == ("placed", Decimal("0"))
         assert [(o["side"], Decimal(o["quantity"])) for o in orders] == [("SELL", Decimal("0.15"))]
 
     env.run(scenario)

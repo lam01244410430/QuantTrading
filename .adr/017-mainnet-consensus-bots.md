@@ -30,6 +30,11 @@ Builds on [ADR 016](016-consensus-bot.md).
 - When the Bitcoin guard's half sale would be worth less than the symbol's
   minimum notional at the bottom of the price band, the bot sells the whole
   position instead. This applies to sandbox bots too.
+- A `live` bot with an open position cannot be deleted (`bot_position_open`),
+  so its position keeps counting toward the total until the bot sells it.
+- Before a sale, a bot's booked position is lowered to what the account holds
+  of the coin (Binance may take the buy fee in the coin), so a full sale
+  leaves no remainder that would block the next entry.
 - The user's risk limits, `live_enabled`, kill switches, rate limit,
   idempotent intent IDs and reconciliation apply unchanged.
 
