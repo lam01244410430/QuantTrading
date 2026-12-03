@@ -401,6 +401,8 @@ export function MarketCandleChart({
       timeScale: {
         borderColor: border,
         timeVisible: interval !== "1d" && interval !== "1w",
+        // Room for a fill arrow on the newest candle, which is wider than the candle itself.
+        rightOffset: 2,
         secondsVisible: false,
       },
       crosshair: {
