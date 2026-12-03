@@ -614,7 +614,21 @@ async def set_bot_status(engine, username, bot_id, status):
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
 
 
-async def remove_bot(engine, username, bot_id):
+async def _holds_position(bot, adapter) -> bool:
+    """Whether the exchange account still holds a sellable lot of a real-money bot's coin."""
+    if adapter is None or exchange.mode() != "live":
+        return True
+    try:
+        base = (await adapter.balances()).get(market.base_asset(bot["symbol"]))
+        minimum = (await adapter.filters(bot["symbol"])).min_quantity
+    except (exchange.ExchangeError, exchange.ExchangeUnavailable):
+        return True
+    return base is not None and base["free"] + base["locked"] >= max(minimum, Decimal("0")) and (
+        base["free"] + base["locked"] > 0
+    )
+
+
+async def remove_bot(engine, username, bot_id, adapter=None):
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
             paper_bots.c.id == bot_id, paper_bots.c.username == username,
@@ -623,8 +637,9 @@ async def remove_bot(engine, username, bot_id):
             raise HTTPException(404, detail="Not found")
         if bot["status"] == "running":
             raise HTTPException(409, detail="bot_running")
-        if bot["venue"] == "live" and Decimal(bot["position_qty"]) > 0:
-            # Its position counts toward the real-money ceiling until the bot sells it.
+        if bot["venue"] == "live" and Decimal(bot["position_qty"]) > 0 and await _holds_position(bot, adapter):
+            # Its position counts toward the real-money ceiling until the bot sells it,
+            # or until the account no longer holds the coin (sold by hand).
             raise HTTPException(409, detail="bot_position_open")
         await connection.execute(delete(paper_bots).where(paper_bots.c.id == bot_id))
 

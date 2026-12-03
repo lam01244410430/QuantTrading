@@ -351,8 +351,11 @@ def test_mainnet_bot_sells_everything_when_half_is_under_the_exchange_minimum(li
         # A stopped real-money bot that still holds coins stays, so its position keeps counting toward the total.
         async with engine.begin() as connection:
             await connection.execute(update(paper_bots).values(status="stopped"))
-        held = await detail(bots.remove_bot(engine, USER, large[0]))
-        await bots.remove_bot(engine, USER, small[0])
+        held = await detail(bots.remove_bot(engine, USER, large[0], adapter))
+        await bots.remove_bot(engine, USER, small[0], adapter)
+        # Sold by hand: the account holds no BTC, so nothing is left to count.
+        live_env.fake.balances["BTC"] = ["0", "0"]
+        await bots.remove_bot(engine, USER, large[0], adapter)
         return states, held
 
     assert live_env.run(scenario) == ([

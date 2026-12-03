@@ -197,7 +197,7 @@ intent pending until reconciliation settles it.
 otherwise, as for an `exchange` bot on mainnet). Each entry is 10 USDT and the user's `live` bots together hold at
 most 50 USDT; a further entry is rejected with `live_bot_capital`. A Bitcoin-guard half sale below the symbol's
 minimum notional sells the whole position. A `live` bot that still holds a position cannot be deleted
-(`409 bot_position_open`).
+(`409 bot_position_open`) while the account holds a sellable lot of its coin.
 
 `controls.exchange_halt` is set after five consecutive exchange failures
 (for example Binance testnet maintenance). It refuses exchange orders only;
