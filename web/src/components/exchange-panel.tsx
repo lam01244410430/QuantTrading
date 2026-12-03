@@ -84,6 +84,9 @@ function errorText(caught: unknown, fallback: string, t: Translate) {
   return caught instanceof Error ? tError(t, caught.message) : fallback;
 }
 
+/** Text kept as a function of the translator, so it follows a language switch. */
+type Message = (t: Translate) => string;
+
 async function call<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method, cache: "no-store",
@@ -102,9 +105,12 @@ export function ExchangePanel() {
   const [account, setAccount] = React.useState<LiveAccount | null>(null);
   const [orders, setOrders] = React.useState<LiveOrder[]>([]);
   const [breaks, setBreaks] = React.useState<ReconciliationBreak[]>([]);
-  const [error, setError] = React.useState<string | null>(null);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
+  const [failure, setFailure] = React.useState<Message | null>(null);
+  const [loadFailure, setLoadFailure] = React.useState<Message | null>(null);
+  const [pendingNotice, setNotice] = React.useState<Message | null>(null);
+  const error = failure?.(t) ?? null;
+  const loadError = loadFailure?.(t) ?? null;
+  const notice = pendingNotice?.(t) ?? null;
   const [busy, setBusy] = React.useState(false);
   const [confirm, setConfirm] = React.useState<"user" | "global" | null>(null);
   const [symbol, setSymbol] = React.useState<string>("BTCUSDT");
@@ -134,11 +140,11 @@ export function ExchangePanel() {
           setAccount((await call<{ account: LiveAccount }>("/api/live/account")).account);
         }
       }
-      setLoadError(null);
+      setLoadFailure(null);
     } catch (caught) {
-      setLoadError(errorText(caught, t("exchange.err.status"), t));
+      setLoadFailure(() => (t: Translate) => errorText(caught, t("exchange.err.status"), t));
     }
-  }, [t]);
+  }, []);
 
   React.useEffect(() => {
     void refresh();
@@ -146,12 +152,13 @@ export function ExchangePanel() {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  async function act(run: () => Promise<string>) {
-    setBusy(true); setError(null); setNotice(null);
+  async function act(run: () => Promise<Message>) {
+    setBusy(true); setFailure(null); setNotice(null);
     try {
-      setNotice(await run());
+      const message = await run();
+      setNotice(() => message);
     } catch (caught) {
-      setError(errorText(caught, t("exchange.err.request"), t));
+      setFailure(() => (t: Translate) => errorText(caught, t("exchange.err.request"), t));
     } finally {
       setConfirm(null);
       await refresh();
@@ -206,7 +213,7 @@ export function ExchangePanel() {
               const body = { symbol, side, type, quantity, ...(type === "LIMIT" ? { limit_price: limitPrice } : {}) };
               const { order } = await call<{ order: LiveOrder }>("/api/live/orders", "POST", body);
               setQuantity("");
-              return t("exchange.notice.order", {
+              return (t) => t("exchange.notice.order", {
                 status: tStatus(t, order.status), side: order.side, quantity: formatQty(order.quantity), symbol: order.symbol,
               });
             });
@@ -251,7 +258,7 @@ export function ExchangePanel() {
               <TableCell>{OPEN.has(order.status) && <Button type="button" size="sm" variant="outline" disabled={busy}
                 onClick={() => void act(async () => {
                   const result = await call<{ order: LiveOrder }>(`/api/live/orders/${order.id}/cancel`, "POST");
-                  return cancelNotice(result.order, t);
+                  return (t) => cancelNotice(result.order, t);
                 })}>{t("common.cancel")}</Button>}</TableCell>
             </TableRow>)}
             {orders.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-xs text-text-muted">{t("exchange.empty")}</TableCell></TableRow>}
@@ -265,7 +272,7 @@ export function ExchangePanel() {
             <span className="font-mono text-meta">{item.kind} · {item.ref} · {JSON.stringify(item.detail)}</span>
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => {
               await call(`/api/live/reconciliation/${item.id}/resolve`, "POST");
-              return t("exchange.breaks.resolved");
+              return (t) => t("exchange.breaks.resolved");
             })}>{t("exchange.breaks.resolve")}</Button>
           </div>)}
         </div>}
@@ -284,7 +291,7 @@ export function ExchangePanel() {
             });
             dirty.current = false;
             setPassword("");
-            return t("exchange.risk.saved");
+            return (t) => t("exchange.risk.saved");
           });
         }}>
           {LIMIT_FIELDS.map(([key, label]) => <label key={key} className="space-y-1 text-xs text-text-muted">
@@ -316,7 +323,7 @@ export function ExchangePanel() {
             setApiSecret(""); setKeyPassword("");
             await call("/api/live/credentials", "PUT", body);
             setApiKey("");
-            return t("exchange.key.saved", { name: keyName });
+            return (t) => t("exchange.key.saved", { name: keyName });
           });
         }}>
           <p className="text-text-muted sm:col-span-3">
@@ -346,7 +353,7 @@ export function ExchangePanel() {
               <Button type="submit" disabled={busy}>{t("exchange.key.save")}</Button>
               {status.credentials_source === "user" && <Button type="button" variant="destructive" disabled={busy}
                 onClick={() => void act(async () => {
-                  await call("/api/live/credentials", "DELETE"); return t("exchange.key.removed");
+                  await call("/api/live/credentials", "DELETE"); return (t) => t("exchange.key.removed");
                 })}>{t("exchange.key.remove")}</Button>}
             </div>
           </> : <p className="text-text-muted sm:col-span-3">{t("exchange.key.disabled")}</p>}
@@ -355,16 +362,16 @@ export function ExchangePanel() {
         <div className="flex flex-wrap gap-2">
           {status.risk.halted
             ? <Button type="button" disabled={busy} onClick={() => void act(async () => {
-              await call("/api/live/risk/resume", "POST"); return t("exchange.halt.resumedMine");
+              await call("/api/live/risk/resume", "POST"); return (t) => t("exchange.halt.resumedMine");
             })}>{t("exchange.halt.resumeMine")}</Button>
             : confirm === "user"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
                 const { risk } = await call<{ risk: CancelCounts }>("/api/live/risk/halt", "POST");
-                return haltNotice(t("exchange.halt.mineDone"), risk, t);
+                return (t) => haltNotice(t("exchange.halt.mineDone"), risk, t);
               })}>{t("exchange.halt.confirmMine")}</Button>
               : <Button type="button" variant="destructive" onClick={() => setConfirm("user")}>{t("exchange.halt.mine")}</Button>}
           {anyHalt && <Button type="button" disabled={busy} onClick={() => void act(async () => {
-            await call("/api/ops/trading-resume", "POST"); return t("exchange.halt.lifted");
+            await call("/api/ops/trading-resume", "POST"); return (t) => t("exchange.halt.lifted");
           })}>{t(status.controls.global_halt ? "exchange.halt.liftGlobal" : "exchange.halt.liftExchange")}</Button>}
           {/* The exchange halt leaves users with their own key trading, so the global switch stays available. */}
           {status.controls.global_halt
@@ -372,7 +379,7 @@ export function ExchangePanel() {
             : confirm === "global"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
                 const { controls } = await call<{ controls: CancelCounts }>("/api/ops/trading-halt", "POST");
-                return haltNotice(t("exchange.halt.globalDone"), controls, t);
+                return (t) => haltNotice(t("exchange.halt.globalDone"), controls, t);
               })}>{t("exchange.halt.confirmGlobal")}</Button>
               : <Button type="button" variant="destructive" onClick={() => setConfirm("global")}>{t("exchange.halt.global")}</Button>}
           {confirm && <Button type="button" variant="outline" onClick={() => setConfirm(null)}>{t("common.cancel")}</Button>}
