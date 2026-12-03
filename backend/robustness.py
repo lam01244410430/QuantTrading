@@ -117,7 +117,8 @@ def trade_returns(fills, capital: float | None = None) -> list[float]:
                 if account is None:
                     result.append(float(trip[1] / trip[0] - 1))
                 else:
-                    result.append(float((trip[1] - trip[0]) / account) if account > 0 else 0.0)
+                    # Gains of a still open, trimmed position are not in `account` yet: a loss cannot exceed it.
+                    result.append(max(-1.0, float((trip[1] - trip[0]) / account)) if account > 0 else 0.0)
                     account += trip[1] - trip[0]
                 trip[:] = [Decimal("0")] * 3
     return result

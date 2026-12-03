@@ -117,6 +117,7 @@ def test_account_trips_compound_on_the_shared_capital():
     ]
     assert trade_returns(fills) == pytest.approx([-0.2, 0.098])
     assert trade_returns(fills, 10000) == pytest.approx([-0.1, 490 / 9000])
+    assert trade_returns(fills, 500) == [-1.0, 0.0]
 
 
 def test_a_trimmed_position_is_not_a_round_trip():
