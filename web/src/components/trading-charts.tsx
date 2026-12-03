@@ -512,8 +512,8 @@ export function MarketCandleChart({
     <Card className={`flex h-[480px] flex-col overflow-hidden ${className ?? ""}`}>
       <CardHeader className="shrink-0 gap-3">
         <div className="min-w-0 flex-1">
-          <CardTitle>{symbol} · {interval} Binance Spot candles</CardTitle>
-          <CardDescription>Open bars refresh every {interval === "1m" ? 10 : 30} seconds. Volume and moving averages are calculated from visible candles.</CardDescription>
+          <CardTitle>{t("chart.marketTitle", { symbol, interval })}</CardTitle>
+          <CardDescription>{t("chart.marketDesc", { seconds: interval === "1m" ? 10 : 30 })}</CardDescription>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px]">
             <span className="text-accent">MA(7) {maValues[0]}</span>
             <span className="text-text-muted">MA(25) {maValues[1]}</span>

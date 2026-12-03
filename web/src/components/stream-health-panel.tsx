@@ -15,7 +15,12 @@ export function formatLag(value: number | null) {
 }
 
 export function streamState(health: StreamHealth) {
-  if (!health.collector.connected) return "offline";
+  if (!health.collector.connected) {
+    // No message ever and no tracked series: the opt-in collector was never started.
+    const { live, backfilling, gap } = health.series;
+    return health.collector.last_message_age_seconds === null && live + backfilling + gap === 0
+      ? "not_running" : "offline";
+  }
   if (health.series.gap > 0 || health.dead_letters > 0 || health.redis.over_max_entries) return "degraded";
   return health.series.backfilling > 0 ? "backfilling" : "live";
 }
@@ -66,6 +71,8 @@ export function StreamHealthPanel() {
         {error ? <p role="alert" className="text-negative">{error}</p> : null}
         {!health && !error ? <p className="text-[var(--text-muted)]">{t("stream.loading")}</p> : null}
         {health ? <>
+          {streamState(health) === "not_running"
+            ? <p className="text-[var(--text-muted)]">{t("stream.notRunning")}</p> : null}
           <p className="font-mono text-meta text-[var(--text-muted)]">
             {t("stream.summary", { stream: health.stream, live: health.series.live, backfilling: health.series.backfilling, gap: health.series.gap, reconnects: health.collector.reconnects, repaired: health.collector.bars_repaired, unpublished: health.outbox.unpublished, pending, dead: health.dead_letters })}
           </p>

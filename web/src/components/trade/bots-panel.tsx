@@ -112,7 +112,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       </> : strategy === "consensus" ? <>
         {([["consensus.tier1", "tier1_pct"], ["consensus.tier2", "tier2_pct"], ["consensus.tier3", "tier3_pct"],
           ["consensus.stop", "stop_loss_pct"], ["consensus.btcDrop", "btc_drop_bps"]] as const).map(([label, key]) =>
-          <label key={key} className="space-y-1 text-xs text-text-muted">{t(label)}
+          <label key={key} className="flex flex-col justify-between gap-1 text-xs text-text-muted">{t(label)}
             <Input inputMode="numeric" value={desk[key]} onChange={(e) => setDesk({ ...desk, [key]: e.target.value })} />
           </label>)}
       </> : strategy === "ma_deviation" ? <>
