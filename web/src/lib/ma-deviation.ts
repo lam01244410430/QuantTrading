@@ -37,7 +37,10 @@ export interface MaDeviationState extends MaDeviationBand {
   holding: boolean;
 }
 
-/** Bands, the signals the strategy would have given on these bars, and where the newest bar stands. */
+/**
+ * Bands, the signals the strategy would have given on these bars, and where the newest bar stands.
+ * The newest bar is treated as still open: it moves the bands and the deviation but gives no signal.
+ */
 export function analyzeMaDeviation(
   bars: { time: number; close: number }[],
   params: MaDeviationParams,
@@ -57,17 +60,19 @@ export function analyzeMaDeviation(
       time: bar.time, average,
       entry: average * (1 - params.entry_pct / 100), stop: average * (1 - params.stop_pct / 100),
     });
+    const band = bands[bands.length - 1];
     deviationPct = (bar.close - average) / average * 100;
+    if (index === bars.length - 1) return;
     if (!holding) {
-      if (deviationPct > -params.stop_pct && deviationPct <= -params.entry_pct) {
+      if (bar.close > band.stop && bar.close <= band.entry) {
         holding = true;
         signals.push({ time: bar.time, side: "BUY", reason: "entry", price: bar.close });
       }
-    } else if (deviationPct >= -params.exit_pct || deviationPct <= -params.stop_pct) {
+    } else if (bar.close >= average * (1 - params.exit_pct / 100) || bar.close <= band.stop) {
       holding = false;
       signals.push({
         time: bar.time, side: "SELL", price: bar.close,
-        reason: deviationPct <= -params.stop_pct ? "stop" : "target",
+        reason: bar.close <= band.stop ? "stop" : "target",
       });
     }
   });

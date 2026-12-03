@@ -9,18 +9,22 @@ const bars = (...closes: number[]) => closes.map((close, index) => ({ time: inde
 describe("ma_deviation", () => {
   // Same series as backend/tests/test_strategies.py, so the chart and the bots agree.
   it("marks an entry below the average and an exit back at it", () => {
-    const { signals, last, bands } = analyzeMaDeviation(bars(100, 100, 100, 92, 94, 96), params);
+    const { signals, last, bands } = analyzeMaDeviation(bars(100, 100, 100, 92, 94, 96, 96), params);
     expect(signals.map(({ time, side, reason }) => [time, side, reason])).toEqual([
       [180, "BUY", "entry"], [300, "SELL", "target"],
     ]);
     expect(bands[0]).toEqual({ time: 180, average: 98, entry: 93.1, stop: 88.2 });
-    expect(last).toMatchObject({ holding: false, target: 95.5 });
+    expect(last).toMatchObject({ holding: false, target: 94.5 });
+    // The newest bar may still be open: it moves the bands but gives no signal and does not change the position.
+    const open = analyzeMaDeviation(bars(100, 100, 100, 92), params);
+    expect(open.signals).toEqual([]);
+    expect(open.last).toMatchObject({ holding: false, entry: 93.1 });
   });
 
   it("leaves at the stop and does not enter at or below it", () => {
-    expect(analyzeMaDeviation(bars(100, 100, 100, 92, 70), params).signals.at(-1))
+    expect(analyzeMaDeviation(bars(100, 100, 100, 92, 70, 70), params).signals.at(-1))
       .toMatchObject({ side: "SELL", reason: "stop" });
-    expect(analyzeMaDeviation(bars(100, 100, 100, 80), params).signals).toEqual([]);
+    expect(analyzeMaDeviation(bars(100, 100, 100, 80, 80), params).signals).toEqual([]);
   });
 
   it("reports the trend of the average and nothing before the period is full", () => {
