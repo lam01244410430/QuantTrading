@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDateTime, formatQty } from "@/lib/format";
+import { CONSENSUS_DEFAULTS } from "@/lib/consensus";
 import { validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
 import type { PaperBot, PaperBotEvent } from "@/lib/types";
@@ -30,6 +31,9 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [entryPct, setEntryPct] = React.useState("5");
   const [exitPct, setExitPct] = React.useState("0");
   const [stopPct, setStopPct] = React.useState("10");
+  const [desk, setDesk] = React.useState<Record<keyof typeof CONSENSUS_DEFAULTS, string>>(
+    { tier1_pct: "5", tier2_pct: "8", tier3_pct: "40", stop_loss_pct: "20", btc_drop_bps: "250" },
+  );
   const [notional, setNotional] = React.useState("100");
   const [venue, setVenue] = React.useState("paper");
   const [error, setError] = React.useState("");
@@ -65,6 +69,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   }
   const params = strategy === "sma_cross"
     ? { fast: Number(fast), slow: Number(slow) }
+    : strategy === "consensus"
+    ? Object.fromEntries(Object.entries(desk).map(([key, value]) => [key, Number(value)]))
     : strategy === "ma_deviation"
     ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
@@ -93,7 +99,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
-          <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option>
+          <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="consensus">{t("strategy.consensus")}</option>
         </select>
       </label>
       {strategy === "sma_cross" ? <>
@@ -103,6 +109,12 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         <label className="space-y-1 text-xs text-text-muted">{t("common.slowSma")}
           <Input inputMode="numeric" value={slow} onChange={(e) => setSlow(e.target.value)} />
         </label>
+      </> : strategy === "consensus" ? <>
+        {([["consensus.tier1", "tier1_pct"], ["consensus.tier2", "tier2_pct"], ["consensus.tier3", "tier3_pct"],
+          ["consensus.stop", "stop_loss_pct"], ["consensus.btcDrop", "btc_drop_bps"]] as const).map(([label, key]) =>
+          <label key={key} className="space-y-1 text-xs text-text-muted">{t(label)}
+            <Input inputMode="numeric" value={desk[key]} onChange={(e) => setDesk({ ...desk, [key]: e.target.value })} />
+          </label>)}
       </> : strategy === "ma_deviation" ? <>
         {([["common.maPeriod", maPeriod, setMaPeriod], ["common.entryPct", entryPct, setEntryPct],
           ["common.exitPct", exitPct, setExitPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
@@ -120,7 +132,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           <Input inputMode="numeric" value={overbought} onChange={(e) => setOverbought(e.target.value)} />
         </label>
       </>}
-      <label className="space-y-1 text-xs text-text-muted">{t("bots.orderSize")}
+      <label className="space-y-1 text-xs text-text-muted">{t(strategy === "consensus" ? "bots.maxEntry" : "bots.orderSize")}
         <Input inputMode="decimal" value={notional} onChange={(e) => setNotional(e.target.value)} />
         <span className="block text-[10px] text-text-muted">{t("bots.minimum")}</span>
       </label>
@@ -136,6 +148,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       {bots.map((bot) => {
         const paramsSummary = bot.strategy === "sma_cross"
           ? `SMA ${bot.params.fast}/${bot.params.slow}`
+          : bot.strategy === "consensus"
+          ? `${bot.params.tier1_pct}/${bot.params.tier2_pct}/${bot.params.tier3_pct}% · −${bot.params.stop_loss_pct}% · BTC −${bot.params.btc_drop_bps / 100}%`
           : bot.strategy === "ma_deviation"
           ? `MA ${bot.params.period} · −${bot.params.entry_pct}% / −${bot.params.exit_pct}% / −${bot.params.stop_pct}%`
           : `RSI ${bot.params.period} · ${bot.params.oversold}/${bot.params.overbought}`;
@@ -150,7 +164,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
         </div>
         {selected === bot.id && <div className="mt-3 border-t pt-2 text-xs">
-          {events.map((event) => <p key={event.id}>{formatDateTime(event.created_at, locale)} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.action !== "REJECTED" ? (event.detail === "exchange" ? ` · ${t("bots.exchangeOrder")}` : "") : event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail, t)}` : ""}</p>)}
+          {events.map((event) => <p key={event.id}>{formatDateTime(event.created_at, locale)} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.action !== "REJECTED" ? (event.detail === "exchange" ? ` · ${t("bots.exchangeOrder")}` : event.detail === "stop_loss" || event.detail === "btc_guard" ? ` · ${t(`bots.event.${event.detail}`)}` : "") : event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail, t)}` : ""}</p>)}
           {!events.length && <p className="text-text-muted">{t("bots.noEvents")}</p>}
         </div>}
         </div>;

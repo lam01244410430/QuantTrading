@@ -68,3 +68,34 @@ def signal(
         if close >= level("exit_pct", 0) or close <= stop:
             return "SELL"
     return None
+
+
+CONSENSUS_MEMBERS = ("sma_cross", "rsi_reversion", "ma_deviation")
+
+
+def consensus_votes(closes: list[Decimal]) -> list[str]:
+    """Member strategies (default parameters) that would open a position on this close."""
+    return [name for name in CONSENSUS_MEMBERS if signal(name, {}, closes, False) == "BUY"]
+
+
+def consensus_exit(voters: list[str], closes: list[Decimal]) -> bool:
+    """A position is closed by any of the strategies that opened it."""
+    return any(signal(name, {}, closes, True) == "SELL" for name in voters)
+
+
+def consensus_tier_pct(params: Mapping[str, int], votes: int) -> Decimal:
+    """Share of free cash for an entry: one vote, two votes, or all three."""
+    defaults = (5, 8, 40)
+    index = min(max(votes, 1), 3) - 1
+    return Decimal(params.get(f"tier{index + 1}_pct", defaults[index]))
+
+
+def stop_hit(params: Mapping[str, int], entry: Decimal, price: Decimal) -> bool:
+    return price <= entry * (100 - Decimal(params.get("stop_loss_pct", 20))) / 100
+
+
+def btc_guard_hit(params: Mapping[str, int], before: Decimal | None, latest: Decimal | None) -> bool:
+    """Bitcoin fell by `btc_drop_bps` or more between the two prices (one hour apart)."""
+    if not before or not latest or before <= 0:
+        return False
+    return (before - latest) * 10000 >= before * Decimal(params.get("btc_drop_bps", 250))

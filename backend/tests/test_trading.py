@@ -1520,3 +1520,74 @@ def test_bot_buy_that_walks_several_asks_stays_inside_its_budget(client, headers
     spent = Decimal(order["quantity"]) * Decimal(order["fill_price"])
     # fill_price is the rounded average, so allow rounding noise around the 100 USDT budget.
     assert abs(spent - Decimal("100")) < Decimal("0.0001")
+
+
+def _insert_one_minute(price, *, minutes_ago=0):
+    now = datetime.now(timezone.utc)
+
+    async def add(connection):
+        statement = pg_insert(candles).values(
+            exchange=market.EXCHANGE, market=market.MARKET, symbol="BTCUSDT", timeframe="1m",
+            open_ts=now.replace(second=0, microsecond=0) - timedelta(minutes=minutes_ago),
+            open=price, high=price, low=price, close=price, volume="10", is_closed=minutes_ago > 0, signal=0,
+        )
+        await connection.execute(statement.on_conflict_do_update(
+            index_elements=[candles.c.exchange, candles.c.market, candles.c.symbol, candles.c.timeframe, candles.c.open_ts],
+            set_={"close": statement.excluded.close},
+        ))
+    database(add)
+    if not minutes_ago:
+        set_book(price)
+
+
+def _open_consensus_position(client, headers):
+    """A consensus bot holding the two-vote dip entry at 94 (8% of the 10000 USDT paper balance)."""
+    flat = [100] * 30
+    baseline = _insert_bot_series(flat)
+    response = client.post("/paper/bots", headers=headers, json={
+        "name": "Desk", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
+        "order_notional_usdt": "5000",
+    })
+    assert response.status_code == 201, response.text
+    _insert_bot_series(flat + [94], latest_open=baseline + timedelta(minutes=15), one_minute_price="94")
+    set_book("94")
+    return response.json()
+
+
+def test_consensus_bot_sizes_by_tier_and_sells_everything_at_the_stop(client, headers):
+    bot = _open_consensus_position(client, headers)
+    assert _run_bot_cycle() == 1
+    buy = client.get("/paper/orders?limit=50", headers=headers).json()["orders"][0]
+    assert (buy["side"], buy["status"]) == ("BUY", "filled")
+    assert Decimal(buy["quantity"]) == Decimal("8.51063829")  # 800 USDT at 94
+
+    _insert_one_minute("76")
+    assert _run_bot_cycle() == 0
+    _insert_one_minute("75")  # 20.2% below the entry
+    assert _run_bot_cycle() == 1
+    sell = client.get("/paper/orders?limit=50", headers=headers).json()["orders"][0]
+    assert (sell["side"], sell["quantity"]) == ("SELL", buy["quantity"])
+    event = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"][0]
+    assert (event["action"], event["detail"]) == ("SELL", "stop_loss")
+    assert Decimal(client.get("/paper/bots", headers=headers).json()["bots"][0]["position_qty"]) == 0
+    assert _run_bot_cycle() == 0
+
+
+def test_consensus_bot_halves_once_when_bitcoin_drops_in_an_hour(client, headers):
+    bot = _open_consensus_position(client, headers)
+    assert _run_bot_cycle() == 1
+    _insert_one_minute("97", minutes_ago=61)  # the 1m close is 94 now: -3.1% in the hour
+    assert _run_bot_cycle() == 1
+    sell = client.get("/paper/orders?limit=50", headers=headers).json()["orders"][0]
+    assert (sell["side"], sell["quantity"]) == ("SELL", "4.25531914")
+    event = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"][0]
+    assert (event["action"], event["detail"]) == ("SELL", "btc_guard")
+    assert _run_bot_cycle() == 0
+    assert client.get("/paper/bots", headers=headers).json()["bots"][0]["position_qty"] == "4.25531915"
+
+
+def test_consensus_bot_does_not_enter_while_bitcoin_is_dropping(client, headers):
+    _open_consensus_position(client, headers)
+    _insert_one_minute("97", minutes_ago=61)
+    assert _run_bot_cycle() == 0
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []

@@ -98,8 +98,19 @@ async def run_backtest(ctx, run_id: str) -> None:
                 warmup = (
                     params["slow"] if request.strategy == "sma_cross"
                     else params["period"] + 1 if request.strategy == "rsi_reversion"
+                    else 26 if request.strategy == "consensus"
                     else params["period"]
                 )
+                # The Bitcoin drop guard is a one-hour rule, so it applies to bars of an hour or less.
+                guard_bars = int(timedelta(hours=1) / interval_delta) if interval_delta <= timedelta(hours=1) else 0
+                guard_closes = None
+                if request.strategy == "consensus" and guard_bars:
+                    async with engine.connect() as connection:
+                        guard_closes = {row.open_ts: row.close for row in await connection.execute(
+                            closed_series("BTCUSDT", request.interval).with_only_columns(
+                                candles.c.open_ts, candles.c.close,
+                            ).where(candles.c.open_ts >= rows[0]["open_ts"])
+                        )}
                 if len(rows) < warmup + 2:
                     await runs.finish_run(engine, rid, error="insufficient_data")
                     return
@@ -113,6 +124,8 @@ async def run_backtest(ctx, run_id: str) -> None:
                     starting_capital=Decimal(request.starting_capital),
                     source_label=f"binance-spot:{request.symbol}:{request.interval}",
                     slippage_bps=Decimal(request.slippage_bps),
+                    guard_closes=guard_closes,
+                    guard_bars=guard_bars,
                 )
     except Rejected as exc:
         await runs.finish_run(engine, rid, error=exc.issues[0].code)

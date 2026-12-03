@@ -329,6 +329,8 @@ export function DashboardClient({
         strategy,
         params: strategy === "sma_cross"
           ? { fast: Number(fast), slow: Number(slow) }
+          : strategy === "consensus"
+          ? {}
           : strategy === "ma_deviation"
           ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
           : {
@@ -577,13 +579,13 @@ export function DashboardClient({
                 {symbol !== "SYNTH" ? <>
                   <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("common.strategy")}
                     <select value={strategy} onChange={(e) => setStrategy(e.target.value as BacktestStrategy)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
-                      <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option>
+                      <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="consensus">{t("strategy.consensus")}</option>
                     </select>
                   </label>
                   {strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.fastSma")}<Input value={fast} onChange={(e) => setFast(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.slowSma")}<Input value={slow} onChange={(e) => setSlow(e.target.value)} inputMode="numeric" /></label>
-                  </div> : strategy === "ma_deviation" ? <div className="grid grid-cols-2 gap-2">
+                  </div> : strategy === "consensus" ? null : strategy === "ma_deviation" ? <div className="grid grid-cols-2 gap-2">
                     {([["common.maPeriod", maPeriod, setMaPeriod], ["common.entryPct", entryPct, setEntryPct],
                       ["common.exitPct", exitPct, setExitPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
                       <label key={key} className="space-y-1 text-meta text-[var(--text-muted)]">{t(key)}<Input value={value} onChange={(e) => set(e.target.value)} inputMode="numeric" /></label>)}
@@ -592,9 +594,9 @@ export function DashboardClient({
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.oversold")}<Input value={oversold} onChange={(e) => setOversold(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.overbought")}<Input value={overbought} onChange={(e) => setOverbought(e.target.value)} inputMode="numeric" /></label>
                   </div>}
-                  <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
+                  {strategy === "consensus" ? null : <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
                     <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
-                  </label>
+                  </label>}
                 </> : null}
 
                 <div className="space-y-1.5">

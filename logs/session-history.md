@@ -384,3 +384,11 @@ Dates and times use `formatDateTime`/`formatTime` with the selected locale
 (24-hour). Numbers stay dot-decimal in every locale, because the inputs only
 accept that form. Web tests, typecheck and build pass; not checked in a
 browser.
+2026-12-03: Consensus bot (ADR 014). Strategy `consensus` for paper/Demo bots
+and coin backtests: entry 5/8/40% of free USDT by agreeing strategies, hard
+stop 20% below the entry on the 1m price, half sold when Bitcoin falls 2.5% in
+an hour, no re-entry after a stop until the BUY votes end. Migration `0020`
+adds `paper_bots.state`. On 2,999 1h Binance bars to 2026-12-03 (0.1% fee,
+5 bps slippage) it returned between -1.4% and +0.4% on BTC, ETH, SOL, DOGE and
+XRP with a 1.5-2.9% maximum drawdown, against -11% to -22% for holding.
+Backend and web tests pass; not checked in a browser. Mainnet bots unchanged.

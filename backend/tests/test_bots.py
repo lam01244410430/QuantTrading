@@ -1,7 +1,7 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from backend.schemas import MaDeviationBotCreate, PaperBotCreate, RsiReversionBotCreate, SmaCrossBotCreate
+from backend.schemas import ConsensusBotCreate, MaDeviationBotCreate, PaperBotCreate, RsiReversionBotCreate, SmaCrossBotCreate
 
 
 BOT_REQUEST = TypeAdapter(PaperBotCreate)
@@ -25,6 +25,15 @@ def test_bot_parameter_defaults_are_strategy_specific():
     deviation = BOT_REQUEST.validate_python(dip)
     assert isinstance(deviation, MaDeviationBotCreate)
     assert deviation.params.model_dump() == {"period": 25, "entry_pct": 5, "exit_pct": 0, "stop_pct": 10}
+    desk = {**dip, "strategy": "consensus"}
+    consensus = BOT_REQUEST.validate_python(desk)
+    assert isinstance(consensus, ConsensusBotCreate)
+    assert consensus.params.model_dump() == {
+        "tier1_pct": 5, "tier2_pct": 8, "tier3_pct": 40, "stop_loss_pct": 20, "btc_drop_bps": 250,
+    }
+    for params in ({"tier1_pct": 9}, {"stop_loss_pct": 0}, {"btc_drop_bps": 10}, {"period": 25}):
+        with pytest.raises(ValidationError):
+            BOT_REQUEST.validate_python({**desk, "params": params})
     for params in ({"entry_pct": 10}, {"exit_pct": 5}, {"period": 4}, {"fast": 7}):
         with pytest.raises(ValidationError):
             BOT_REQUEST.validate_python({**dip, "params": params})

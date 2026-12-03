@@ -1,3 +1,4 @@
+import { CONSENSUS_DEFAULTS, validConsensus } from "./consensus";
 import { MA_DEVIATION_DEFAULTS, validMaDeviation } from "./ma-deviation";
 import type {
   BacktestRequest,
@@ -228,7 +229,7 @@ function validateCoinBacktestRequest(
   if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
     issues.push(issue("interval", "Select a supported candle interval."));
   }
-  if (strategy !== "sma_cross" && strategy !== "rsi_reversion" && strategy !== "ma_deviation") {
+  if (strategy !== "sma_cross" && strategy !== "rsi_reversion" && strategy !== "ma_deviation" && strategy !== "consensus") {
     issues.push(issue("strategy", "Select a strategy."));
   }
   if (
@@ -241,7 +242,8 @@ function validateCoinBacktestRequest(
   }
   const defaults: Record<string, number> = strategy === "rsi_reversion"
     ? { period: 14, oversold: 30, overbought: 70 }
-    : strategy === "ma_deviation" ? { ...MA_DEVIATION_DEFAULTS } : { fast: 7, slow: 25 };
+    : strategy === "ma_deviation" ? { ...MA_DEVIATION_DEFAULTS }
+    : strategy === "consensus" ? { ...CONSENSUS_DEFAULTS } : { fast: 7, slow: 25 };
   let params: Record<string, number> | null = null;
   if (record.params === null || (Object.hasOwn(record, "params") && record.params === undefined)) {
     issues.push(issue("params", "Strategy parameters cannot be null."));
@@ -274,6 +276,8 @@ function validateCoinBacktestRequest(
         }
       } else if (strategy === "ma_deviation" && !validMaDeviation(normalized)) {
         issues.push(issue("params", "MA period must be 5–200, with exit % below entry % below stop %."));
+      } else if (strategy === "consensus" && !validConsensus(normalized)) {
+        issues.push(issue("params", "Entry sizes must not decrease; stop 1–90%, Bitcoin drop 0.5–50%."));
       }
       params = normalized;
     }

@@ -62,6 +62,7 @@ export const SERVER_ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   "Fast SMA must be 2–200 and less than slow SMA (3–400).": "srv.smaRange",
   "RSI parameters are outside their allowed ranges.": "srv.rsiRange",
   "MA period must be 5–200, with exit % below entry % below stop %.": "srv.maRange",
+  "Entry sizes must not decrease; stop 1–90%, Bitcoin drop 0.5–50%.": "srv.consensusParams",
   "Knowledge service returned an invalid response": "srv.knowledgeInvalid",
   "Knowledge request failed": "srv.knowledgeFailed",
   "Stream health unavailable": "srv.streamUnavailable",

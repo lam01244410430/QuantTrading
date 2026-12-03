@@ -1,3 +1,4 @@
+import { CONSENSUS_DEFAULTS, validConsensus } from "./consensus";
 import { MA_DEVIATION_DEFAULTS, validMaDeviation } from "./ma-deviation";
 import type { PaperBotInterval, PaperBotRequest, PaperBotStrategy } from "./types";
 
@@ -16,7 +17,7 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (typeof body.symbol !== "string" || !SYMBOLS.has(body.symbol) || typeof body.interval !== "string" || !INTERVALS.has(body.interval)) {
     return { valid: false, error: "Invalid bot market" };
   }
-  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion" && body.strategy !== "ma_deviation") return { valid: false, error: "Invalid strategy" };
+  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion" && body.strategy !== "ma_deviation" && body.strategy !== "consensus") return { valid: false, error: "Invalid strategy" };
   if (body.params !== undefined && (
     body.params === null || typeof body.params !== "object" || Array.isArray(body.params)
   )) return { valid: false, error: "Invalid strategy parameters" };
@@ -31,6 +32,10 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
       return { valid: false, error: "Invalid strategy parameters" };
     }
     normalized = { fast: Number(fast), slow: Number(slow) };
+  } else if (body.strategy === "consensus") {
+    const merged: Record<string, unknown> = { ...CONSENSUS_DEFAULTS, ...params };
+    if (!validConsensus(merged)) return { valid: false, error: "Invalid strategy parameters" };
+    normalized = { ...merged };
   } else if (body.strategy === "ma_deviation") {
     const merged: Record<string, unknown> = { ...MA_DEVIATION_DEFAULTS, ...params };
     if (Object.keys(merged).length !== 4 || !validMaDeviation(merged)) return { valid: false, error: "Invalid strategy parameters" };

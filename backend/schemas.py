@@ -239,12 +239,29 @@ class MaDeviationParams(BaseModel):
         return self
 
 
+class ConsensusParams(BaseModel):
+    """Entry size by agreeing strategies (share of free USDT), hard stop, and the Bitcoin one-hour drop guard."""
+    model_config = ConfigDict(extra="forbid")
+    tier1_pct: Annotated[int, Field(ge=1, le=100)] = 5
+    tier2_pct: Annotated[int, Field(ge=1, le=100)] = 8
+    tier3_pct: Annotated[int, Field(ge=1, le=100)] = 40
+    stop_loss_pct: Annotated[int, Field(ge=1, le=90)] = 20
+    btc_drop_bps: Annotated[int, Field(ge=50, le=5000)] = 250
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        if not self.tier1_pct <= self.tier2_pct <= self.tier3_pct:
+            raise ValueError("tier percentages must not decrease")
+        return self
+
+
 STRATEGY_PARAMS = {
     "sma_cross": SmaCrossParams,
     "rsi_reversion": RsiReversionParams,
     "ma_deviation": MaDeviationParams,
+    "consensus": ConsensusParams,
 }
-Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation"]
+Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "consensus"]
 
 
 class PaperBotBase(BaseModel):
@@ -281,8 +298,14 @@ class MaDeviationBotCreate(PaperBotBase):
     params: MaDeviationParams = Field(default_factory=MaDeviationParams)
 
 
+class ConsensusBotCreate(PaperBotBase):
+    """`order_notional_usdt` is the ceiling of one entry; the tier decides the size below it."""
+    strategy: Literal["consensus"]
+    params: ConsensusParams = Field(default_factory=ConsensusParams)
+
+
 PaperBotCreate = Annotated[
-    Union[SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate],
+    Union[SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, ConsensusBotCreate],
     Field(discriminator="strategy"),
 ]
 

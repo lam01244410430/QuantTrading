@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-03 — Consensus bot (ADR 014).** Strategy `consensus` sizes an entry
+at 5/8/40% of free USDT by how many of the three strategies agree, sells
+everything 20% below the entry (checked each minute on the 1m price), and
+sells half when Bitcoin falls 2.5% in an hour. Migration `0020` adds
+`paper_bots.state`. Paper and Demo only; mainnet bots stay disabled. The owner
+asked for mainnet bots with a 50 USDT total cap: not built yet.
+
 **2026-12-03 — MA-deviation strategy and chart analysis.** `ma_deviation`
 (`backend/strategies.py`) buys when the close is `entry_pct` or more below the
 `period`-bar average but still above `stop_pct`, and sells at `exit_pct` below
