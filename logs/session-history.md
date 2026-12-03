@@ -408,7 +408,6 @@ and `decide_at`; `strategies.indicators`/`decide` are tested to decide exactly
 like `signal`. Dashboard: walk-forward fields in the Backtests form and a
 report card, in English, Vietnamese and Chinese. Checks: Compose backend
 tests, web typecheck, Vitest and build.
-||||||| ee984b2
 Review fixes: a fold's out-of-sample figures stop at its own last bar, fixed
 parameters are validated only in combination with the grid, and requests whose
 windows exceed 1000 bars or whose train window is under twice the longest
