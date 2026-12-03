@@ -1,5 +1,9 @@
 # Active context
 
+**2026-12-04 — Mainnet warning text.** The exchange panel's real-money warning
+names the manual 20 USDT cap and the consensus-bot limits (10 USDT per entry,
+50 USDT total) instead of saying bots cannot trade.
+
 **2026-12-03 — Quant roadmap, phase Q4: volatility-targeted sizing.** Coin
 backtests and bots take an optional `risk_pct`; both size an entry with
 `backend/sizing.py: entry_budget` (ADR 018), which cuts the budget so one

@@ -459,7 +459,7 @@ export const vi: Record<MessageKey, string> = {
   "exchange.loading": "Đang tải trạng thái sàn…",
   "exchange.err.request": "Yêu cầu tới sàn thất bại.",
   "exchange.err.status": "Không lấy được trạng thái sàn.",
-  "exchange.warn.real": "Tiền thật. Lệnh được gửi tới tài khoản Binance mainnet và lệnh đã khớp thì không thể hoàn tác. Chỉ đặt lệnh thủ công, mỗi lệnh tối đa {max} USDT; bot không được đặt.",
+  "exchange.warn.real": "Tiền thật. Lệnh được gửi tới tài khoản Binance mainnet và lệnh đã khớp thì không thể hoàn tác. Lệnh thủ công: mỗi lệnh tối đa {max} USDT. Chỉ bot đồng thuận tạo cho mainnet mới được giao dịch: {entry} USDT mỗi lần vào lệnh và tổng cộng tối đa {total} USDT cho tất cả các bot.",
   "exchange.note.sandbox": "Chỉ dùng tiền thử nghiệm. Lệnh được gửi tới tài khoản thử nghiệm của Binance.",
   "exchange.locked": "(+{amount} đang khóa)",
   "exchange.reconciled": "đối soát lúc {time}",
