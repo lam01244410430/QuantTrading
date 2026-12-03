@@ -462,12 +462,14 @@ export function MarketCandleChart({
         });
         line.setData(result.bands.map((band) => ({ time: band.time as UTCTimestamp, value: band[key] })));
       });
+      // Only the latest entry and the latest exit carry a price; on every marker the labels overprint each other.
+      const priced = new Set((["BUY", "SELL"] as const).map((side) => result.signals.findLast((item) => item.side === side)));
       markers.push(...result.signals.map((item) => ({
         time: item.time as UTCTimestamp as Time,
         position: item.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
         color: item.reason === "stop" ? negative : accent,
         shape: "circle" as const,
-        text: `${t(`chart.signal.${item.reason}`)} ${formatPrice(item.price)}`,
+        text: priced.has(item) ? `${t(`chart.signal.${item.reason}`)} ${formatPrice(item.price)}` : t(`chart.signal.${item.reason}`),
       })));
     }
     setAnalysis(state);
