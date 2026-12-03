@@ -250,3 +250,10 @@ and the environment name `mainnet`. Manual orders only (`live_bots_disabled`),
 fixed 20 USDT cap (`live_order_cap`), `live_enabled` reset for everyone on a
 switch into or out of mainnet. Not deployed, not run against mainnet;
 production stays on Demo Trading.
+
+**Mainnet consensus bots (2026-12-03, ADR 017).** `paper_bots.venue = live`
+(migration `0021`): consensus only, 10 USDT per entry sized at the top of the
+price band, 50 USDT across a user's live bots (`live_bot_capital`), enforced
+in `place_order`. A guard half sale under the minimum notional sells the whole
+position. Production runs `QT_EXCHANGE_MODE=live`. Fake-exchange tests only; no
+real-money bot was created or run.

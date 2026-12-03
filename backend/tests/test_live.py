@@ -21,7 +21,7 @@ from backend.database import (
     admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
     paper_bots, paper_trade_orders, trading_controls,
 )
-from backend.schemas import LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest, SmaCrossBotCreate
+from backend.schemas import ConsensusBotCreate, LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest, SmaCrossBotCreate
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
 USER, PASSWORD, SECRET = "owner", "correct horse", "testnet-secret"
@@ -287,6 +287,105 @@ def test_a_sandbox_bot_keeps_its_position_when_the_backend_moves_to_mainnet(live
         return intent["status"], intent["detail"], position, len(orders)
 
     assert live_env.run(scenario) == ("rejected", "live_bots_disabled", Decimal("0.2"), 0)
+
+
+async def _live_bot(engine, action="BUY", position="0", detail=None, **values):
+    bot_id, intent_id, now = uuid4(), uuid4(), datetime.now(timezone.utc)
+    async with engine.begin() as connection:
+        await connection.execute(insert(paper_bots).values({
+            "id": bot_id, "username": USER, "name": f"Mainnet {bot_id}", "symbol": "BTCUSDT", "interval": "15m",
+            "strategy": "consensus", "params": {}, "order_notional_usdt": Decimal("10"), "status": "running",
+            "position_qty": Decimal(position), "venue": "live",
+            "state": {"voters": ["rsi_reversion"]} | ({"entry_price": "100"} if Decimal(position) else {}),
+        } | values))
+        await connection.execute(insert(paper_bot_intents).values(
+            id=intent_id, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT",
+            timeframe="15m", open_ts=now - timedelta(minutes=15), action=action, status="pending", detail=detail,
+        ))
+    return bot_id, intent_id
+
+
+def test_mainnet_consensus_bots_enter_with_10_usdt_inside_a_50_usdt_total(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings(max_open_orders=20))
+        results = []
+        for _ in range(6):
+            bot_id, intent_id = await _live_bot(engine)
+            await bots.execute_intents(engine, adapter=adapter)
+            intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+            results.append((intent["status"], intent["detail"], position, len(orders)))
+        # The order gate refuses a larger bot entry and any other strategy, whoever calls it.
+        bot_id, _ = await _live_bot(engine, status="stopped")
+        oversized = await detail(live.place_order(
+            engine, adapter, USER, market("0.096"), order_id=uuid4(), bot_id=bot_id,
+        ))
+        other, _ = await _live_bot(engine, strategy="sma_cross", params={"fast": 5, "slow": 20}, status="stopped")
+        strategy = await detail(live.place_order(
+            engine, adapter, USER, market("0.01"), order_id=uuid4(), bot_id=other,
+        ))
+        return results, oversized, strategy
+
+    results, oversized, strategy = live_env.run(scenario)
+    # 10 USDT at the 5% band edge: 0.09523 BTC, 9.52 USDT at the fill. Five entries fit under 50 USDT.
+    assert results[:5] == [("placed", "exchange", Decimal("0.09523"), 1)] * 5
+    assert results[5] == ("rejected", "live_bot_capital", 0, 0)
+    assert (oversized, strategy) == ((409, "live_order_cap"), (409, "live_bots_disabled"))
+    assert live_env.fake.posts == 5
+
+
+def test_mainnet_bot_sells_everything_when_half_is_under_the_exchange_minimum(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings())
+        live_env.fake.balances["BTC"] = ["1", "0"]
+        # Half of 0.09523 BTC is 4.5 USDT at the band edge, under the 5 USDT minimum; half of 0.2 BTC is not.
+        small = await _live_bot(engine, "SELL", "0.09523", "btc_guard")
+        large = await _live_bot(engine, "SELL", "0.2", "btc_guard")
+        stop = await _live_bot(engine, "SELL", "0.09523", "stop_loss")
+        await bots.execute_intents(engine, adapter=adapter)
+        return [
+            ((state := await _bot_state(engine, *bot))[0]["status"], state[1], state[2][0]["quantity"])
+            for bot in (small, large, stop)
+        ]
+
+    assert live_env.run(scenario) == [
+        ("placed", 0, Decimal("0.09523")), ("placed", Decimal("0.1"), Decimal("0.1")),
+        ("placed", 0, Decimal("0.09523")),
+    ]
+
+
+def test_real_money_bots_are_consensus_bots_with_the_fixed_entry(live_env, monkeypatch):
+    def body(**changes):
+        return ConsensusBotCreate(**({
+            "name": "Mainnet bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
+            "order_notional_usdt": "10", "venue": "live",
+        } | changes))
+
+    for invalid in ({"order_notional_usdt": "20"}, {"order_notional_usdt": "10.5"}):
+        with pytest.raises(ValueError):
+            body(**invalid)
+    with pytest.raises(ValueError):
+        SmaCrossBotCreate(
+            name="Mainnet bot", symbol="BTCUSDT", interval="15m", strategy="sma_cross",
+            params={"fast": 5, "slow": 20}, order_notional_usdt="10", venue="live",
+        )
+
+    async def scenario(engine, adapter):
+        created = await bots.create_bot(engine, USER, body())
+        # Off mainnet the bot can be neither created nor run.
+        monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
+        refused = await detail(bots.create_bot(engine, USER, body(name="Sandbox")))
+        await live.update_risk(engine, Redis(), USER, settings())
+        bot_id, intent_id = await _live_bot(engine)
+        await bots.execute_intents(engine, adapter=adapter)
+        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
+        return created.venue, refused, (intent["status"], intent["detail"], position, len(orders))
+
+    assert live_env.run(scenario) == (
+        "live", (409, "live_bots_disabled"), ("rejected", "live_bots_disabled", 0, 0),
+    )
+    assert live_env.fake.posts == 0
 
 
 def test_sandbox_selects_testnet_or_demo_and_nothing_else(monkeypatch):

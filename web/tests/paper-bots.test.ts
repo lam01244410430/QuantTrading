@@ -32,6 +32,14 @@ describe("paper bot request contract", () => {
     const sandbox = validatePaperBot({ ...valid, venue: "exchange" });
     expect(sandbox.valid && sandbox.request.venue).toBe("exchange");
     expect(validatePaperBot({ ...valid, venue: "live" }).valid).toBe(false);
+    expect(validatePaperBot({ ...valid, venue: "other" }).valid).toBe(false);
+  });
+  it("accepts a real-money venue only for a consensus bot with a 10 USDT entry", () => {
+    const desk = { ...valid, strategy: "consensus", params: {}, order_notional_usdt: "10", venue: "live" };
+    const live = validatePaperBot(desk);
+    expect(live.valid && live.request.venue).toBe("live");
+    expect(validatePaperBot({ ...desk, order_notional_usdt: "20" }).valid).toBe(false);
+    expect(validatePaperBot({ ...valid, order_notional_usdt: "10", venue: "live" }).valid).toBe(false);
   });
   it("requires a minimum bot order size of 10 USDT", () => {
     expect(validatePaperBot({ ...valid, order_notional_usdt: "10" }).valid).toBe(true);

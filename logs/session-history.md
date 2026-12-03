@@ -452,3 +452,5 @@ Bitcoin guard is rechecked when an entry executes. Mainnet bots unchanged.
 2026-12-03: Review fix: the backtest Bitcoin guard now compares closes one hour apart by time (`guard_window`) instead of by bar count, so holes in a dated range do not stretch the window or the cooldown.
 
 2026-12-03: Merged `main` again after PR #44 (Q2 review fixes); only `docs/api-contract.md` conflicted. Compose tests: 262 passed and one deadlock error from the local worker writing candles during the run; `test_trading.py` passes (67) with the worker stopped. Web: 148 passed.
+
+2026-12-03: Mainnet consensus bots (ADR 017). New bot venue `live` (migration `0021`): consensus only, fixed 10 USDT entries sized at the top of the price band, 50 USDT across a user's live bots (`live_bot_capital`), checked inside `place_order`. A Bitcoin-guard half sale under the symbol's minimum notional sells the whole position. Sandbox bots stay refused on mainnet and live bots off it. Fake-exchange tests only; not deployed, no real-money order sent.

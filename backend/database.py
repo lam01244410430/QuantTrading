@@ -169,7 +169,7 @@ paper_bots = Table(
     CheckConstraint("order_notional_usdt > 0"),
     CheckConstraint("status IN ('running', 'stopped')"),
     CheckConstraint("position_qty >= 0"),
-    CheckConstraint("venue IN ('paper', 'exchange')", name="ck_paper_bots_venue"),
+    CheckConstraint("venue IN ('paper', 'exchange', 'live')", name="ck_paper_bots_venue"),
 )
 Index("ix_paper_bots_owner_created", paper_bots.c.username, paper_bots.c.created_at)
 

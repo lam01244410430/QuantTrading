@@ -24,6 +24,7 @@ from .schemas import (
     GlobalHaltStatus, LiveAccount, LiveCredentialsUpdate, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
     LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, PaperBalance, ReconciliationBreak,
     ReconciliationBreakList, TradingControls,
+    LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT,
 )
 
 logger = logging.getLogger(__name__)
@@ -191,7 +192,7 @@ async def _switch_account(connection, username: str) -> None:
         raise HTTPException(409, detail="exchange_bots_active")
     # A bot's position was bought in the old account; its next sell would come out of the new one.
     if await connection.scalar(select(func.count()).select_from(paper_bots).where(
-        paper_bots.c.username == username, paper_bots.c.venue == "exchange",
+        paper_bots.c.username == username, paper_bots.c.venue != "paper",
         (paper_bots.c.status == "running") | (paper_bots.c.position_qty > 0),
     )):
         raise HTTPException(409, detail="exchange_bots_active")
@@ -434,6 +435,29 @@ async def _order(engine, order_id: UUID):
         return (await connection.execute(select(live_orders).where(live_orders.c.id == order_id))).mappings().one()
 
 
+async def _live_bot_capital(connection, username: str) -> Decimal:
+    """USDT the user's real-money bots have put into open positions and entries not yet booked."""
+    held = (await connection.execute(select(paper_bots.c.position_qty, paper_bots.c.state).where(
+        paper_bots.c.username == username, paper_bots.c.venue == "live", paper_bots.c.position_qty > 0,
+    ))).all()
+    # An entry that reached the exchange counts in full until its fill is booked into the bot.
+    unbooked = await connection.scalar(select(func.count()).select_from(
+        paper_bot_intents.join(live_orders, live_orders.c.id == paper_bot_intents.c.id)
+        .join(paper_bots, paper_bots.c.id == paper_bot_intents.c.bot_id)
+    ).where(
+        live_orders.c.username == username, live_orders.c.side == "BUY",
+        paper_bot_intents.c.status == "pending", paper_bots.c.venue == "live",
+    ))
+    return sum(
+        # A position with no recorded entry price counts as a whole entry.
+        (
+            Decimal(quantity) * Decimal(state["entry_price"]) if state.get("entry_price")
+            else LIVE_BOT_ENTRY_NOTIONAL_USDT
+            for quantity, state in held
+        ), Decimal("0"),
+    ) + unbooked * LIVE_BOT_ENTRY_NOTIONAL_USDT
+
+
 async def place_order(
     engine, adapter, username: str, body: LiveOrderRequest, *,
     order_id: UUID | None = None, bot_id: UUID | None = None,
@@ -503,10 +527,21 @@ async def place_order(
             # Real money: manual orders only, each priced at its worst case under the fixed ceiling.
             live_violation = None
             if exchange.mode() == "live":
-                if bot_id is not None:
+                worst = quantity * max(protect, reference)
+                if bot_id is None:
+                    if worst > LIVE_MAX_ORDER_NOTIONAL_USDT:
+                        live_violation = "live_order_cap"
+                elif not await connection.scalar(select(func.count()).select_from(paper_bots).where(
+                    paper_bots.c.id == bot_id, paper_bots.c.username == username,
+                    paper_bots.c.venue == "live", paper_bots.c.strategy == "consensus",
+                )):
                     live_violation = "live_bots_disabled"
-                elif quantity * max(protect, reference) > LIVE_MAX_ORDER_NOTIONAL_USDT:
-                    live_violation = "live_order_cap"
+                elif body.side == "BUY":
+                    # A sale only lowers the money at risk, so the ceilings apply to entries.
+                    if worst > LIVE_BOT_ENTRY_NOTIONAL_USDT:
+                        live_violation = "live_order_cap"
+                    elif await _live_bot_capital(connection, username) + worst > LIVE_BOT_CAPITAL_USDT:
+                        live_violation = "live_bot_capital"
         # The key may have been saved or removed since the caller resolved `adapter`; the lock above orders the two.
         violation = (
             None if await _bound(connection, username, adapter) else "credentials_changed"

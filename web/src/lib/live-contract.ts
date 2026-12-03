@@ -1,5 +1,6 @@
 import { en } from "@/lib/i18n/messages/en";
 import { tError, translator, type MessageKey, type Translate } from "@/lib/i18n/translate";
+import { LIVE_BOT_CAPITAL_USDT } from "./paper-bot-contract";
 import { PAPER_SYMBOLS } from "./paper-contract";
 import type { LiveCredentialsUpdate, LiveOrderRequest, LiveRiskSettingsUpdate } from "./types";
 
@@ -97,7 +98,7 @@ export function liveMessage(
   if (!code) return fallback;
   const key = `live.err.${code}`;
   if (key !== "live.err.refused" && Object.hasOwn(en, key)) {
-    return t(key as MessageKey, { max: LIVE_MAX_ORDER_NOTIONAL_USDT });
+    return t(key as MessageKey, { max: LIVE_MAX_ORDER_NOTIONAL_USDT, total: LIVE_BOT_CAPITAL_USDT });
   }
   return /^[a-z0-9_-]+$/.test(code) ? t("live.err.refused", { code }) : tError(t, code);
 }

@@ -266,14 +266,20 @@ STRATEGY_PARAMS = {
 Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "consensus"]
 
 
+# Real-money bots (ADR 017): constants, not configuration.
+LIVE_BOT_ENTRY_NOTIONAL_USDT = Decimal("10")
+LIVE_BOT_CAPITAL_USDT = Decimal("50")
+
+
 class PaperBotBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: Annotated[str, Field(min_length=1, max_length=64)]
     symbol: PaperSymbol
     interval: BotInterval
     order_notional_usdt: Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
-    # `exchange` sends the bot's orders to the Binance sandbox instead of the paper account.
-    venue: Literal["paper", "exchange"] = "paper"
+    # `exchange` sends the bot's orders to the Binance sandbox instead of the paper account;
+    # `live` sends them to Binance mainnet (consensus bots only, ADR 017).
+    venue: Literal["paper", "exchange", "live"] = "paper"
 
     @model_validator(mode="after")
     def validate_values(self):
@@ -282,6 +288,10 @@ class PaperBotBase(BaseModel):
         amount = Decimal(self.order_notional_usdt)
         if amount < 10 or amount > 1_000_000:
             raise ValueError("order notional must be between 10 and 1000000")
+        if self.venue == "live" and (
+            getattr(self, "strategy", None) != "consensus" or amount != LIVE_BOT_ENTRY_NOTIONAL_USDT
+        ):
+            raise ValueError("a real-money bot is a consensus bot with the fixed entry size")
         return self
 
 
@@ -322,7 +332,7 @@ class PaperBot(BaseModel):
     order_notional_usdt: Price
     status: Literal["running", "stopped"]
     position_qty: Price
-    venue: Literal["paper", "exchange"]
+    venue: Literal["paper", "exchange", "live"]
     last_candle_open_ts: datetime | None
     created_at: datetime
     orders_count: int
