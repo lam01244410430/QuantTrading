@@ -469,13 +469,13 @@ export function MarketCandleChart({
         });
         line.setData(result.bands.map((band) => ({ time: band.time as UTCTimestamp, value: band[key] })));
       });
-      // Marker text overprints on neighbouring candles, so markers are colour only and the header names the latest two.
+      // Marker text overprints on neighbouring candles, so markers are shape and colour only and the header names the latest two.
       latest = (["BUY", "SELL"] as const).flatMap((side) => result.signals.findLast((item) => item.side === side) ?? []);
       markers.push(...result.signals.map((item) => ({
         time: item.time as UTCTimestamp as Time,
         position: item.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
         color: signalColors[item.reason],
-        shape: "circle" as const,
+        shape: item.reason === "stop" ? ("square" as const) : ("circle" as const),
       })));
     }
     setLatestSignals(latest);
@@ -535,7 +535,7 @@ export function MarketCandleChart({
                 {(["entry", "target", "stop"] as const).map((reason) => {
                   const signal = latestSignals.find((item) => item.reason === reason);
                   return <span key={reason} className="flex items-center gap-1">
-                    <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${SIGNAL_DOT[reason]}`} />
+                    <span aria-hidden className={`inline-block h-2 w-2 ${reason === "stop" ? "" : "rounded-full"} ${SIGNAL_DOT[reason]}`} />
                     {t(`chart.signal.${reason}`)}
                     {signal && ` ${formatPrice(signal.price)} · ${new Date(signal.time * 1000).toISOString().slice(0, interval === "1d" || interval === "1w" ? 10 : 16).replace("T", " ")}`}
                   </span>;
