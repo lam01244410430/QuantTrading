@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -104,6 +105,28 @@ def test_round_trips_are_counted_per_symbol():
     result = run(series)
     alone = sum(len(trade_returns([fill for fill in result.fills if fill.symbol == symbol])) for symbol in series)
     assert result.metrics.round_trips == len(trade_returns(result.fills)) == alone > 2
+
+
+def test_account_trips_compound_on_the_shared_capital():
+    fill = lambda side, symbol, notional: SimpleNamespace(  # noqa: E731
+        side=side, symbol=symbol, notional=str(notional), fee="0", units="1",
+    )
+    fills = [
+        fill("BUY", "BTCUSDT", 5000), fill("BUY", "ETHUSDT", 5000),
+        fill("SELL", "BTCUSDT", 4000), fill("SELL", "ETHUSDT", 5490),
+    ]
+    assert trade_returns(fills) == pytest.approx([-0.2, 0.098])
+    assert trade_returns(fills, 10000) == pytest.approx([-0.1, 490 / 9000])
+
+
+def test_a_trimmed_position_is_not_a_round_trip():
+    dip = [100, 99, 98, 97, 96]
+    result = simulate_portfolio(
+        {"BTCUSDT": bars(dip + [96 + index * 3 for index in range(1, 60)])},
+        **{**OPTIONS, "allocation_pct": Decimal("50")}, interval="1d", rebalance_bars=5,
+    )
+    assert result.portfolio.rebalances > 0 and any(fill.side == "SELL" for fill in result.fills)
+    assert result.metrics.round_trips == 0 and result.metrics.win_rate is None
 
 
 def test_align_keeps_only_the_shared_bars_and_correlation_sees_opposites():

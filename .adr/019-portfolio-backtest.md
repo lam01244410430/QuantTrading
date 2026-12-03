@@ -31,7 +31,8 @@ A coin backtest accepts an optional `portfolio` (`symbols`, `weighting`,
 - `portfolio` in the result: per symbol fills, net PnL, mean weight and buy &
   hold, plus the Pearson correlation of per-bar close returns. Fills carry
   `symbol` and `kind` (`signal` or `rebalance`). Round trips are counted per
-  symbol.
+  symbol. The trade-order Monte Carlo (ADR 017) measures a trip's profit
+  against the whole account, since each coin holds only a part of it.
 - `consensus` (tier sizing, Bitcoin guard), walk-forward and SYNTH refuse
   `portfolio`. No bot uses it; nothing here places an order.
 

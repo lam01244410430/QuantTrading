@@ -95,13 +95,16 @@ def deflated_sharpe(returns: Sequence[float], trials: int, trial_variance: float
     return _NORMAL.cdf((sharpe - benchmark) * sqrt(count - 1) / sqrt(spread))
 
 
-def trade_returns(fills) -> list[float]:
+def trade_returns(fills, capital: float | None = None) -> list[float]:
     """Net return of each round trip, fees included; a position sold in parts is one trip.
 
-    Portfolio fills are tracked per symbol; the trips come in closing order.
+    Portfolio fills are tracked per symbol; the trips come in closing order. With
+    `capital` a trip's profit is measured against the whole account (the capital
+    plus the profit of the trips closed before it) instead of its own cost.
     """
     result = []
     open_trips: dict = {}
+    account = None if capital is None else Decimal(str(capital))
     for fill in fills:
         trip = open_trips.setdefault(getattr(fill, "symbol", None), [Decimal("0")] * 3)
         if fill.side == "BUY":
@@ -111,7 +114,11 @@ def trade_returns(fills) -> list[float]:
             trip[1] += Decimal(fill.notional) - Decimal(fill.fee)
             trip[2] -= Decimal(fill.units)
             if trip[2] <= 0:
-                result.append(float(trip[1] / trip[0] - 1))
+                if account is None:
+                    result.append(float(trip[1] / trip[0] - 1))
+                else:
+                    result.append(float((trip[1] - trip[0]) / account) if account > 0 else 0.0)
+                    account += trip[1] - trip[0]
                 trip[:] = [Decimal("0")] * 3
     return result
 
@@ -125,7 +132,9 @@ def analyse(
         return None
     random = Random(SEED)
     sharpes, totals = bootstrap(returns, periods_per_year, random)
-    trades = trade_returns(fills)
+    # Coins of a portfolio hold a part of the capital each, so their trips compound on the account.
+    shared = any(getattr(fill, "symbol", None) for fill in fills)
+    trades = trade_returns(fills, equities[0] if shared else None)
     drawdowns = shuffled_drawdowns(trades, random) if len(trades) >= 2 else None
     return Robustness(
         samples=SAMPLES,
