@@ -272,6 +272,8 @@ Cách bot chạy (backend `backend/bots.py`): tiến trình worker kiểm tra m�
 7. **Lệnh gửi tới**: **Tài khoản paper** (tiền ảo), **Sandbox của sàn** (tiền thử nghiệm Binance). Với Bàn đồng thuận có thêm **Binance mainnet (tiền thật)** (mục 12.4).
 8. **Tạo bot**: bot bắt đầu chạy ngay.
 
+Form bot (và form backtest) còn có ô không bắt buộc **Rủi ro mỗi nến % (khối lượng theo biến động)**, mặc định **Tắt** (ADR 018). Khi bật, mỗi lệnh vào được thu nhỏ sao cho một biến động trung bình của một nến (ATR 14 nến) chỉ làm mất đúng tỷ lệ này trên ngân sách lệnh: coin càng biến động mạnh thì bot mua càng ít. Thẻ bot hiện nhãn "rủi ro X%/nến". Ảnh trong tài liệu chụp trước khi có ô này.
+
 **Chiến lược Cắt SMA (`sma_cross`) hoạt động thế nào?**
 - **Mua** khi đường trung bình nhanh (7 nến) **cắt lên trên** đường trung bình chậm (25 nến): giá gần đây bắt đầu cao hơn giá trung bình dài hạn, dấu hiệu xu hướng tăng.
 - **Bán** khi đường nhanh **cắt xuống dưới** đường chậm.
@@ -460,6 +462,8 @@ Mặc định là mã **Giả lập (SYNTH)**: bộ dữ liệu mẫu đi kèm �
 5. **Vốn ban đầu** (mặc định 10.000).
 6. **Tỷ lệ phí** (0.001 = 0,1%).
 7. **Chạy backtest** và nút đặt lại về mặc định.
+
+**Danh mục (không bắt buộc)** (ADR 019): thêm tối đa 10 coin khác nhau, bắt đầu bằng coin của lần chạy, để giao dịch **cùng một chiến lược trên một nguồn vốn chung**. Chọn **Tỷ trọng** (**Chia đều** hoặc **Nghịch đảo biến động**: coin biến động mạnh nhận ít vốn hơn) và **Tái cân bằng mỗi (nến)**. Kết quả thêm bảng **Danh mục** cho từng coin (tỷ trọng trung bình, lãi/lỗ ròng, mua và giữ, lệnh khớp) và ma trận **Tương quan lợi nhuận từng nến**. Danh mục không dùng được với SYNTH, Bàn đồng thuận hay walk-forward, và không tái cân bằng khi đang dùng khối lượng theo biến động. Ảnh trong tài liệu chụp trước khi có phần này.
 
 ### 16.3 Đọc kết quả
 

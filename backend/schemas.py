@@ -257,6 +257,19 @@ class ConsensusParams(BaseModel):
         return self
 
 
+# Percent of an entry's budget that one average bar move (ATR) may cost; sizes the entry by volatility.
+RiskPct = Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")]
+
+
+def check_risk_pct(value: str | None, strategy: str | None) -> None:
+    if value is None:
+        return
+    if not 0 < Decimal(value) <= 100:
+        raise ValueError("risk_pct must be above 0 and at most 100")
+    if strategy == "consensus":
+        raise ValueError("risk_pct: consensus sizes its entries by tier")
+
+
 STRATEGY_PARAMS = {
     "sma_cross": SmaCrossParams,
     "rsi_reversion": RsiReversionParams,
@@ -280,9 +293,11 @@ class PaperBotBase(BaseModel):
     # `exchange` sends the bot's orders to the Binance sandbox instead of the paper account;
     # `live` sends them to Binance mainnet (consensus bots only, ADR 017).
     venue: Literal["paper", "exchange", "live"] = "paper"
+    risk_pct: RiskPct | None = None
 
     @model_validator(mode="after")
     def validate_values(self):
+        check_risk_pct(self.risk_pct, getattr(self, "strategy", None))
         if not self.name.isprintable() or not self.name.strip():
             raise ValueError("name must contain printable characters")
         amount = Decimal(self.order_notional_usdt)
@@ -333,6 +348,7 @@ class PaperBot(BaseModel):
     status: Literal["running", "stopped"]
     position_qty: Price
     venue: Literal["paper", "exchange", "live"]
+    risk_pct: SignedDecimal | None = None
     last_candle_open_ts: datetime | None
     created_at: datetime
     orders_count: int
@@ -564,6 +580,15 @@ class WalkForwardRequest(BaseModel):
     ]
 
 
+class PortfolioRequest(BaseModel):
+    """Several coins on one capital base; the first symbol is the request's `symbol`."""
+    model_config = ConfigDict(extra="forbid")
+
+    symbols: Annotated[list[PaperSymbol], Field(min_length=1, max_length=10)]
+    weighting: Literal["equal", "inverse_volatility"] = "equal"
+    rebalance_bars: Annotated[int, Field(ge=1, le=RANGE_MAX_BARS)] | None = None
+
+
 class BacktestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -577,6 +602,8 @@ class BacktestRequest(BaseModel):
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
     slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
     walk_forward: WalkForwardRequest | None = None
+    risk_pct: RiskPct | None = None
+    portfolio: PortfolioRequest | None = None
     start_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds")] | None = None
     end_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds, exclusive")] | None = None
 
@@ -607,7 +634,24 @@ class BacktestRequest(BaseModel):
                 raise ValueError("SYNTH does not accept walk-forward")
             if self.start_time is not None or self.end_time is not None:
                 raise ValueError("SYNTH does not accept a date range")
+            if self.risk_pct is not None:
+                raise ValueError("risk_pct: SYNTH does not accept volatility sizing")
+            if self.portfolio is not None:
+                raise ValueError("portfolio: SYNTH does not accept a portfolio")
             return self
+        check_risk_pct(self.risk_pct, self.strategy)
+        if self.portfolio is not None:
+            coins = self.portfolio.symbols
+            if len(set(coins)) != len(coins):
+                raise ValueError("portfolio: symbols must be different")
+            if coins[0] != self.symbol:
+                raise ValueError("portfolio: the first symbol must be the run's symbol")
+            if self.strategy == "consensus":
+                raise ValueError("portfolio: consensus sizes its entries by tier")
+            if self.walk_forward is not None:
+                raise ValueError("portfolio: walk-forward runs on one symbol")
+            if self.portfolio.rebalance_bars is not None and self.risk_pct is not None:
+                raise ValueError("portfolio: rebalancing and volatility sizing cannot be combined")
         history = WALK_FORWARD_MAX_BARS
         if self.start_time is not None or self.end_time is not None:
             if self.start_time is None or self.end_time is None:
@@ -728,6 +772,9 @@ class SimulatedFill(BaseModel):
     notional: Price
     fee: Price
     cash_after: Price
+    # Portfolio runs only: the coin traded, and whether its signal or a rebalance caused the fill.
+    symbol: str | None = None
+    kind: Literal["signal", "rebalance"] | None = None
 
 
 class WalkForwardSegment(BaseModel):
@@ -783,6 +830,25 @@ class HistoryCoverage(BaseModel):
     missing_bars: int
 
 
+class PortfolioSymbol(BaseModel):
+    symbol: str
+    fills: int
+    # Realised and unrealised, fees included.
+    net_pnl: SignedDecimal
+    # Mean share of the portfolio's equity held in this coin.
+    average_weight_pct: SignedDecimal
+    buy_hold_return_pct: SignedDecimal
+
+
+class PortfolioReport(BaseModel):
+    weighting: Literal["equal", "inverse_volatility"]
+    rebalance_bars: int | None
+    rebalances: int
+    symbols: list[PortfolioSymbol]
+    # Pearson correlation of per-bar close returns, in the order of `symbols`.
+    correlation: list[list[SignedDecimal | None]]
+
+
 class BacktestResult(BaseModel):
     summary: BacktestSummary
     equity_curve: list[EquityPoint]
@@ -791,6 +857,7 @@ class BacktestResult(BaseModel):
     walk_forward: WalkForwardReport | None = None
     history: HistoryCoverage | None = None
     robustness: Robustness | None = None
+    portfolio: PortfolioReport | None = None
 
 
 class BacktestDetail(BacktestRun):

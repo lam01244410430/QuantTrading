@@ -1,6 +1,6 @@
 # Roadmap: from rule-based bots to a quantitative research workflow
 
-**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)) and Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) are implemented; Q4–Q6 are planned. Each phase lands as its own
+**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) Q4 ([ADR 018](../.adr/018-volatility-sizing.md)) and Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)) are implemented; Q6 is planned. Each phase lands as its own
 PR and updates this file, an ADR where an architectural choice changes,
 `.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
 beside [roadmap-live](roadmap-live.md), which covers market streams,
@@ -52,3 +52,19 @@ on ≤ 1000 bars gives intervals too wide to be useful.
   size is capped at request time.
 - UI: a walk-forward option in the Backtests form (`web/src/components/walk-forward.tsx`)
   and a report card with a verdict and the fold table.
+
+## Phase Q5 — Portfolio backtest
+
+- `backend/portfolio.py`: `simulate_portfolio`, `align` and `correlations`.
+  One strategy, several symbols, one cash balance; entries capped at the
+  symbol's weight of the equity.
+- Weighting: equal or inverse volatility (ATR share at the signal bar).
+  Optional rebalance of held symbols every `rebalance_bars` bars.
+- Report: per-symbol net PnL, mean weight, buy & hold and fills; correlation
+  matrix of bar returns; portfolio Sharpe, drawdown and the Q3 robustness
+  figures on the shared equity curve.
+- API: `portfolio` on `POST /backtests`; refused for SYNTH, `consensus` and
+  walk-forward, and `rebalance_bars` with `risk_pct`.
+- UI: coin chips, weighting and rebalance interval in the Backtests form
+  (`web/src/components/portfolio.tsx`) and a portfolio card.
+- Exit criterion: `test_one_symbol_reproduces_the_coin_backtest`.

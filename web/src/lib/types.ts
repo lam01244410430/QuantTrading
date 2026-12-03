@@ -13,10 +13,35 @@ export interface BacktestRequest {
   strategy?: BacktestStrategy | null;
   params?: Record<string, number> | null;
   allocation_pct?: string;
+  /** Percent of an entry's budget one average bar move (ATR) may cost; omitted for fixed sizing. */
+  risk_pct?: string | null;
   walk_forward?: WalkForwardRequest | null;
+  portfolio?: PortfolioRequest | null;
   /** UTC Unix seconds; `end_time` is exclusive. Both or neither. */
   start_time?: number | null;
   end_time?: number | null;
+}
+
+/** Several coins on one capital base; the first symbol is the run's `symbol`. */
+export interface PortfolioRequest {
+  symbols: string[];
+  weighting: "equal" | "inverse_volatility";
+  rebalance_bars?: number | null;
+}
+
+export interface PortfolioReport {
+  weighting: "equal" | "inverse_volatility";
+  rebalance_bars: number | null;
+  rebalances: number;
+  symbols: {
+    symbol: string;
+    fills: number;
+    net_pnl: string;
+    average_weight_pct: string;
+    buy_hold_return_pct: string;
+  }[];
+  /** Correlation of per-bar close returns, in the order of `symbols`. */
+  correlation: (string | null)[][];
 }
 
 export interface HistoryCoverage {
@@ -89,6 +114,9 @@ export interface SimulatedFill {
   notional: string;
   fee: string;
   cash_after: string;
+  /** Portfolio runs only. */
+  symbol?: string | null;
+  kind?: "signal" | "rebalance" | null;
 }
 
 export interface EquityPoint {
@@ -109,6 +137,7 @@ export interface BacktestResult {
   walk_forward?: WalkForwardReport | null;
   history?: HistoryCoverage | null;
   robustness?: Robustness | null;
+  portfolio?: PortfolioReport | null;
 }
 
 /** Resampling statistics of a coin run; intervals are 5th to 95th percentile. */
@@ -299,6 +328,7 @@ export interface PaperBotRequest {
   params: Record<string, number>;
   order_notional_usdt: string;
   venue?: "paper" | "exchange" | "live";
+  risk_pct?: string;
 }
 export interface PaperBot {
   id: string;
@@ -311,6 +341,7 @@ export interface PaperBot {
   status: "running" | "stopped";
   position_qty: string;
   venue: "paper" | "exchange" | "live";
+  risk_pct?: string | null;
   last_candle_open_ts: string | null;
   created_at: string;
   orders_count: number;
