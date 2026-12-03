@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { formatDateTime, formatQty } from "@/lib/format";
 import { CONSENSUS_DEFAULTS } from "@/lib/consensus";
 import { validRiskPct } from "@/lib/contract";
-import { validatePaperBot } from "@/lib/paper-bot-contract";
+import { LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT, validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
 import type { PaperBot, PaperBotEvent } from "@/lib/types";
 import { tStatus } from "@/lib/i18n/translate";
@@ -76,8 +76,10 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     : strategy === "ma_deviation"
     ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
+  const realMoney = venue === "live" && strategy === "consensus";
+  const entry = realMoney ? String(LIVE_BOT_ENTRY_NOTIONAL_USDT) : notional;
   const createValidation = validatePaperBot({
-    name, symbol, interval, strategy, params, order_notional_usdt: notional, venue,
+    name, symbol, interval, strategy, params, order_notional_usdt: entry, venue: realMoney ? "live" : venue === "live" ? "paper" : venue,
     ...(riskPct.trim() && strategy !== "consensus" ? { risk_pct: riskPct.trim() } : {}),
   });
   return <section className="space-y-4 p-4">
@@ -136,7 +138,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         </label>
       </>}
       <label className="space-y-1 text-xs text-text-muted">{t(strategy === "consensus" ? "bots.maxEntry" : "bots.orderSize")}
-        <Input inputMode="decimal" value={notional} onChange={(e) => setNotional(e.target.value)} />
+        <Input inputMode="decimal" value={entry} disabled={realMoney} onChange={(e) => setNotional(e.target.value)} />
         <span className="block text-[10px] text-text-muted">{t("bots.minimum")}</span>
       </label>
       {strategy === "consensus" ? null : <label className="space-y-1 text-xs text-text-muted">{t("sizing.riskPct")}
@@ -148,7 +150,9 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       <label className="space-y-1 text-xs text-text-muted">{t("bots.venue")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={venue} onChange={(e) => setVenue(e.target.value)}>
           <option value="paper">{t("bots.venuePaper")}</option><option value="exchange">{t("bots.venueExchange")}</option>
+          {strategy === "consensus" && <option value="live">{t("bots.venueLive")}</option>}
         </select>
+        {realMoney && <span className="block text-[10px] text-negative">{t("bots.liveWarning", { entry: LIVE_BOT_ENTRY_NOTIONAL_USDT, total: LIVE_BOT_CAPITAL_USDT })}</span>}
       </label>
       <Button type="submit" disabled={busy || !createValidation.valid}>{t("bots.create")}</Button>
     </form>
@@ -165,7 +169,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         const baseAsset = bot.symbol.replace(/USDT$/, "");
         return <div key={bot.id} className="rounded border p-3">
         <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setSelected(selected === bot.id ? null : bot.id)}>
-          <span><b>{bot.name}</b>{bot.venue === "exchange" && <Badge className="ml-2">{t("bots.sandboxBadge")}</Badge>} · {bot.symbol} · {bot.interval} · {paramsSummary}{bot.risk_pct ? ` · ${t("sizing.badge", { pct: bot.risk_pct })}` : ""}</span>
+          <span><b>{bot.name}</b>{bot.venue === "exchange" && <Badge className="ml-2">{t("bots.sandboxBadge")}</Badge>}{bot.venue === "live" && <Badge className="ml-2" variant="negative">{t("bots.liveBadge")}</Badge>} · {bot.symbol} · {bot.interval} · {paramsSummary}{bot.risk_pct ? ` · ${t("sizing.badge", { pct: bot.risk_pct })}` : ""}</span>
           <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{tStatus(t, bot.status)}</Badge> <span className="ml-2 font-mono">{t("bots.summary", { qty: formatQty(bot.position_qty), asset: baseAsset, count: bot.orders_count })}</span></span>
         </button>
         <div className="mt-2 flex gap-2">

@@ -23,7 +23,7 @@ through one function, `backend/sizing.py: entry_budget`.
   exchange filters and the risk gate.
 - `consensus` sizes by tier and SYNTH has no strategy, so both refuse
   `risk_pct`.
-- `paper_bots.risk_pct` (migration `0021`) is nullable; existing bots keep
+- `paper_bots.risk_pct` (migration `0022`) is nullable; existing bots keep
   fixed sizing.
 
 ## Consequences
@@ -33,4 +33,5 @@ quantity when the fill price is the same (parity test in `test_trading.py`).
 In practice a bot's budget is a fixed notional while a backtest's follows its
 cash, so their sizes drift apart as the backtest equity changes.
 
-Mainnet bots stay disabled (ADR 013).
+Mainnet (`live`) bots are consensus only with a fixed entry (ADR 017, mainnet
+consensus bots), so `risk_pct` never sizes a real-money order.

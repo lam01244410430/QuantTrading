@@ -6,6 +6,9 @@ import type { PaperBotInterval, PaperBotRequest, PaperBotStrategy } from "./type
 const SYMBOLS = new Set(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"]);
 const INTERVALS = new Set(["15m", "1h", "4h", "1d"]);
 
+export const LIVE_BOT_ENTRY_NOTIONAL_USDT = 10;
+export const LIVE_BOT_CAPITAL_USDT = 50;
+
 export function validatePaperBot(input: unknown): { valid: true; request: PaperBotRequest } | { valid: false; error: string } {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, error: "Invalid bot request" };
   const body = input as Record<string, unknown>;
@@ -53,7 +56,11 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (typeof amount !== "string" || !/^[0-9]{1,10}(\.[0-9]{1,8})?$/.test(amount) || Number(amount) < 10 || Number(amount) > 1_000_000) {
     return { valid: false, error: "Invalid order size" };
   }
-  if (body.venue !== undefined && body.venue !== "paper" && body.venue !== "exchange") {
+  if (body.venue !== undefined && body.venue !== "paper" && body.venue !== "exchange" && body.venue !== "live") {
+    return { valid: false, error: "Invalid venue" };
+  }
+  // A real-money bot is a consensus bot with the fixed entry size (ADR 017).
+  if (body.venue === "live" && (body.strategy !== "consensus" || Number(amount) !== LIVE_BOT_ENTRY_NOTIONAL_USDT)) {
     return { valid: false, error: "Invalid venue" };
   }
   if (body.risk_pct !== undefined && (!validRiskPct(body.risk_pct) || body.strategy === "consensus")) {
@@ -62,7 +69,7 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   return { valid: true, request: {
     name: body.name, symbol: body.symbol, interval: body.interval as PaperBotInterval,
     strategy: body.strategy as PaperBotStrategy, params: normalized, order_notional_usdt: amount,
-    ...(body.venue === "exchange" ? { venue: "exchange" as const } : {}),
+    ...(body.venue === "exchange" || body.venue === "live" ? { venue: body.venue } : {}),
     ...(body.risk_pct !== undefined ? { risk_pct: body.risk_pct } : {}),
   } };
 }

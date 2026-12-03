@@ -705,7 +705,8 @@
             "default": "paper",
             "enum": [
               "paper",
-              "exchange"
+              "exchange",
+              "live"
             ],
             "title": "Venue",
             "type": "string"
@@ -1991,7 +1992,8 @@
             "default": "paper",
             "enum": [
               "paper",
-              "exchange"
+              "exchange",
+              "live"
             ],
             "title": "Venue",
             "type": "string"
@@ -2497,7 +2499,8 @@
           "venue": {
             "enum": [
               "paper",
-              "exchange"
+              "exchange",
+              "live"
             ],
             "title": "Venue",
             "type": "string"
@@ -3344,7 +3347,8 @@
             "default": "paper",
             "enum": [
               "paper",
-              "exchange"
+              "exchange",
+              "live"
             ],
             "title": "Venue",
             "type": "string"
@@ -3516,7 +3520,8 @@
             "default": "paper",
             "enum": [
               "paper",
-              "exchange"
+              "exchange",
+              "live"
             ],
             "title": "Venue",
             "type": "string"

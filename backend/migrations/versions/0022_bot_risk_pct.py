@@ -1,8 +1,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0021_bot_risk_pct"
-down_revision = "0020_consensus_bots"
+revision = "0022_bot_risk_pct"
+down_revision = "0021_live_bot_venue"
 branch_labels = None
 depends_on = None
 

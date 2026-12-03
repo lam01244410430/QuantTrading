@@ -300,7 +300,7 @@ export interface PaperBotRequest {
   strategy: PaperBotStrategy;
   params: Record<string, number>;
   order_notional_usdt: string;
-  venue?: "paper" | "exchange";
+  venue?: "paper" | "exchange" | "live";
   risk_pct?: string;
 }
 export interface PaperBot {
@@ -313,7 +313,7 @@ export interface PaperBot {
   order_notional_usdt: string;
   status: "running" | "stopped";
   position_qty: string;
-  venue: "paper" | "exchange";
+  venue: "paper" | "exchange" | "live";
   risk_pct?: string | null;
   last_candle_open_ts: string | null;
   created_at: string;

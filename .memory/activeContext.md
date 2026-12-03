@@ -4,7 +4,7 @@
 backtests and bots take an optional `risk_pct`; both size an entry with
 `backend/sizing.py: entry_budget` (ADR 018), which cuts the budget so one
 14-bar ATR move costs that percent of it. Without it sizing is unchanged.
-Migration `0021` adds `paper_bots.risk_pct`. Next: Q5, portfolio backtest.
+Migration `0022` adds `paper_bots.risk_pct`. Next: Q5, portfolio backtest.
 
 **2026-12-03 — Quant roadmap, phase Q3: statistical robustness.** Coin
 backtest results carry `robustness` (`backend/robustness.py`, ADR 017): block
@@ -256,3 +256,10 @@ and the environment name `mainnet`. Manual orders only (`live_bots_disabled`),
 fixed 20 USDT cap (`live_order_cap`), `live_enabled` reset for everyone on a
 switch into or out of mainnet. Not deployed, not run against mainnet;
 production stays on Demo Trading.
+
+**Mainnet consensus bots (2026-12-03, ADR 017).** `paper_bots.venue = live`
+(migration `0021`): consensus only, 10 USDT per entry sized at the top of the
+price band, 50 USDT across a user's live bots (`live_bot_capital`), enforced
+in `place_order`. A guard half sale under the minimum notional sells the whole
+position. Production runs `QT_EXCHANGE_MODE=live`. Fake-exchange tests only; no
+real-money bot was created or run.
