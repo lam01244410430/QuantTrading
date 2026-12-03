@@ -486,6 +486,7 @@ export function DashboardClient({
     setFast("7"); setSlow("25"); setPeriod("14");
     setMaPeriod("25"); setEntryPct("5"); setExitPct("0"); setStopPct("10");
     setOversold("30"); setOverbought("70"); setAllocationPct("100"); setRiskPct("");
+    setPortfolio(portfolioForm(null));
     setStartingCapital(DEFAULT_BACKTEST_REQUEST.starting_capital);
     setPositionSize(DEFAULT_BACKTEST_REQUEST.position_size);
     setFeeRate(DEFAULT_BACKTEST_REQUEST.fee_rate);
