@@ -12,10 +12,10 @@ from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
 
-from . import credentials, exchange, history, live, market, runs
+from . import credentials, exchange, history, live, market, robustness, runs
 from .coin_backtest import simulate_coin
 from .database import candles, create_engine
-from .metrics import compute_metrics
+from .metrics import BARS_PER_YEAR, compute_metrics
 from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .walk_forward import walk_forward
@@ -135,7 +135,16 @@ async def run_backtest(ctx, run_id: str) -> None:
                     source_label=f"binance-spot:{request.symbol}:{request.interval}",
                     slippage_bps=Decimal(request.slippage_bps),
                 )
-                result = result.model_copy(update={"history": coverage})
+                report = result.walk_forward
+                found = await asyncio.to_thread(
+                    robustness.analyse,
+                    [float(point.equity) for point in result.equity_curve],
+                    result.fills,
+                    BARS_PER_YEAR[request.interval],
+                    trials=report.combinations if report else 1,
+                    trial_variance=float(report.sharpe_variance or 0) if report else 0.0,
+                )
+                result = result.model_copy(update={"history": coverage, "robustness": found})
     except Rejected as exc:
         await runs.finish_run(engine, rid, error=exc.issues[0].code)
     except TimeoutError:

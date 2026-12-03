@@ -371,6 +371,16 @@
               }
             ]
           },
+          "robustness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Robustness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "summary": {
             "$ref": "#/components/schemas/BacktestSummary"
           },
@@ -3015,6 +3025,99 @@
         "title": "ReconciliationBreakList",
         "type": "object"
       },
+      "Robustness": {
+        "description": "Resampling statistics of a coin run; intervals are 5th to 95th percentile.",
+        "properties": {
+          "deflated_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deflated Sharpe"
+          },
+          "drawdown_median_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawdown Median Pct"
+          },
+          "drawdown_p95_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawdown P95 Pct"
+          },
+          "return_high_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Return High Pct",
+            "type": "string"
+          },
+          "return_low_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Return Low Pct",
+            "type": "string"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "sharpe_high": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Sharpe High",
+            "type": "string"
+          },
+          "sharpe_low": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Sharpe Low",
+            "type": "string"
+          },
+          "sharpe_p_value": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Sharpe P Value",
+            "type": "string"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "samples",
+          "sharpe_low",
+          "sharpe_high",
+          "sharpe_p_value",
+          "return_low_pct",
+          "return_high_pct",
+          "trades",
+          "drawdown_median_pct",
+          "drawdown_p95_pct",
+          "trials",
+          "deflated_sharpe"
+        ],
+        "title": "Robustness",
+        "type": "object"
+      },
       "RsiReversionBotCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3725,6 +3828,18 @@
           "profitable_folds": {
             "title": "Profitable Folds",
             "type": "integer"
+          },
+          "sharpe_variance": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe Variance"
           },
           "test_bars": {
             "title": "Test Bars",

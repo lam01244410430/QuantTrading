@@ -721,6 +721,23 @@ class WalkForwardReport(BaseModel):
     out_of_sample_sharpe: SignedDecimal | None
     efficiency: SignedDecimal | None
     profitable_folds: int
+    # Annualised variance of the train Sharpe across the tried parameter sets, mean over folds.
+    sharpe_variance: SignedDecimal | None = None
+
+
+class Robustness(BaseModel):
+    """Resampling statistics of a coin run; intervals are 5th to 95th percentile."""
+    samples: int
+    sharpe_low: SignedDecimal
+    sharpe_high: SignedDecimal
+    sharpe_p_value: SignedDecimal
+    return_low_pct: SignedDecimal
+    return_high_pct: SignedDecimal
+    trades: int
+    drawdown_median_pct: SignedDecimal | None
+    drawdown_p95_pct: SignedDecimal | None
+    trials: int
+    deflated_sharpe: SignedDecimal | None
 
 
 class HistoryCoverage(BaseModel):
@@ -738,6 +755,7 @@ class BacktestResult(BaseModel):
     metrics: BacktestMetrics | None = None
     walk_forward: WalkForwardReport | None = None
     history: HistoryCoverage | None = None
+    robustness: Robustness | None = None
 
 
 class BacktestDetail(BacktestRun):

@@ -34,7 +34,8 @@
 - [x] `ma_deviation` strategy (migration `0019`) for coin backtests and paper bots, and the same rule drawn on the Trade chart (entry/stop bands, trend, entry/target/stop markers). Chart not yet checked in a browser.
 - [x] Quant roadmap Q1: grid search with walk-forward validation for coin backtests (ADR 014) and its dashboard report.
 - [x] Quant roadmap Q2: paged history backfill with hole repair and date-range coin backtests (ADR 015).
-- [ ] Quant roadmap Q3–Q6 ([roadmap](../docs/roadmap-quant.md)): statistical tests, risk-based sizing, portfolio backtest, research-to-bot gate.
+- [x] Quant roadmap Q3: bootstrap intervals, trade-order Monte Carlo and deflated Sharpe on coin backtests (ADR 016).
+- [ ] Quant roadmap Q4–Q6 ([roadmap](../docs/roadmap-quant.md)): risk-based sizing, portfolio backtest, research-to-bot gate.
 - [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 

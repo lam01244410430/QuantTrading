@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-03 — Quant roadmap, phase Q3: statistical robustness.** Coin
+backtest results carry `robustness` (`backend/robustness.py`, ADR 016): block
+bootstrap range of Sharpe and return, trade-order Monte Carlo drawdown, and
+the deflated Sharpe for the walk-forward grid size, all with a fixed seed.
+The Backtests page shows them in a card with a verdict. Next: Q4,
+volatility-targeted sizing.
+
 **2026-12-03 — Quant roadmap, phase Q2: deep history.** The worker cron
 `backfill_history` pages older Binance candles into `candles` and re-requests
 holes (`backend/history.py`, ADR 015); progress is the table itself. Coin

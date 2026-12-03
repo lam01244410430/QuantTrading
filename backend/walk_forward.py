@@ -85,9 +85,11 @@ def walk_forward(
             return [Decimal(point.equity) for point in result.equity_curve]
 
         chosen = []
+        spreads = []
         for start in starts:
             end = start + search.train_bars
             best = None
+            tried = []
             for candidate in grid:
                 # Only the train window is passed, so a fold costs the same however long the history is.
                 result = run(lambda _index: candidate, start, end, start)
@@ -98,10 +100,16 @@ def walk_forward(
                     (gain, Decimal("0")) if search.objective == "return"
                     else (sharpe or Decimal("0"), gain)
                 )
+                tried.append(sharpe or Decimal("0"))
                 # Strictly better only: the first grid point wins a tie, so the choice is deterministic.
                 if best is None or score > best[0]:
                     best = (score, candidate, _segment(curve, len(result.fills), bars_per_year), sharpe)
             chosen.append(best)
+            mean = sum(tried, Decimal("0")) / len(tried)
+            spreads.append(
+                sum(((value - mean) ** 2 for value in tried), Decimal("0")) / (len(tried) - 1)
+                if len(tried) > 1 else Decimal("0")
+            )
 
         first_test = starts[0] + search.train_bars
         # A decision at a bar's close fills on the next bar, so it uses that bar's fold.
@@ -142,6 +150,7 @@ def walk_forward(
             if in_sample_sharpe is not None and in_sample_sharpe > 0 and out_of_sample_sharpe is not None
             else None,
             profitable_folds=sum(Decimal(fold.out_of_sample.return_pct) > 0 for fold in folds),
+            sharpe_variance=_text(sum(spreads, Decimal("0")) / len(spreads)),
         )
     return result.model_copy(update={"walk_forward": report})
 
