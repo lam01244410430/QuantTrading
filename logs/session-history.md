@@ -392,3 +392,12 @@ The market chart title and description were still English; they now use
 `QT_BOTS_SOURCE=cron`); candles come from REST polling. `streamState` now
 returns `not_running` when the collector never sent a message and no series is
 tracked, and the panel explains that REST polling is in use.
+2026-12-03: Quant roadmap and phase Q1 (Devin). Added `docs/roadmap-quant.md`.
+Coin backtests accept `walk_forward` (train/test bars, objective, parameter
+grid): `backend/walk_forward.py` picks the best grid point on each train
+window and returns one simulation over the test windows, with per-fold
+in-sample and out-of-sample figures (ADR 014). `simulate_coin` gained `start`
+and `decide_at`; `strategies.indicators`/`decide` are tested to decide exactly
+like `signal`. Dashboard: walk-forward fields in the Backtests form and a
+report card, in English, Vietnamese and Chinese. Checks: Compose backend
+tests, web typecheck, Vitest and build.

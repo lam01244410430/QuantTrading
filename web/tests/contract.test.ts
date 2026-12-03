@@ -179,3 +179,36 @@ describe("formatDrawdownPercent", () => {
     expect(formatDrawdownPercent("-0.01")).toBe("—");
   });
 });
+
+describe("walk-forward request", () => {
+  const coin = { symbol: "BTCUSDT", interval: "1h", strategy: "sma_cross" };
+
+  it("passes a valid search through with defaults", () => {
+    const result = validateBacktestRequest({ ...coin, walk_forward: { grid: { fast: [5, 7], slow: [25] } } });
+    expect(result.valid).toBe(true);
+    expect(result.request?.walk_forward).toEqual({
+      train_bars: 300, test_bars: 100, objective: "sharpe", grid: { fast: [5, 7], slow: [25] },
+    });
+    expect(validateBacktestRequest(coin).request).not.toHaveProperty("walk_forward");
+  });
+
+  it.each([
+    [{ grid: {} }],
+    [{ grid: { period: [5] } }],
+    [{ grid: { fast: [] } }],
+    [{ grid: { fast: [Number.NaN] } }],
+    [{ grid: { fast: [2.5] } }],
+    [{ train_bars: 49, grid: { fast: [5] } }],
+    [{ test_bars: 501, grid: { fast: [5] } }],
+    [{ grid: { fast: [5] }, extra: 1 }],
+    ["yes"],
+  ])("rejects %j", (walk_forward) => {
+    const result = validateBacktestRequest({ ...coin, walk_forward });
+    expect(result.valid).toBe(false);
+    expect(result.issues[0].column).toBe("walk_forward");
+  });
+
+  it("is refused for SYNTH", () => {
+    expect(validateBacktestRequest({ walk_forward: { grid: { fast: [5] } } }).valid).toBe(false);
+  });
+});

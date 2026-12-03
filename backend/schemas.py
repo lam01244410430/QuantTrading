@@ -1,4 +1,5 @@
 from datetime import datetime
+from itertools import product
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Union
 from uuid import UUID
@@ -8,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StrictInt,
     field_validator,
     model_validator,
 )
@@ -488,6 +490,38 @@ class PaperTradeOrderList(BaseModel):
     orders: list[PaperTradeOrder]
 
 
+WALK_FORWARD_MAX_BARS = 1000
+WALK_FORWARD_BUDGET = 250_000
+
+
+def parameter_grid(strategy: str, base: dict, grid: dict[str, list[int]]) -> list[dict]:
+    """Every valid parameter set of the grid, in a fixed order; `base` fills the fixed ones."""
+    model = STRATEGY_PARAMS[strategy]
+    unknown = sorted(set(grid) - set(model.model_fields))
+    if unknown:
+        raise ValueError(f"unknown grid parameters: {', '.join(unknown)}")
+    names = sorted(grid)
+    combinations = []
+    for values in product(*(sorted(set(grid[name])) for name in names)):
+        try:
+            combinations.append(model.model_validate({**base, **dict(zip(names, values))}).model_dump())
+        except ValueError:
+            continue
+    return combinations
+
+
+class WalkForwardRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    train_bars: Annotated[int, Field(ge=50, le=900)] = 300
+    test_bars: Annotated[int, Field(ge=10, le=500)] = 100
+    objective: Literal["sharpe", "return"] = "sharpe"
+    grid: Annotated[
+        dict[str, Annotated[list[StrictInt], Field(min_length=1, max_length=20)]],
+        Field(min_length=1, max_length=4),
+    ]
+
+
 class BacktestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -500,6 +534,7 @@ class BacktestRequest(BaseModel):
     params: dict[str, object] | None = None
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
     slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
+    walk_forward: WalkForwardRequest | None = None
 
     @model_validator(mode="after")
     def validate_parameters(self) -> "BacktestRequest":
@@ -524,6 +559,8 @@ class BacktestRequest(BaseModel):
                 raise ValueError("SYNTH supports only 15m and 1d intervals")
             if self.strategy is not None or self.params is not None:
                 raise ValueError("SYNTH does not accept strategy parameters")
+            if self.walk_forward is not None:
+                raise ValueError("SYNTH does not accept walk-forward")
             return self
         if self.strategy is None:
             raise ValueError("coin backtests require a strategy")
@@ -533,6 +570,14 @@ class BacktestRequest(BaseModel):
             raise ValueError("strategy parameters cannot be null")
         params_model = STRATEGY_PARAMS[self.strategy].model_validate(self.params or {})
         self.params = params_model.model_dump()
+        if self.walk_forward is not None:
+            search = self.walk_forward
+            combinations = len(parameter_grid(self.strategy, self.params, search.grid))
+            if not combinations:
+                raise ValueError("walk-forward grid has no valid parameter set")
+            folds = max((WALK_FORWARD_MAX_BARS - search.train_bars) // search.test_bars, 1)
+            if combinations * folds * search.train_bars > WALK_FORWARD_BUDGET:
+                raise ValueError("walk-forward search is too large; use fewer grid values or folds")
         return self
 
 
@@ -613,11 +658,40 @@ class SimulatedFill(BaseModel):
     cash_after: Price
 
 
+class WalkForwardSegment(BaseModel):
+    return_pct: SignedDecimal
+    sharpe: SignedDecimal | None
+    max_drawdown_pct: SignedDecimal
+    fills: int
+
+
+class WalkForwardFold(BaseModel):
+    train_start: ChartTime
+    test_start: ChartTime
+    test_end: ChartTime
+    params: dict[str, int]
+    in_sample: WalkForwardSegment
+    out_of_sample: WalkForwardSegment
+
+
+class WalkForwardReport(BaseModel):
+    train_bars: int
+    test_bars: int
+    objective: Literal["sharpe", "return"]
+    combinations: int
+    folds: list[WalkForwardFold]
+    in_sample_sharpe: SignedDecimal | None
+    out_of_sample_sharpe: SignedDecimal | None
+    efficiency: SignedDecimal | None
+    profitable_folds: int
+
+
 class BacktestResult(BaseModel):
     summary: BacktestSummary
     equity_curve: list[EquityPoint]
     fills: list[SimulatedFill]
     metrics: BacktestMetrics | None = None
+    walk_forward: WalkForwardReport | None = None
 
 
 class BacktestDetail(BacktestRun):

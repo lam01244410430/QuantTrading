@@ -53,8 +53,14 @@ def simulate_coin(
     starting_capital: Decimal,
     source_label: str,
     slippage_bps: Decimal = Decimal("0"),
+    start: int = 0,
+    decide_at=None,
 ) -> BacktestResult:
-    if not bars:
+    """Simulate from bar `start`; earlier bars only feed the indicators.
+
+    `decide_at(index, position_open)` replaces the strategy signal when given.
+    """
+    if not bars[start:]:
         raise ValueError("insufficient_data")
     slippage_bps = Decimal(slippage_bps)
     slippage = SlippageModel("fixed_bps", slippage_bps) if slippage_bps else SlippageModel()
@@ -70,7 +76,7 @@ def simulate_coin(
         equity_curve: list[EquityPoint] = []
         fills: list[SimulatedFill] = []
         peak = capital
-        peak_time = _timestamp(bars[0]["open_ts"])
+        peak_time = _timestamp(bars[start]["open_ts"])
         max_drawdown = Decimal("0")
         max_peak_time = max_trough_time = None
 
@@ -97,10 +103,13 @@ def simulate_coin(
                 drawdown=_text(drawdown),
             ))
 
-        record_equity(bars[0])
+        record_equity(bars[start])
         closes = [Decimal(bar["close"]) for bar in bars]
-        for index in range(len(bars) - 1):
-            action = signal(strategy, params, closes[:index + 1], position > 0)
+        for index in range(start, len(bars) - 1):
+            action = (
+                decide_at(index, position > 0) if decide_at is not None
+                else signal(strategy, params, closes[:index + 1], position > 0)
+            )
             if action is not None:
                 fill_bar = bars[index + 1]
                 price = Decimal(fill_bar["open"])
@@ -141,7 +150,7 @@ def simulate_coin(
         summary = BacktestSummary(
             contract_id="coin-strategy/v1",
             disclaimer=_DISCLAIMER,
-            bars=len(bars),
+            bars=len(bars) - start,
             fills=len(fills),
             final_equity=_text(final_equity),
             final_position_units=_text(position),

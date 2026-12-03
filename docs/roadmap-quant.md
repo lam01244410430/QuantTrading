@@ -1,6 +1,6 @@
 # Roadmap: from rule-based bots to a quantitative research workflow
 
-**Status:** Phase Q1 in progress; Q2–Q6 planned. Each phase lands as its own
+**Status:** Phase Q1 is implemented ([ADR 014](../.adr/014-walk-forward-validation.md)); Q2–Q6 are planned. Each phase lands as its own
 PR and updates this file, an ADR where an architectural choice changes,
 `.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
 beside [roadmap-live](roadmap-live.md), which covers market streams,
@@ -37,18 +37,18 @@ on ≤ 1000 bars gives intervals too wide to be useful.
 
 ## Phase Q1 — Parameter search and walk-forward
 
-- Pure module `backend/walk_forward.py`: `grid(strategy, ranges)`,
-  `optimise(bars, …)` and `walk_forward(bars, …)`, built on
-  `simulate_coin`. Standard library only, Decimal accounting.
-- Objective: Sharpe by default; ties broken by return, then by the earliest
-  grid point so results are deterministic.
-- Folds: rolling window of `train_bars` then `test_bars`, stepping by
-  `test_bars`. Each test segment is simulated with the parameters chosen on
-  its train segment, with the indicator warm-up taken from the bars before
-  the segment so signals at the start of a test window are valid.
+- `backend/walk_forward.py`: `fold_starts` and `walk_forward`, built on
+  `simulate_coin` (new `start` and `decide_at` arguments) and
+  `schemas.parameter_grid`. Decimal accounting.
+- Objective: Sharpe by default, or return; ties go to return, then to the
+  earliest grid point, so results are deterministic.
+- Folds: rolling `train_bars` then `test_bars`, stepping by `test_bars`,
+  ending on the newest bar. Bars before a window warm up the indicators, so
+  signals are valid from the first bar of a test window.
 - Report per fold: chosen parameters, in-sample and out-of-sample return,
-  Sharpe, max drawdown; overall: stitched out-of-sample equity and the
-  ratio of out-of-sample to in-sample Sharpe.
-- API: the existing backtest queue with `mode: "walk_forward"`; bounded grid
-  size so a run fits the worker timeout.
-- UI: a walk-forward option in the Backtests view with the fold table.
+  Sharpe, max drawdown and fills; overall: the stitched out-of-sample run,
+  mean in-sample Sharpe, out-of-sample Sharpe and their ratio.
+- API: `walk_forward` on `POST /backtests`, in the existing job; the search
+  size is capped at request time.
+- UI: a walk-forward option in the Backtests form (`web/src/components/walk-forward.tsx`)
+  and a report card with a verdict and the fold table.

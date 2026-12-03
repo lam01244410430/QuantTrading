@@ -1,0 +1,140 @@
+"""Parameter search validated out of sample.
+
+Each fold picks the best parameter set on `train_bars` and trades the next
+`test_bars` with it. The reported result is one simulation over every test
+window, so no bar is traded with parameters that were fitted on it.
+"""
+from collections.abc import Mapping, Sequence
+from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+
+from quanttrading import metrics as pure
+from quanttrading.engine import ACCOUNTING
+
+from .coin_backtest import _timestamp, simulate_coin
+from .metrics import BARS_PER_YEAR
+from .schemas import (
+    BacktestResult, WalkForwardFold, WalkForwardReport, WalkForwardRequest, WalkForwardSegment,
+    parameter_grid,
+)
+from .strategies import decide, indicators
+
+_QUANTUM = Decimal("0.0001")
+
+
+def _text(value: Decimal | None) -> str | None:
+    return None if value is None else format(value.quantize(_QUANTUM, rounding=ROUND_HALF_EVEN), "f")
+
+
+def fold_starts(bars: int, train_bars: int, test_bars: int) -> list[int]:
+    """Train-window starts; the last test window ends on the newest bar."""
+    if bars < train_bars + test_bars:
+        return []
+    return list(range((bars - train_bars) % test_bars, bars - train_bars - test_bars + 1, test_bars))
+
+
+def _segment(equities: Sequence[Decimal], fills: int, bars_per_year: int) -> WalkForwardSegment:
+    peak = drawdown = Decimal("0")
+    for equity in equities:
+        peak = max(peak, equity)
+        if peak > 0:
+            drawdown = max(drawdown, (peak - equity) / peak * 100)
+    return WalkForwardSegment(
+        return_pct=_text((equities[-1] / equities[0] - 1) * 100),
+        sharpe=_text(pure.sharpe(equities, bars_per_year)),
+        max_drawdown_pct=_text(drawdown),
+        fills=fills,
+    )
+
+
+def walk_forward(
+    bars: Sequence[Mapping],
+    *,
+    strategy: str,
+    params: Mapping[str, int],
+    search: WalkForwardRequest,
+    interval: str,
+    **simulation,
+) -> BacktestResult:
+    starts = fold_starts(len(bars), search.train_bars, search.test_bars)
+    if not starts:
+        raise ValueError("insufficient_data")
+    bars_per_year = BARS_PER_YEAR[interval]
+    grid = parameter_grid(strategy, dict(params), search.grid)
+    with localcontext(ACCOUNTING):
+        closes = [Decimal(bar["close"]) for bar in bars]
+        series: dict[tuple, list] = {}
+
+        def values(candidate):
+            # Computed once for all folds: the value at a bar never depends on a later bar.
+            key = tuple(sorted(candidate.items()))
+            if key not in series:
+                series[key] = indicators(strategy, candidate, closes)
+            return series[key]
+
+        def run(candidate_for, start, end):
+            def decide_at(index, position_open):
+                candidate = candidate_for(index)
+                return decide(strategy, candidate, values(candidate)[index], closes[index], position_open)
+            return simulate_coin(
+                bars[:end], strategy=strategy, params=params, start=start, decide_at=decide_at, **simulation,
+            )
+
+        def equities(result):
+            return [Decimal(point.equity) for point in result.equity_curve]
+
+        chosen = []
+        for start in starts:
+            end = start + search.train_bars
+            best = None
+            for candidate in grid:
+                result = run(lambda _index: candidate, start, end)
+                curve = equities(result)
+                gain = curve[-1] / curve[0]
+                sharpe = pure.sharpe(curve, bars_per_year)
+                score = (
+                    (gain, Decimal("0")) if search.objective == "return"
+                    else (sharpe or Decimal("0"), gain)
+                )
+                # Strictly better only: the first grid point wins a tie, so the choice is deterministic.
+                if best is None or score > best[0]:
+                    best = (score, candidate, _segment(curve, len(result.fills), bars_per_year), sharpe)
+            chosen.append(best)
+
+        first_test = starts[0] + search.train_bars
+        result = run(lambda index: chosen[(index - first_test) // search.test_bars][1], first_test, len(bars))
+        curve = equities(result)
+        times = [point.time for point in result.equity_curve]
+        folds = []
+        for number, (start, (_, candidate, in_sample, _)) in enumerate(zip(starts, chosen)):
+            low = number * search.test_bars
+            high = min(low + search.test_bars, len(curve) - 1)
+            folds.append(WalkForwardFold(
+                train_start=_timestamp(bars[start]["open_ts"]),
+                test_start=times[low],
+                test_end=times[high],
+                params=candidate,
+                in_sample=in_sample,
+                out_of_sample=_segment(
+                    curve[low:high + 1],
+                    sum(times[low] < fill.fill_time <= times[high] for fill in result.fills),
+                    bars_per_year,
+                ),
+            ))
+        fitted = [sharpe for _, _, _, sharpe in chosen if sharpe is not None]
+        in_sample_sharpe = sum(fitted, Decimal("0")) / len(fitted) if fitted else None
+        out_of_sample_sharpe = pure.sharpe(curve, bars_per_year)
+        report = WalkForwardReport(
+            train_bars=search.train_bars,
+            test_bars=search.test_bars,
+            objective=search.objective,
+            combinations=len(grid),
+            folds=folds,
+            in_sample_sharpe=_text(in_sample_sharpe),
+            out_of_sample_sharpe=_text(out_of_sample_sharpe),
+            efficiency=_text(out_of_sample_sharpe / in_sample_sharpe)
+            if in_sample_sharpe is not None and in_sample_sharpe > 0 and out_of_sample_sharpe is not None
+            else None,
+            profitable_folds=sum(Decimal(fold.out_of_sample.return_pct) > 0 for fold in folds),
+        )
+    return result.model_copy(update={"walk_forward": report})
+

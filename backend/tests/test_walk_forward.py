@@ -1,0 +1,253 @@
+import asyncio
+import random
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, localcontext
+from os import environ
+from uuid import UUID
+
+import httpx
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import delete, insert
+
+from backend import worker
+from backend.coin_backtest import simulate_coin
+from backend.database import backtests, candles, create_engine
+from backend.schemas import BacktestRequest, parameter_grid
+from backend.strategies import decide, indicators, signal
+from backend.walk_forward import fold_starts, walk_forward
+from backend.worker import run_backtest
+from quanttrading.engine import ACCOUNTING
+
+STRATEGIES = {
+    "sma_cross": {"fast": 3, "slow": 8},
+    "rsi_reversion": {"period": 5, "oversold": 40, "overbought": 60},
+    "ma_deviation": {"period": 6, "entry_pct": 2, "exit_pct": 0, "stop_pct": 9},
+}
+COSTS = dict(
+    allocation_pct=Decimal("100"), fee_rate=Decimal("0.001"),
+    starting_capital=Decimal("10000"), source_label="binance-spot:BTCUSDT:1h",
+)
+
+
+def bars(closes):
+    start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    prices = [Decimal(str(close)) for close in closes]
+    return [
+        {
+            "open_ts": start + timedelta(hours=index),
+            "open": prices[max(index - 1, 0)],
+            "high": max(prices[max(index - 1, 0)], close),
+            "low": min(prices[max(index - 1, 0)], close),
+            "close": close,
+            "volume": Decimal("1"),
+        }
+        for index, close in enumerate(prices)
+    ]
+
+
+def random_closes(count, seed=7):
+    generator = random.Random(seed)
+    price, closes = 100.0, []
+    for _ in range(count):
+        price *= 1 + generator.gauss(0, 0.03)
+        closes.append(round(price, 2))
+    return closes
+
+
+def search(strategy="sma_cross", **walk):
+    walk = {"train_bars": 60, "test_bars": 20, "grid": {"fast": [2, 3, 5], "slow": [8, 13, 21]}, **walk}
+    return BacktestRequest(symbol="BTCUSDT", interval="1h", strategy=strategy, walk_forward=walk)
+
+
+def run(series, request):
+    return walk_forward(
+        series, strategy=request.strategy, params=request.params,
+        search=request.walk_forward, interval=request.interval, **COSTS,
+    )
+
+
+@pytest.mark.parametrize("strategy", STRATEGIES)
+def test_precomputed_indicators_decide_exactly_like_signal(strategy):
+    params = STRATEGIES[strategy]
+    closes = [Decimal(str(close)) for close in random_closes(120)]
+    with localcontext(ACCOUNTING):
+        values = indicators(strategy, params, closes)
+        actions = set()
+        for index in range(len(closes)):
+            for position_open in (False, True):
+                expected = signal(strategy, params, closes[:index + 1], position_open)
+                assert decide(strategy, params, values[index], closes[index], position_open) == expected
+                actions.add(expected)
+    assert actions == {None, "BUY", "SELL"}
+
+
+def test_start_trades_only_from_that_bar_with_earlier_bars_as_warm_up():
+    series = bars(random_closes(80))
+    whole = simulate_coin(series, strategy="sma_cross", params=STRATEGIES["sma_cross"], **COSTS)
+    late = simulate_coin(series, strategy="sma_cross", params=STRATEGIES["sma_cross"], start=40, **COSTS)
+    start_time = int(series[40]["open_ts"].timestamp())
+    assert late.summary.bars == 40 and late.equity_curve[0].time == start_time
+    assert Decimal(late.equity_curve[0].equity) == Decimal("10000")
+    assert late.fills and all(fill.signal_time >= start_time for fill in late.fills)
+    # The first entry needs no warm-up of its own: it is the whole run's first cross after `start`.
+    crosses = [fill for fill in whole.fills if fill.side == "BUY" and fill.signal_time >= start_time]
+    assert late.fills[0].fill_time == crosses[0].fill_time
+
+
+def test_folds_end_on_the_newest_bar_and_never_overlap_their_test_windows():
+    assert fold_starts(79, 60, 20) == []
+    assert fold_starts(80, 60, 20) == [0]
+    assert fold_starts(135, 60, 20) == [15, 35, 55]
+    assert fold_starts(135, 60, 20)[-1] + 60 + 20 == 135
+
+
+def test_grid_keeps_fixed_parameters_and_drops_invalid_sets():
+    grid = parameter_grid("sma_cross", {"fast": 7, "slow": 25}, {"fast": [30, 5, 5], "slow": [25, 10]})
+    assert grid == [{"fast": 5, "slow": 10}, {"fast": 5, "slow": 25}]
+    assert parameter_grid("rsi_reversion", {"oversold": 20}, {"period": [7]}) == [
+        {"period": 7, "oversold": 20, "overbought": 70},
+    ]
+
+
+@pytest.mark.parametrize("walk", [
+    {"grid": {"window": [3]}},
+    {"grid": {"fast": [50], "slow": [10]}},
+    {"grid": {"fast": []}},
+    {"grid": {"fast": [2.5]}},
+    {"train_bars": 10, "grid": {"fast": [2]}},
+    {"train_bars": 500, "test_bars": 10, "grid": {"fast": list(range(2, 22)), "slow": list(range(30, 50))}},
+])
+def test_request_rejects_bad_or_oversized_searches(walk):
+    with pytest.raises(ValidationError):
+        search(**walk)
+    with pytest.raises(ValidationError):
+        BacktestRequest(symbol="SYNTH", walk_forward={"grid": {"fast": [2]}})
+
+
+def test_report_is_stitched_from_test_windows_only_and_is_deterministic():
+    series = bars(random_closes(135))
+    request = search()
+    result = run(series, request)
+    report = result.walk_forward
+    assert result == run(series, request)
+    assert report.combinations == 9 and len(report.folds) == 3
+    first_test = int(series[75]["open_ts"].timestamp())
+    assert result.summary.bars == 60 and result.equity_curve[0].time == first_test
+    assert [fold.test_start for fold in report.folds] == [
+        int(series[index]["open_ts"].timestamp()) for index in (75, 95, 115)
+    ]
+    assert report.folds[0].train_start == int(series[15]["open_ts"].timestamp())
+    assert all(fill.signal_time >= first_test for fill in result.fills)
+    assert sum(fold.out_of_sample.fills for fold in report.folds) == len(result.fills)
+    growth = Decimal("1")
+    for fold in report.folds:
+        growth *= 1 + Decimal(fold.out_of_sample.return_pct) / 100
+    assert abs(growth - Decimal(result.summary.final_equity) / 10000) < Decimal("0.0001")
+    assert report.profitable_folds == sum(Decimal(fold.out_of_sample.return_pct) > 0 for fold in report.folds)
+
+
+def test_chosen_parameters_do_not_depend_on_bars_after_their_train_window():
+    closes = random_closes(135)
+    request = search()
+    original = run(bars(closes), request).walk_forward.folds
+    for boundary, fold in zip((75, 95, 115), range(3)):
+        changed = closes[:boundary] + [close * 3 for close in reversed(closes[boundary:])]
+        folds = run(bars(changed), request).walk_forward.folds
+        assert [item.params for item in folds[:fold + 1]] == [item.params for item in original[:fold + 1]]
+        assert [item.in_sample for item in folds[:fold + 1]] == [item.in_sample for item in original[:fold + 1]]
+        assert [item.out_of_sample for item in folds[:fold]] == [item.out_of_sample for item in original[:fold]]
+
+
+def test_each_fold_picks_the_grid_point_with_the_best_train_objective():
+    series = bars(random_closes(135))
+    for objective in ("sharpe", "return"):
+        request = search(objective=objective)
+        report = run(series, request).walk_forward
+        for start, fold in zip((15, 35, 55), report.folds):
+            scores = {}
+            for candidate in parameter_grid("sma_cross", request.params, request.walk_forward.grid):
+                metrics = simulate_coin(
+                    series[:start + 60], strategy="sma_cross", params=candidate, start=start, **COSTS,
+                ).metrics
+                value = metrics.sharpe if objective == "sharpe" else metrics.return_pct
+                scores[tuple(candidate.values())] = Decimal(value or "0")
+            assert scores[tuple(fold.params.values())] == max(scores.values())
+
+
+def test_too_few_bars_is_insufficient_data():
+    with pytest.raises(ValueError, match="insufficient_data"):
+        run(bars(random_closes(79)), search())
+
+
+@pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose API")
+def test_compose_walk_forward_run(monkeypatch):
+    base = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    rows = bars(random_closes(100))
+    for index, row in enumerate(rows):
+        row.update(exchange="binance", market="spot", symbol="ETHUSDT", timeframe="1h",
+                   signal=0, is_closed=True, open_ts=base + timedelta(hours=index))
+    stamps = [row["open_ts"] for row in rows]
+
+    async def with_engine(action):
+        engine = create_engine()
+        try:
+            return await action(engine)
+        finally:
+            await engine.dispose()
+
+    async def seed(engine):
+        async with engine.begin() as connection:
+            await connection.execute(insert(candles), rows)
+
+    asyncio.run(with_engine(seed))
+    original = worker.closed_series
+    monkeypatch.setattr(
+        worker, "closed_series",
+        lambda symbol, interval: original(symbol, interval).where(candles.c.open_ts.in_(stamps)),
+    )
+    client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
+    login = client.post("/auth/login", json={
+        "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
+    })
+    assert login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    run_ids = []
+    try:
+        for walk, expected in (
+            ({"train_bars": 60, "test_bars": 20, "grid": {"fast": [2, 3], "slow": [8, 13]}}, "succeeded"),
+            ({"train_bars": 90, "test_bars": 20, "grid": {"fast": [2]}}, "failed"),
+        ):
+            response = client.post("/backtests", headers=headers, json={
+                "symbol": "ETHUSDT", "interval": "1h", "strategy": "sma_cross", "walk_forward": walk,
+            })
+            assert response.status_code == 202
+            rid = response.json()["id"]
+            run_ids.append(UUID(rid))
+            asyncio.run(with_engine(lambda engine: run_backtest({"engine": engine}, rid)))
+            detail = client.get(f"/backtests/{rid}", headers=headers).json()
+            assert detail["status"] == expected
+            if expected == "succeeded":
+                assert detail["request"]["walk_forward"]["train_bars"] == 60
+                assert detail["result"]["summary"]["bars"] == 40
+                assert len(detail["result"]["walk_forward"]["folds"]) == 2
+                assert detail["result"]["walk_forward"]["combinations"] == 4
+            else:
+                assert detail["error"] == "insufficient_data"
+        rejected = client.post("/backtests", headers=headers, json={
+            "symbol": "ETHUSDT", "interval": "1h", "strategy": "sma_cross",
+            "walk_forward": {"grid": {"period": [3]}},
+        })
+        assert rejected.status_code == 422
+    finally:
+        client.post("/auth/logout", headers=headers)
+        client.close()
+
+        async def cleanup(engine):
+            async with engine.begin() as connection:
+                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+                await connection.execute(delete(candles).where(
+                    candles.c.symbol == "ETHUSDT", candles.c.timeframe == "1h",
+                    candles.c.open_ts.in_(stamps),
+                ))
+        asyncio.run(with_engine(cleanup))

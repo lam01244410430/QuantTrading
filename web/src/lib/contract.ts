@@ -4,6 +4,7 @@ import type {
   BacktestStrategy,
   ContractIssue,
   Interval,
+  WalkForwardRequest,
 } from "./types";
 
 export const CONTRACT_VERSION = "ohlc-signal/v2.1.1";
@@ -48,6 +49,7 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "strategy",
   "params",
   "allocation_pct",
+  "walk_forward",
 ]);
 
 export function validateBacktestRequest(
@@ -106,6 +108,9 @@ export function validateBacktestRequest(
   }
   if (record.strategy !== undefined && record.strategy !== null) {
     issues.push(issue("strategy", "SYNTH does not accept a strategy."));
+  }
+  if (record.walk_forward !== undefined && record.walk_forward !== null) {
+    issues.push(issue("walk_forward", "SYNTH does not accept walk-forward."));
   }
   if (record.params !== undefined && record.params !== null) {
     issues.push(issue("params", "SYNTH does not accept strategy parameters."));
@@ -279,6 +284,10 @@ function validateCoinBacktestRequest(
     }
   }
 
+  const walkForward = record.walk_forward === undefined || record.walk_forward === null
+    ? null
+    : validateWalkForward(record.walk_forward, Object.keys(defaults), issues);
+
   const base = validateBacktestRequest({
     interval: "1d",
     starting_capital: record.starting_capital,
@@ -296,9 +305,49 @@ function validateCoinBacktestRequest(
       strategy: strategy as BacktestStrategy,
       params,
       allocation_pct: allocation as string,
+      ...(walkForward ? { walk_forward: walkForward } : {}),
     },
     issues: [],
   };
+}
+
+function wholeNumber(value: unknown, low: number, high: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= low && value <= high;
+}
+
+function validateWalkForward(
+  input: unknown,
+  parameters: string[],
+  issues: ContractIssue[]
+): WalkForwardRequest | null {
+  const fail = (message: string) => {
+    issues.push(issue("walk_forward", message));
+    return null;
+  };
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail("Walk-forward settings must be an object.");
+  }
+  const { train_bars = 300, test_bars = 100, objective = "sharpe", grid, ...extra } =
+    input as Record<string, unknown>;
+  if (Object.keys(extra).length > 0) return fail("Walk-forward settings must be an object.");
+  if (!wholeNumber(train_bars, 50, 900)) return fail("Train bars must be a whole number from 50 to 900.");
+  if (!wholeNumber(test_bars, 10, 500)) return fail("Test bars must be a whole number from 10 to 500.");
+  if (objective !== "sharpe" && objective !== "return") return fail("Walk-forward settings must be an object.");
+  if (!grid || typeof grid !== "object" || Array.isArray(grid)) {
+    return fail("List at least one value to try for a parameter.");
+  }
+  const entries = Object.entries(grid as Record<string, unknown>);
+  if (entries.length === 0) return fail("List at least one value to try for a parameter.");
+  for (const [name, values] of entries) {
+    if (!parameters.includes(name)) return fail("Unexpected strategy parameter.");
+    if (
+      !Array.isArray(values) || values.length < 1 || values.length > 20 ||
+      !values.every((value) => wholeNumber(value, 0, 400))
+    ) {
+      return fail("Each parameter takes 1 to 20 whole numbers to try.");
+    }
+  }
+  return { train_bars, test_bars, objective, grid: grid as Record<string, number[]> };
 }
 
 const FRACTION_RE = /^[0-9]+(\.[0-9]+)?$/;
