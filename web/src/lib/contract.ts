@@ -50,6 +50,8 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "params",
   "allocation_pct",
   "walk_forward",
+  "start_time",
+  "end_time",
 ]);
 
 export function validateBacktestRequest(
@@ -114,6 +116,9 @@ export function validateBacktestRequest(
   }
   if (record.params !== undefined && record.params !== null) {
     issues.push(issue("params", "SYNTH does not accept strategy parameters."));
+  }
+  if ((record.start_time ?? null) !== null || (record.end_time ?? null) !== null) {
+    issues.push(issue("date_range", "SYNTH does not accept a date range."));
   }
 
   if (!VALID_INTERVALS.has(interval)) {
@@ -214,6 +219,10 @@ export function validateBacktestRequest(
   };
 }
 
+const INTERVAL_SECONDS: Record<string, number> = { "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400 };
+const RANGE_MAX_BARS = 10000;
+const MAX_TIME = 253402300799;
+
 function issue(column: string, message: string): ContractIssue {
   return { code: "E102_BAD_PARAMETER", row: 0, column, message };
 }
@@ -276,11 +285,28 @@ function validateCoinBacktestRequest(
     }
   }
 
+  const start = record.start_time ?? null;
+  const end = record.end_time ?? null;
+  let history = 1000;
+  const ranged = start !== null || end !== null;
+  if (ranged) {
+    const seconds = INTERVAL_SECONDS[interval as string];
+    if (!wholeNumber(start, 0, MAX_TIME) || !wholeNumber(end, 0, MAX_TIME)) {
+      issues.push(issue("date_range", "Choose both a start and an end date."));
+    } else if (seconds) {
+      history = Math.floor((end - start) / seconds);
+      if (history < 2) issues.push(issue("date_range", "The end date must be after the start date."));
+      else if (history > RANGE_MAX_BARS) {
+        issues.push(issue("date_range", "The date range holds more than 10000 bars; shorten it or use a longer interval."));
+      }
+    }
+  }
+
   const walkForward = searching
     ? validateWalkForward(record.walk_forward, Object.keys(defaults), issues)
     : null;
   if (walkForward && params && issues.length === 0) {
-    const problem = searchIssue(strategy as string, params, walkForward);
+    const problem = searchIssue(strategy as string, params, walkForward, history, ranged);
     if (problem) issues.push(issue("walk_forward", problem));
   }
 
@@ -302,6 +328,7 @@ function validateCoinBacktestRequest(
       params,
       allocation_pct: allocation as string,
       ...(walkForward ? { walk_forward: walkForward } : {}),
+      ...(ranged ? { start_time: start as number, end_time: end as number } : {}),
     },
     issues: [],
   };
@@ -323,7 +350,18 @@ function strategyIssue(strategy: string, values: Record<string, number>): string
 }
 
 /** Mirrors the backend limits, which answer only "Invalid request". */
-function searchIssue(strategy: string, fixed: Record<string, number>, search: WalkForwardRequest): string | null {
+function searchIssue(
+  strategy: string,
+  fixed: Record<string, number>,
+  search: WalkForwardRequest,
+  history: number,
+  ranged: boolean
+): string | null {
+  if (search.train_bars + search.test_bars > history) {
+    return ranged
+      ? "Train and test bars together must fit in the date range."
+      : "Train and test bars together must be at most 1000.";
+  }
   let sets: Record<string, number>[] = [fixed];
   for (const name of Object.keys(search.grid).sort()) {
     const values = [...new Set(search.grid[name])];
@@ -336,7 +374,7 @@ function searchIssue(strategy: string, fixed: Record<string, number>, search: Wa
     strategy === "sma_cross" ? set.slow + 1 : strategy === "rsi_reversion" ? set.period + 1 : set.period
   ), 0);
   if (2 * warmup > search.train_bars) return "Train bars must be at least twice the longest indicator period.";
-  const folds = Math.floor((1000 - search.train_bars) / search.test_bars);
+  const folds = Math.floor((history - search.train_bars) / search.test_bars);
   return sets.length * folds * search.train_bars > 250000
     ? "The search is too large; use fewer values or fewer, longer windows."
     : null;
@@ -363,7 +401,6 @@ function validateWalkForward(
   if (Object.keys(extra).length > 0) return fail("Walk-forward settings must be an object.");
   if (!wholeNumber(train_bars, 50, 900)) return fail("Train bars must be a whole number from 50 to 900.");
   if (!wholeNumber(test_bars, 10, 500)) return fail("Test bars must be a whole number from 10 to 500.");
-  if (train_bars + test_bars > 1000) return fail("Train and test bars together must be at most 1000.");
   if (objective !== "sharpe" && objective !== "return") return fail("Walk-forward settings must be an object.");
   if (!grid || typeof grid !== "object" || Array.isArray(grid)) {
     return fail("List at least one value to try for a parameter.");

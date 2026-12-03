@@ -413,3 +413,12 @@ parameters are validated only in combination with the grid, and requests whose
 windows exceed 1000 bars or whose train window is under twice the longest
 warm-up are refused. Checked at commit d20f1c4 in a browser on a local stack:
 form, a BTCUSDT run and its report.
+
+Quant roadmap Q2 (ADR 015): `backend/history.py` backfills closed Binance
+candles in 1000-bar pages from a worker cron, resuming from the oldest stored
+bar and re-requesting holes. Coin backtests accept `start_time`/`end_time`
+(at most 10000 bars), report the bars used as `history`, and
+`GET /candles/coverage` reports a stored series. `simulate_coin` now reads a
+precomputed indicator series. Dashboard: date-range fields with stored
+coverage in the Backtests form, in English, Vietnamese and Chinese. Checks:
+Compose backend tests, web typecheck, Vitest and build.

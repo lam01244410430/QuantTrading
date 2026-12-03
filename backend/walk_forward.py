@@ -71,12 +71,14 @@ def walk_forward(
                 series[key] = indicators(strategy, candidate, closes)
             return series[key]
 
-        def run(candidate_for, start, end):
+        def run(candidate_for, start, end, offset=0):
             def decide_at(index, position_open):
+                index += offset
                 candidate = candidate_for(index)
                 return decide(strategy, candidate, values(candidate)[index], closes[index], position_open)
             return simulate_coin(
-                bars[:end], strategy=strategy, params=params, start=start, decide_at=decide_at, **simulation,
+                bars[offset:end], strategy=strategy, params=params, start=start - offset,
+                decide_at=decide_at, **simulation,
             )
 
         def equities(result):
@@ -87,7 +89,8 @@ def walk_forward(
             end = start + search.train_bars
             best = None
             for candidate in grid:
-                result = run(lambda _index: candidate, start, end)
+                # Only the train window is passed, so a fold costs the same however long the history is.
+                result = run(lambda _index: candidate, start, end, start)
                 curve = equities(result)
                 gain = curve[-1] / curve[0]
                 sharpe = pure.sharpe(curve, bars_per_year)

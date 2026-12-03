@@ -206,6 +206,20 @@
             "title": "Allocation Pct",
             "type": "string"
           },
+          "end_time": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds, exclusive",
+                "maximum": 253402300799.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
           "fee_rate": {
             "default": "0.001",
             "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,8})?$",
@@ -245,6 +259,20 @@
             "pattern": "^[0-9]{1,4}(?:\\.[0-9]{1,2})?$",
             "title": "Slippage Bps",
             "type": "string"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds",
+                "maximum": 253402300799.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
           },
           "starting_capital": {
             "default": "10000.00",
@@ -322,6 +350,16 @@
             },
             "title": "Fills",
             "type": "array"
+          },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoryCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "metrics": {
             "anyOf": [
@@ -705,6 +743,37 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HistoryCoverage": {
+        "description": "The stored closed bars a run or a series covers.",
+        "properties": {
+          "bars": {
+            "title": "Bars",
+            "type": "integer"
+          },
+          "first_time": {
+            "description": "UTC Unix seconds",
+            "title": "First Time",
+            "type": "integer"
+          },
+          "last_time": {
+            "description": "UTC Unix seconds",
+            "title": "Last Time",
+            "type": "integer"
+          },
+          "missing_bars": {
+            "title": "Missing Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first_time",
+          "last_time",
+          "bars",
+          "missing_bars"
+        ],
+        "title": "HistoryCoverage",
         "type": "object"
       },
       "KnowledgeAnswer": {
@@ -4094,7 +4163,7 @@
             "required": false,
             "schema": {
               "default": 200,
-              "maximum": 1000,
+              "maximum": 10000,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
@@ -4155,6 +4224,87 @@
           }
         ],
         "summary": "Candles",
+        "tags": [
+          "candles"
+        ]
+      }
+    },
+    "/api/v1/candles/coverage": {
+      "get": {
+        "description": "Stored closed history of a coin series, for choosing a backtest date range.",
+        "operationId": "candle_coverage_api_v1_candles_coverage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "BTCUSDT",
+                "ETHUSDT",
+                "BNBUSDT",
+                "SOLUSDT",
+                "XRPUSDT",
+                "DOGEUSDT",
+                "ADAUSDT",
+                "TRXUSDT",
+                "LINKUSDT",
+                "AVAXUSDT"
+              ],
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": true,
+            "schema": {
+              "enum": [
+                "15m",
+                "1h",
+                "4h",
+                "1d"
+              ],
+              "title": "Interval",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Candle Coverage",
         "tags": [
           "candles"
         ]

@@ -44,6 +44,7 @@ import { TradingCharts } from "@/components/trading-charts";
 import {
   WalkForwardCard, WalkForwardFields, walkForwardForm, walkForwardRequest,
 } from "@/components/walk-forward";
+import { coverageText, DateRangeFields, dateRangeForm, dateRangeRequest } from "@/components/backtest-range";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
 import { KnowledgePanel } from "@/components/knowledge-panel";
 import { ExchangePanel } from "@/components/exchange-panel";
@@ -150,6 +151,7 @@ export function DashboardClient({
   const [allocationPct, setAllocationPct] = React.useState(
     initialDetail?.request.allocation_pct ?? "100"
   );
+  const [range, setRange] = React.useState(() => dateRangeForm(initialDetail?.request));
   const [walk, setWalk] = React.useState(() =>
     walkForwardForm(initialDetail?.request.strategy ?? "sma_cross", initialDetail?.request.walk_forward)
   );
@@ -201,7 +203,7 @@ export function DashboardClient({
         const lastPoint = result?.equity_curve[result.equity_curve.length - 1];
         if (!result || !lastPoint) return;
         query.set("end", String(lastPoint.time));
-        query.set("limit", String(Math.min(result.summary.bars, 1000)));
+        query.set("limit", String(Math.min(result.summary.bars, 10000)));
       }
       const res = await fetch(`/api/candles?${query.toString()}`, {
         cache: "no-store",
@@ -344,6 +346,7 @@ export function DashboardClient({
             },
         allocation_pct: allocationPct.trim(),
         ...(walk.enabled ? { walk_forward: walkForwardRequest(walk) } : {}),
+        ...(range.enabled ? dateRangeRequest(range) : {}),
       }),
     });
     if (!check.valid || !check.request) {
@@ -441,6 +444,7 @@ export function DashboardClient({
       setOverbought(String(detail.request.params?.overbought ?? 70));
       setAllocationPct(detail.request.allocation_pct ?? "100");
       setWalk(walkForwardForm(detail.request.strategy ?? "sma_cross", detail.request.walk_forward));
+      setRange(dateRangeForm(detail.request));
       setStartingCapital(detail.request.starting_capital);
       setPositionSize(detail.request.position_size);
       setFeeRate(detail.request.fee_rate);
@@ -607,6 +611,7 @@ export function DashboardClient({
                   <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
                     <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
                   </label>
+                  <DateRangeFields form={range} onChange={setRange} symbol={symbol} interval={interval} />
                   <WalkForwardFields form={walk} onChange={setWalk} />
                 </> : null}
 
@@ -890,6 +895,11 @@ export function DashboardClient({
               </CardContent></Card>
             ))}
           </div>
+          {activeRun?.status === "succeeded" && activeRun.result?.history ? (
+            <p className="text-meta text-[var(--text-muted)]" data-testid="run-history">
+              {t("range.used")} {coverageText(activeRun.result.history, t)}
+            </p>
+          ) : null}
           {activeRun?.status === "succeeded" && activeRun.result?.walk_forward ? (
             <WalkForwardCard report={activeRun.result.walk_forward} />
           ) : null}

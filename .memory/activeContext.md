@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-03 — Quant roadmap, phase Q2: deep history.** The worker cron
+`backfill_history` pages older Binance candles into `candles` and re-requests
+holes (`backend/history.py`, ADR 015); progress is the table itself. Coin
+backtests take `start_time`/`end_time` (up to 10000 bars) and results carry
+`history` coverage; `GET /candles/coverage` reports what is stored. The
+Backtests form has a date-range option. Next: Q3, statistical tests.
+
 **2026-12-03 — Quant roadmap, phase Q1: walk-forward.** [docs/roadmap-quant.md](../docs/roadmap-quant.md)
 plans six phases (walk-forward, deep history, statistical tests, risk-based
 sizing, portfolio backtest, research-to-bot gate). Q1 is in: a coin backtest

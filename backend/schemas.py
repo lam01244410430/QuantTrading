@@ -492,6 +492,8 @@ class PaperTradeOrderList(BaseModel):
 
 WALK_FORWARD_MAX_BARS = 1000
 WALK_FORWARD_BUDGET = 250_000
+RANGE_MAX_BARS = 10_000
+INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
 
 def warmup_bars(strategy: str, params: dict) -> int:
@@ -542,6 +544,8 @@ class BacktestRequest(BaseModel):
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
     slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
     walk_forward: WalkForwardRequest | None = None
+    start_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds")] | None = None
+    end_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds, exclusive")] | None = None
 
     @model_validator(mode="after")
     def validate_parameters(self) -> "BacktestRequest":
@@ -568,7 +572,18 @@ class BacktestRequest(BaseModel):
                 raise ValueError("SYNTH does not accept strategy parameters")
             if self.walk_forward is not None:
                 raise ValueError("SYNTH does not accept walk-forward")
+            if self.start_time is not None or self.end_time is not None:
+                raise ValueError("SYNTH does not accept a date range")
             return self
+        history = WALK_FORWARD_MAX_BARS
+        if self.start_time is not None or self.end_time is not None:
+            if self.start_time is None or self.end_time is None:
+                raise ValueError("a date range needs both a start and an end")
+            history = (self.end_time - self.start_time) // INTERVAL_SECONDS[self.interval]
+            if history < 2:
+                raise ValueError("date range must cover at least two bars")
+            if history > RANGE_MAX_BARS:
+                raise ValueError(f"date range must cover at most {RANGE_MAX_BARS} bars")
         if self.strategy is None:
             raise ValueError("coin backtests require a strategy")
         if self.params is not None and any(type(value) is not int for value in self.params.values()):
@@ -585,14 +600,17 @@ class BacktestRequest(BaseModel):
         if unknown:
             raise ValueError(f"unknown strategy parameters: {', '.join(unknown)}")
         self.params = {name: field.default for name, field in model.model_fields.items()} | (self.params or {})
-        if search.train_bars + search.test_bars > WALK_FORWARD_MAX_BARS:
-            raise ValueError(f"train and test bars together must be at most {WALK_FORWARD_MAX_BARS}")
+        if search.train_bars + search.test_bars > history:
+            raise ValueError(
+                f"train and test bars together must be at most {history}"
+                if self.start_time is None else "train and test bars together must fit in the date range"
+            )
         combinations = parameter_grid(self.strategy, self.params, search.grid)
         if not combinations:
             raise ValueError("walk-forward grid has no valid parameter set")
         if 2 * max(warmup_bars(self.strategy, candidate) for candidate in combinations) > search.train_bars:
             raise ValueError("train bars must be at least twice the longest indicator period")
-        folds = (WALK_FORWARD_MAX_BARS - search.train_bars) // search.test_bars
+        folds = (history - search.train_bars) // search.test_bars
         if len(combinations) * folds * search.train_bars > WALK_FORWARD_BUDGET:
             raise ValueError("walk-forward search is too large; use fewer grid values or folds")
         return self
@@ -703,12 +721,21 @@ class WalkForwardReport(BaseModel):
     profitable_folds: int
 
 
+class HistoryCoverage(BaseModel):
+    """The stored closed bars a run or a series covers."""
+    first_time: ChartTime
+    last_time: ChartTime
+    bars: int
+    missing_bars: int
+
+
 class BacktestResult(BaseModel):
     summary: BacktestSummary
     equity_curve: list[EquityPoint]
     fills: list[SimulatedFill]
     metrics: BacktestMetrics | None = None
     walk_forward: WalkForwardReport | None = None
+    history: HistoryCoverage | None = None
 
 
 class BacktestDetail(BacktestRun):

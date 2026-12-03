@@ -512,6 +512,19 @@ export const en = {
   "status.new": "new",
   "status.not_submitted": "not submitted",
   "status.expired": "expired",
+  "range.enable": "Choose a date range",
+  "range.default": "Uses the latest 1000 bars.",
+  "range.start": "From (UTC)",
+  "range.end": "To (UTC)",
+  "range.coverage": "{first} to {last}, {bars} bars.",
+  "range.missing": "{count} bars are missing in between.",
+  "range.none": "No history is stored for this series yet.",
+  "range.used": "Data used:",
+  "srv.rangeBoth": "Choose both a start and an end date.",
+  "srv.rangeOrder": "The end date must be after the start date.",
+  "srv.rangeTooLong": "The date range holds more than 10000 bars; shorten it or use a longer interval.",
+  "srv.rangeSynth": "SYNTH does not accept a date range.",
+  "srv.rangeFit": "Train and test bars together must fit in the date range.",
 } as const;
 
 export type MessageKey = keyof typeof en;
