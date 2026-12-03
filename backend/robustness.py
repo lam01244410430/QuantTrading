@@ -96,19 +96,23 @@ def deflated_sharpe(returns: Sequence[float], trials: int, trial_variance: float
 
 
 def trade_returns(fills) -> list[float]:
-    """Net return of each round trip, fees included; a position sold in parts is one trip."""
+    """Net return of each round trip, fees included; a position sold in parts is one trip.
+
+    Portfolio fills are tracked per symbol; the trips come in closing order.
+    """
     result = []
-    cost = proceeds = units = Decimal("0")
+    open_trips: dict = {}
     for fill in fills:
+        trip = open_trips.setdefault(getattr(fill, "symbol", None), [Decimal("0")] * 3)
         if fill.side == "BUY":
-            cost += Decimal(fill.notional) + Decimal(fill.fee)
-            units += Decimal(fill.units)
-        elif cost:
-            proceeds += Decimal(fill.notional) - Decimal(fill.fee)
-            units -= Decimal(fill.units)
-            if units <= 0:
-                result.append(float(proceeds / cost - 1))
-                cost = proceeds = units = Decimal("0")
+            trip[0] += Decimal(fill.notional) + Decimal(fill.fee)
+            trip[2] += Decimal(fill.units)
+        elif trip[0]:
+            trip[1] += Decimal(fill.notional) - Decimal(fill.fee)
+            trip[2] -= Decimal(fill.units)
+            if trip[2] <= 0:
+                result.append(float(trip[1] / trip[0] - 1))
+                trip[:] = [Decimal("0")] * 3
     return result
 
 

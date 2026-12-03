@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-03 — Quant roadmap, phase Q5: portfolio backtest.** A coin backtest
+takes an optional `portfolio` (symbols, `equal` or `inverse_volatility`
+weighting, `rebalance_bars`) and runs `backend/portfolio.py:
+simulate_portfolio` (ADR 019): one strategy, several coins, one cash balance,
+shared bars only. The result adds per-coin rows and a correlation matrix. One
+symbol equals `simulate_coin`. Next: Q6, research-to-bot gate.
+
 **2026-12-03 — Quant roadmap, phase Q4: volatility-targeted sizing.** Coin
 backtests and bots take an optional `risk_pct`; both size an entry with
 `backend/sizing.py: entry_budget` (ADR 018), which cuts the budget so one

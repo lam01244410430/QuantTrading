@@ -4,6 +4,7 @@ import type {
   BacktestRequest,
   BacktestStrategy,
   ContractIssue,
+  PortfolioRequest,
   Interval,
   WalkForwardRequest,
 } from "./types";
@@ -28,7 +29,7 @@ const FEE_RE = /^[0-9]{1,2}(\.[0-9]{1,8})?$/;
 const ALLOCATION_RE = /^[0-9]{1,3}(\.[0-9]{1,2})?$/;
 const VALID_INTERVALS: ReadonlySet<string> = new Set<Interval>(["1d", "15m"]);
 const COIN_INTERVALS: ReadonlySet<string> = new Set(["15m", "1h", "4h", "1d"]);
-const COIN_SYMBOLS: ReadonlySet<string> = new Set([
+export const COIN_SYMBOLS: ReadonlySet<string> = new Set([
   "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
   "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT",
 ]);
@@ -52,6 +53,7 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "allocation_pct",
   "risk_pct",
   "walk_forward",
+  "portfolio",
   "start_time",
   "end_time",
 ]);
@@ -120,6 +122,9 @@ export function validateBacktestRequest(
   }
   if (record.walk_forward !== undefined && record.walk_forward !== null) {
     issues.push(issue("walk_forward", "SYNTH does not accept walk-forward."));
+  }
+  if (record.portfolio !== undefined && record.portfolio !== null) {
+    issues.push(issue("portfolio", "SYNTH does not accept a portfolio."));
   }
   if (record.params !== undefined && record.params !== null) {
     issues.push(issue("params", "SYNTH does not accept strategy parameters."));
@@ -274,6 +279,11 @@ function validateCoinBacktestRequest(
   if (searching && strategy === "consensus") {
     issues.push(issue("walk_forward", "Consensus does not accept walk-forward."));
   }
+  const portfolio = record.portfolio ?? undefined;
+  if (portfolio !== undefined) {
+    const problem = portfolioIssue(portfolio, symbol, strategy, searching, risk !== undefined);
+    if (problem) issues.push(issue("portfolio", problem));
+  }
   let params: Record<string, number> | null = null;
   if (record.params === null || (Object.hasOwn(record, "params") && record.params === undefined)) {
     issues.push(issue("params", "Strategy parameters cannot be null."));
@@ -347,10 +357,34 @@ function validateCoinBacktestRequest(
       allocation_pct: allocation as string,
       ...(risk !== undefined ? { risk_pct: risk as string } : {}),
       ...(walkForward ? { walk_forward: walkForward } : {}),
+      ...(portfolio !== undefined ? { portfolio: portfolio as PortfolioRequest } : {}),
       ...(ranged ? { start_time: start as number, end_time: end as number } : {}),
     },
     issues: [],
   };
+}
+
+function portfolioIssue(
+  value: unknown, symbol: unknown, strategy: unknown, searching: boolean, sized: boolean,
+): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "Portfolio must be an object.";
+  const { symbols, weighting, rebalance_bars: rebalance, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length > 0) return "Portfolio must be an object.";
+  if (
+    !Array.isArray(symbols) || symbols.length < 1 || symbols.length > 10
+    || symbols.some((coin) => !COIN_SYMBOLS.has(coin)) || new Set(symbols).size !== symbols.length
+    || symbols[0] !== symbol
+  ) return "Pick up to 10 different coins, starting with the run's coin.";
+  if (weighting !== "equal" && weighting !== "inverse_volatility") return "Select a portfolio weighting.";
+  if ((rebalance ?? null) !== null) {
+    if (!Number.isInteger(rebalance) || (rebalance as number) < 1 || (rebalance as number) > 10000) {
+      return "Rebalance interval must be a whole number of bars from 1 to 10000.";
+    }
+    if (sized) return "Rebalancing and volatility sizing cannot be combined.";
+  }
+  if (strategy === "consensus") return "Consensus does not accept a portfolio.";
+  if (searching) return "Walk-forward runs on one coin.";
+  return null;
 }
 
 function strategyIssue(strategy: string, values: Record<string, number>): string | null {

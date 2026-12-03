@@ -45,6 +45,7 @@ import {
   WalkForwardCard, WalkForwardFields, walkForwardForm, walkForwardRequest,
 } from "@/components/walk-forward";
 import { RobustnessCard } from "@/components/robustness";
+import { PortfolioCard, PortfolioFields, portfolioForm, portfolioRequest } from "@/components/portfolio";
 import { coverageText, DateRangeFields, dateRangeForm, dateRangeRequest } from "@/components/backtest-range";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
 import { KnowledgePanel } from "@/components/knowledge-panel";
@@ -151,6 +152,7 @@ export function DashboardClient({
   const [oversold, setOversold] = React.useState(String(initialParams.oversold ?? 30));
   const [overbought, setOverbought] = React.useState(String(initialParams.overbought ?? 70));
   const [riskPct, setRiskPct] = React.useState(initialDetail?.request.risk_pct ?? "");
+  const [portfolio, setPortfolio] = React.useState(() => portfolioForm(initialDetail?.request));
   const [allocationPct, setAllocationPct] = React.useState(
     initialDetail?.request.allocation_pct ?? "100"
   );
@@ -344,6 +346,9 @@ export function DashboardClient({
         allocation_pct: allocationPct.trim(),
         ...(riskPct.trim() && strategy !== "consensus" ? { risk_pct: riskPct.trim() } : {}),
         ...(walk.enabled && strategy !== "consensus" ? { walk_forward: walkForwardRequest(walk) } : {}),
+        ...(strategy !== "consensus"
+          ? portfolioRequest(riskPct.trim() ? { ...portfolio, rebalanceBars: "" } : portfolio, symbol)
+          : {}),
         ...(range.enabled ? dateRangeRequest(range) : {}),
       }),
     });
@@ -442,6 +447,7 @@ export function DashboardClient({
       setOverbought(String(detail.request.params?.overbought ?? 70));
       setAllocationPct(detail.request.allocation_pct ?? "100");
       setRiskPct(detail.request.risk_pct ?? "");
+      setPortfolio(portfolioForm(detail.request));
       setWalk(walkForwardForm(detail.request.strategy ?? "sma_cross", detail.request.walk_forward));
       setRange(dateRangeForm(detail.request));
       setStartingCapital(detail.request.starting_capital);
@@ -615,6 +621,7 @@ export function DashboardClient({
                     <span className="block text-[10px] normal-case tracking-normal">{t("sizing.hint")}</span>
                   </label>}
                   <DateRangeFields form={range} onChange={setRange} symbol={symbol} interval={interval} />
+                  {strategy === "consensus" ? null : <PortfolioFields form={portfolio} onChange={setPortfolio} symbol={symbol} sized={Boolean(riskPct.trim())} />}
                   {strategy === "consensus" ? null : <WalkForwardFields form={walk} onChange={setWalk} />}
                 </> : null}
 
@@ -909,11 +916,17 @@ export function DashboardClient({
           {activeRun?.status === "succeeded" && activeRun.result?.robustness ? (
             <RobustnessCard report={activeRun.result.robustness} />
           ) : null}
+          {activeRun?.status === "succeeded" && activeRun.result?.portfolio && activeRun.result.portfolio.symbols.length > 1 ? (
+            <>
+              <PortfolioCard report={activeRun.result.portfolio} />
+              <p className="text-meta text-[var(--text-muted)]">{t("pf.chartNote", { symbol: activeSymbol })}</p>
+            </>
+          ) : null}
           <TradingCharts
             candles={activeRun?.status === "succeeded" ? candles : []}
             symbol={activeSymbol}
             interval={activeInterval}
-            fills={fills}
+            fills={fills.filter((fill) => !fill.symbol || fill.symbol === activeSymbol)}
             equityCurve={equityCurve}
             startingCapital={activeCapital}
           />
@@ -980,6 +993,8 @@ export function DashboardClient({
                             <Badge variant={fill.side === "BUY" ? "positive" : "negative"}>
                               {fill.side}
                             </Badge>
+                            {fill.symbol ? <span className="ml-1.5 font-mono text-meta">{fill.symbol.replace("USDT", "")}</span> : null}
+                            {fill.kind === "rebalance" ? <span className="ml-1.5 text-meta text-[var(--text-muted)]">{t("pf.rebalanceTag")}</span> : null}
                           </TableCell>
                           <TableCell className="text-right font-mono">
                             {formatQty(fill.units)}
