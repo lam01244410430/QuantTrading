@@ -8,6 +8,7 @@ import {
 } from "@/lib/backend";
 import { LoginForm } from "@/components/login-form";
 import { DashboardClient } from "@/components/dashboard-client";
+import { runCandleQuery } from "@/lib/run-candles";
 import type { BacktestDetail, BacktestRun, Candle } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -37,12 +38,9 @@ export default async function HomePage() {
       if (detailRes.ok && detailRes.data) {
         initialDetail = detailRes.data;
         if (initialDetail.status === "succeeded") {
-          const candlesRes = await fetchCandles(token, {
-            symbol: initialDetail.request.symbol,
-            interval: initialDetail.request.interval,
-            limit: 200,
-          });
-          if (candlesRes.ok && candlesRes.data) {
+          const wanted = runCandleQuery(initialDetail);
+          const candlesRes = wanted ? await fetchCandles(token, wanted) : null;
+          if (candlesRes?.ok && candlesRes.data) {
             initialCandles = candlesRes.data.candles ?? [];
           }
         }

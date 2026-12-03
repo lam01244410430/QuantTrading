@@ -4302,6 +4302,26 @@
               "description": "UTC Unix seconds",
               "title": "End"
             }
+          },
+          {
+            "description": "UTC Unix seconds",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 253402300799,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "UTC Unix seconds",
+              "title": "Start"
+            }
           }
         ],
         "responses": {

@@ -187,11 +187,15 @@ async def scheduled_market_tick(ctx) -> None:
         logger.warning("Paper bot execution failed")
 
 
+# ARQ hands each job a copy of the worker context, so this lives in the module.
+HISTORY_DONE: set = set()
+
+
 async def backfill_history(ctx) -> None:
     if environ.get("QT_MARKET_SYNC_ENABLED", "1") == "0" or environ.get("QT_HISTORY_BACKFILL", "1") == "0":
         return
     async with httpx.AsyncClient(timeout=10.0) as client:
-        await history.backfill(ctx["engine"], client, ctx.setdefault("history_done", set()))
+        await history.backfill(ctx["engine"], client, HISTORY_DONE)
 
 
 async def reconcile_exchange(ctx) -> None:

@@ -56,6 +56,7 @@ import {
   formatQty,
   formatUtcSeconds,
 } from "@/lib/format";
+import { runCandleQuery } from "@/lib/run-candles";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { tStatus, type Translate } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
@@ -192,19 +193,11 @@ export function DashboardClient({
 
   const loadCandlesForRun = React.useCallback(
     async (run: BacktestDetail, signal?: AbortSignal) => {
-      const query = new URLSearchParams({
-        symbol: run.request.symbol,
-        interval: run.request.interval,
-      });
-      if (run.request.symbol === "SYNTH") {
-        query.set("limit", "200");
-      } else {
-        const result = run.result;
-        const lastPoint = result?.equity_curve[result.equity_curve.length - 1];
-        if (!result || !lastPoint) return;
-        query.set("end", String(lastPoint.time));
-        query.set("limit", String(Math.min(result.summary.bars, 10000)));
-      }
+      const wanted = runCandleQuery(run);
+      if (!wanted) return;
+      const query = new URLSearchParams(
+        Object.entries(wanted).map(([name, value]) => [name, String(value)])
+      );
       const res = await fetch(`/api/candles?${query.toString()}`, {
         cache: "no-store",
         signal,

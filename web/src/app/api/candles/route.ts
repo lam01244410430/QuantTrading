@@ -38,28 +38,25 @@ export async function GET(request: Request) {
   const interval = intervalRaw as MarketInterval;
   const limitRaw = url.searchParams.get("limit");
   const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 200;
-  const endRaw = url.searchParams.get("end");
-  const end = endRaw === null ? undefined : Number(endRaw);
-  if (
-    endRaw !== null &&
-    (
-      !/^\d+$/.test(endRaw) ||
-      end === undefined ||
-      !Number.isSafeInteger(end) ||
-      end > MAX_END_SECONDS
-    )
-  ) {
-    return NextResponse.json(
-      { ok: false, error: "Invalid end" },
-      { status: 400, headers: NO_STORE_HEADERS }
-    );
+  const bounds: { end?: number; start?: number } = {};
+  for (const name of ["end", "start"] as const) {
+    const raw = url.searchParams.get(name);
+    if (raw === null) continue;
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value > MAX_END_SECONDS) {
+      return NextResponse.json(
+        { ok: false, error: `Invalid ${name}` },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+    bounds[name] = value;
   }
 
   const result = await fetchCandles(token, {
     symbol,
     interval,
     limit: Number.isFinite(limit) ? limit : 200,
-    end,
+    ...bounds,
   });
 
   if (result.status === 401) {

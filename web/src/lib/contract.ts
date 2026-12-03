@@ -299,7 +299,8 @@ function validateCoinBacktestRequest(
     if (!wholeNumber(start, 0, MAX_TIME) || !wholeNumber(end, 0, MAX_TIME)) {
       issues.push(issue("date_range", "Choose both a start and an end date."));
     } else if (seconds) {
-      history = Math.floor((end - start) / seconds);
+      // Candle opens in [start, end): opens sit on multiples of the interval.
+      history = Math.ceil(end / seconds) - Math.ceil(start / seconds);
       if (history < 2) issues.push(issue("date_range", "The end date must be after the start date."));
       else if (history > RANGE_MAX_BARS) {
         issues.push(issue("date_range", "The date range holds more than 10000 bars; shorten it or use a longer interval."));

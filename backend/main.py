@@ -163,6 +163,10 @@ async def candles(
         int | None,
         Query(ge=0, le=253402300799, description="UTC Unix seconds"),
     ] = None,
+    start: Annotated[
+        int | None,
+        Query(ge=0, le=253402300799, description="UTC Unix seconds"),
+    ] = None,
 ) -> CandleList:
     if symbol != "SYNTH" and symbol not in market.SYMBOLS:
         raise HTTPException(404, detail="Candle series not found")
@@ -174,6 +178,8 @@ async def candles(
             candle_table.c.open_ts <= datetime.fromtimestamp(end, timezone.utc),
             candle_table.c.is_closed.is_(True),
         )
+    if start is not None:
+        query = query.where(candle_table.c.open_ts >= datetime.fromtimestamp(start, timezone.utc))
     query = query.order_by(candle_table.c.open_ts.desc()).limit(limit)
     async with request.app.state.engine.connect() as connection:
         rows = (await connection.execute(query)).all()
