@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDateTime, formatQty } from "@/lib/format";
 import { CONSENSUS_DEFAULTS } from "@/lib/consensus";
+import { validRiskPct } from "@/lib/contract";
 import { validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
 import type { PaperBot, PaperBotEvent } from "@/lib/types";
@@ -140,7 +141,9 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       </label>
       {strategy === "consensus" ? null : <label className="space-y-1 text-xs text-text-muted">{t("sizing.riskPct")}
         <Input inputMode="decimal" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} placeholder={t("sizing.off")} data-testid="bot-risk-pct" />
-        <span className="block text-[10px] text-text-muted">{t("sizing.hint")}</span>
+        {riskPct.trim() && !validRiskPct(riskPct.trim())
+          ? <span className="block text-[10px] text-[var(--negative)]" role="alert">{t("srv.riskRange")}</span>
+          : <span className="block text-[10px] text-text-muted">{t("sizing.hint")}</span>}
       </label>}
       <label className="space-y-1 text-xs text-text-muted">{t("bots.venue")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={venue} onChange={(e) => setVenue(e.target.value)}>
