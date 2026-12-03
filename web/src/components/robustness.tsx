@@ -40,7 +40,7 @@ export function RobustnessCard({ report }: { report: Robustness }) {
         <p className="text-sm font-medium" style={{ color: tone }} data-testid="robustness-verdict">
           {t(`rb.verdict.${outcome}`)}
         </p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
           {cells.map(([label, value]) => (
             <div key={label} className="rounded border border-[var(--border)] p-2">
               <div className="text-meta uppercase text-[var(--text-muted)]">{label}</div>
