@@ -453,7 +453,9 @@ export function MarketCandleChart({
     // Marker text is clipped at the right edge, where recent fills sit; the header names the latest fill instead.
     const fills = mapFilledOrdersToCandles(orders, symbol, candleTimes);
     const lastFill = fills.reduce<(typeof fills)[number] | null>(
-      (latest, fill) => (latest === null || fill.time >= latest.time ? fill : latest), null,
+      (latest, fill) => (
+        latest === null || Date.parse(fill.order.filled_at ?? "") > Date.parse(latest.order.filled_at ?? "") ? fill : latest
+      ), null,
     )?.order;
     setLatestFill(lastFill
       ? `${lastFill.side === "BUY" ? "▲" : "▼"} ${lastFill.side} ${formatQty(lastFill.quantity)} @ ${formatPrice(lastFill.fill_price)}`
