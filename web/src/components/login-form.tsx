@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/components/locale-provider";
+import { tError } from "@/lib/i18n/translate";
 
 export function LoginForm() {
   const router = useRouter();
@@ -40,7 +41,7 @@ export function LoginForm() {
         if (response.status === 429 && retryAfter) {
           setError(t("login.tooMany", { seconds: retryAfter }));
         } else {
-          setError(payload.error || t("login.failed"));
+          setError(payload.error ? tError(t, payload.error) : t("login.failed"));
         }
         return;
       }

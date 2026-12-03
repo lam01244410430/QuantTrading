@@ -7,6 +7,7 @@ import { formatPrice } from "@/lib/format";
 import { paperRiskSettingsFromServer, type PaperRiskSettingsValues } from "@/lib/paper-risk-form";
 import type { PaperRiskStatus } from "@/lib/types";
 import { useI18n } from "@/components/locale-provider";
+import { tError } from "@/lib/i18n/translate";
 
 export function RiskPanel({ risk, onRisk }: {
   risk: PaperRiskStatus | null;
@@ -45,7 +46,7 @@ export function RiskPanel({ risk, onRisk }: {
       });
       const payload = await response.json().catch(() => ({})) as { risk?: PaperRiskStatus; error?: string };
       if (response.status === 401) { window.location.reload(); return; }
-      if (!response.ok || !payload.risk) { setError(payload.error ?? t("risk.err.request")); return; }
+      if (!response.ok || !payload.risk) { setError(payload.error ? tError(t, payload.error) : t("risk.err.request")); return; }
       onRisk(payload.risk);
       if (method === "PUT") setDirty(false);
       setConfirmHalt(false);

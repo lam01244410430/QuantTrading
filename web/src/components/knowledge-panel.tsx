@@ -16,6 +16,8 @@ import {
   validateKnowledgeSource,
 } from "@/lib/knowledge-contract";
 import { useI18n } from "@/components/locale-provider";
+import { tError } from "@/lib/i18n/translate";
+import { formatDateTime } from "@/lib/format";
 import { tStatus } from "@/lib/i18n/translate";
 import type {
   KnowledgeAnswer,
@@ -55,11 +57,6 @@ function domain(url: string): string {
   }
 }
 
-function timestamp(value: string | null): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString();
-}
 
 export function AnswerWithCitations({
   answer,
@@ -112,7 +109,7 @@ export function AnswerWithCitations({
 }
 
 export function KnowledgePanel() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [status, setStatus] = useState<KnowledgeStatus | null>(null);
   const [sources, setSources] = useState<KnowledgeSource[]>([]);
   const [queries, setQueries] = useState<KnowledgeQuery[]>([]);
@@ -146,7 +143,7 @@ export function KnowledgePanel() {
       setQueries(queryResult.queries);
       setError(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("kb.err.load"));
+      setError(caught instanceof Error ? tError(t, caught.message) : t("kb.err.load"));
     } finally {
       setLoading(false);
     }
@@ -179,7 +176,7 @@ export function KnowledgePanel() {
       const history = await request<{ queries: KnowledgeQuery[] }>("/api/knowledge/queries?limit=10");
       setQueries(history.queries);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("kb.err.ask"));
+      setError(caught instanceof Error ? tError(t, caught.message) : t("kb.err.ask"));
     } finally {
       setAsking(false);
     }
@@ -204,7 +201,7 @@ export function KnowledgePanel() {
       setNotice(t("kb.notice.queued"));
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("kb.err.add"));
+      setError(caught instanceof Error ? tError(t, caught.message) : t("kb.err.add"));
     } finally {
       setSavingSource(false);
     }
@@ -224,7 +221,7 @@ export function KnowledgePanel() {
       setNotice(action === "recrawl" ? t("kb.notice.recrawl") : t("kb.notice.deleted"));
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("kb.err.update"));
+      setError(caught instanceof Error ? tError(t, caught.message) : t("kb.err.update"));
     } finally {
       setBusySource(null);
     }
@@ -335,7 +332,7 @@ export function KnowledgePanel() {
                     <li key={query.id} className="border-b border-[var(--border)] pb-3 last:border-0">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-medium">{query.question}</p>
-                        <time className="text-xs text-[var(--text-muted)]">{timestamp(query.created_at)}</time>
+                        <time className="text-xs text-[var(--text-muted)]">{formatDateTime(query.created_at, locale)}</time>
                       </div>
                       <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-[var(--text-muted)]">{query.answer}</p>
                     </li>
@@ -402,7 +399,7 @@ export function KnowledgePanel() {
                           }>{tStatus(t, source.status)}</Badge>
                         </td>
                         <td className="py-3 pr-3 font-mono">{source.chunks_count}</td>
-                        <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">{timestamp(source.last_crawled_at)}</td>
+                        <td className="py-3 pr-3 text-xs text-[var(--text-muted)]">{formatDateTime(source.last_crawled_at, locale)}</td>
                         <td className="py-3">
                           <div className="flex gap-1">
                             <Button

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/components/locale-provider";
+import { tError } from "@/lib/i18n/translate";
 import { tStatus } from "@/lib/i18n/translate";
 import type { LagPercentiles, StreamHealth } from "@/lib/types";
 
@@ -44,7 +45,7 @@ export function StreamHealthPanel() {
       setHealth(body.health as StreamHealth);
       setError(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Stream health unavailable");
+      setError(tError(t, caught instanceof Error ? caught.message : "Stream health unavailable"));
     }
   }, []);
 

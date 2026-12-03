@@ -5,7 +5,7 @@ import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatQty } from "@/lib/format";
+import { formatDateTime, formatQty } from "@/lib/format";
 import { validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
 import type { PaperBot, PaperBotEvent } from "@/lib/types";
@@ -34,7 +34,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [venue, setVenue] = React.useState("paper");
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   const refresh = React.useCallback(async () => {
     const response = await fetch("/api/paper/bots", { cache: "no-store" });
@@ -150,7 +150,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
         </div>
         {selected === bot.id && <div className="mt-3 border-t pt-2 text-xs">
-          {events.map((event) => <p key={event.id}>{new Date(event.created_at).toLocaleString()} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.action !== "REJECTED" ? (event.detail === "exchange" ? ` · ${t("bots.exchangeOrder")}` : "") : event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail, t)}` : ""}</p>)}
+          {events.map((event) => <p key={event.id}>{formatDateTime(event.created_at, locale)} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.action !== "REJECTED" ? (event.detail === "exchange" ? ` · ${t("bots.exchangeOrder")}` : "") : event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail, t)}` : ""}</p>)}
           {!events.length && <p className="text-text-muted">{t("bots.noEvents")}</p>}
         </div>}
         </div>;

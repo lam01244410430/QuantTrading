@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MarketQuote, PaperAccount, PaperRiskStatus, PaperTradeOrder } from "@/lib/types";
-import { formatPrice, formatQty } from "@/lib/format";
+import { formatDateTime, formatPrice, formatQty } from "@/lib/format";
 import { RiskPanel } from "./risk-panel";
 import { BotsPanel } from "./bots-panel";
 import { tStatus } from "@/lib/i18n/translate";
@@ -28,7 +28,7 @@ export function OrdersPanel({
   pollMs: number;
 }) {
   const [tab, setTab] = React.useState<OrdersTab>("open");
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const tabs: [OrdersTab, string][] = [
     ["open", t("orders.tab.open", { count: openOrders.length })], ["history", t("orders.tab.history")],
     ["trades", t("orders.tab.trades")], ["holdings", t("orders.tab.holdings")], ["bots", t("orders.tab.bots")], ["risk", t("orders.tab.risk")],
@@ -73,7 +73,7 @@ export function OrdersPanel({
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
           <TableCell>{tStatus(t, order.status)}</TableCell><TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
           <TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
-          <TableCell>{new Date(order.updated_at).toLocaleString()} {order.bot_id && <Badge className="ml-1">Bot</Badge>}</TableCell>
+          <TableCell>{formatDateTime(order.updated_at, locale)} {order.bot_id && <Badge className="ml-1">Bot</Badge>}</TableCell>
         </TableRow>)}
       </TableBody></Table>}
       {tab === "trades" && <Table><TableHeader><TableRow>
@@ -82,7 +82,7 @@ export function OrdersPanel({
         {historyOrders.filter((order) => order.status === "filled").map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell>
           <TableCell className="font-mono">{formatQty(order.quantity)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
-          <TableCell>{order.filled_at ? new Date(order.filled_at).toLocaleString() : "—"}</TableCell>
+          <TableCell>{formatDateTime(order.filled_at, locale)}</TableCell>
         </TableRow>)}
       </TableBody></Table>}
       {tab === "holdings" && <Table><TableHeader><TableRow>
