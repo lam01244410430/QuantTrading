@@ -13,6 +13,52 @@ export interface BacktestRequest {
   strategy?: BacktestStrategy | null;
   params?: Record<string, number> | null;
   allocation_pct?: string;
+  walk_forward?: WalkForwardRequest | null;
+  /** UTC Unix seconds; `end_time` is exclusive. Both or neither. */
+  start_time?: number | null;
+  end_time?: number | null;
+}
+
+export interface HistoryCoverage {
+  first_time: number;
+  last_time: number;
+  bars: number;
+  missing_bars: number;
+}
+
+export interface WalkForwardRequest {
+  train_bars: number;
+  test_bars: number;
+  objective?: "sharpe" | "return";
+  grid: Record<string, number[]>;
+}
+
+export interface WalkForwardSegment {
+  return_pct: string;
+  sharpe: string | null;
+  max_drawdown_pct: string;
+  fills: number;
+}
+
+export interface WalkForwardFold {
+  train_start: number;
+  test_start: number;
+  test_end: number;
+  params: Record<string, number>;
+  in_sample: WalkForwardSegment;
+  out_of_sample: WalkForwardSegment;
+}
+
+export interface WalkForwardReport {
+  train_bars: number;
+  test_bars: number;
+  objective: "sharpe" | "return";
+  combinations: number;
+  folds: WalkForwardFold[];
+  in_sample_sharpe: string | null;
+  out_of_sample_sharpe: string | null;
+  efficiency: string | null;
+  profitable_folds: number;
 }
 
 export interface BacktestSummary {
@@ -59,6 +105,8 @@ export interface BacktestResult {
   equity_curve: EquityPoint[];
   fills: SimulatedFill[];
   metrics?: BacktestMetrics | null;
+  walk_forward?: WalkForwardReport | null;
+  history?: HistoryCoverage | null;
 }
 
 export interface BacktestMetrics {

@@ -206,6 +206,20 @@
             "title": "Allocation Pct",
             "type": "string"
           },
+          "end_time": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds, exclusive",
+                "maximum": 253402300799.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
           "fee_rate": {
             "default": "0.001",
             "pattern": "^[0-9]{1,2}(?:\\.[0-9]{1,8})?$",
@@ -245,6 +259,20 @@
             "pattern": "^[0-9]{1,4}(?:\\.[0-9]{1,2})?$",
             "title": "Slippage Bps",
             "type": "string"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds",
+                "maximum": 253402300799.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
           },
           "starting_capital": {
             "default": "10000.00",
@@ -293,6 +321,16 @@
             ],
             "default": "SYNTH",
             "title": "Symbol"
+          },
+          "walk_forward": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WalkForwardRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "BacktestRequest",
@@ -314,6 +352,16 @@
             "title": "Fills",
             "type": "array"
           },
+          "history": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoryCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metrics": {
             "anyOf": [
               {
@@ -326,6 +374,16 @@
           },
           "summary": {
             "$ref": "#/components/schemas/BacktestSummary"
+          },
+          "walk_forward": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WalkForwardReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -798,6 +856,37 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HistoryCoverage": {
+        "description": "The stored closed bars a run or a series covers.",
+        "properties": {
+          "bars": {
+            "title": "Bars",
+            "type": "integer"
+          },
+          "first_time": {
+            "description": "UTC Unix seconds",
+            "title": "First Time",
+            "type": "integer"
+          },
+          "last_time": {
+            "description": "UTC Unix seconds",
+            "title": "Last Time",
+            "type": "integer"
+          },
+          "missing_bars": {
+            "title": "Missing Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first_time",
+          "last_time",
+          "bars",
+          "missing_bars"
+        ],
+        "title": "HistoryCoverage",
         "type": "object"
       },
       "KnowledgeAnswer": {
@@ -3647,6 +3736,217 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WalkForwardFold": {
+        "properties": {
+          "in_sample": {
+            "$ref": "#/components/schemas/WalkForwardSegment"
+          },
+          "out_of_sample": {
+            "$ref": "#/components/schemas/WalkForwardSegment"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "test_end": {
+            "description": "UTC Unix seconds",
+            "title": "Test End",
+            "type": "integer"
+          },
+          "test_start": {
+            "description": "UTC Unix seconds",
+            "title": "Test Start",
+            "type": "integer"
+          },
+          "train_start": {
+            "description": "UTC Unix seconds",
+            "title": "Train Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train_start",
+          "test_start",
+          "test_end",
+          "params",
+          "in_sample",
+          "out_of_sample"
+        ],
+        "title": "WalkForwardFold",
+        "type": "object"
+      },
+      "WalkForwardReport": {
+        "properties": {
+          "combinations": {
+            "title": "Combinations",
+            "type": "integer"
+          },
+          "efficiency": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Efficiency"
+          },
+          "folds": {
+            "items": {
+              "$ref": "#/components/schemas/WalkForwardFold"
+            },
+            "title": "Folds",
+            "type": "array"
+          },
+          "in_sample_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Sample Sharpe"
+          },
+          "objective": {
+            "enum": [
+              "sharpe",
+              "return"
+            ],
+            "title": "Objective",
+            "type": "string"
+          },
+          "out_of_sample_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out Of Sample Sharpe"
+          },
+          "profitable_folds": {
+            "title": "Profitable Folds",
+            "type": "integer"
+          },
+          "test_bars": {
+            "title": "Test Bars",
+            "type": "integer"
+          },
+          "train_bars": {
+            "title": "Train Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "train_bars",
+          "test_bars",
+          "objective",
+          "combinations",
+          "folds",
+          "in_sample_sharpe",
+          "out_of_sample_sharpe",
+          "efficiency",
+          "profitable_folds"
+        ],
+        "title": "WalkForwardReport",
+        "type": "object"
+      },
+      "WalkForwardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "grid": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 20,
+              "minItems": 1,
+              "type": "array"
+            },
+            "maxProperties": 4,
+            "minProperties": 1,
+            "title": "Grid",
+            "type": "object"
+          },
+          "objective": {
+            "default": "sharpe",
+            "enum": [
+              "sharpe",
+              "return"
+            ],
+            "title": "Objective",
+            "type": "string"
+          },
+          "test_bars": {
+            "default": 100,
+            "maximum": 500.0,
+            "minimum": 10.0,
+            "title": "Test Bars",
+            "type": "integer"
+          },
+          "train_bars": {
+            "default": 300,
+            "maximum": 900.0,
+            "minimum": 50.0,
+            "title": "Train Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "grid"
+        ],
+        "title": "WalkForwardRequest",
+        "type": "object"
+      },
+      "WalkForwardSegment": {
+        "properties": {
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "max_drawdown_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Drawdown Pct",
+            "type": "string"
+          },
+          "return_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Return Pct",
+            "type": "string"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          }
+        },
+        "required": [
+          "return_pct",
+          "sharpe",
+          "max_drawdown_pct",
+          "fills"
+        ],
+        "title": "WalkForwardSegment",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3977,7 +4277,7 @@
             "required": false,
             "schema": {
               "default": 200,
-              "maximum": 1000,
+              "maximum": 10000,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
@@ -4038,6 +4338,87 @@
           }
         ],
         "summary": "Candles",
+        "tags": [
+          "candles"
+        ]
+      }
+    },
+    "/api/v1/candles/coverage": {
+      "get": {
+        "description": "Stored closed history of a coin series, for choosing a backtest date range.",
+        "operationId": "candle_coverage_api_v1_candles_coverage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "BTCUSDT",
+                "ETHUSDT",
+                "BNBUSDT",
+                "SOLUSDT",
+                "XRPUSDT",
+                "DOGEUSDT",
+                "ADAUSDT",
+                "TRXUSDT",
+                "LINKUSDT",
+                "AVAXUSDT"
+              ],
+              "title": "Symbol",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": true,
+            "schema": {
+              "enum": [
+                "15m",
+                "1h",
+                "4h",
+                "1d"
+              ],
+              "title": "Interval",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Candle Coverage",
         "tags": [
           "candles"
         ]

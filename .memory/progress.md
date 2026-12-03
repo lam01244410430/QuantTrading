@@ -32,7 +32,10 @@
 - [x] Phase 4: credential review fixes (migration `0018`, `account_id`): same-account key rotation with open orders, key change blocked by exchange bots, `credentials_changed` guard, `exchange_halt` scoped to the shared account.
 - [x] Mainnet code path (ADR 013): `QT_EXCHANGE_MODE=live` + `QT_LIVE_TRADING=real-money`, manual orders only, 20 USDT cap. Fake-exchange tests only; not deployed.
 - [x] `ma_deviation` strategy (migration `0019`) for coin backtests and paper bots, and the same rule drawn on the Trade chart (entry/stop bands, trend, entry/target/stop markers). Chart not yet checked in a browser.
-- [x] `consensus` bot and backtest (ADR 014, migration `0020`): tiered entry size, hard stop, Bitcoin drop guard. Not yet checked in a browser.
+- [x] Quant roadmap Q1: grid search with walk-forward validation for coin backtests (ADR 014) and its dashboard report.
+- [x] Quant roadmap Q2: paged history backfill with hole repair and date-range coin backtests (ADR 015).
+- [ ] Quant roadmap Q3–Q6 ([roadmap](../docs/roadmap-quant.md)): statistical tests, risk-based sizing, portfolio backtest, research-to-bot gate.
+- [x] `consensus` bot and backtest (ADR 016, migration `0020`): tiered entry size, hard stop, Bitcoin drop guard.
 - [ ] Mainnet bots with a 50 USDT total cap (owner request); needs an ADR replacing the manual-only rule of ADR 013.
 - [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.

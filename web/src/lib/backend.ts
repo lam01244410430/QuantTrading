@@ -4,6 +4,7 @@ import type {
   BacktestRequest,
   BacktestRun,
   CandleList,
+  HistoryCoverage,
   Interval,
   MarketDepth,
   MarketQuote,
@@ -226,7 +227,7 @@ export async function fetchCandles(
   if (query.symbol) params.set("symbol", query.symbol);
   if (query.interval) params.set("interval", query.interval);
   if (query.limit) {
-    const safeLimit = Math.max(1, Math.min(1000, Math.floor(query.limit)));
+    const safeLimit = Math.max(1, Math.min(10000, Math.floor(query.limit)));
     params.set("limit", String(safeLimit));
   }
   if (query.end !== undefined) params.set("end", String(query.end));
@@ -235,6 +236,16 @@ export async function fetchCandles(
     sessionToken,
     fetchImpl,
   });
+}
+
+export async function fetchCandleCoverage(
+  sessionToken: string,
+  symbol: string,
+  interval: Interval,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<HistoryCoverage>> {
+  const params = new URLSearchParams({ symbol, interval });
+  return backendFetch(`/api/v1/candles/coverage?${params.toString()}`, { sessionToken, fetchImpl });
 }
 
 export async function fetchLiveMarketData(

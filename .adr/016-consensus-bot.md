@@ -1,4 +1,4 @@
-# ADR 014: Consensus bot with tiered size, hard stop and Bitcoin guard
+# ADR 016: Consensus bot with tiered size, hard stop and Bitcoin guard
 
 ## Status
 

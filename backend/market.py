@@ -79,11 +79,14 @@ async def fetch_klines(
     *,
     base_url: str | None = None,
     start_ms: int | None = None,
+    end_ms: int | None = None,
 ):
     root = (base_url or environ.get("QT_BINANCE_API_URL", DEFAULT_API_URL)).rstrip("/")
     params = {"symbol": symbol, "interval": interval, "limit": limit}
     if start_ms is not None:
         params["startTime"] = start_ms
+    if end_ms is not None:
+        params["endTime"] = end_ms
     response = await client.get(
         f"{root}/api/v3/klines",
         params=params,

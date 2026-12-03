@@ -179,3 +179,95 @@ describe("formatDrawdownPercent", () => {
     expect(formatDrawdownPercent("-0.01")).toBe("—");
   });
 });
+
+describe("walk-forward request", () => {
+  const coin = { symbol: "BTCUSDT", interval: "1h", strategy: "sma_cross" };
+
+  it("passes a valid search through with defaults", () => {
+    const result = validateBacktestRequest({ ...coin, walk_forward: { grid: { fast: [5, 7], slow: [25] } } });
+    expect(result.valid).toBe(true);
+    expect(result.request?.walk_forward).toEqual({
+      train_bars: 300, test_bars: 100, objective: "sharpe", grid: { fast: [5, 7], slow: [25] },
+    });
+    expect(validateBacktestRequest(coin).request).not.toHaveProperty("walk_forward");
+  });
+
+  it.each([
+    [{ grid: {} }],
+    [{ grid: { period: [5] } }],
+    [{ grid: { fast: [] } }],
+    [{ grid: { fast: [Number.NaN] } }],
+    [{ grid: { fast: [2.5] } }],
+    [{ train_bars: 49, grid: { fast: [5] } }],
+    [{ test_bars: 501, grid: { fast: [5] } }],
+    [{ grid: { fast: [5] }, extra: 1 }],
+    ["yes"],
+  ])("rejects %j", (walk_forward) => {
+    const result = validateBacktestRequest({ ...coin, walk_forward });
+    expect(result.valid).toBe(false);
+    expect(result.issues[0].column).toBe("walk_forward");
+  });
+
+  it("validates the combined sets, not the fixed values a grid replaces", () => {
+    const fixed = { ...coin, params: { fast: 30, slow: 25 } };
+    expect(validateBacktestRequest(fixed).valid).toBe(false);
+    expect(validateBacktestRequest({ ...fixed, walk_forward: { grid: { slow: [40, 60] } } }).valid).toBe(true);
+  });
+
+  it.each([
+    [{ grid: { fast: [30], slow: [25] } }, "No value combination in the grid is a valid parameter set."],
+    [{ train_bars: 100, grid: { slow: [60] } }, "Train bars must be at least twice the longest indicator period."],
+    [{ train_bars: 600, test_bars: 450, grid: { fast: [5] } }, "Train and test bars together must be at most 1000."],
+    [
+      { train_bars: 500, test_bars: 10, grid: { fast: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], slow: [30, 31, 32, 33, 34] } },
+      "The search is too large; use fewer values or fewer, longer windows.",
+    ],
+  ])("explains %j", (walk_forward, message) => {
+    expect(validateBacktestRequest({ ...coin, walk_forward }).issues[0].message).toBe(message);
+  });
+
+  it("rejects the largest grid without throwing", () => {
+    const twenty = (from: number) => Array.from({ length: 20 }, (_, index) => from + index);
+    const result = validateBacktestRequest({
+      symbol: "BTCUSDT", interval: "1h", strategy: "ma_deviation",
+      walk_forward: { grid: { period: twenty(5), entry_pct: twenty(21), exit_pct: twenty(0), stop_pct: twenty(51) } },
+    });
+    expect(result.issues[0].message).toBe("The search is too large; use fewer values or fewer, longer windows.");
+  });
+
+  it("is refused for SYNTH", () => {
+    expect(validateBacktestRequest({ walk_forward: { grid: { fast: [5] } } }).valid).toBe(false);
+  });
+});
+
+describe("date range request", () => {
+  const coin = { symbol: "BTCUSDT", interval: "1d", strategy: "sma_cross" };
+  const day = 86400;
+
+  it("passes a range through and omits it otherwise", () => {
+    const result = validateBacktestRequest({ ...coin, start_time: 0, end_time: 400 * day });
+    expect(result.valid).toBe(true);
+    expect(result.request).toMatchObject({ start_time: 0, end_time: 400 * day });
+    expect(validateBacktestRequest(coin).request).not.toHaveProperty("start_time");
+  });
+
+  it.each([
+    [{ start_time: 0 }, "Choose both a start and an end date."],
+    [{ start_time: day, end_time: day }, "The end date must be after the start date."],
+    [{ start_time: 0, end_time: 10001 * day }, "The date range holds more than 10000 bars; shorten it or use a longer interval."],
+  ])("explains %j", (range, message) => {
+    const result = validateBacktestRequest({ ...coin, ...range });
+    expect(result.issues[0]).toMatchObject({ column: "date_range", message });
+  });
+
+  it("sizes walk-forward windows against the range", () => {
+    const walk_forward = { train_bars: 900, test_bars: 500, grid: { fast: [5, 7] } };
+    expect(validateBacktestRequest({ ...coin, walk_forward, start_time: 0, end_time: 2000 * day }).valid).toBe(true);
+    expect(validateBacktestRequest({ ...coin, walk_forward, start_time: 0, end_time: 1000 * day }).issues[0].message)
+      .toBe("Train and test bars together must fit in the date range.");
+  });
+
+  it("is refused for SYNTH", () => {
+    expect(validateBacktestRequest({ start_time: 0, end_time: 10 * day }).valid).toBe(false);
+  });
+});

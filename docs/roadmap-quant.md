@@ -1,0 +1,54 @@
+# Roadmap: from rule-based bots to a quantitative research workflow
+
+**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)) and Q2 ([ADR 015](../.adr/015-deep-candle-history.md)) are implemented; Q3–Q6 are planned. Each phase lands as its own
+PR and updates this file, an ADR where an architectural choice changes,
+`.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
+beside [roadmap-live](roadmap-live.md), which covers market streams,
+execution fidelity and exchange orders.
+
+No phase here places real orders. Mainnet stays manual-only
+([ADR 013](../.adr/013-mainnet-manual-orders.md)); bots stay on paper or a
+sandbox.
+
+## Baseline (main at `ee984b2`)
+
+| Area | Code | Current behaviour | Gap |
+| --- | --- | --- | --- |
+| Strategies | `backend/strategies.py` | `sma_cross`, `rsi_reversion`, `ma_deviation` with hand-picked parameters. | Parameters are never searched or validated. |
+| Backtests | `backend/coin_backtest.py`, `backend/worker.py` | One symbol, one parameter set, the latest contiguous ≤ 1000 closed bars, next-open fills, fee and fixed-bps slippage. | The whole sample is in-sample; no train/test split. |
+| Metrics | `quanttrading/metrics.py`, `backend/metrics.py` | Return, max drawdown, Sharpe, Sortino, win rate, exposure, buy & hold. | Point estimates only; no confidence interval or multiple-testing correction. |
+| History | `backend/market.py` | 500 bars backfilled per new series, then incremental. | Too short for stable statistics on 4h/1d. |
+| Sizing | `allocation_pct` | Fixed share of cash per entry. | Not related to volatility or risk. |
+| Portfolio | — | One bot or backtest per symbol. | No cross-asset allocation, correlation or portfolio-level metrics. |
+
+## Phases
+
+| Phase | Theme | Deliverable | Exit criteria |
+| --- | --- | --- | --- |
+| Q1 | Parameter search and walk-forward validation | Grid search over a strategy's parameters; rolling train/test folds; the dashboard reports in-sample vs out-of-sample metrics per fold and stitched. | Deterministic for a fixed input; test bars never influence the chosen parameters (covered by a test); a run finishes inside the job timeout. |
+| Q2 | Deep history | Paged REST backfill of years of 15m/1h/4h/1d candles per symbol, gap-checked; backtests choose a date range instead of "last 1000 bars". | ≥ 3 years of 1d and ≥ 1 year of 1h for all 10 symbols in production; backfill is resumable and idempotent. |
+| Q3 | Statistical robustness | Bootstrap confidence interval for Sharpe and return, Monte Carlo reshuffle of trade order for drawdown, deflated Sharpe for the number of parameter sets tried. | Fixed seed gives identical output; the walk-forward report shows whether out-of-sample Sharpe is distinguishable from zero. |
+| Q4 | Risk-based sizing | Volatility-targeted position size (ATR / realised volatility) as an alternative to `allocation_pct`, in backtests and paper bots through the same function. | Backtest and paper bot produce the same quantity for the same bars (parity test). |
+| Q5 | Portfolio backtest | Several symbols on one capital base: equal-weight and inverse-volatility allocation, periodic rebalance, correlation matrix, portfolio Sharpe/drawdown. | Single-symbol portfolio reproduces the existing coin backtest exactly. |
+| Q6 | Research-to-bot gate | A bot records the walk-forward run that justified its parameters; the UI warns when a bot runs parameters with no passing out-of-sample result. | Paper and sandbox only; mainnet bots remain refused. |
+
+Order: Q1 → Q2 → Q3 → Q4 → Q5 → Q6. Q2 comes before Q3 because resampling
+on ≤ 1000 bars gives intervals too wide to be useful.
+
+## Phase Q1 — Parameter search and walk-forward
+
+- `backend/walk_forward.py`: `fold_starts` and `walk_forward`, built on
+  `simulate_coin` (new `start` and `decide_at` arguments) and
+  `schemas.parameter_grid`. Decimal accounting.
+- Objective: Sharpe by default, or return; ties go to return, then to the
+  earliest grid point, so results are deterministic.
+- Folds: rolling `train_bars` then `test_bars`, stepping by `test_bars`,
+  ending on the newest bar. Bars before a window warm up the indicators, so
+  signals are valid from the first bar of a test window.
+- Report per fold: chosen parameters, in-sample and out-of-sample return,
+  Sharpe, max drawdown and fills; overall: the stitched out-of-sample run,
+  mean in-sample Sharpe, out-of-sample Sharpe and their ratio.
+- API: `walk_forward` on `POST /backtests`, in the existing job; the search
+  size is capped at request time.
+- UI: a walk-forward option in the Backtests form (`web/src/components/walk-forward.tsx`)
+  and a report card with a verdict and the fold table.

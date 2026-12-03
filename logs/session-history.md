@@ -399,8 +399,31 @@ keeps the collector container. `QT_MARKET_SOURCE=rest` and
 2026-12-03: Collector gap retry no longer resets a `gap` series to
 `backfilling` before the REST repair page arrives, so exchange orders and cron
 bots stay blocked until the missing candles are back.
+2026-12-03: Quant roadmap and phase Q1 (Devin). Added `docs/roadmap-quant.md`.
+Coin backtests accept `walk_forward` (train/test bars, objective, parameter
+grid): `backend/walk_forward.py` picks the best grid point on each train
+window and returns one simulation over the test windows, with per-fold
+in-sample and out-of-sample figures (ADR 014). `simulate_coin` gained `start`
+and `decide_at`; `strategies.indicators`/`decide` are tested to decide exactly
+like `signal`. Dashboard: walk-forward fields in the Backtests form and a
+report card, in English, Vietnamese and Chinese. Checks: Compose backend
+tests, web typecheck, Vitest and build.
+Review fixes: a fold's out-of-sample figures stop at its own last bar, fixed
+parameters are validated only in combination with the grid, and requests whose
+windows exceed 1000 bars or whose train window is under twice the longest
+warm-up are refused. Checked at commit d20f1c4 in a browser on a local stack:
+form, a BTCUSDT run and its report.
 
-2026-12-03: Consensus bot (ADR 014). Strategy `consensus` for paper/Demo bots
+Quant roadmap Q2 (ADR 015): `backend/history.py` backfills closed Binance
+candles in 1000-bar pages from a worker cron, resuming from the oldest stored
+bar and re-requesting holes. Coin backtests accept `start_time`/`end_time`
+(at most 10000 bars), report the bars used as `history`, and
+`GET /candles/coverage` reports a stored series. `simulate_coin` now reads a
+precomputed indicator series. Dashboard: date-range fields with stored
+coverage in the Backtests form, in English, Vietnamese and Chinese. Checks:
+Compose backend tests, web typecheck, Vitest and build.
+
+2026-12-03: Consensus bot (ADR 016). Strategy `consensus` for paper/Demo bots
 and coin backtests: entry 5/8/40% of free USDT by agreeing strategies, hard
 stop 20% below the entry on the 1m price, half sold when Bitcoin falls 2.5% in
 an hour, no re-entry after a stop until the BUY votes end. Migration `0020`
@@ -412,3 +435,5 @@ local browser on paper; the worker's stop and guard were not seen firing
 there, and the Demo path of both is untested. After review: a partly filled
 stop keeps selling, the strategy exit waits behind a queued stop, and the
 Bitcoin guard is rechecked when an entry executes. Mainnet bots unchanged.
+
+2026-12-03: Merged `main` (walk-forward, deep history) into the consensus branch. The consensus ADR is now 016. `simulate_coin` keeps `start`/`decide_at` and the guard arguments, and reads member signals from precomputed indicators. `consensus` with `walk_forward` is rejected by the API and the BFF; the dashboard hides the walk-forward fields for it. Compose tests: 261 passed; web: 147 passed.

@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from functools import partial
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from hashlib import sha256
 from os import environ
@@ -11,12 +12,13 @@ from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
 
-from . import credentials, exchange, live, market, runs
+from . import credentials, exchange, history, live, market, runs
 from .coin_backtest import simulate_coin
 from .database import candles, create_engine
 from .metrics import compute_metrics
-from .schemas import BacktestRequest, BacktestResult
+from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
 from .synthetic import FIXTURE, closed_series, source_bytes
+from .walk_forward import walk_forward
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +61,37 @@ def simulate_result(raw: bytes, request: BacktestRequest) -> BacktestResult:
     })
 
 
+async def load_bars(connection, request: BacktestRequest):
+    """Closed bars for a coin run and what they cover.
+
+    A date range uses every stored bar inside it. Without one the run keeps the
+    latest 1000 bars, cut back to the newest stretch that has no hole.
+    """
+    query = closed_series(request.symbol, request.interval)
+    step = history.STEPS[request.interval]
+    if request.start_time is not None:
+        rows = list((await connection.execute(query.where(
+            candles.c.open_ts >= datetime.fromtimestamp(request.start_time, timezone.utc),
+            candles.c.open_ts < datetime.fromtimestamp(request.end_time, timezone.utc),
+        ).order_by(candles.c.open_ts).limit(RANGE_MAX_BARS))).mappings().all())
+    else:
+        rows = list((await connection.execute(
+            query.order_by(candles.c.open_ts.desc()).limit(1000)
+        )).mappings().all())
+        rows.reverse()
+        segment_start = len(rows) - 1
+        while segment_start > 0 and rows[segment_start]["open_ts"] - rows[segment_start - 1]["open_ts"] == step:
+            segment_start -= 1
+        rows = rows[segment_start:]
+    if not rows:
+        return rows, None
+    first, last = rows[0]["open_ts"], rows[-1]["open_ts"]
+    return rows, HistoryCoverage(
+        first_time=int(first.timestamp()), last_time=int(last.timestamp()),
+        bars=len(rows), missing_bars=(last - first) // step + 1 - len(rows),
+    )
+
+
 async def run_backtest(ctx, run_id: str) -> None:
     engine = ctx["engine"]
     rid = UUID(run_id)
@@ -76,24 +109,7 @@ async def run_backtest(ctx, run_id: str) -> None:
                 result = await asyncio.to_thread(simulate_result, source_bytes(rows), request)
             else:
                 async with engine.connect() as connection:
-                    rows = list((await connection.execute(
-                        query.order_by(candles.c.open_ts.desc()).limit(1000)
-                    )).mappings().all())
-                rows.reverse()
-                interval_delta = {
-                    "15m": timedelta(minutes=15),
-                    "1h": timedelta(hours=1),
-                    "4h": timedelta(hours=4),
-                    "1d": timedelta(days=1),
-                }[request.interval]
-                segment_start = len(rows) - 1
-                while (
-                    segment_start > 0
-                    and rows[segment_start]["open_ts"] - rows[segment_start - 1]["open_ts"]
-                    == interval_delta
-                ):
-                    segment_start -= 1
-                rows = rows[segment_start:]
+                    rows, coverage = await load_bars(connection, request)
                 params = request.params or {}
                 warmup = (
                     params["slow"] if request.strategy == "sma_cross"
@@ -101,21 +117,28 @@ async def run_backtest(ctx, run_id: str) -> None:
                     else 26 if request.strategy == "consensus"
                     else params["period"]
                 )
-                # The Bitcoin drop guard is a one-hour rule, so it applies to bars of an hour or less.
-                guard_bars = int(timedelta(hours=1) / interval_delta) if interval_delta <= timedelta(hours=1) else 0
-                guard_closes = None
-                if request.strategy == "consensus" and guard_bars:
+                search = request.walk_forward
+                if len(rows) < (search.train_bars + search.test_bars if search else warmup + 2):
+                    await runs.finish_run(engine, rid, error="insufficient_data")
+                    return
+                simulate = (
+                    partial(walk_forward, search=search, interval=request.interval) if search
+                    else simulate_coin
+                )
+                if request.strategy == "consensus" and history.STEPS[request.interval] <= timedelta(hours=1):
+                    # The Bitcoin drop guard is a one-hour rule, so it applies to bars of an hour or less.
                     async with engine.connect() as connection:
                         guard_closes = {row.open_ts: row.close for row in await connection.execute(
                             closed_series("BTCUSDT", request.interval).with_only_columns(
                                 candles.c.open_ts, candles.c.close,
                             ).where(candles.c.open_ts >= rows[0]["open_ts"])
                         )}
-                if len(rows) < warmup + 2:
-                    await runs.finish_run(engine, rid, error="insufficient_data")
-                    return
+                    simulate = partial(
+                        simulate, guard_closes=guard_closes,
+                        guard_bars=int(timedelta(hours=1) / history.STEPS[request.interval]),
+                    )
                 result = await asyncio.to_thread(
-                    simulate_coin,
+                    simulate,
                     rows,
                     strategy=request.strategy,
                     params=params,
@@ -124,9 +147,8 @@ async def run_backtest(ctx, run_id: str) -> None:
                     starting_capital=Decimal(request.starting_capital),
                     source_label=f"binance-spot:{request.symbol}:{request.interval}",
                     slippage_bps=Decimal(request.slippage_bps),
-                    guard_closes=guard_closes,
-                    guard_bars=guard_bars,
                 )
+                result = result.model_copy(update={"history": coverage})
     except Rejected as exc:
         await runs.finish_run(engine, rid, error=exc.issues[0].code)
     except TimeoutError:
@@ -166,6 +188,13 @@ async def scheduled_market_tick(ctx) -> None:
                 await run_paper_bots(ctx["engine"], adapter=credentials.Accounts(ctx["engine"], client))
     except Exception:
         logger.warning("Paper bot execution failed")
+
+
+async def backfill_history(ctx) -> None:
+    if environ.get("QT_MARKET_SYNC_ENABLED", "1") == "0" or environ.get("QT_HISTORY_BACKFILL", "1") == "0":
+        return
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        await history.backfill(ctx["engine"], client, ctx.setdefault("history_done", set()))
 
 
 async def reconcile_exchange(ctx) -> None:

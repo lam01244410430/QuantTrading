@@ -59,7 +59,7 @@ python -m pytest
 
 ## Roadmap
 
-The [live roadmap](docs/roadmap-live.md) plans the next PRs: persistent
+The [quant roadmap](docs/roadmap-quant.md) plans the research workflow (walk-forward validation is in). The [live roadmap](docs/roadmap-live.md) plans the next PRs: persistent
 Binance market streams, depth-aware paper matching with backtest parity,
 stream-driven paper bots, and (only after separate owner approval) testnet and
 then live trading behind risk guardrails. Phases 1–3 are implemented. Phase 4

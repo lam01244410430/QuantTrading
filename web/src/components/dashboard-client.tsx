@@ -41,6 +41,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { TradingCharts } from "@/components/trading-charts";
+import {
+  WalkForwardCard, WalkForwardFields, walkForwardForm, walkForwardRequest,
+} from "@/components/walk-forward";
+import { coverageText, DateRangeFields, dateRangeForm, dateRangeRequest } from "@/components/backtest-range";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
 import { KnowledgePanel } from "@/components/knowledge-panel";
 import { ExchangePanel } from "@/components/exchange-panel";
@@ -147,6 +151,10 @@ export function DashboardClient({
   const [allocationPct, setAllocationPct] = React.useState(
     initialDetail?.request.allocation_pct ?? "100"
   );
+  const [range, setRange] = React.useState(() => dateRangeForm(initialDetail?.request));
+  const [walk, setWalk] = React.useState(() =>
+    walkForwardForm(initialDetail?.request.strategy ?? "sma_cross", initialDetail?.request.walk_forward)
+  );
   const [startingCapital, setStartingCapital] = React.useState(
     initialDetail?.request.starting_capital ?? DEFAULT_BACKTEST_REQUEST.starting_capital
   );
@@ -195,7 +203,7 @@ export function DashboardClient({
         const lastPoint = result?.equity_curve[result.equity_curve.length - 1];
         if (!result || !lastPoint) return;
         query.set("end", String(lastPoint.time));
-        query.set("limit", String(Math.min(result.summary.bars, 1000)));
+        query.set("limit", String(Math.min(result.summary.bars, 10000)));
       }
       const res = await fetch(`/api/candles?${query.toString()}`, {
         cache: "no-store",
@@ -339,6 +347,8 @@ export function DashboardClient({
               overbought: Number(overbought),
             },
         allocation_pct: allocationPct.trim(),
+        ...(walk.enabled && strategy !== "consensus" ? { walk_forward: walkForwardRequest(walk) } : {}),
+        ...(range.enabled ? dateRangeRequest(range) : {}),
       }),
     });
     if (!check.valid || !check.request) {
@@ -435,6 +445,8 @@ export function DashboardClient({
       setOversold(String(detail.request.params?.oversold ?? 30));
       setOverbought(String(detail.request.params?.overbought ?? 70));
       setAllocationPct(detail.request.allocation_pct ?? "100");
+      setWalk(walkForwardForm(detail.request.strategy ?? "sma_cross", detail.request.walk_forward));
+      setRange(dateRangeForm(detail.request));
       setStartingCapital(detail.request.starting_capital);
       setPositionSize(detail.request.position_size);
       setFeeRate(detail.request.fee_rate);
@@ -578,7 +590,11 @@ export function DashboardClient({
                 </div>
                 {symbol !== "SYNTH" ? <>
                   <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("common.strategy")}
-                    <select value={strategy} onChange={(e) => setStrategy(e.target.value as BacktestStrategy)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
+                    <select value={strategy} onChange={(e) => {
+                      const next = e.target.value as BacktestStrategy;
+                      setStrategy(next);
+                      setWalk((current) => ({ ...walkForwardForm(next), enabled: current.enabled }));
+                    }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
                       <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="consensus">{t("strategy.consensus")}</option>
                     </select>
                   </label>
@@ -597,6 +613,8 @@ export function DashboardClient({
                   {strategy === "consensus" ? null : <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
                     <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
                   </label>}
+                  <DateRangeFields form={range} onChange={setRange} symbol={symbol} interval={interval} />
+                  {strategy === "consensus" ? null : <WalkForwardFields form={walk} onChange={setWalk} />}
                 </> : null}
 
                 <div className="space-y-1.5">
@@ -879,6 +897,14 @@ export function DashboardClient({
               </CardContent></Card>
             ))}
           </div>
+          {activeRun?.status === "succeeded" && activeRun.result?.history ? (
+            <p className="text-meta text-[var(--text-muted)]" data-testid="run-history">
+              {t("range.used")} {coverageText(activeRun.result.history, t)}
+            </p>
+          ) : null}
+          {activeRun?.status === "succeeded" && activeRun.result?.walk_forward ? (
+            <WalkForwardCard report={activeRun.result.walk_forward} />
+          ) : null}
           <TradingCharts
             candles={activeRun?.status === "succeeded" ? candles : []}
             symbol={activeSymbol}

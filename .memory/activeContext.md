@@ -1,11 +1,28 @@
 # Active context
 
-**2026-12-03 — Consensus bot (ADR 014).** Strategy `consensus` sizes an entry
+**2026-12-03 — Consensus bot (ADR 016).** Strategy `consensus` sizes an entry
 at 5/8/40% of free USDT by how many of the three strategies agree, sells
 everything 20% below the entry (checked each minute on the 1m price), and
 sells half when Bitcoin falls 2.5% in an hour. Migration `0020` adds
 `paper_bots.state`. Paper and Demo only; mainnet bots stay disabled. The owner
 asked for mainnet bots with a 50 USDT total cap: not built yet.
+
+**2026-12-03 — Quant roadmap, phase Q2: deep history.** The worker cron
+`backfill_history` pages older Binance candles into `candles` and re-requests
+holes (`backend/history.py`, ADR 015); progress is the table itself. Coin
+backtests take `start_time`/`end_time` (up to 10000 bars) and results carry
+`history` coverage; `GET /candles/coverage` reports what is stored. The
+Backtests form has a date-range option. Next: Q3, statistical tests.
+
+**2026-12-03 — Quant roadmap, phase Q1: walk-forward.** [docs/roadmap-quant.md](../docs/roadmap-quant.md)
+plans six phases (walk-forward, deep history, statistical tests, risk-based
+sizing, portfolio backtest, research-to-bot gate). Q1 is in: a coin backtest
+with `walk_forward` searches a parameter grid on each train window and
+reports one run over the test windows only (`backend/walk_forward.py`,
+ADR 014). `simulate_coin` takes `start` and `decide_at`;
+`strategies.indicators`/`decide` give the same decisions as `signal` from a
+precomputed series. The Backtests form has a walk-forward option and a report
+card. Next: Q2, paged history backfill and date-range backtests.
 
 **2026-12-03 — MA-deviation strategy and chart analysis.** `ma_deviation`
 (`backend/strategies.py`) buys when the close is `entry_pct` or more below the
