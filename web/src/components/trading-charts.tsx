@@ -25,7 +25,9 @@ import type {
 } from "@/lib/types";
 import { formatMoney, formatPrice, formatQty } from "@/lib/format";
 import { mapFilledOrdersToCandles } from "@/lib/fill-candles";
-import { analyzeMaDeviation, MA_DEVIATION_DEFAULTS, validMaDeviation, type MaDeviationState } from "@/lib/ma-deviation";
+import {
+  analyzeMaDeviation, MA_DEVIATION_DEFAULTS, validMaDeviation, type MaDeviationSignal, type MaDeviationState,
+} from "@/lib/ma-deviation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface TradingChartsProps {
@@ -339,6 +341,8 @@ export function TradingCharts({
   );
 }
 
+const SIGNAL_DOT = { entry: "bg-[var(--positive)]", target: "bg-[var(--accent)]", stop: "bg-[var(--negative)]" };
+
 export function MarketCandleChart({
   candles,
   symbol,
@@ -361,6 +365,7 @@ export function MarketCandleChart({
   const [entryPct, setEntryPct] = React.useState(String(MA_DEVIATION_DEFAULTS.entry_pct));
   const [stopPct, setStopPct] = React.useState(String(MA_DEVIATION_DEFAULTS.stop_pct));
   const [analysis, setAnalysis] = React.useState<MaDeviationState | null>(null);
+  const [latestSignals, setLatestSignals] = React.useState<MaDeviationSignal[]>([]);
   const rule = React.useMemo(() => {
     const params = { ...MA_DEVIATION_DEFAULTS, entry_pct: Number(entryPct), stop_pct: Number(stopPct) };
     return validMaDeviation(params) ? params : null;
@@ -453,6 +458,8 @@ export function MarketCandleChart({
         text: `${order.side} ${formatQty(order.quantity)} @ ${formatPrice(order.fill_price)}`,
       }));
     let state: MaDeviationState | null = null;
+    let latest: MaDeviationSignal[] = [];
+    const signalColors = { entry: positive, target: accent, stop: negative };
     if (analysisOn && rule) {
       const result = analyzeMaDeviation(data.map((point) => ({ time: Number(point.time), close: point.close })), rule);
       state = result.last;
@@ -462,16 +469,16 @@ export function MarketCandleChart({
         });
         line.setData(result.bands.map((band) => ({ time: band.time as UTCTimestamp, value: band[key] })));
       });
-      // Only the latest entry and the latest exit carry a price; on every marker the labels overprint each other.
-      const priced = new Set((["BUY", "SELL"] as const).map((side) => result.signals.findLast((item) => item.side === side)));
+      // Marker text overprints on neighbouring candles, so markers are colour only and the header names the latest two.
+      latest = (["BUY", "SELL"] as const).flatMap((side) => result.signals.findLast((item) => item.side === side) ?? []);
       markers.push(...result.signals.map((item) => ({
         time: item.time as UTCTimestamp as Time,
         position: item.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
-        color: item.reason === "stop" ? negative : accent,
+        color: signalColors[item.reason],
         shape: "circle" as const,
-        text: priced.has(item) ? `${t(`chart.signal.${item.reason}`)} ${formatPrice(item.price)}` : t(`chart.signal.${item.reason}`),
       })));
     }
+    setLatestSignals(latest);
     setAnalysis(state);
     markers.sort((a, b) => Number(a.time) - Number(b.time));
     if (markers.length > 0) createSeriesMarkers(series, markers);
@@ -524,6 +531,16 @@ export function MarketCandleChart({
                   entry: formatPrice(analysis.entry), target: formatPrice(analysis.target), stop: formatPrice(analysis.stop),
                 })}
               </span> : rule && <span>{t("chart.analysisShort", { period: MA_DEVIATION_DEFAULTS.period })}</span>}
+              {analysis && <span className="flex flex-wrap gap-x-3 font-mono">
+                {(["entry", "target", "stop"] as const).map((reason) => {
+                  const signal = latestSignals.find((item) => item.reason === reason);
+                  return <span key={reason} className="flex items-center gap-1">
+                    <span aria-hidden className={`inline-block h-2 w-2 rounded-full ${SIGNAL_DOT[reason]}`} />
+                    {t(`chart.signal.${reason}`)}
+                    {signal && ` ${formatPrice(signal.price)} · ${new Date(signal.time * 1000).toISOString().slice(0, interval === "1d" || interval === "1w" ? 10 : 16).replace("T", " ")}`}
+                  </span>;
+                })}
+              </span>}
             </>}
           </div>
         </div>
