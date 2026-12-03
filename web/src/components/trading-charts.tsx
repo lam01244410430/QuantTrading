@@ -499,7 +499,7 @@ export function MarketCandleChart({
           <div className="mt-1 flex gap-3 font-mono text-[10px]">
             <span className="text-accent">MA(7) {maValues[0]}</span>
             <span className="text-text-muted">MA(25) {maValues[1]}</span>
-            <span className="text-text">MA(99) {maValues[2]}</span>
+            <span className="rounded bg-[var(--surface)] px-1 text-text">MA(99) {maValues[2]}</span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]" aria-label={t("chart.analysis")}>
             <label className="flex items-center gap-1">
