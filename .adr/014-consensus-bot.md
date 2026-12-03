@@ -40,3 +40,9 @@ wallets, holder counts) are not available for Binance Spot pairs.
 - Entries below the exchange minimum notional are rejected: with small free
   balances the 5% tier may not trade.
 - Member strategies use default parameters; they are not tunable per bot.
+
+## Review follow-up
+
+- A stop that fills only in part (Demo) keeps selling on later minute checks even if the price recovers, and the bot counts as stopped once the position is closed.
+- While a stop or guard sale is waiting, the strategies' own exit is not queued; it is looked at again on the next candle.
+- The Bitcoin guard is checked again when a queued entry executes; the entry is rejected with `btc_guard`.

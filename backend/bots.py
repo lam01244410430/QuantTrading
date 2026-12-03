@@ -84,6 +84,12 @@ async def _btc_drop(connection, params, now: datetime) -> bool:
     )
 
 
+async def _pending(connection, bot_id) -> bool:
+    return bool(await connection.scalar(select(func.count()).select_from(paper_bot_intents).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+    )))
+
+
 async def guard(connection, bot_id, now: datetime) -> bool:
     """Minute check of a consensus bot's open position: hard stop, then the Bitcoin drop guard.
 
@@ -94,9 +100,7 @@ async def guard(connection, bot_id, now: datetime) -> bool:
     ).with_for_update(skip_locked=True))).mappings().first()
     if bot is None or Decimal(bot["position_qty"]) <= 0:
         return False
-    if await connection.scalar(select(func.count()).select_from(paper_bot_intents).where(
-        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
-    )):
+    if await _pending(connection, bot_id):
         return False
     reason = None
     entry = bot["state"].get("entry_price")
@@ -105,7 +109,8 @@ async def guard(connection, bot_id, now: datetime) -> bool:
             price = await trading._required_price(connection, bot["symbol"], now)
         except HTTPException:
             price = None
-        if price is not None and stop_hit(bot["params"], Decimal(entry), price):
+        if bot["state"].get("stopping") or price is not None and stop_hit(bot["params"], Decimal(entry), price):
+            # A stop that filled in part keeps selling even if the price recovers.
             reason = "stop_loss"
     if reason is None:
         halved = bot["state"].get("guard_at")
@@ -176,7 +181,8 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     if bot["strategy"] == "consensus":
         action = None
         if position > 0:
-            if consensus_exit(bot["state"].get("voters", []), closes):
+            # A stop or guard sale still waiting goes first; the exit is looked at again on the next candle.
+            if not await _pending(connection, bot_id) and consensus_exit(bot["state"].get("voters", []), closes):
                 action = "SELL"
         elif not (voters := consensus_votes(closes)):
             # A stopped-out bot waits for the signal that lost to end before it may enter again.
@@ -286,6 +292,9 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         await close("expired", "stale_candle")
         return 0
     action = intent["action"]
+    if action == "BUY" and bot["strategy"] == "consensus" and await _btc_drop(connection, bot["params"], now):
+        # Bitcoin started falling while the entry waited.
+        return await reject("btc_guard")
     if bot["venue"] == "exchange":
         return await _execute_exchange(engine, connection, intent, bot, now, adapter, close, reject)
     position_qty = await _position(connection, bot, now)
@@ -354,9 +363,11 @@ async def _book_entry(connection, bot, intent, position: Decimal, price, now) ->
         await _set_state(connection, bot, now, entry_price=format(Decimal(price), "f"), guard_at=None)
     elif position <= 0:
         await _set_state(
-            connection, bot, now, entry_price=None, voters=None, guard_at=None,
-            stopped=True if intent["detail"] == "stop_loss" else None,
+            connection, bot, now, entry_price=None, voters=None, guard_at=None, stopping=None,
+            stopped=True if intent["detail"] == "stop_loss" or bot["state"].get("stopping") else None,
         )
+    elif intent["detail"] == "stop_loss":
+        await _set_state(connection, bot, now, stopping=True)
 
 
 async def _settle_exchange(connection, intent, bot, order, now, close, reject) -> int | None:

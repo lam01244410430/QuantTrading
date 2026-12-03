@@ -1591,3 +1591,45 @@ def test_consensus_bot_does_not_enter_while_bitcoin_is_dropping(client, headers)
     _insert_one_minute("97", minutes_ago=61)
     assert _run_bot_cycle() == 0
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
+
+
+def _consensus_exit_candle(*, stopping):
+    """The price is back at 100: above the stop, and the strategies that opened the position say SELL."""
+    async def advance(connection):
+        row = (await connection.execute(select(paper_bots))).mappings().one()
+        if stopping:
+            await connection.execute(update(paper_bots).values(state={**row["state"], "stopping": True}))
+        return row["last_candle_open_ts"]
+    latest = database(advance)
+    _insert_bot_series([100] * 30 + [94, 100], latest_open=latest + timedelta(minutes=15))
+    set_book("100")
+
+
+def test_consensus_exit_closes_the_position_without_a_stop(client, headers):
+    bot = _open_consensus_position(client, headers)
+    assert _run_bot_cycle() == 1
+    _consensus_exit_candle(stopping=False)
+    assert _run_bot_cycle() == 1
+    event = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"][0]
+    assert (event["action"], event["detail"]) == ("SELL", None)
+
+
+def test_consensus_stop_that_filled_in_part_finishes_before_the_strategy_exit(client, headers):
+    bot = _open_consensus_position(client, headers)
+    assert _run_bot_cycle() == 1
+    _consensus_exit_candle(stopping=True)
+    assert _run_bot_cycle() == 1
+    events = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"]
+    assert [(event["action"], event["detail"]) for event in events] == [("SELL", "stop_loss"), ("BUY", None)]
+    state = database(lambda connection: connection.scalar(select(paper_bots.c.state)))
+    assert state == {"stopped": True}
+
+
+def test_consensus_entry_is_refused_when_bitcoin_drops_while_it_waits(client, headers):
+    bot = _open_consensus_position(client, headers)
+    assert database(lambda connection: bots.decide(connection, bot["id"], datetime.now(timezone.utc)))
+    _insert_one_minute("97", minutes_ago=61)
+    assert _run_bot_cycle() == 0
+    event = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"][0]
+    assert (event["action"], event["detail"]) == ("REJECTED", "btc_guard")
+    assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
