@@ -65,11 +65,14 @@ class Exchange:
         self.last = {"15m": 4, "1m": 4}
         self.missing = set()
         self.calls = []
+        self.fail = False
 
     def handler(self, request):
         params = request.url.params
         timeframe, step = params["interval"], streams.STEPS[params["interval"]]
         self.calls.append(dict(params))
+        if self.fail:
+            return httpx.Response(503)
         first = 0
         if "startTime" in params:
             first = (int(params["startTime"]) // 1000 - int(START.timestamp())) // int(step.total_seconds())
@@ -165,6 +168,13 @@ async def exercise_collector(engine, redis):
         health = await streams.stream_health(engine, redis)
         assert health["series"]["gap"] == 1 and health["series"]["live"] == 1
         assert health["series"]["not_live"][0]["timeframe"] == "15m"
+
+        # A retry that cannot reach REST keeps the series in `gap`, so orders and bots keep waiting.
+        exchange.fail = True
+        with pytest.raises(Exception):
+            await service.backfill(service.series["BTCUSDT", "15m"])
+        assert await state(engine) == ("gap", 12)
+        exchange.fail = False
 
         assert await collector.accept_gaps(engine) == 1
         await service.load_state()
