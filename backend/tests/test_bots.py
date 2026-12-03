@@ -1,7 +1,7 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from backend.schemas import PaperBotCreate, RsiReversionBotCreate, SmaCrossBotCreate
+from backend.schemas import MaDeviationBotCreate, PaperBotCreate, RsiReversionBotCreate, SmaCrossBotCreate
 
 
 BOT_REQUEST = TypeAdapter(PaperBotCreate)
@@ -20,6 +20,14 @@ def test_bot_parameter_defaults_are_strategy_specific():
     })
     assert isinstance(rsi, RsiReversionBotCreate)
     assert rsi.params.model_dump() == {"period": 14, "oversold": 30, "overbought": 70}
+    dip = {"name": "Dip bot", "symbol": "ETHUSDT", "interval": "1h",
+           "strategy": "ma_deviation", "order_notional_usdt": "10"}
+    deviation = BOT_REQUEST.validate_python(dip)
+    assert isinstance(deviation, MaDeviationBotCreate)
+    assert deviation.params.model_dump() == {"period": 25, "entry_pct": 5, "exit_pct": 0, "stop_pct": 10}
+    for params in ({"entry_pct": 10}, {"exit_pct": 5}, {"period": 4}, {"fast": 7}):
+        with pytest.raises(ValidationError):
+            BOT_REQUEST.validate_python({**dip, "params": params})
 
 
 def test_bot_order_notional_minimum_is_ten_usdt():

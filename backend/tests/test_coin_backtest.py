@@ -305,3 +305,18 @@ def test_backtest_fills_match_paper_fills_on_a_book_at_the_next_open(monkeypatch
         assert [item.liquidity for item in paper] == ["taker"]
         assert (quantity, paper[0].price) == (Decimal(fill.units), Decimal(fill.price))
         assert (notional, fee) == (Decimal(fill.notional), Decimal(fill.fee))
+
+
+def test_ma_deviation_run_buys_the_dip_and_sells_back_at_the_average():
+    request = BacktestRequest(symbol="BTCUSDT", interval="1h", strategy="ma_deviation",
+                              params={"period": 5, "entry_pct": 5, "stop_pct": 10})
+    assert request.params == {"period": 5, "entry_pct": 5, "exit_pct": 0, "stop_pct": 10}
+    with pytest.raises(ValidationError):
+        BacktestRequest(symbol="BTCUSDT", interval="1h", strategy="ma_deviation", params={"stop_pct": 5})
+    result = simulate_coin(
+        bars([100, 100, 100, 100, 92, 94, 99, 99]),
+        strategy="ma_deviation", params=request.params,
+        allocation_pct=Decimal("100"), fee_rate=Decimal("0"),
+        starting_capital=Decimal("1000"), source_label="binance-spot:BTCUSDT:1h",
+    )
+    assert [(fill.side, Decimal(fill.price)) for fill in result.fills] == [("BUY", Decimal("94")), ("SELL", Decimal("99"))]

@@ -50,4 +50,19 @@ def signal(
             return "BUY"
         if position_open and rsi > params.get("overbought", 70):
             return "SELL"
+        return None
+    if strategy == "ma_deviation":
+        period = params.get("period", 25)
+        if len(closes) < period:
+            return None
+        average = _sma(closes[-period:])
+        if average <= 0:
+            return None
+        deviation = (closes[-1] - average) / average * 100
+        stop = -Decimal(params.get("stop_pct", 10))
+        if not position_open:
+            # At or below the stop band the fall is treated as still running: no entry there.
+            return "BUY" if stop < deviation <= -Decimal(params.get("entry_pct", 5)) else None
+        if deviation >= -Decimal(params.get("exit_pct", 0)) or deviation <= stop:
+            return "SELL"
     return None

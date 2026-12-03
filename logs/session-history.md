@@ -347,3 +347,11 @@ bound to the environment `mainnet`. Orders are manual only
 switching into or out of mainnet turns `live_enabled` off for every user. The
 panel shows a real-money warning. No migration. Tested with fake exchanges
 only; not deployed and no mainnet request was made.
+2026-12-03: `ma_deviation` strategy. Buys a close `entry_pct` below the
+`period`-bar average (default 25, 5%) unless it is already past `stop_pct`
+(10%); sells back at the average (`exit_pct`, 0%) or at the stop. Available to
+coin backtests and paper bots; migration `0019` widens the bot strategy check
+and its downgrade deletes `ma_deviation` bots. The Trade chart draws the same
+rule from `web/src/lib/ma-deviation.ts`: entry and stop bands, trend of the
+average over five bars, and entry/target/stop markers on closed candles.
+Backend and web tests pass; the chart was not yet checked in a browser.

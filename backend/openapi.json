@@ -257,7 +257,8 @@
               {
                 "enum": [
                   "sma_cross",
-                  "rsi_reversion"
+                  "rsi_reversion",
+                  "ma_deviation"
                 ],
                 "type": "string"
               },
@@ -1690,6 +1691,110 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "MaDeviationBotCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/MaDeviationParams"
+          },
+          "strategy": {
+            "const": "ma_deviation",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange"
+            ],
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "strategy"
+        ],
+        "title": "MaDeviationBotCreate",
+        "type": "object"
+      },
+      "MaDeviationParams": {
+        "additionalProperties": false,
+        "description": "Percentages are distances below the moving average: enter at `entry_pct`, leave at `exit_pct` or `stop_pct`.",
+        "properties": {
+          "entry_pct": {
+            "default": 5,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Entry Pct",
+            "type": "integer"
+          },
+          "exit_pct": {
+            "default": 0,
+            "maximum": 49.0,
+            "minimum": 0.0,
+            "title": "Exit Pct",
+            "type": "integer"
+          },
+          "period": {
+            "default": 25,
+            "maximum": 200.0,
+            "minimum": 5.0,
+            "title": "Period",
+            "type": "integer"
+          },
+          "stop_pct": {
+            "default": 10,
+            "maximum": 90.0,
+            "minimum": 2.0,
+            "title": "Stop Pct",
+            "type": "integer"
+          }
+        },
+        "title": "MaDeviationParams",
+        "type": "object"
+      },
       "MarketDepth": {
         "properties": {
           "asks": {
@@ -2106,7 +2211,8 @@
           "strategy": {
             "enum": [
               "sma_cross",
-              "rsi_reversion"
+              "rsi_reversion",
+              "ma_deviation"
             ],
             "title": "Strategy",
             "type": "string"
@@ -5115,6 +5221,7 @@
               "schema": {
                 "discriminator": {
                   "mapping": {
+                    "ma_deviation": "#/components/schemas/MaDeviationBotCreate",
                     "rsi_reversion": "#/components/schemas/RsiReversionBotCreate",
                     "sma_cross": "#/components/schemas/SmaCrossBotCreate"
                   },
@@ -5126,6 +5233,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/RsiReversionBotCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MaDeviationBotCreate"
                   }
                 ],
                 "title": "Body"

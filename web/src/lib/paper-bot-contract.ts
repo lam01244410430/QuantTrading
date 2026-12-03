@@ -1,3 +1,4 @@
+import { MA_DEVIATION_DEFAULTS, validMaDeviation } from "./ma-deviation";
 import type { PaperBotInterval, PaperBotRequest, PaperBotStrategy } from "./types";
 
 const SYMBOLS = new Set(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"]);
@@ -15,7 +16,7 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (typeof body.symbol !== "string" || !SYMBOLS.has(body.symbol) || typeof body.interval !== "string" || !INTERVALS.has(body.interval)) {
     return { valid: false, error: "Invalid bot market" };
   }
-  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion") return { valid: false, error: "Invalid strategy" };
+  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion" && body.strategy !== "ma_deviation") return { valid: false, error: "Invalid strategy" };
   if (body.params !== undefined && (
     body.params === null || typeof body.params !== "object" || Array.isArray(body.params)
   )) return { valid: false, error: "Invalid strategy parameters" };
@@ -30,6 +31,10 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
       return { valid: false, error: "Invalid strategy parameters" };
     }
     normalized = { fast: Number(fast), slow: Number(slow) };
+  } else if (body.strategy === "ma_deviation") {
+    const merged: Record<string, unknown> = { ...MA_DEVIATION_DEFAULTS, ...params };
+    if (Object.keys(merged).length !== 4 || !validMaDeviation(merged)) return { valid: false, error: "Invalid strategy parameters" };
+    normalized = { period: merged.period, entry_pct: merged.entry_pct, exit_pct: merged.exit_pct, stop_pct: merged.stop_pct };
   } else {
     if (Object.keys(params).some((key) => !["period", "oversold", "overbought"].includes(key))) return { valid: false, error: "Invalid strategy parameters" };
     const period = parameter("period", 14); const oversold = parameter("oversold", 30); const overbought = parameter("overbought", 70);

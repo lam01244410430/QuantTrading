@@ -25,6 +25,7 @@ import type {
 } from "@/lib/types";
 import { formatMoney, formatPrice, formatQty } from "@/lib/format";
 import { mapFilledOrdersToCandles } from "@/lib/fill-candles";
+import { analyzeMaDeviation, MA_DEVIATION_DEFAULTS, validMaDeviation, type MaDeviationState } from "@/lib/ma-deviation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface TradingChartsProps {
@@ -356,6 +357,14 @@ export function MarketCandleChart({
   const { t } = useI18n();
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [maValues, setMaValues] = React.useState<[string, string, string]>(["—", "—", "—"]);
+  const [analysisOn, setAnalysisOn] = React.useState(true);
+  const [entryPct, setEntryPct] = React.useState(String(MA_DEVIATION_DEFAULTS.entry_pct));
+  const [stopPct, setStopPct] = React.useState(String(MA_DEVIATION_DEFAULTS.stop_pct));
+  const [analysis, setAnalysis] = React.useState<MaDeviationState | null>(null);
+  const rule = React.useMemo(() => {
+    const params = { ...MA_DEVIATION_DEFAULTS, entry_pct: Number(entryPct), stop_pct: Number(stopPct) };
+    return validMaDeviation(params) ? params : null;
+  }, [entryPct, stopPct]);
 
   React.useEffect(() => {
     const el = containerRef.current;
@@ -442,8 +451,29 @@ export function MarketCandleChart({
         color: order.side === "BUY" ? positive : negative,
         shape: order.side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
         text: `${order.side} ${formatQty(order.quantity)} @ ${formatPrice(order.fill_price)}`,
-      }))
-      .sort((a, b) => Number(a.time) - Number(b.time));
+      }));
+    let state: MaDeviationState | null = null;
+    if (analysisOn && rule) {
+      const result = analyzeMaDeviation(data.map((point) => ({ time: Number(point.time), close: point.close })), rule);
+      state = result.last;
+      ([["entry", positive], ["stop", negative]] as const).forEach(([key, color]) => {
+        const line = chart.addSeries(LineSeries, {
+          color, lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false,
+        });
+        line.setData(result.bands.map((band) => ({ time: band.time as UTCTimestamp, value: band[key] })));
+      });
+      // The newest bar may still be open, so a signal on it is not final and is left off the chart.
+      const newest = Number(data.at(-1)?.time);
+      markers.push(...result.signals.filter((item) => item.time !== newest).map((item) => ({
+        time: item.time as UTCTimestamp as Time,
+        position: item.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
+        color: item.reason === "stop" ? negative : accent,
+        shape: "circle" as const,
+        text: `${t(`chart.signal.${item.reason}`)} ${formatPrice(item.price)}`,
+      })));
+    }
+    setAnalysis(state);
+    markers.sort((a, b) => Number(a.time) - Number(b.time));
     if (markers.length > 0) createSeriesMarkers(series, markers);
     chart.timeScale().fitContent();
 
@@ -458,7 +488,7 @@ export function MarketCandleChart({
       resizeObserver.disconnect();
       chart.remove();
     };
-  }, [candles, interval, orders, symbol]);
+  }, [analysisOn, candles, interval, orders, rule, symbol, t]);
 
   return (
     <Card className={`h-[480px] overflow-hidden ${className ?? ""}`}>
@@ -470,6 +500,31 @@ export function MarketCandleChart({
             <span className="text-accent">MA(7) {maValues[0]}</span>
             <span className="text-text-muted">MA(25) {maValues[1]}</span>
             <span className="text-text">MA(99) {maValues[2]}</span>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]" aria-label={t("chart.analysis")}>
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={analysisOn} onChange={(event) => setAnalysisOn(event.target.checked)} />
+              {t("chart.analysis")}
+            </label>
+            {analysisOn && <>
+              {([["common.entryPct", entryPct, setEntryPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
+                <label key={key} className="flex items-center gap-1">{t(key)}
+                  <input className="h-5 w-10 rounded border border-border-strong bg-surface px-1 font-mono text-text"
+                    inputMode="numeric" value={value} aria-invalid={rule === null}
+                    onChange={(event) => set(event.target.value)} />
+                </label>)}
+              {analysis ? <span className="font-mono" role="status" title={t("chart.analysisNote")}>
+                {t("chart.analysisLine", {
+                  trend: t(`chart.trend.${analysis.trend}`), deviation: analysis.deviationPct.toFixed(2),
+                  period: MA_DEVIATION_DEFAULTS.period,
+                  state: t(analysis.holding ? "chart.state.holding" : "chart.state.waiting"),
+                })}
+                {" · "}
+                {t("chart.analysisLevels", {
+                  entry: formatPrice(analysis.entry), target: formatPrice(analysis.target), stop: formatPrice(analysis.stop),
+                })}
+              </span> : rule && <span>{t("chart.analysisShort", { period: MA_DEVIATION_DEFAULTS.period })}</span>}
+            </>}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-1" aria-label="Chart intervals">

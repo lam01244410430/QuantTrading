@@ -2,7 +2,7 @@ export type Interval = "1d" | "15m" | "1h" | "4h";
 export type MarketInterval = "1m" | "15m" | "1h" | "4h" | "1d" | "1w";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed";
 export type BacktestSymbol = "SYNTH" | "BTCUSDT" | "ETHUSDT" | "BNBUSDT" | "SOLUSDT" | "XRPUSDT" | "DOGEUSDT" | "ADAUSDT" | "TRXUSDT" | "LINKUSDT" | "AVAXUSDT";
-export type BacktestStrategy = "sma_cross" | "rsi_reversion";
+export type BacktestStrategy = "sma_cross" | "rsi_reversion" | "ma_deviation";
 
 export interface BacktestRequest {
   symbol: BacktestSymbol;
@@ -225,7 +225,7 @@ export interface PaperRiskSettingsUpdate {
 }
 
 export type PaperBotInterval = "15m" | "1h" | "4h" | "1d";
-export type PaperBotStrategy = "sma_cross" | "rsi_reversion";
+export type PaperBotStrategy = BacktestStrategy;
 export interface PaperBotRequest {
   name: string;
   symbol: string;

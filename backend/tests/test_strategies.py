@@ -25,3 +25,18 @@ def test_rsi_reversion_actions_and_wilder_flat_case():
 def test_strategies_wait_for_required_history():
     assert signal("sma_cross", {"fast": 2, "slow": 3}, series(1, 2, 3), False) is None
     assert signal("rsi_reversion", {"period": 3}, series(1, 2, 3), False) is None
+
+
+def test_ma_deviation_enters_below_the_average_and_leaves_at_it_or_at_the_stop():
+    params = {"period": 4, "entry_pct": 5, "exit_pct": 0, "stop_pct": 10}
+    dip = series(100, 100, 100, 92)  # average 98, deviation about -6.1%
+    assert signal("ma_deviation", params, dip, False) == "BUY"
+    assert signal("ma_deviation", params, dip, True) is None
+    assert signal("ma_deviation", params, series(100, 100, 100, 97), False) is None
+    recovered = series(100, 92, 94, 96)  # average 95.5, above it
+    assert signal("ma_deviation", params, recovered, True) == "SELL"
+    assert signal("ma_deviation", params, recovered, False) is None
+    crash = series(100, 100, 100, 80)  # average 95, deviation about -15.8%
+    assert signal("ma_deviation", params, crash, True) == "SELL"
+    assert signal("ma_deviation", params, crash, False) is None
+    assert signal("ma_deviation", params, series(100, 100, 92), False) is None
