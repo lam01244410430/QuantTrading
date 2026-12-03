@@ -355,3 +355,9 @@ and its downgrade deletes `ma_deviation` bots. The Trade chart draws the same
 rule from `web/src/lib/ma-deviation.ts`: entry and stop bands, trend of the
 average over five bars, and entry/target/stop markers on closed candles.
 Backend and web tests pass; the chart was not yet checked in a browser.
+2026-12-03: Review fixes for `ma_deviation`. The rule now compares the close
+with price levels instead of a rounded percentage, in the backend and on the
+chart. The chart treats the newest candle as open: it moves the bands but
+gives no signal and does not change the holding state. The chart card sizes
+the plot to the space left under its header. The `0019` downgrade also deletes
+`ma_deviation` backtest runs, which the older request schema rejects.

@@ -380,7 +380,7 @@ export function MarketCandleChart({
     const fontMono = getCssVar("--font-mono");
     const accent = getCssVar("--accent");
     const chart: IChartApi = createChart(el, {
-      height: 360,
+      height: el.clientHeight || 360,
       layout: {
         background: { type: ColorType.Solid, color: surface },
         textColor: textMuted,
@@ -462,9 +462,7 @@ export function MarketCandleChart({
         });
         line.setData(result.bands.map((band) => ({ time: band.time as UTCTimestamp, value: band[key] })));
       });
-      // The newest bar may still be open, so a signal on it is not final and is left off the chart.
-      const newest = Number(data.at(-1)?.time);
-      markers.push(...result.signals.filter((item) => item.time !== newest).map((item) => ({
+      markers.push(...result.signals.map((item) => ({
         time: item.time as UTCTimestamp as Time,
         position: item.side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
         color: item.reason === "stop" ? negative : accent,
@@ -479,7 +477,7 @@ export function MarketCandleChart({
 
     const resizeObserver = new ResizeObserver(() => {
       if (el.clientWidth > 0) {
-        chart.applyOptions({ width: el.clientWidth });
+        chart.applyOptions({ width: el.clientWidth, height: el.clientHeight || 360 });
         chart.timeScale().fitContent();
       }
     });
@@ -491,8 +489,8 @@ export function MarketCandleChart({
   }, [analysisOn, candles, interval, orders, rule, symbol, t]);
 
   return (
-    <Card className={`h-[480px] overflow-hidden ${className ?? ""}`}>
-      <CardHeader className="gap-3">
+    <Card className={`flex h-[480px] flex-col overflow-hidden ${className ?? ""}`}>
+      <CardHeader className="shrink-0 gap-3">
         <div className="min-w-0 flex-1">
           <CardTitle>{symbol} · {interval} Binance Spot candles</CardTitle>
           <CardDescription>Open bars refresh every {interval === "1m" ? 10 : 30} seconds. Volume and moving averages are calculated from visible candles.</CardDescription>
@@ -539,15 +537,15 @@ export function MarketCandleChart({
           ))}
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="min-h-0 flex-1">
         {candles.length === 0 ? (
-          <div className="flex h-[360px] items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
+          <div className="flex h-full items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
             {t("chart.waiting")}
           </div>
         ) : (
           <div
             ref={containerRef}
-            className="w-full"
+            className="h-full w-full"
             aria-label={t("chart.marketAria", { symbol, interval })}
           />
         )}
