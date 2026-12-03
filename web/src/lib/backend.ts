@@ -220,7 +220,7 @@ export async function getBacktestRun(
 
 export async function fetchCandles(
   sessionToken: string,
-  query: { symbol?: string; interval?: MarketInterval; limit?: number; end?: number } = {},
+  query: { symbol?: string; interval?: MarketInterval; limit?: number; end?: number; start?: number } = {},
   fetchImpl?: typeof fetch
 ): Promise<BackendResult<CandleList>> {
   const params = new URLSearchParams();
@@ -231,6 +231,7 @@ export async function fetchCandles(
     params.set("limit", String(safeLimit));
   }
   if (query.end !== undefined) params.set("end", String(query.end));
+  if (query.start !== undefined) params.set("start", String(query.start));
   const qs = params.toString();
   return backendFetch(`/api/v1/candles${qs ? `?${qs}` : ""}`, {
     sessionToken,

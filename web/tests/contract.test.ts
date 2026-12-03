@@ -267,6 +267,11 @@ describe("date range request", () => {
       .toBe("Train and test bars together must fit in the date range.");
   });
 
+  it("counts candle opens for off-grid bounds", () => {
+    expect(validateBacktestRequest({ ...coin, start_time: 1, end_time: 10000 * day + 2 }).valid).toBe(true);
+    expect(validateBacktestRequest({ ...coin, start_time: day - 1, end_time: 10001 * day + 1 }).valid).toBe(false);
+  });
+
   it("is refused for SYNTH", () => {
     expect(validateBacktestRequest({ start_time: 0, end_time: 10 * day }).valid).toBe(false);
   });
