@@ -535,6 +535,17 @@ export const en = {
   "srv.rangeTooLong": "The date range holds more than 10000 bars; shorten it or use a longer interval.",
   "srv.rangeSynth": "SYNTH does not accept a date range.",
   "srv.rangeFit": "Train and test bars together must fit in the date range.",
+  "rb.title": "Statistical robustness",
+  "rb.description": "{samples} resamples of this run's bar returns and trade order with a fixed seed. Ranges run from the 5th to the 95th percentile.",
+  "rb.sharpe": "Sharpe range",
+  "rb.return": "Return % range",
+  "rb.pValue": "Chance Sharpe ≤ 0",
+  "rb.drawdown": "Max DD % if trades reorder (median / 95th)",
+  "rb.probabilistic": "Probability of a real edge",
+  "rb.deflated": "Probability of a real edge after {trials} tries",
+  "rb.verdict.good": "The Sharpe ratio is distinguishable from zero: the whole range is positive.",
+  "rb.verdict.unclear": "The Sharpe ratio is not distinguishable from zero: the result could be luck.",
+  "rb.verdict.bad": "The Sharpe ratio is reliably negative: the strategy loses on this data.",
 } as const;
 
 export type MessageKey = keyof typeof en;

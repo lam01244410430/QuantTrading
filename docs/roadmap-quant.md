@@ -1,6 +1,6 @@
 # Roadmap: from rule-based bots to a quantitative research workflow
 
-**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)) and Q2 ([ADR 015](../.adr/015-deep-candle-history.md)) are implemented; Q3–Q6 are planned. Each phase lands as its own
+**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)) and Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) are implemented; Q4–Q6 are planned. Each phase lands as its own
 PR and updates this file, an ADR where an architectural choice changes,
 `.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
 beside [roadmap-live](roadmap-live.md), which covers market streams,

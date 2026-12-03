@@ -44,6 +44,7 @@ import { TradingCharts } from "@/components/trading-charts";
 import {
   WalkForwardCard, WalkForwardFields, walkForwardForm, walkForwardRequest,
 } from "@/components/walk-forward";
+import { RobustnessCard } from "@/components/robustness";
 import { coverageText, DateRangeFields, dateRangeForm, dateRangeRequest } from "@/components/backtest-range";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
 import { KnowledgePanel } from "@/components/knowledge-panel";
@@ -897,6 +898,9 @@ export function DashboardClient({
           ) : null}
           {activeRun?.status === "succeeded" && activeRun.result?.walk_forward ? (
             <WalkForwardCard report={activeRun.result.walk_forward} />
+          ) : null}
+          {activeRun?.status === "succeeded" && activeRun.result?.robustness ? (
+            <RobustnessCard report={activeRun.result.robustness} />
           ) : null}
           <TradingCharts
             candles={activeRun?.status === "succeeded" ? candles : []}

@@ -59,6 +59,7 @@ export interface WalkForwardReport {
   out_of_sample_sharpe: string | null;
   efficiency: string | null;
   profitable_folds: number;
+  sharpe_variance?: string | null;
 }
 
 export interface BacktestSummary {
@@ -107,6 +108,22 @@ export interface BacktestResult {
   metrics?: BacktestMetrics | null;
   walk_forward?: WalkForwardReport | null;
   history?: HistoryCoverage | null;
+  robustness?: Robustness | null;
+}
+
+/** Resampling statistics of a coin run; intervals are 5th to 95th percentile. */
+export interface Robustness {
+  samples: number;
+  sharpe_low: string;
+  sharpe_high: string;
+  sharpe_p_value: string;
+  return_low_pct: string;
+  return_high_pct: string;
+  trades: number;
+  drawdown_median_pct: string | null;
+  drawdown_p95_pct: string | null;
+  trials: number;
+  deflated_sharpe: string | null;
 }
 
 export interface BacktestMetrics {

@@ -423,6 +423,17 @@ precomputed indicator series. Dashboard: date-range fields with stored
 coverage in the Backtests form, in English, Vietnamese and Chinese. Checks:
 Compose backend tests, web typecheck, Vitest and build.
 
+Q2 review fixes: the backfill's "nothing more" cache is module-level because
+ARQ copies the job context, run charts load the span of the run's equity
+curve, and date ranges count candle opens.
+
+Quant roadmap Q3 (ADR 017): `backend/robustness.py` adds a `robustness`
+report to coin backtest results: block-bootstrap 5–95% range of Sharpe and
+return, max drawdown under shuffled trade order, and the deflated Sharpe for
+the walk-forward grid size, with a fixed seed. Dashboard: a robustness card
+with a verdict, in English, Vietnamese and Chinese. Checks: Compose backend
+tests, web typecheck, Vitest and build.
+
 2026-12-03: Consensus bot (ADR 016). Strategy `consensus` for paper/Demo bots
 and coin backtests: entry 5/8/40% of free USDT by agreeing strategies, hard
 stop 20% below the entry on the 1m price, half sold when Bitcoin falls 2.5% in

@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-03 — Quant roadmap, phase Q3: statistical robustness.** Coin
+backtest results carry `robustness` (`backend/robustness.py`, ADR 017): block
+bootstrap range of Sharpe and return, trade-order Monte Carlo drawdown, and
+the deflated Sharpe for the walk-forward grid size, all with a fixed seed.
+The Backtests page shows them in a card with a verdict. Next: Q4,
+volatility-targeted sizing.
+
 **2026-12-03 — Consensus bot (ADR 016).** Strategy `consensus` sizes an entry
 at 5/8/40% of free USDT by how many of the three strategies agree, sells
 everything 20% below the entry (checked each minute on the 1m price), and
