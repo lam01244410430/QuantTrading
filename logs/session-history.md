@@ -396,3 +396,6 @@ tracked, and the panel explains that REST polling is in use.
 `deploy/deploy-aws.sh` now defaults `COMPOSE_PROFILES=stream`, so every deploy
 keeps the collector container. `QT_MARKET_SOURCE=rest` and
 `QT_BOTS_SOURCE=cron` are unchanged. Local Compose keeps the collector opt-in.
+2026-12-03: Collector gap retry no longer resets a `gap` series to
+`backfilling` before the REST repair page arrives, so exchange orders and cron
+bots stay blocked until the missing candles are back.
