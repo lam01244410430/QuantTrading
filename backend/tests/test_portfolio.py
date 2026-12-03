@@ -117,7 +117,15 @@ def test_account_trips_compound_on_the_shared_capital():
     ]
     assert trade_returns(fills) == pytest.approx([-0.2, 0.098])
     assert trade_returns(fills, 10000) == pytest.approx([-0.1, 490 / 9000])
-    assert trade_returns(fills, 500) == [-1.0, 0.0]
+    # A trim of the still open winner is in the account when the loser closes.
+    trimmed = [
+        fill("BUY", "BTCUSDT", 5000), fill("BUY", "ETHUSDT", 5000),
+        SimpleNamespace(side="SELL", symbol="ETHUSDT", notional="6000", fee="0", units="0.5"),
+        fill("SELL", "BTCUSDT", 4000),
+        SimpleNamespace(side="SELL", symbol="ETHUSDT", notional="6000", fee="0", units="0.5"),
+    ]
+    assert trade_returns(trimmed, 10000) == pytest.approx([-1000 / 13500, 7000 / 9000])
+    assert trade_returns(trimmed) == pytest.approx([-0.2, 1.4])
 
 
 def test_a_trimmed_position_is_not_a_round_trip():

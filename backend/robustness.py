@@ -99,28 +99,36 @@ def trade_returns(fills, capital: float | None = None) -> list[float]:
     """Net return of each round trip, fees included; a position sold in parts is one trip.
 
     Portfolio fills are tracked per symbol; the trips come in closing order. With
-    `capital` a trip's profit is measured against the whole account (the capital
-    plus the profit of the trips closed before it) instead of its own cost.
+    `capital` a trip's profit is measured against the whole account instead of its
+    own cost: the capital plus everything realised outside the trip, partial sales
+    of still open positions included.
     """
     result = []
     open_trips: dict = {}
     account = None if capital is None else Decimal(str(capital))
     for fill in fills:
-        trip = open_trips.setdefault(getattr(fill, "symbol", None), [Decimal("0")] * 3)
+        # Cost, proceeds, units held, cost of the units still held, profit realised so far.
+        trip = open_trips.setdefault(getattr(fill, "symbol", None), [Decimal("0")] * 5)
         if fill.side == "BUY":
             trip[0] += Decimal(fill.notional) + Decimal(fill.fee)
             trip[2] += Decimal(fill.units)
+            trip[3] += Decimal(fill.notional) + Decimal(fill.fee)
         elif trip[0]:
-            trip[1] += Decimal(fill.notional) - Decimal(fill.fee)
+            proceeds = Decimal(fill.notional) - Decimal(fill.fee)
+            sold = trip[3] * min(Decimal("1"), Decimal(fill.units) / trip[2])
+            trip[1] += proceeds
             trip[2] -= Decimal(fill.units)
+            trip[3] -= sold
+            trip[4] += proceeds - sold
+            if account is not None:
+                account += proceeds - sold
             if trip[2] <= 0:
                 if account is None:
                     result.append(float(trip[1] / trip[0] - 1))
                 else:
-                    # Gains of a still open, trimmed position are not in `account` yet: a loss cannot exceed it.
-                    result.append(max(-1.0, float((trip[1] - trip[0]) / account)) if account > 0 else 0.0)
-                    account += trip[1] - trip[0]
-                trip[:] = [Decimal("0")] * 3
+                    before = account - trip[4]
+                    result.append(max(-1.0, float(trip[4] / before)) if before > 0 else 0.0)
+                trip[:] = [Decimal("0")] * 5
     return result
 
 
