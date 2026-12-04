@@ -457,7 +457,7 @@ export const en = {
   "exchange.loading": "Loading exchange status…",
   "exchange.err.request": "Exchange request failed.",
   "exchange.err.status": "Exchange status unavailable.",
-  "exchange.warn.real": "Real money. Orders go to the Binance mainnet account and a filled order cannot be undone. Manual orders only, at most {max} USDT each; bots cannot place them.",
+  "exchange.warn.real": "Real money. Orders go to the Binance mainnet account and a filled order cannot be undone. Manual orders: at most {max} USDT each. Only consensus bots created for mainnet may trade: {entry} USDT per entry and {total} USDT across all of them.",
   "exchange.note.sandbox": "Test funds only. Orders go to the Binance sandbox account.",
   "exchange.locked": "(+{amount} locked)",
   "exchange.reconciled": "reconciled {time}",

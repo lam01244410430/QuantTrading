@@ -350,7 +350,7 @@ Các giới hạn tiền thật (ADR 017, `backend/live.py`, `backend/schemas.py
 - Mỗi lệnh vẫn phải qua **Cài đặt rủi ro sàn** và các nút dừng (mục 14).
 
 > [!WARNING]
-> 10 USDT mỗi lần và 50 USDT tổng là **giới hạn thiệt hại tối đa của bot**, không phải lời hứa có lãi. Tiền thật có thể mất. Dòng cảnh báo đỏ của ô Sàn tiền thật hiện vẫn ghi "bot không được đặt"; dòng đó đã cũ so với ADR 017: Bàn đồng thuận với venue tiền thật **được** đặt lệnh trong giới hạn 10/50 USDT khi máy chủ chạy mainnet.
+> 10 USDT mỗi lần và 50 USDT tổng là **giới hạn thiệt hại tối đa của bot**, không phải lời hứa có lãi. Tiền thật có thể mất. Dòng cảnh báo đỏ của ô Sàn tiền thật nêu đủ các giới hạn: lệnh thủ công tối đa 20 USDT mỗi lệnh; chỉ Bàn đồng thuận tạo cho mainnet mới được giao dịch, 10 USDT mỗi lần vào lệnh và 50 USDT tổng (ảnh chụp ô Sàn trong tài liệu này có thể còn câu cũ "bot không được đặt").
 
 ### 12.5 Bot sau khi tạo
 

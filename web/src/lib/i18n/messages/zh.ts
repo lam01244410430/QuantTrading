@@ -459,7 +459,7 @@ export const zh: Record<MessageKey, string> = {
   "exchange.loading": "正在加载交易所状态…",
   "exchange.err.request": "交易所请求失败。",
   "exchange.err.status": "无法获取交易所状态。",
-  "exchange.warn.real": "真实资金。订单将发送到币安主网账户，成交后无法撤回。仅限手动下单，每笔最多 {max} USDT；机器人不能下单。",
+  "exchange.warn.real": "真实资金。订单将发送到币安主网账户，成交后无法撤回。手动下单每笔最多 {max} USDT。只有为主网创建的共识机器人可以交易：每次入场 {entry} USDT，所有机器人合计最多 {total} USDT。",
   "exchange.note.sandbox": "仅使用测试资金。订单将发送到币安测试账户。",
   "exchange.locked": "（+{amount} 已冻结）",
   "exchange.reconciled": "对账时间 {time}",

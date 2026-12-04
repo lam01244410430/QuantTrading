@@ -10,6 +10,7 @@ import { useI18n } from "@/components/locale-provider";
 import { formatPrice, formatQty, formatDateTime, formatTime } from "@/lib/format";
 import { tError, translator, tStatus, type Translate } from "@/lib/i18n/translate";
 import { LIVE_MAX_ORDER_NOTIONAL_USDT, liveMessage } from "@/lib/live-contract";
+import { LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT } from "@/lib/paper-bot-contract";
 import { PAPER_SYMBOLS } from "@/lib/paper-contract";
 import type {
   LiveAccount, LiveOrder, LiveOrderType, LiveRiskStatus, LiveStatus, PaperSide, ReconciliationBreak,
@@ -191,7 +192,9 @@ export function ExchangePanel() {
       </CardHeader>
       <CardContent className="space-y-5 text-sm">
         {real ? <p role="alert" className="rounded border border-negative p-3 text-negative">
-          {t("exchange.warn.real", { max: LIVE_MAX_ORDER_NOTIONAL_USDT })}
+          {t("exchange.warn.real", {
+            max: LIVE_MAX_ORDER_NOTIONAL_USDT, entry: LIVE_BOT_ENTRY_NOTIONAL_USDT, total: LIVE_BOT_CAPITAL_USDT,
+          })}
         </p> : <p className="text-text-muted">
           {t("exchange.note.sandbox")}
         </p>}
