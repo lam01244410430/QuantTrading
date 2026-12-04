@@ -14,6 +14,9 @@ import type { BacktestDetail, BacktestRun, PaperBot, PaperBotEvent } from "@/lib
 import { tStatus } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
 
+// A long grid is shown as its range and size so the option fits the picker.
+const gridLabel = (values: number[]) => values.length > 4
+  ? `${Math.min(...values)}–${Math.max(...values)} (${values.length})` : values.join("/");
 const formatRatio = (value: string | null) => value === null ? "—" : Number(value).toFixed(2);
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"];
 export function BotsPanel({ pollMs }: { pollMs: number }) {
@@ -191,7 +194,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={picked?.id ?? ""} disabled={busy} onChange={(e) => void pickResearch(e.target.value)} data-testid="bot-research-run">
           <option value="">{t("research.none")}</option>
           {candidates.map((run) => <option key={run.id} value={run.id}>
-            {formatDateTime(run.created_at, locale)} · {Object.entries(run.request.walk_forward?.grid ?? {}).map(([key, values]) => `${key} ${values.join("/")}`).join(" · ")}
+            {formatDateTime(run.created_at, locale)} · {Object.entries(run.request.walk_forward?.grid ?? {}).map(([key, values]) => `${key} ${gridLabel(values)}`).join(" · ")}
           </option>)}
         </select>
         {picked
@@ -228,7 +231,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST")}>{t("bots.start")}</Button>}
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
         </div>
-        {bot.research?.verdict === "good" ? null : <p className="mt-2 text-xs text-[var(--warning)]" role="note" data-testid="bot-research-warning">{t(bot.research ? "research.warn.failed" : "research.warn.none")}</p>}
+        {bot.research?.verdict === "good" ? null : <p className="mt-2 text-xs text-[var(--warning)]" role="note" data-testid="bot-research-warning">{t(`research.warn.${bot.research?.verdict ?? "none"}`)}</p>}
         {selected === bot.id && <div className="mt-3 border-t pt-2 text-xs">
           {bot.research && <p className="mb-1 text-text-muted" data-testid="bot-research-detail">{t("research.detail", { sharpe: formatRatio(bot.research.out_of_sample_sharpe), efficiency: formatRatio(bot.research.efficiency), profitable: bot.research.profitable_folds, folds: bot.research.folds })}</p>}
           {events.map((event) => <p key={event.id}>{formatDateTime(event.created_at, locale)} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.action !== "REJECTED" ? (event.detail === "exchange" ? ` · ${t("bots.exchangeOrder")}` : event.detail === "stop_loss" || event.detail === "btc_guard" ? ` · ${t(`bots.event.${event.detail}`)}` : "") : event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail, t)}` : ""}</p>)}
