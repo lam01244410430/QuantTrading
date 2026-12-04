@@ -25,6 +25,14 @@ def test_bot_parameter_defaults_are_strategy_specific():
     deviation = BOT_REQUEST.validate_python(dip)
     assert isinstance(deviation, MaDeviationBotCreate)
     assert deviation.params.model_dump() == {"period": 25, "entry_pct": 5, "exit_pct": 0, "stop_pct": 10}
+    channel = BOT_REQUEST.validate_python({**dip, "strategy": "breakout"})
+    assert channel.params.model_dump() == {"period": 20, "exit_period": 10}
+    trend = BOT_REQUEST.validate_python({**dip, "strategy": "momentum"})
+    assert trend.params.model_dump() == {"period": 20, "entry_pct": 5, "exit_pct": 0}
+    for strategy, params in (("breakout", {"exit_period": 21}), ("breakout", {"period": 1}),
+                             ("momentum", {"entry_pct": 0}), ("momentum", {"exit_period": 5})):
+        with pytest.raises(ValidationError):
+            BOT_REQUEST.validate_python({**dip, "strategy": strategy, "params": params})
     desk = {**dip, "strategy": "consensus"}
     consensus = BOT_REQUEST.validate_python(desk)
     assert isinstance(consensus, ConsensusBotCreate)

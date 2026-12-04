@@ -7,12 +7,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@/components/locale-provider";
 import { formatDateTime } from "@/lib/format";
 import type { MessageKey } from "@/lib/i18n/translate";
+import { TREND_STRATEGIES } from "@/lib/trend-strategies";
 import type { BacktestStrategy, WalkForwardReport, WalkForwardRequest } from "@/lib/types";
 
 export const WALK_FORWARD_GRIDS: Record<BacktestStrategy, Record<string, string>> = {
   sma_cross: { fast: "5, 7, 10, 15", slow: "20, 25, 40, 60" },
   rsi_reversion: { period: "7, 14, 21", oversold: "20, 25, 30, 35", overbought: "65, 70, 75, 80" },
   ma_deviation: { period: "10, 25, 50", entry_pct: "3, 5, 8", exit_pct: "", stop_pct: "10, 15, 20" },
+  breakout: { period: "10, 20, 55", exit_period: "5, 10, 20" },
+  momentum: { period: "10, 20, 50", entry_pct: "2, 5, 10", exit_pct: "0, 5" },
   consensus: {},
 };
 
@@ -62,9 +65,11 @@ export function walkForwardRequest(form: WalkForwardForm): WalkForwardRequest {
 export function WalkForwardFields({
   form,
   onChange,
+  strategy,
 }: {
   form: WalkForwardForm;
   onChange: (form: WalkForwardForm) => void;
+  strategy?: string;
 }) {
   const { t } = useI18n();
   return (
@@ -102,7 +107,7 @@ export function WalkForwardFields({
           </div>
           {Object.entries(form.grid).map(([name, value]) => (
             <label key={name} className="block space-y-1 text-meta text-[var(--text-muted)]">
-              {t(PARAMETER_LABELS[name])}
+              {t(TREND_STRATEGIES[strategy ?? ""]?.find((field) => field.name === name)?.label ?? PARAMETER_LABELS[name])}
               <Input
                 value={value}
                 onChange={(event) => onChange({ ...form, grid: { ...form.grid, [name]: event.target.value } })}

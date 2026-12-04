@@ -118,7 +118,7 @@ async def run_backtest(ctx, run_id: str) -> None:
                 params = request.params or {}
                 warmup = (
                     params["slow"] if request.strategy == "sma_cross"
-                    else params["period"] + 1 if request.strategy == "rsi_reversion"
+                    else params["period"] + 1 if request.strategy in ("rsi_reversion", "breakout", "momentum")
                     else 26 if request.strategy == "consensus"
                     else params["period"]
                 )

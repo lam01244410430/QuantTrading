@@ -309,6 +309,8 @@
                   "sma_cross",
                   "rsi_reversion",
                   "ma_deviation",
+                  "breakout",
+                  "momentum",
                   "consensus"
                 ],
                 "type": "string"
@@ -641,6 +643,121 @@
           "folds"
         ],
         "title": "BotResearch",
+        "type": "object"
+      },
+      "BreakoutBotCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/BreakoutParams"
+          },
+          "research_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Run Id"
+          },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
+          },
+          "strategy": {
+            "const": "breakout",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange",
+              "live"
+            ],
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "strategy"
+        ],
+        "title": "BreakoutBotCreate",
+        "type": "object"
+      },
+      "BreakoutParams": {
+        "additionalProperties": false,
+        "description": "Enter above the highest close of the last `period` bars; leave below the lowest of the last `exit_period`.",
+        "properties": {
+          "exit_period": {
+            "default": 10,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Exit Period",
+            "type": "integer"
+          },
+          "period": {
+            "default": 20,
+            "maximum": 200.0,
+            "minimum": 2.0,
+            "title": "Period",
+            "type": "integer"
+          }
+        },
+        "title": "BreakoutParams",
         "type": "object"
       },
       "Candle": {
@@ -2437,6 +2554,128 @@
         "title": "MarketTrades",
         "type": "object"
       },
+      "MomentumBotCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/MomentumParams"
+          },
+          "research_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Run Id"
+          },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
+          },
+          "strategy": {
+            "const": "momentum",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange",
+              "live"
+            ],
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "strategy"
+        ],
+        "title": "MomentumBotCreate",
+        "type": "object"
+      },
+      "MomentumParams": {
+        "additionalProperties": false,
+        "description": "Enter once the close is `entry_pct` above the close `period` bars ago; leave once it is `exit_pct` below it.",
+        "properties": {
+          "entry_pct": {
+            "default": 5,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Entry Pct",
+            "type": "integer"
+          },
+          "exit_pct": {
+            "default": 0,
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Exit Pct",
+            "type": "integer"
+          },
+          "period": {
+            "default": 20,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Period",
+            "type": "integer"
+          }
+        },
+        "title": "MomentumParams",
+        "type": "object"
+      },
       "PaperAccount": {
         "properties": {
           "balances": {
@@ -2590,6 +2829,8 @@
               "sma_cross",
               "rsi_reversion",
               "ma_deviation",
+              "breakout",
+              "momentum",
               "consensus"
             ],
             "title": "Strategy",
@@ -6244,8 +6485,10 @@
               "schema": {
                 "discriminator": {
                   "mapping": {
+                    "breakout": "#/components/schemas/BreakoutBotCreate",
                     "consensus": "#/components/schemas/ConsensusBotCreate",
                     "ma_deviation": "#/components/schemas/MaDeviationBotCreate",
+                    "momentum": "#/components/schemas/MomentumBotCreate",
                     "rsi_reversion": "#/components/schemas/RsiReversionBotCreate",
                     "sma_cross": "#/components/schemas/SmaCrossBotCreate"
                   },
@@ -6260,6 +6503,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/MaDeviationBotCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BreakoutBotCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MomentumBotCreate"
                   },
                   {
                     "$ref": "#/components/schemas/ConsensusBotCreate"

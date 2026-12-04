@@ -41,6 +41,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { TradingCharts } from "@/components/trading-charts";
+import { isTrendStrategy, TREND_STRATEGIES, trendDefaults } from "@/lib/trend-strategies";
 import {
   WalkForwardCard, WalkForwardFields, walkForwardForm, walkForwardRequest,
 } from "@/components/walk-forward";
@@ -148,7 +149,10 @@ export function DashboardClient({
   const [entryPct, setEntryPct] = React.useState(String(initialMa.entry_pct ?? 5));
   const [exitPct, setExitPct] = React.useState(String(initialMa.exit_pct ?? 0));
   const [stopPct, setStopPct] = React.useState(String(initialMa.stop_pct ?? 10));
-  const [period, setPeriod] = React.useState(String(initialDetail?.request.strategy === "ma_deviation" ? 14 : initialParams.period ?? 14));
+  const [trend, setTrend] = React.useState<Record<string, string>>(() => isTrendStrategy(initialDetail?.request.strategy)
+    ? Object.fromEntries(Object.entries(initialParams).map(([name, value]) => [name, String(value)])) : {});
+  const trendValue = (name: string) => trend[name] ?? String(trendDefaults(strategy)[name]);
+  const [period, setPeriod] = React.useState(String(initialDetail?.request.strategy === "rsi_reversion" ? initialParams.period ?? 14 : 14));
   const [oversold, setOversold] = React.useState(String(initialParams.oversold ?? 30));
   const [overbought, setOverbought] = React.useState(String(initialParams.overbought ?? 70));
   const [riskPct, setRiskPct] = React.useState(initialDetail?.request.risk_pct ?? "");
@@ -338,6 +342,8 @@ export function DashboardClient({
           ? {}
           : strategy === "ma_deviation"
           ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
+          : isTrendStrategy(strategy)
+          ? Object.fromEntries(TREND_STRATEGIES[strategy].map((field) => [field.name, Number(trendValue(field.name))]))
           : {
               period: Number(period),
               oversold: Number(oversold),
@@ -442,6 +448,8 @@ export function DashboardClient({
         setEntryPct(String(detail.request.params?.entry_pct ?? 5));
         setExitPct(String(detail.request.params?.exit_pct ?? 0));
         setStopPct(String(detail.request.params?.stop_pct ?? 10));
+      } else if (isTrendStrategy(detail.request.strategy)) {
+        setTrend(Object.fromEntries(Object.entries(detail.request.params ?? {}).map(([name, value]) => [name, String(value)])));
       } else setPeriod(String(detail.request.params?.period ?? 14));
       setOversold(String(detail.request.params?.oversold ?? 30));
       setOverbought(String(detail.request.params?.overbought ?? 70));
@@ -597,9 +605,10 @@ export function DashboardClient({
                     <select value={strategy} onChange={(e) => {
                       const next = e.target.value as BacktestStrategy;
                       setStrategy(next);
+                      setTrend({});
                       setWalk((current) => ({ ...walkForwardForm(next), enabled: current.enabled }));
                     }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
-                      <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="consensus">{t("strategy.consensus")}</option>
+                      <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="breakout">{t("strategy.breakout")}</option><option value="momentum">{t("strategy.momentum")}</option><option value="consensus">{t("strategy.consensus")}</option>
                     </select>
                   </label>
                   {strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
@@ -609,6 +618,9 @@ export function DashboardClient({
                     {([["common.maPeriod", maPeriod, setMaPeriod], ["common.entryPct", entryPct, setEntryPct],
                       ["common.exitPct", exitPct, setExitPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
                       <label key={key} className="space-y-1 text-meta text-[var(--text-muted)]">{t(key)}<Input value={value} onChange={(e) => set(e.target.value)} inputMode="numeric" /></label>)}
+                  </div> : isTrendStrategy(strategy) ? <div className="grid grid-cols-2 gap-2">
+                    {TREND_STRATEGIES[strategy].map((field) =>
+                      <label key={field.name} className="space-y-1 text-meta text-[var(--text-muted)]">{t(field.label)}<Input value={trendValue(field.name)} onChange={(e) => setTrend({ ...trend, [field.name]: e.target.value })} inputMode="numeric" /></label>)}
                   </div> : <div className="grid grid-cols-3 gap-2">
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.period")}<Input value={period} onChange={(e) => setPeriod(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.oversold")}<Input value={oversold} onChange={(e) => setOversold(e.target.value)} inputMode="numeric" /></label>
@@ -623,7 +635,7 @@ export function DashboardClient({
                   </label>}
                   <DateRangeFields form={range} onChange={setRange} symbol={symbol} interval={interval} />
                   {strategy === "consensus" ? null : <PortfolioFields form={portfolio} onChange={setPortfolio} symbol={symbol} sized={Boolean(riskPct.trim())} />}
-                  {strategy === "consensus" ? null : <WalkForwardFields form={walk} onChange={setWalk} />}
+                  {strategy === "consensus" ? null : <WalkForwardFields form={walk} onChange={setWalk} strategy={strategy} />}
                 </> : null}
 
                 <div className="space-y-1.5">

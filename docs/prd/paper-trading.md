@@ -89,7 +89,7 @@ use virtual balances and public prices only; they never submit exchange orders.
 
 ## Paper strategy bots
 
-Server-side SMA-cross, Wilder-RSI, MA-deviation and consensus ([ADR 016](../../.adr/016-consensus-bot.md)) bots evaluate closed Binance Spot candles
+Server-side SMA-cross, Wilder-RSI, MA-deviation, breakout, momentum and consensus ([ADR 016](../../.adr/016-consensus-bot.md)) bots evaluate closed Binance Spot candles
 for the allowlisted markets and intervals. Creation and restart baseline to the
 later of the latest closed candle and the last wall-clock interval open, so
 only later candle closes can trigger an action. Before each signal, the bot's

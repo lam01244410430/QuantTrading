@@ -1,5 +1,6 @@
 import { CONSENSUS_DEFAULTS, validConsensus } from "./consensus";
 import { MA_DEVIATION_DEFAULTS, validMaDeviation } from "./ma-deviation";
+import { isTrendStrategy, trendDefaults, validTrend } from "./trend-strategies";
 import type {
   BacktestRequest,
   BacktestStrategy,
@@ -254,7 +255,7 @@ function validateCoinBacktestRequest(
   if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
     issues.push(issue("interval", "Select a supported candle interval."));
   }
-  if (strategy !== "sma_cross" && strategy !== "rsi_reversion" && strategy !== "ma_deviation" && strategy !== "consensus") {
+  if (strategy !== "sma_cross" && strategy !== "rsi_reversion" && strategy !== "ma_deviation" && strategy !== "consensus" && !isTrendStrategy(strategy)) {
     issues.push(issue("strategy", "Select a strategy."));
   }
   if (
@@ -274,6 +275,7 @@ function validateCoinBacktestRequest(
   const defaults: Record<string, number> = strategy === "rsi_reversion"
     ? { period: 14, oversold: 30, overbought: 70 }
     : strategy === "ma_deviation" ? { ...MA_DEVIATION_DEFAULTS }
+    : isTrendStrategy(strategy) ? trendDefaults(strategy)
     : strategy === "consensus" ? { ...CONSENSUS_DEFAULTS } : { fast: 7, slow: 25 };
   const searching = record.walk_forward !== undefined && record.walk_forward !== null;
   if (searching && strategy === "consensus") {
@@ -401,6 +403,12 @@ function strategyIssue(strategy: string, values: Record<string, number>): string
   }
   if (strategy === "consensus") {
     return validConsensus(values) ? null : "Entry sizes must not decrease; stop 1–90%, Bitcoin drop 0.5–50%.";
+  }
+  if (strategy === "breakout") {
+    return validTrend(strategy, values) ? null : "Entry lookback must be 2–200, and exit lookback 1–200 and no longer than it.";
+  }
+  if (strategy === "momentum") {
+    return validTrend(strategy, values) ? null : "Lookback must be 1–200, entry rise 1–100%, exit drop 0–50%.";
   }
   return validMaDeviation(values) ? null : "MA period must be 5–200, with exit % below entry % below stop %.";
 }

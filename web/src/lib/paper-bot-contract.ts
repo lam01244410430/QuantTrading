@@ -1,6 +1,7 @@
 import { validRiskPct } from "./contract";
 import { CONSENSUS_DEFAULTS, validConsensus } from "./consensus";
 import { MA_DEVIATION_DEFAULTS, validMaDeviation } from "./ma-deviation";
+import { isTrendStrategy, trendDefaults, validTrend } from "./trend-strategies";
 import type { PaperBotInterval, PaperBotRequest, PaperBotStrategy } from "./types";
 
 const SYMBOLS = new Set(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"]);
@@ -23,7 +24,7 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (typeof body.symbol !== "string" || !SYMBOLS.has(body.symbol) || typeof body.interval !== "string" || !INTERVALS.has(body.interval)) {
     return { valid: false, error: "Invalid bot market" };
   }
-  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion" && body.strategy !== "ma_deviation" && body.strategy !== "consensus") return { valid: false, error: "Invalid strategy" };
+  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion" && body.strategy !== "ma_deviation" && body.strategy !== "consensus" && !isTrendStrategy(body.strategy)) return { valid: false, error: "Invalid strategy" };
   if (body.params !== undefined && (
     body.params === null || typeof body.params !== "object" || Array.isArray(body.params)
   )) return { valid: false, error: "Invalid strategy parameters" };
@@ -41,6 +42,10 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   } else if (body.strategy === "consensus") {
     const merged: Record<string, unknown> = { ...CONSENSUS_DEFAULTS, ...params };
     if (!validConsensus(merged)) return { valid: false, error: "Invalid strategy parameters" };
+    normalized = { ...merged };
+  } else if (isTrendStrategy(body.strategy)) {
+    const merged: Record<string, unknown> = { ...trendDefaults(body.strategy), ...params };
+    if (!validTrend(body.strategy, merged)) return { valid: false, error: "Invalid strategy parameters" };
     normalized = { ...merged };
   } else if (body.strategy === "ma_deviation") {
     const merged: Record<string, unknown> = { ...MA_DEVIATION_DEFAULTS, ...params };
