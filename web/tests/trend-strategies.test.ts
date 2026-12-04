@@ -28,5 +28,9 @@ describe("breakout and momentum", () => {
     const search = { train_bars: 300, test_bars: 100, grid: { period: [10, 20], exit_period: [5, 30] } };
     expect(validateBacktestRequest({ ...backtest, strategy: "breakout", walk_forward: search }).valid).toBe(true);
     expect(validateBacktestRequest({ ...backtest, strategy: "breakout", walk_forward: { ...search, grid: { exit_period: [30] } } }).valid).toBe(false);
+    // The backend needs period + 1 closes, twice over, inside the training window.
+    for (const [strategy, period, valid] of [["breakout", 149, true], ["breakout", 150, false], ["momentum", 149, true], ["momentum", 150, false]] as const) {
+      expect(validateBacktestRequest({ ...backtest, strategy, walk_forward: { ...search, grid: { period: [period] } } }).valid).toBe(valid);
+    }
   });
 });

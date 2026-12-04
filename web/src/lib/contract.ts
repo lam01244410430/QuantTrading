@@ -435,7 +435,7 @@ function searchIssue(
   if (sets.length === 0) return "No value combination in the grid is a valid parameter set.";
   const warmup = sets.reduce((longest, set) => Math.max(
     longest,
-    strategy === "sma_cross" ? set.slow + 1 : strategy === "rsi_reversion" ? set.period + 1 : set.period
+    strategy === "sma_cross" ? set.slow + 1 : strategy === "ma_deviation" ? set.period : set.period + 1
   ), 0);
   if (2 * warmup > search.train_bars) return "Train bars must be at least twice the longest indicator period.";
   const folds = Math.floor((history - search.train_bars) / search.test_bars);
