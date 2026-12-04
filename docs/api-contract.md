@@ -245,6 +245,12 @@ chunks it returns exactly `Chưa có kiến thức phù hợp trong thư viện.
 nguồn ở tab Knowledge.` without calling Gemini. The answer is education, not
 financial advice; the LLM cannot place or change orders, bots, or risk settings.
 
+Telegram notifications (worker only, no API): with `QT_TELEGRAM_BOT_TOKEN` and
+`QT_TELEGRAM_CHAT_ID` set, `backend/telegram.py: tick` runs every minute and
+sends bot orders and refusals and trading halts committed since the last tick,
+and once per UTC day after 00:05 the previous day's PnL from the opening
+equity snapshots. It reads only; without both values it does nothing.
+
 Optional backend configuration: `QT_FIRECRAWL_API_KEY`,
 `QT_GCP_PROJECT`, `QT_VERTEX_LOCATION` (default `global`),
 `QT_GEMINI_MODEL` (default `gemini-3-flash-preview`), and

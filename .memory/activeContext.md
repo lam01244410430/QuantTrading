@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-04 — Telegram alerts and daily PnL report.** The worker's
+`telegram.tick` (every minute) sends bot orders/refusals and paper or exchange
+halts since its cursor, and once per UTC day after 00:05 the previous day's PnL
+from the opening equity snapshots (`telegram_state`, migration `0025`).
+Read-only; off until `QT_TELEGRAM_BOT_TOKEN` and `QT_TELEGRAM_CHAT_ID` are in
+the `quanttrading/prod` secret. Messages are Vietnamese.
+
 **2026-12-04 — Breakout and momentum strategies.** `breakout` (close above
 the highest close of the last `period` bars; out below the lowest of the last
 `exit_period`) and `momentum` (close `entry_pct` above the close `period` bars
