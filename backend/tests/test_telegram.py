@@ -1,0 +1,161 @@
+import asyncio
+from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal
+from os import environ
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import delete, insert, select, update
+
+from backend import auth, telegram
+from backend.database import (
+    create_engine, paper_bot_events, paper_bots, paper_equity_snapshots, paper_risk_settings, telegram_state,
+)
+
+pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
+
+
+def run(scenario):
+    async def execute():
+        engine = create_engine()
+        try:
+            return await scenario(engine)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(execute())
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    messages, outcome = [], {"ok": True}
+
+    async def send(client, text):
+        messages.append(text)
+        return outcome["ok"]
+
+    monkeypatch.setenv("QT_TELEGRAM_BOT_TOKEN", "test-token")
+    monkeypatch.setenv("QT_TELEGRAM_CHAT_ID", "1")
+    monkeypatch.setattr(telegram, "send", send)
+    messages_and_outcome = (messages, outcome)
+    yield messages_and_outcome
+
+    async def clear(engine):
+        async with engine.begin() as connection:
+            await connection.execute(delete(paper_bots).where(paper_bots.c.name.like("Telegram %")))
+            await connection.execute(delete(telegram_state))
+
+    run(clear)
+
+
+async def _event(connection, action, detail=None):
+    bot_id = uuid4()
+    await connection.execute(insert(paper_bots).values(
+        id=bot_id, username=auth.admin_username(), name=f"Telegram {bot_id}", symbol="BTCUSDT", interval="15m",
+        strategy="momentum", params={}, order_notional_usdt=Decimal("100"), status="stopped",
+    ))
+    await connection.execute(insert(paper_bot_events).values(
+        id=uuid4(), bot_id=bot_id, candle_open_ts=datetime.now(timezone.utc), action=action, detail=detail,
+    ))
+    return f"Bot Telegram {bot_id} (BTCUSDT, paper)"
+
+
+def test_tick_does_nothing_without_a_token(monkeypatch):
+    monkeypatch.delenv("QT_TELEGRAM_BOT_TOKEN", raising=False)
+    asyncio.run(telegram.tick({}))
+
+
+def test_tick_sends_each_bot_event_once_and_retries_a_failed_send(sent):
+    messages, outcome = sent
+
+    async def scenario(engine):
+        ctx = {"engine": engine}
+        async with engine.begin() as connection:
+            # Nothing older than the notifier's starting point is replayed.
+            old = await _event(connection, "BUY")
+            await connection.execute(delete(telegram_state))
+            # Keep the daily report out of this test.
+            await connection.execute(insert(telegram_state).values(id=1, report_day=datetime.now(timezone.utc).date()))
+        await telegram.tick(ctx)
+        async with engine.begin() as connection:
+            refused = await _event(connection, "REJECTED", "risk_daily_loss")
+        outcome["ok"] = False
+        await telegram.tick(ctx)
+        outcome["ok"] = True
+        await telegram.tick(ctx)
+        await telegram.tick(ctx)
+        return old, refused
+
+    old, refused = run(scenario)
+    line = f"{refused}: BỊ TỪ CHỐI — risk_daily_loss"
+    assert [line in message for message in messages] == [True, True]
+    assert not any(old in message for message in messages)
+
+
+def test_alerts_report_a_halt(sent):
+    async def scenario(engine):
+        username = auth.admin_username()
+        async with engine.begin() as connection:
+            now = datetime.now(timezone.utc)
+            previous = (await connection.execute(select(
+                paper_risk_settings.c.halted, paper_risk_settings.c.halted_at,
+            ).where(paper_risk_settings.c.username == username))).one_or_none()
+            if previous is None:
+                await connection.execute(insert(paper_risk_settings).values(username=username))
+            await connection.execute(update(paper_risk_settings).where(
+                paper_risk_settings.c.username == username).values(halted=True, halted_at=now))
+            lines = await telegram.alerts(connection, now - timedelta(seconds=1), now)
+            later = await telegram.alerts(connection, now, now + timedelta(seconds=1))
+            await connection.execute(update(paper_risk_settings).where(
+                paper_risk_settings.c.username == username,
+            ).values(halted=bool(previous and previous[0]), halted_at=previous[1] if previous else None))
+        return lines, later
+
+    lines, later = run(scenario)
+    halt = f"DỪNG GIAO DỊCH (paper) cho {auth.admin_username()}"
+    assert halt in lines and halt not in later
+
+
+def test_report_is_the_change_between_two_opening_snapshots(sent):
+    day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
+
+    async def scenario(engine):
+        username = auth.admin_username()
+        async with engine.begin() as connection:
+            empty = await telegram.report(connection, day)
+            await connection.execute(insert(paper_equity_snapshots).values([
+                {"username": username, "day": day - timedelta(days=1), "equity_usdt": Decimal("10000")},
+                {"username": username, "day": day, "equity_usdt": Decimal("10300")},
+            ]))
+            text = await telegram.report(connection, day)
+            await connection.execute(delete(paper_equity_snapshots).where(
+                paper_equity_snapshots.c.day >= day - timedelta(days=1)))
+        return empty, text
+
+    empty, text = run(scenario)
+    assert empty is None
+    assert text.splitlines()[0] == "Báo cáo ngày 2031-05-01 (UTC)"
+    assert f"Paper {auth.admin_username()}: 10,300.00 USDT, PnL +300.00 USDT (+3.00%)" in text.splitlines()
+    assert "Lệnh paper khớp: 0" in text
+
+
+def test_send_posts_to_the_chat_and_hides_the_token_on_failure(monkeypatch, caplog):
+    import httpx
+
+    monkeypatch.setenv("QT_TELEGRAM_BOT_TOKEN", "secret-token")
+    monkeypatch.setenv("QT_TELEGRAM_CHAT_ID", "42")
+    seen = []
+
+    def handler(request):
+        seen.append((str(request.url), request.content))
+        return httpx.Response(200 if len(seen) == 1 else 401, json={"ok": len(seen) == 1})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await telegram.send(client, "z" * 5000), await telegram.send(client, "y")
+
+    assert asyncio.run(scenario()) == (True, False)
+    assert seen[0][0] == "https://api.telegram.org/botsecret-token/sendMessage"
+    assert b'"chat_id":"42"' in seen[0][1].replace(b" ", b"") and seen[0][1].count(b"z") == telegram.MESSAGE_LIMIT
+    assert "secret-token" not in caplog.text
+    assert telegram.REPORT_AFTER == time(0, 5)

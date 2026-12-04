@@ -3,7 +3,7 @@ from datetime import timezone as datetime_timezone
 
 from arq import cron, func
 
-from . import knowledge, runs, worker
+from . import knowledge, runs, telegram, worker
 
 
 class WorkerSettings:
@@ -16,6 +16,7 @@ class WorkerSettings:
         cron(worker.scheduled_market_tick, second=5, timeout=130),
         cron(worker.backfill_history, second=20, timeout=120),
         cron(worker.reconcile_exchange, second=35, timeout=50),
+        cron(telegram.tick, second=50, timeout=50),
         cron(knowledge.weekly_recrawl, weekday="sun", hour=3, minute=0, timeout=172800),
     ]
     on_startup = worker.startup

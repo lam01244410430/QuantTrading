@@ -355,6 +355,15 @@ live_equity_snapshots = Table(
     Column("equity_usdt", Numeric, nullable=False),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
 )
+# One row: what the Telegram notifier has already sent.
+telegram_state = Table(
+    "telegram_state",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("cursor", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("report_day", Date),
+    CheckConstraint("id = 1", name="ck_telegram_state_single"),
+)
 trading_controls = Table(
     "trading_controls",
     metadata,
