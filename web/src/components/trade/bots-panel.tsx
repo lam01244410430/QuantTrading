@@ -10,10 +10,14 @@ import { CONSENSUS_DEFAULTS } from "@/lib/consensus";
 import { validRiskPct } from "@/lib/contract";
 import { LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT, validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
-import type { PaperBot, PaperBotEvent } from "@/lib/types";
+import type { BacktestDetail, BacktestRun, PaperBot, PaperBotEvent } from "@/lib/types";
 import { tStatus } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
 
+// A long grid is shown as its range and size so the option fits the picker.
+const gridLabel = (values: number[]) => values.length > 4
+  ? `${Math.min(...values)}–${Math.max(...values)} (${values.length})` : values.join("/");
+const formatRatio = (value: string | null) => value === null ? "—" : Number(value).toFixed(2);
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"];
 export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [bots, setBots] = React.useState<PaperBot[]>([]);
@@ -38,6 +42,9 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [notional, setNotional] = React.useState("100");
   const [riskPct, setRiskPct] = React.useState("");
   const [venue, setVenue] = React.useState("paper");
+  const [runs, setRuns] = React.useState<BacktestRun[]>([]);
+  // The walk-forward run chosen in the form, with the parameters and sizing it stands for.
+  const [research, setResearch] = React.useState<{ id: string; params: Record<string, number>; riskPct: string } | null>(null);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const { t, locale } = useI18n();
@@ -60,6 +67,35 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const refreshOnEvent = React.useCallback(() => void refresh(), [refresh]);
   useAccountEvents(refreshOnEvent);
 
+  const loadRuns = React.useCallback(async () => {
+    const response = await fetch("/api/runs?limit=100", { cache: "no-store" });
+    const data = await response.json().catch(() => ({})) as { runs?: BacktestRun[] };
+    if (response.ok) setRuns(data.runs ?? []);
+  }, []);
+  React.useEffect(() => { void loadRuns(); }, [loadRuns]);
+
+  async function pickResearch(id: string) {
+    setError("");
+    if (!id) { setResearch(null); return; }
+    // The form cannot be submitted with the old parameters while the run loads.
+    setBusy(true);
+    let response: Response | null = null;
+    let data: { run?: BacktestDetail } = {};
+    try {
+      response = await fetch(`/api/runs/${id}`, { cache: "no-store" });
+      data = await response.json().catch(() => ({})) as { run?: BacktestDetail };
+    } catch { /* reported below */ } finally { setBusy(false); }
+    const chosen = data.run?.result?.walk_forward?.folds.at(-1)?.params;
+    if (!response?.ok || !chosen) { setError(t("research.err.notFound")); void loadRuns(); return; }
+    const text = (key: string) => String(chosen[key]);
+    if (strategy === "sma_cross") { setFast(text("fast")); setSlow(text("slow")); }
+    else if (strategy === "ma_deviation") { setMaPeriod(text("period")); setEntryPct(text("entry_pct")); setExitPct(text("exit_pct")); setStopPct(text("stop_pct")); }
+    else { setPeriod(text("period")); setOversold(text("oversold")); setOverbought(text("overbought")); }
+    const sizing = data.run?.request.risk_pct ?? "";
+    setRiskPct(sizing);
+    setResearch({ id, params: chosen, riskPct: sizing });
+  }
+
   async function action(url: string, method: string, body?: unknown) {
     setBusy(true); setError("");
     try {
@@ -78,9 +114,16 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
   const realMoney = venue === "live" && strategy === "consensus";
   const entry = realMoney ? String(LIVE_BOT_ENTRY_NOTIONAL_USDT) : notional;
+  const candidates = strategy === "consensus" ? [] : runs.filter((run) => run.status === "succeeded" && run.request.walk_forward
+    && run.request.symbol === symbol && run.request.interval === interval && run.request.strategy === strategy);
+  const picked = research && candidates.some((run) => run.id === research.id) ? research : null;
+  const linked = picked !== null && Number(picked.riskPct || 0) === Number(riskPct.trim() || 0)
+    && Object.keys(params).length === Object.keys(picked.params).length
+    && Object.entries(params).every(([key, value]) => picked.params[key] === value);
   const createValidation = validatePaperBot({
     name, symbol, interval, strategy, params, order_notional_usdt: entry, venue: realMoney ? "live" : venue === "live" ? "paper" : venue,
     ...(riskPct.trim() && strategy !== "consensus" ? { risk_pct: riskPct.trim() } : {}),
+    ...(linked ? { research_run_id: picked.id } : {}),
   });
   return <section className="space-y-4 p-4">
     <p className="text-xs text-text-muted">{t("bots.intro")}</p>
@@ -93,17 +136,17 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         <Input placeholder={t("bots.namePlaceholder")} value={name} onChange={(e) => setName(e.target.value)} required />
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("markets.pair")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={symbol} onChange={(e) => setSymbol(e.target.value)}>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={symbol} onChange={(e) => { setSymbol(e.target.value); setResearch(null); }}>
           {SYMBOLS.map((value) => <option key={value}>{value}</option>)}
         </select>
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.interval")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={interval} onChange={(e) => setInterval(e.target.value)}>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={interval} onChange={(e) => { setInterval(e.target.value); setResearch(null); }}>
           {["15m", "1h", "4h", "1d"].map((value) => <option key={value}>{value}</option>)}
         </select>
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => setStrategy(e.target.value)}>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => { setStrategy(e.target.value); setResearch(null); }}>
           <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="consensus">{t("strategy.consensus")}</option>
         </select>
       </label>
@@ -147,6 +190,17 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           ? <span className="block text-[10px] text-[var(--negative)]" role="alert">{t("srv.riskRange")}</span>
           : <span className="block text-[10px] text-text-muted">{t("sizing.hint")}</span>}
       </label>}
+      {strategy === "consensus" ? null : <label className="space-y-1 text-xs text-text-muted md:col-span-2">{t("research.label")}
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={picked?.id ?? ""} disabled={busy} onChange={(e) => void pickResearch(e.target.value)} data-testid="bot-research-run">
+          <option value="">{t("research.none")}</option>
+          {candidates.map((run) => <option key={run.id} value={run.id}>
+            {formatDateTime(run.created_at, locale)} · {Object.entries(run.request.walk_forward?.grid ?? {}).map(([key, values]) => `${key} ${gridLabel(values)}`).join(" · ")}
+          </option>)}
+        </select>
+        {picked
+          ? <span className={`block text-[10px] ${linked ? "text-text-muted" : "text-[var(--warning)]"}`} role={linked ? undefined : "alert"} data-testid="bot-research-note">{t(linked ? "research.linked" : "research.changed")}</span>
+          : <span className="block text-[10px] text-text-muted">{t(candidates.length ? "research.hint" : "research.empty")}</span>}
+      </label>}
       <label className="space-y-1 text-xs text-text-muted">{t("bots.venue")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={venue} onChange={(e) => setVenue(e.target.value)}>
           <option value="paper">{t("bots.venuePaper")}</option><option value="exchange">{t("bots.venueExchange")}</option>
@@ -169,14 +223,17 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         const baseAsset = bot.symbol.replace(/USDT$/, "");
         return <div key={bot.id} className="rounded border p-3">
         <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setSelected(selected === bot.id ? null : bot.id)}>
-          <span><b>{bot.name}</b>{bot.venue === "exchange" && <Badge className="ml-2">{t("bots.sandboxBadge")}</Badge>}{bot.venue === "live" && <Badge className="ml-2" variant="negative">{t("bots.liveBadge")}</Badge>} · {bot.symbol} · {bot.interval} · {paramsSummary}{bot.risk_pct ? ` · ${t("sizing.badge", { pct: bot.risk_pct })}` : ""}</span>
+          <span><b>{bot.name}</b>{bot.venue === "exchange" && <Badge className="ml-2">{t("bots.sandboxBadge")}</Badge>}{bot.venue === "live" && <Badge className="ml-2" variant="negative">{t("bots.liveBadge")}</Badge>} · {bot.symbol} · {bot.interval} · {paramsSummary}{bot.risk_pct ? ` · ${t("sizing.badge", { pct: bot.risk_pct })}` : ""}
+            <Badge className="ml-2" variant={bot.research?.verdict === "good" ? "positive" : bot.research?.verdict === "bad" ? "negative" : "warning"} data-testid="bot-research-badge">{t(`research.badge.${bot.research?.verdict ?? "none"}`)}</Badge></span>
           <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{tStatus(t, bot.status)}</Badge> <span className="ml-2 font-mono">{t("bots.summary", { qty: formatQty(bot.position_qty), asset: baseAsset, count: bot.orders_count })}</span></span>
         </button>
         <div className="mt-2 flex gap-2">
           {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST")}>{t("bots.start")}</Button>}
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
         </div>
+        {bot.research?.verdict === "good" ? null : <p className="mt-2 text-xs text-[var(--warning)]" role="note" data-testid="bot-research-warning">{t(`research.warn.${bot.research?.verdict ?? "none"}`)}</p>}
         {selected === bot.id && <div className="mt-3 border-t pt-2 text-xs">
+          {bot.research && <p className="mb-1 text-text-muted" data-testid="bot-research-detail">{t("research.detail", { sharpe: formatRatio(bot.research.out_of_sample_sharpe), efficiency: formatRatio(bot.research.efficiency), profitable: bot.research.profitable_folds, folds: bot.research.folds })}</p>}
           {events.map((event) => <p key={event.id}>{formatDateTime(event.created_at, locale)} · <b className={event.action === "BUY" ? "text-[var(--positive)]" : event.action === "SELL" ? "text-[var(--negative)]" : "text-[var(--bar-muted)]"}>{event.action}</b>{event.action !== "REJECTED" ? (event.detail === "exchange" ? ` · ${t("bots.exchangeOrder")}` : event.detail === "stop_loss" || event.detail === "btc_guard" ? ` · ${t(`bots.event.${event.detail}`)}` : "") : event.detail ? ` · ${paperOrderError(event.detail === "price_unavailable" ? 503 : event.detail === "min_notional" ? 422 : 409, event.detail, t)}` : ""}</p>)}
           {!events.length && <p className="text-text-muted">{t("bots.noEvents")}</p>}
         </div>}

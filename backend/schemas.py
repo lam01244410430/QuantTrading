@@ -294,10 +294,14 @@ class PaperBotBase(BaseModel):
     # `live` sends them to Binance mainnet (consensus bots only, ADR 017).
     venue: Literal["paper", "exchange", "live"] = "paper"
     risk_pct: RiskPct | None = None
+    # A walk-forward run of the same symbol, interval and strategy whose last window chose `params`.
+    research_run_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_values(self):
         check_risk_pct(self.risk_pct, getattr(self, "strategy", None))
+        if self.research_run_id is not None and getattr(self, "strategy", None) == "consensus":
+            raise ValueError("research_run_id: consensus has no walk-forward")
         if not self.name.isprintable() or not self.name.strip():
             raise ValueError("name must contain printable characters")
         amount = Decimal(self.order_notional_usdt)
@@ -337,6 +341,16 @@ PaperBotCreate = Annotated[
 ]
 
 
+class BotResearch(BaseModel):
+    """Out-of-sample result of the walk-forward run a bot's parameters come from."""
+    run_id: UUID
+    verdict: Literal["good", "weak", "bad"]
+    out_of_sample_sharpe: SignedDecimal | None
+    efficiency: SignedDecimal | None
+    profitable_folds: int
+    folds: int
+
+
 class PaperBot(BaseModel):
     id: UUID
     name: str
@@ -349,6 +363,8 @@ class PaperBot(BaseModel):
     position_qty: Price
     venue: Literal["paper", "exchange", "live"]
     risk_pct: SignedDecimal | None = None
+    # None: no walk-forward run backs the parameters (never linked, or the run was deleted).
+    research: BotResearch | None = None
     last_candle_open_ts: datetime | None
     created_at: datetime
     orders_count: int

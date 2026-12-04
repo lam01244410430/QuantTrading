@@ -1,6 +1,6 @@
 # Roadmap: from rule-based bots to a quantitative research workflow
 
-**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) Q4 ([ADR 018](../.adr/018-volatility-sizing.md)) and Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)) are implemented; Q6 is planned. Each phase lands as its own
+**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) Q4 ([ADR 018](../.adr/018-volatility-sizing.md)) Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)) and Q6 ([ADR 020](../.adr/020-research-gate.md)) are implemented. Each phase lands as its own
 PR and updates this file, an ADR where an architectural choice changes,
 `.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
 beside [roadmap-live](roadmap-live.md), which covers market streams,
@@ -68,3 +68,15 @@ on ≤ 1000 bars gives intervals too wide to be useful.
 - UI: coin chips, weighting and rebalance interval in the Backtests form
   (`web/src/components/portfolio.tsx`) and a portfolio card.
 - Exit criterion: `test_one_symbol_reproduces_the_coin_backtest`.
+
+## Phase Q6 — Research-to-bot gate
+
+- `research_run_id` on `POST /paper/bots` (migration `0023`): a succeeded
+  walk-forward run of the same symbol, interval, strategy and `risk_pct` whose
+  last window chose the bot's parameters; otherwise 409.
+- Bots carry `research` (out-of-sample Sharpe, efficiency, profitable windows,
+  verdict from `backend/walk_forward.py: verdict`).
+- UI: a walk-forward run picker in the Bots form that fills the parameters,
+  and a badge and warning on every bot whose verdict is not `good`.
+- The gate warns and never blocks. `consensus`, and so every mainnet bot,
+  cannot link research.

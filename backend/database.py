@@ -162,6 +162,8 @@ paper_bots = Table(
     Column("venue", String(8), nullable=False, server_default="paper"),
     Column("state", JSONB, nullable=False, server_default="{}"),
     Column("risk_pct", Numeric),
+    # The walk-forward run that chose the bot's parameters; gone when that run is deleted.
+    Column("research_run_id", ForeignKey("backtest_runs.id", ondelete="SET NULL")),
     Column("last_candle_open_ts", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),

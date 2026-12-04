@@ -17,4 +17,12 @@ describe("volatility sizing", () => {
     expect(validatePaperBot({ ...bot, strategy: "consensus", risk_pct: "1" }).valid).toBe(false);
     expect(validatePaperBot({ ...bot, risk_pct: "0" }).valid).toBe(false);
   });
+
+  it("passes a research run through for a bot and refuses it for consensus", () => {
+    const run = "0b0c5a4e-5f1d-4c63-9c0e-0d6a3b1f2a77";
+    const linked = validatePaperBot({ ...bot, research_run_id: run });
+    expect(linked.valid && linked.request.research_run_id).toBe(run);
+    expect(validatePaperBot({ ...bot, research_run_id: "latest" }).valid).toBe(false);
+    expect(validatePaperBot({ ...bot, strategy: "consensus", research_run_id: run }).valid).toBe(false);
+  });
 });

@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from os import environ
+from uuid import uuid4
 
 import json
 
@@ -13,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend import auth, bots, market, trading
 from backend.database import (
-    candles, create_engine, market_series_state, paper_balances, paper_bot_events, paper_bots,
+    backtests, candles, create_engine, market_series_state, paper_balances, paper_bot_events, paper_bots,
     paper_equity_snapshots, paper_risk_settings, paper_trade_orders,
 )
 
@@ -1681,3 +1682,68 @@ def test_consensus_exit_turns_a_waiting_bitcoin_guard_sale_into_the_full_exit(cl
     assert (sell["side"], sell["quantity"]) == ("SELL", bought)
     events = client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"]
     assert [(event["action"], event["detail"]) for event in events] == [("SELL", None), ("BUY", None)]
+
+
+def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=2, params=None, risk_pct=None, status="succeeded"):
+    run_id = uuid4()
+    fold = {"params": params or {"fast": 2, "slow": 3}}
+    request = {
+        "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross",
+        "walk_forward": {"grid": {"fast": [2, 3]}}, **({"risk_pct": risk_pct} if risk_pct else {}),
+    }
+
+    async def add(connection):
+        await connection.execute(insert(backtests).values(
+            id=run_id, username=environ["QT_ADMIN_USERNAME"], status=status, request=request,
+            result={"walk_forward": {
+                "folds": [fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
+                "profitable_folds": profitable,
+            }},
+        ))
+    database(add)
+    return run_id
+
+
+def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers):
+    body = {
+        "name": "Researched", "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross",
+        "params": {"fast": 2, "slow": 3}, "order_notional_usdt": "100",
+    }
+    run_ids = [_insert_research_run(), _insert_research_run(sharpe="-0.1"), _insert_research_run(efficiency="0.2"),
+               _insert_research_run(params={"fast": 3, "slow": 8}), _insert_research_run(risk_pct="1"),
+               _insert_research_run(status="failed")]
+    try:
+        plain = _create_sma_bot(client, headers, name="Plain")
+        assert plain["research"] is None
+        for run_id, verdict in zip(run_ids[:3], ("good", "bad", "weak")):
+            created = client.post("/paper/bots", headers=headers, json={**body, "research_run_id": str(run_id)})
+            assert created.status_code == 201, created.text
+            research = created.json()["research"]
+            assert (research["run_id"], research["verdict"], research["folds"]) == (str(run_id), verdict, 3)
+        # Other parameters, other sizing, another market, an unfinished or unknown run: refused.
+        for payload, detail in (
+            ({"research_run_id": str(run_ids[3])}, "research_mismatch"),
+            ({"research_run_id": str(run_ids[4])}, "research_mismatch"),
+            ({"research_run_id": str(run_ids[0]), "risk_pct": "1"}, "research_mismatch"),
+            ({"research_run_id": str(run_ids[0]), "symbol": "ETHUSDT"}, "research_mismatch"),
+            ({"research_run_id": str(run_ids[5])}, "research_not_found"),
+            ({"research_run_id": str(uuid4())}, "research_not_found"),
+        ):
+            refused = client.post("/paper/bots", headers=headers, json={**body, **payload})
+            assert (refused.status_code, refused.json()["detail"]) == (409, detail)
+        consensus = client.post("/paper/bots", headers=headers, json={
+            "name": "Desk", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
+            "order_notional_usdt": "100", "research_run_id": str(run_ids[0]),
+        })
+        assert consensus.status_code == 422
+
+        # Deleting the run leaves the bot running without research.
+        async def drop(connection):
+            await connection.execute(delete(backtests).where(backtests.c.id == run_ids[0]))
+        database(drop)
+        listed = client.get("/paper/bots", headers=headers).json()["bots"]
+        assert sorted(bot["research"]["verdict"] if bot["research"] else "" for bot in listed) == ["", "", "bad", "weak"]
+    finally:
+        async def cleanup(connection):
+            await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+        database(cleanup)

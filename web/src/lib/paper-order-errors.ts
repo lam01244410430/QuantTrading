@@ -17,6 +17,8 @@ export function paperOrderError(
     if (detail === "global_halt") return t("orderErr.globalHalt");
     if (detail === "exchange_halt") return t("orderErr.exchangeHalt");
     if (detail === "filter_lot_size") return t("orderErr.lotSize");
+    if (detail === "research_not_found") return t("research.err.notFound");
+    if (detail === "research_mismatch") return t("research.err.mismatch");
     if (detail === "volatility_unavailable") return t("orderErr.volatility");
     if (typeof detail === "string" && /^(exchange|filter|sandbox|order|stream|price|risk|symbol)_[a-z0-9_-]+$/.test(detail)) {
       return t("orderErr.exchangeGate", { code: detail });
@@ -26,6 +28,7 @@ export function paperOrderError(
   if (status === 503 && detail === "depth_unavailable") return t("orderErr.depth");
   if (status === 503) return t("orderErr.price");
   if (status === 422 && detail === "min_notional") return t("orderErr.minNotional");
+  if (status === 422 && detail === "Invalid research run") return t("research.err.invalid");
   if (status === 422) return t("orderErr.invalid");
   if (typeof detail === "string" && detail) return tError(t, detail);
   return t("orderErr.generic", { status });

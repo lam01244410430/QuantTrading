@@ -329,6 +329,15 @@ export interface PaperBotRequest {
   order_notional_usdt: string;
   venue?: "paper" | "exchange" | "live";
   risk_pct?: string;
+  research_run_id?: string;
+}
+export interface BotResearch {
+  run_id: string;
+  verdict: "good" | "weak" | "bad";
+  out_of_sample_sharpe: string | null;
+  efficiency: string | null;
+  profitable_folds: number;
+  folds: number;
 }
 export interface PaperBot {
   id: string;
@@ -342,6 +351,7 @@ export interface PaperBot {
   position_qty: string;
   venue: "paper" | "exchange" | "live";
   risk_pct?: string | null;
+  research?: BotResearch | null;
   last_candle_open_ts: string | null;
   created_at: string;
   orders_count: number;
