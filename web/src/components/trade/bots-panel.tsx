@@ -1,5 +1,6 @@
 "use client";
 
+import { isTrendStrategy, TREND_STRATEGIES, trendDefaults } from "@/lib/trend-strategies";
 import { useAccountEvents } from "@/lib/account-events";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +37,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [entryPct, setEntryPct] = React.useState("5");
   const [exitPct, setExitPct] = React.useState("0");
   const [stopPct, setStopPct] = React.useState("10");
+  const [trend, setTrend] = React.useState<Record<string, string>>({});
+  const trendValue = (name: string) => trend[name] ?? String(trendDefaults(strategy)[name]);
   const [desk, setDesk] = React.useState<Record<keyof typeof CONSENSUS_DEFAULTS, string>>(
     { tier1_pct: "5", tier2_pct: "8", tier3_pct: "40", stop_loss_pct: "20", btc_drop_bps: "250" },
   );
@@ -90,6 +93,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     const text = (key: string) => String(chosen[key]);
     if (strategy === "sma_cross") { setFast(text("fast")); setSlow(text("slow")); }
     else if (strategy === "ma_deviation") { setMaPeriod(text("period")); setEntryPct(text("entry_pct")); setExitPct(text("exit_pct")); setStopPct(text("stop_pct")); }
+    else if (isTrendStrategy(strategy)) setTrend(Object.fromEntries(Object.keys(chosen).map((key) => [key, text(key)])));
     else { setPeriod(text("period")); setOversold(text("oversold")); setOverbought(text("overbought")); }
     const sizing = data.run?.request.risk_pct ?? "";
     setRiskPct(sizing);
@@ -111,6 +115,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     ? Object.fromEntries(Object.entries(desk).map(([key, value]) => [key, Number(value)]))
     : strategy === "ma_deviation"
     ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
+    : isTrendStrategy(strategy)
+    ? Object.fromEntries(TREND_STRATEGIES[strategy].map((field) => [field.name, Number(trendValue(field.name))]))
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
   const realMoney = venue === "live" && strategy === "consensus";
   const entry = realMoney ? String(LIVE_BOT_ENTRY_NOTIONAL_USDT) : notional;
@@ -146,8 +152,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         </select>
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => { setStrategy(e.target.value); setResearch(null); }}>
-          <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="consensus">{t("strategy.consensus")}</option>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => { setStrategy(e.target.value); setTrend({}); setResearch(null); }}>
+          <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="breakout">{t("strategy.breakout")}</option><option value="momentum">{t("strategy.momentum")}</option><option value="consensus">{t("strategy.consensus")}</option>
         </select>
       </label>
       {strategy === "sma_cross" ? <>
@@ -168,6 +174,11 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           ["common.exitPct", exitPct, setExitPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
           <label key={key} className="space-y-1 text-xs text-text-muted">{t(key)}
             <Input inputMode="numeric" value={value} onChange={(e) => set(e.target.value)} />
+          </label>)}
+      </> : isTrendStrategy(strategy) ? <>
+        {TREND_STRATEGIES[strategy].map((field) =>
+          <label key={field.name} className="space-y-1 text-xs text-text-muted">{t(field.label)}
+            <Input inputMode="numeric" value={trendValue(field.name)} onChange={(e) => setTrend({ ...trend, [field.name]: e.target.value })} />
           </label>)}
       </> : <>
         <label className="space-y-1 text-xs text-text-muted">{t("common.period")}
@@ -219,6 +230,10 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           ? `${bot.params.tier1_pct}/${bot.params.tier2_pct}/${bot.params.tier3_pct}% · −${bot.params.stop_loss_pct}% · BTC −${bot.params.btc_drop_bps / 100}%`
           : bot.strategy === "ma_deviation"
           ? `MA ${bot.params.period} · −${bot.params.entry_pct}% / −${bot.params.exit_pct}% / −${bot.params.stop_pct}%`
+          : bot.strategy === "breakout"
+          ? `${bot.params.period}/${bot.params.exit_period}`
+          : bot.strategy === "momentum"
+          ? `${bot.params.period} · +${bot.params.entry_pct}% / −${bot.params.exit_pct}%`
           : `RSI ${bot.params.period} · ${bot.params.oversold}/${bot.params.overbought}`;
         const baseAsset = bot.symbol.replace(/USDT$/, "");
         return <div key={bot.id} className="rounded border p-3">
