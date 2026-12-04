@@ -7,6 +7,9 @@ another market, sizing or parameter set; bots list a `research` verdict and
 the Bots panel warns on every bot without a `good` one. Warning only; consensus
 and mainnet bots cannot link research. The quant roadmap is complete.
 
+||||||| 89fe592
+**2026-12-04 — Beginner user guide (Vietnamese).** [docs/user-guide/huong-dan-nguoi-moi.md](../docs/user-guide/huong-dan-nguoi-moi.md) walks the dashboard top to bottom (login, Trade desk, tabs, bots incl. consensus and the live 10/50 USDT caps, paper risk, exchange panel, stream health, Backtest with walk-forward and robustness, Knowledge) with annotated screenshots in `docs/user-guide/assets/`. Screens are from local Compose in paper mode; the production exchange shot is read-only with balances, orders and the key hint blurred. The real-money panel warning `exchange.warn.real` still says bots cannot trade, which ADR 017 superseded; the guide notes it. Docs only, no code change.
+
 **2026-12-03 — Quant roadmap, phase Q5: portfolio backtest.** A coin backtest
 takes an optional `portfolio` (symbols, `equal` or `inverse_volatility`
 weighting, `rebalance_bars`) and runs `backend/portfolio.py:

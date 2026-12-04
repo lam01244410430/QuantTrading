@@ -36,6 +36,7 @@
 - [x] Quant roadmap Q1: grid search with walk-forward validation for coin backtests (ADR 014) and its dashboard report.
 - [x] Quant roadmap Q2: paged history backfill with hole repair and date-range coin backtests (ADR 015).
 - [x] Quant roadmap Q3: bootstrap intervals, trade-order Monte Carlo and deflated Sharpe on coin backtests (ADR 017).
+- [x] Vietnamese beginner user guide with annotated screenshots (`docs/user-guide/huong-dan-nguoi-moi.md`).
 - [x] Quant roadmap Q4: optional ATR-based entry size (`risk_pct`) shared by coin backtests and bots (ADR 018).
 - [x] Quant roadmap Q5: portfolio backtest of several coins on one capital base, equal or inverse-volatility weights, rebalance, correlation matrix (ADR 019).
 - [x] Quant roadmap Q6 ([roadmap](../docs/roadmap-quant.md)): research-to-bot gate; bots record their walk-forward run and the panel warns without a passing out-of-sample result (ADR 020).
