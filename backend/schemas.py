@@ -1009,7 +1009,7 @@ class PasswordConfirmation(BaseModel):
 
 
 class PaperBotStatusRequest(PasswordConfirmation):
-    pass
+    research_run_id: UUID | None = None
 
 
 class LiveRiskStatus(BaseModel):

@@ -599,6 +599,8 @@ export const zh: Record<MessageKey, string> = {
   "sizing.badge": "风险 {pct}%/K线",
   "research.label": "滚动验证运行",
   "research.none": "无（未经研究）",
+  "research.relinkRun": "替换研究运行",
+  "research.relinkHint": "选择此市场和策略的成功 walk-forward 运行。",
   "research.hint": "可选。选择该交易对、周期和策略已完成的滚动验证运行；机器人采用其最后一个窗口选出的参数。",
   "research.empty": "该交易对、周期和策略还没有已完成的滚动验证运行。请先在回测中运行一次。",
   "research.linked": "参数来自此次运行。",

@@ -67,6 +67,12 @@ BFF peer share that peer's limit.
 | `GET /backtests?limit=20` | `{runs:[...]}`, newest first, same run metadata as POST; limit 1–100. |
 | `GET /backtests/{id}` | Run metadata plus `result` and `error`, each nullable; `404` for an unknown run. |
 
+| Coin backtest request `slippage_bps` | Optional decimal string from 0 through 1000 with at most 2 decimal places; omitted requests default to 0. SYNTH requires zero slippage and the dashboard omits this field. The dashboard defaults Binance symbols to 5 bps. |
+| `POST /paper/bots/{id}/start` request `research_run_id` | Optional UUID to relink the bot to a succeeded walk-forward run matching its symbol, interval, strategy, sizing and last-window parameters. Exchange/live starts still require an approved fresh run; paper starts only check that a supplied run matches. |
+
+| Coin backtest request `slippage_bps` | Optional decimal string from 0 through 1000 with at most 2 decimal places; omitted requests default to 0. SYNTH rejects this field. The dashboard defaults Binance symbols to 5 bps. |
+| `POST /paper/bots/{id}/start` request `research_run_id` | Optional UUID to relink the bot to a succeeded walk-forward run matching its symbol, interval, strategy, sizing and last-window parameters. Exchange/live starts still require an approved fresh run; paper starts only check that a supplied run matches. |
+
 Run status is `queued`, `running`, `succeeded` or `failed`. Poll detail
 until terminal. A succeeded run contains `result.summary`,
 `result.equity_curve` (oldest first), and `result.fills` (execution order).

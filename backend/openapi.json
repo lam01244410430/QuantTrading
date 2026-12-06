@@ -3077,6 +3077,18 @@
               }
             ],
             "title": "Password"
+          },
+          "research_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Run Id"
           }
         },
         "title": "PaperBotStatusRequest",

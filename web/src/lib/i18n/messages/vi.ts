@@ -599,6 +599,8 @@ export const vi: Record<MessageKey, string> = {
   "sizing.badge": "rủi ro {pct}%/nến",
   "research.label": "Lần chạy walk-forward",
   "research.none": "Không có (chưa nghiên cứu)",
+  "research.relinkRun": "Chạy nghiên cứu thay thế",
+  "research.relinkHint": "Chọn lần chạy walk-forward thành công cho thị trường và chiến lược này.",
   "research.hint": "Không bắt buộc. Chọn một lần chạy walk-forward đã xong của cặp, khung và chiến lược này; bot lấy tham số mà cửa sổ cuối đã chọn.",
   "research.empty": "Chưa có lần chạy walk-forward nào đã xong cho cặp, khung và chiến lược này. Hãy chạy trong mục Backtests trước.",
   "research.linked": "Tham số lấy từ lần chạy này.",

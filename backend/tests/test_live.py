@@ -309,15 +309,38 @@ def test_exchange_bots_require_approved_research_to_create_and_start(env):
         bad_start = await detail(bots.set_bot_status(engine, USER, bad_bot_id, "running"))
         stale_start = await detail(bots.set_bot_status(engine, USER, stale_bot_id, "running"))
         async with engine.begin() as connection:
+            mismatched_run = await _approved_research_run(
+                connection, {"fast": 6, "slow": 20}, now=now,
+            )
             good_run = await _approved_research_run(connection, body.params.model_dump(), now=now)
+        mismatched_relink = await detail(bots.set_bot_status(
+            engine, USER, stale_bot_id, "running", research_run_id=mismatched_run,
+        ))
+        relinked = await bots.set_bot_status(
+            engine, USER, stale_bot_id, "running", research_run_id=good_run,
+        )
+        paper = await bots.create_bot(engine, USER, body.model_copy(update={
+            "name": "Paper relink bot", "venue": "paper", "research_run_id": None,
+        }))
+        paper_relinked = await bots.set_bot_status(
+            engine, USER, paper.id, "running", research_run_id=bad_run,
+        )
         good = await bots.create_bot(engine, USER, body.model_copy(update={"research_run_id": good_run}))
         await bots.set_bot_status(engine, USER, good.id, "stopped")
         started = await bots.set_bot_status(engine, USER, good.id, "running")
-        return missing_create, bad_create, missing_start, bad_start, stale_start, good.research.approved, started.status
+        return (
+            missing_create, bad_create, missing_start, bad_start, stale_start, mismatched_relink,
+            (relinked.status, relinked.research.approved, str(relinked.research.run_id) == str(good_run)),
+            (paper_relinked.status, paper_relinked.research.approved, str(paper_relinked.research.run_id) == str(bad_run)),
+            good.research.approved, started.status,
+        )
 
     assert env.run(scenario) == (
         (409, "research_required"), (409, "research_not_approved"),
         (409, "research_required"), (409, "research_not_approved"), (409, "research_stale"),
+        (409, "research_mismatch"),
+        ("running", True, True),
+        ("running", False, True),
         True, "running",
     )
 

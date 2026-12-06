@@ -597,6 +597,8 @@ export const en = {
   "sizing.badge": "risk {pct}%/bar",
   "research.label": "Walk-forward run",
   "research.none": "None (no research)",
+  "research.relinkRun": "Replacement research run",
+  "research.relinkHint": "Choose a successful walk-forward run for this bot's market and strategy.",
   "research.hint": "Optional. Picks a finished walk-forward run of this pair, interval and strategy; the bot takes the parameters its last window chose.",
   "research.empty": "No finished walk-forward run for this pair, interval and strategy. Run one in Backtests first.",
   "research.linked": "Parameters come from this run.",

@@ -1,10 +1,20 @@
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from backend.schemas import ConsensusBotCreate, MaDeviationBotCreate, PaperBotCreate, RsiReversionBotCreate, SmaCrossBotCreate
+from backend.schemas import (
+    ConsensusBotCreate, MaDeviationBotCreate, PaperBotCreate, PaperBotStatusRequest,
+    RsiReversionBotCreate, SmaCrossBotCreate,
+)
 
 
 BOT_REQUEST = TypeAdapter(PaperBotCreate)
+
+
+def test_bot_status_accepts_an_optional_research_run_uuid():
+    run_id = "f6b4d7b1-46fc-4f83-9c38-fb5c30a4a71d"
+    assert str(PaperBotStatusRequest(research_run_id=run_id).research_run_id) == run_id
+    with pytest.raises(ValidationError):
+        PaperBotStatusRequest(research_run_id="latest")
 
 
 def test_bot_parameter_defaults_are_strategy_specific():

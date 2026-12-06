@@ -309,3 +309,5 @@ price band, 50 USDT across a user's live bots (`live_bot_capital`), enforced
 in `place_order`. A guard half sale under the minimum notional sells the whole
 position. Production runs `QT_EXCHANGE_MODE=live`. Fake-exchange tests only; no
 real-money bot was created or run.
+
+Dashboard Binance backtests default slippage to 5 bps. An exchange/live bot with expired or rejected research can be restarted by linking a fresh matching walk-forward run at start.

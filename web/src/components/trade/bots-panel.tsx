@@ -46,6 +46,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [riskPct, setRiskPct] = React.useState("");
   const [venue, setVenue] = React.useState("paper");
   const [botPassword, setBotPassword] = React.useState("");
+  const [startResearchRuns, setStartResearchRuns] = React.useState<Record<string, string>>({});
   const [runs, setRuns] = React.useState<BacktestRun[]>([]);
   // The walk-forward run chosen in the form, with the parameters and sizing it stands for.
   const [research, setResearch] = React.useState<{ id: string; params: Record<string, number>; riskPct: string } | null>(null);
@@ -249,6 +250,15 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           ? `${bot.params.period} · +${bot.params.entry_pct}% / −${bot.params.exit_pct}%`
           : `RSI ${bot.params.period} · ${bot.params.oversold}/${bot.params.overbought}`;
         const baseAsset = bot.symbol.replace(/USDT$/, "");
+        const needsResearch = (bot.venue === "exchange" || bot.venue === "live") && !bot.research?.approved;
+        const startResearchRunId = startResearchRuns[bot.id] ?? "";
+        const startResearchCandidates = runs.filter((run) => run.status === "succeeded" && run.request.walk_forward
+          && run.request.symbol === bot.symbol && run.request.interval === bot.interval
+          && run.request.strategy === bot.strategy);
+        const startBody = {
+          ...(bot.venue === "live" ? { password: botPassword } : {}),
+          ...(needsResearch && startResearchRunId ? { research_run_id: startResearchRunId } : {}),
+        };
         return <div key={bot.id} className="rounded border p-3">
         <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setSelected(selected === bot.id ? null : bot.id)}>
           <span><b>{bot.name}</b>{bot.venue === "exchange" && <Badge className="ml-2">{t("bots.sandboxBadge")}</Badge>}{bot.venue === "live" && <Badge className="ml-2" variant="negative">{t("bots.liveBadge")}</Badge>} · {bot.symbol} · {bot.interval} · {paramsSummary}{bot.risk_pct ? ` · ${t("sizing.badge", { pct: bot.risk_pct })}` : ""}
@@ -261,11 +271,24 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{tStatus(t, bot.status)}</Badge> <span className="ml-2 font-mono">{t("bots.summary", { qty: formatQty(bot.position_qty), asset: baseAsset, count: bot.orders_count })}</span></span>
         </button>
         <div className="mt-2 flex flex-wrap items-end gap-2">
+          {bot.status !== "running" && needsResearch && <label className="space-y-1 text-xs text-text-muted">
+            {t("research.relinkRun")}
+            <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground"
+              value={startResearchRunId}
+              onChange={(event) => setStartResearchRuns((current) => ({ ...current, [bot.id]: event.target.value }))}
+              data-testid="bot-research-relink">
+              <option value="">{t("research.none")}</option>
+              {startResearchCandidates.map((run) => <option key={run.id} value={run.id}>
+                {formatDateTime(run.created_at, locale)} · {Object.entries(run.request.walk_forward?.grid ?? {}).map(([key, values]) => `${key} ${gridLabel(values)}`).join(" · ")}
+              </option>)}
+            </select>
+            <span className="block text-[10px] text-text-muted">{t("research.relinkHint")}</span>
+          </label>}
           {bot.venue === "live" && bot.status !== "running" && <label className="space-y-1 text-xs text-text-muted">{t("bots.startPassword")}
             <Input type="password" autoComplete="current-password" value={botPassword} required maxLength={1024}
               onChange={(event) => setBotPassword(event.target.value)} />
           </label>}
-          {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy || (bot.venue === "live" && !botPassword)} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST", bot.venue === "live" ? { password: botPassword } : undefined)}>{t("bots.start")}</Button>}
+          {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy || (bot.venue === "live" && !botPassword) || (needsResearch && !startResearchRunId)} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST", Object.keys(startBody).length ? startBody : undefined)}>{t("bots.start")}</Button>}
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
         </div>
         {bot.research?.verdict === "good" ? null : <p className="mt-2 text-xs text-[var(--warning)]" role="note" data-testid="bot-research-warning">{t(`research.warn.${bot.research?.verdict ?? "none"}`)}</p>}

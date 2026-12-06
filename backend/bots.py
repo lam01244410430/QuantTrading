@@ -675,7 +675,7 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
         return (await _bot_models(connection, username, bot_id=result.scalar_one()))[0]
 
 
-async def set_bot_status(engine, username, bot_id, status, redis=None, password=None):
+async def set_bot_status(engine, username, bot_id, status, redis=None, password=None, research_run_id=None):
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
@@ -683,11 +683,26 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
         ).with_for_update())).mappings().first()
         if bot is None:
             raise HTTPException(404, detail="Not found")
+        research_link = None
         if status == "running":
-            if bot["venue"] in ("exchange", "live"):
+            if research_run_id is not None:
+                research_request = {
+                    "research_run_id": research_run_id,
+                    "symbol": bot["symbol"],
+                    "interval": bot["interval"],
+                    "strategy": bot["strategy"],
+                    "risk_pct": bot["risk_pct"],
+                    "params": bot["params"],
+                }
+                run = await _check_research(connection, username, research_request)
+                research_link = research_run_id
+            elif bot["venue"] in ("exchange", "live"):
                 if bot["research_run_id"] is None:
                     raise HTTPException(409, detail="research_required")
                 run = await _check_research(connection, username, bot)
+            else:
+                run = None
+            if bot["venue"] in ("exchange", "live"):
                 reason = research_approval(run, now)
                 if reason:
                     raise HTTPException(409, detail=reason)
@@ -700,8 +715,11 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             )
             if halted:
                 raise HTTPException(409, detail="risk_halted")
+        values = {"status": status, "updated_at": now}
+        if research_link is not None:
+            values["research_run_id"] = research_link
         await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
-            status=status, updated_at=now,
+            **values,
             **({"last_candle_open_ts": await _baseline_open(
                 connection, bot["symbol"], bot["interval"], now,
             )}
