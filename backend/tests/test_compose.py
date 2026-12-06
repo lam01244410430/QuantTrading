@@ -38,6 +38,7 @@ def test_api_docs_are_disabled_by_default():
 def test_collector_environment_excludes_exchange_credentials():
     compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text())
     collector_env = compose["services"]["collector"]["environment"]
+    api_env = compose["services"]["api"]["environment"]
     exchange_credentials = {
         "QT_CREDENTIALS_KEY",
         "QT_EXCHANGE_MODE",
@@ -51,6 +52,7 @@ def test_collector_environment_excludes_exchange_credentials():
         "QT_TELEGRAM_BOT_TOKEN",
     }
     assert exchange_credentials.isdisjoint(collector_env)
+    assert api_env["QT_API_DOCS"] == "${QT_API_DOCS:-0}"
 
 
 def login(api):

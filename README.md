@@ -147,7 +147,8 @@ least 32 bytes. FastAPI binds to host loopback at `http://127.0.0.1:8000`
 for a local Next.js BFF (`QUANTTRADING_API_URL`, server only); use
 `http://api:8000` from within the Compose network. PostgreSQL and Redis
 have no host ports. FastAPI's interactive docs routes return 404 by default;
-set `QT_API_DOCS=1` to enable them in a trusted local environment. See the [API contract](docs/api-contract.md) and
+set `QT_API_DOCS=1` in `backend/.env` to enable them in a trusted local environment.
+Compose passes this setting through to FastAPI. See the [API contract](docs/api-contract.md) and
 [rollout architecture](docs/architecture.md). Stop with
 `docker compose --env-file backend/.env down`; named data volumes persist.
 Set `QT_MARKET_SYNC_ENABLED=0` to disable external candle sync; paper limit
