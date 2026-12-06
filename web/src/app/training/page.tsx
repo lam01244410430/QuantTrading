@@ -43,6 +43,7 @@ const statuses: Record<string, string> = {
 };
 const exits: Record<string, string> = {
   atr_stop: "Cắt lỗ ATR", atr_take_profit: "Chốt lời ATR", max_holding_time: "Hết thời gian giữ",
+  dust: "Số dư dưới mức bán tối thiểu",
 };
 const number = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 8 });
 const time = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });

@@ -97,6 +97,10 @@ class FakeExchange:
     async def get_order(self, symbol, client_order_id):
         return self.by_id.get(client_order_id)
 
+    async def filters(self, symbol):
+        assert symbol == "NEWUSDT"
+        return FILTERS
+
 
 @pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
 def test_shared_exchange_halt_blocks_training_entries_and_exits(replay_database):
@@ -155,6 +159,90 @@ def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_databas
             llm = FakeGemini('{"' + str(trade_id) + '":"So sánh lãi ròng với phí giao dịch."}')
             await training_news.write_lessons(engine, llm, rows)
             assert (await store.lessons(engine, "testnet", 30, 0))[0]["details"]["gemini_lesson"] is True
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def open_position(remaining):
+    return dict(
+        id=uuid4(), sandbox="testnet", account="test-account", symbol="NEWUSDT", setup="breakout",
+        state="open", created_at=NOW, details={
+            "remaining": remaining, "cost": "10", "base": "NEW", "fees": {},
+            "entry_time": NOW.isoformat(), "stop": "8", "take": "15",
+        },
+    )
+
+
+@pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
+@pytest.mark.parametrize(("qty", "price", "dust"), [("1", "4", True), (".0009", "10", True), ("1", "10", False)])
+def test_unsellable_position_journals_dust_and_opens_a_slot(replay_database, qty, price, dust):
+    class Market(FakeExchange):
+        async def spot_usdt_symbols(self):
+            return {"NEWUSDT": ("NEW", FILTERS)}
+
+        async def spot_tickers(self):
+            return [{"symbol": "NEWUSDT", "lastPrice": price, "quoteVolume": "500000",
+                     "closeTime": int((NOW + timedelta(days=3)).timestamp() * 1000)}]
+
+        async def balances(self):
+            return {"NEW": {"free": D(qty) if dust else D(0), "locked": D(0) if dust else D(qty)}}
+
+    async def scenario():
+        fake = Market()
+        engine = create_async_engine(replay_database)
+        slots = []
+
+        async def entries(now, count, active, *args):
+            slots.append((count, active))
+
+        try:
+            async with engine.connect() as db:
+                executor = training.Engine(db, fake, "testnet", "test-account", training.Config(max_positions=1))
+                executor.entries = entries
+                await db.execute(store.trades.insert().values(**open_position(qty)))
+                await db.commit()
+                await executor.tick(NOW + timedelta(days=3))
+            rows = await store.lessons(engine, "testnet", 30, 0)
+            assert fake.posted == []
+            if dust:
+                assert slots == [(1, [])]
+                assert rows[0]["details"]["exit_reason"] == "dust"
+                assert rows[0]["details"]["dust"] == qty
+                assert D(rows[0]["details"]["net_pnl"]) == -10
+                assert "exit_price" not in rows[0]["details"]
+            else:
+                assert rows == [] and slots == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
+def test_partial_sale_journals_residual_below_minimum_notional(replay_database):
+    async def scenario():
+        fake = FakeExchange()
+        engine = create_async_engine(replay_database)
+        try:
+            async with engine.connect() as db:
+                executor = training.Engine(db, fake, "testnet", "test-account", training.Config())
+                trade = open_position("1")
+                order = dict(id=uuid4(), trade_id=trade["id"], side="SELL", reason="atr_take_profit",
+                             state="pending", created_at=NOW)
+                await db.execute(store.trades.insert().values(**trade))
+                await db.execute(store.orders.insert().values(**order))
+                await db.commit()
+                fake.fills[1] = [{"qty": ".6", "price": "12", "commission": ".01", "commissionAsset": "USDT",
+                                  "time": int(NOW.timestamp() * 1000)}]
+                await executor.settle(trade, order, NOW, {"orderId": 1, "executedQty": ".6", "status": "EXPIRED"})
+                row = (await db.execute(select(store.trades))).mappings().one()
+                assert row["state"] == "closed"
+                assert row["details"]["exit_reason"] == "dust"
+                assert D(row["details"]["dust"]) == D(".4")
+                assert D(row["details"]["net_pnl"]) == D("-2.81")
+                assert await db.scalar(select(store.orders.c.state)) == "settled"
         finally:
             await engine.dispose()
 

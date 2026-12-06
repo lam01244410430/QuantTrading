@@ -525,3 +525,9 @@ Verification: Compose backend pytest (369), focused training/API unit tests
 (20), root pytest (161), web typecheck/Vitest (189)/production build, Ruff and
 deploy script tests passed. UI was not visually verified; sandbox orders and
 Vertex calls were tested with fakes, not run against production.
+
+2026-12-06 (Devin): Addressed PR #60 review findings. Sandbox training now
+blocks both entries and exits when the shared exchange halt is active and
+can reconcile existing submissions. Remainders below the sell minimum lot
+or notional close as dust and release the position slot without an order.
+The Vietnamese dashboard labels dust exits.

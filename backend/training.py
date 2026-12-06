@@ -122,13 +122,25 @@ def sentiment_filter(snapshot, symbol, now):
                  "market": sentiment["market"], "coin": coin, "sources": sentiment["sources"]}
 
 
+def protective_price(filters, reference, side):
+    return filters.round_price(reference * (ONE + BAND if side == "BUY" else ONE - BAND), up=side == "SELL")
+
+
+def round_quantity(filters, qty):
+    return (qty / filters.step_size).to_integral_value(ROUND_DOWN) * filters.step_size if filters.step_size else qty
+
+
+def is_dust(filters, reference, remaining):
+    qty = round_quantity(filters, remaining)
+    return qty <= 0 or qty < filters.min_quantity or qty * protective_price(filters, reference, "SELL") < filters.min_notional
+
+
 def order_terms(filters, reference, maximum, side):
-    price = filters.round_price(reference * (ONE + BAND if side == "BUY" else ONE - BAND), up=side == "SELL")
+    price = protective_price(filters, reference, side)
     if price <= 0:
         return None
     qty = min(maximum / price if side == "BUY" else maximum, filters.max_quantity or Decimal("Infinity"))
-    if filters.step_size:
-        qty = (qty / filters.step_size).to_integral_value(ROUND_DOWN) * filters.step_size
+    qty = round_quantity(filters, qty)
     return None if qty <= 0 or filters.violation(qty, price, limit=True) else (qty, price)
 
 
@@ -179,6 +191,16 @@ class Engine:
         controls = (await self.db.execute(select(trading_controls).where(trading_controls.c.id == 1))).mappings().one()
         return controls["global_halt"] or controls["exchange_halt"] or controls["sandbox"] != self.sandbox
 
+    async def close(self, trade, details, at, reason):
+        cost = Decimal(details["cost"])
+        pnl = Decimal(details.get("proceeds", "0")) - cost
+        details.update(exit_time=at.isoformat(), exit_reason=reason, net_pnl=str(pnl),
+                       net_pct=str(pnl / cost * 100), dust=details["remaining"],
+                       lesson=f"{trade['symbol']}: đóng theo quy tắc {reason}; PnL ròng {pnl:.4f} USDT.")
+        await self.db.execute(update(store.trades).where(store.trades.c.id == trade["id"]).values(
+            state="closed", closed_at=at, details=details,
+        ))
+
     async def settle(self, trade, order, now, remote=None):
         db, adapter = self.db, self.adapter
         symbol, side = trade["symbol"], order["side"]
@@ -205,7 +227,7 @@ class Engine:
         details["fees"] = {asset: str(Decimal(details["fees"].get(asset, "0")) + fee) for asset, fee in fees.items()} | {
             asset: fee for asset, fee in details["fees"].items() if asset not in fees
         }
-        changes = {"state": "open", "details": details}
+        close_reason = None
         if side == "BUY":
             price = quote / qty
             atr = price * Decimal(details["signal"]["atr_share"])
@@ -222,16 +244,16 @@ class Engine:
             details.update(remaining=str(remaining), sold=str(prior_sold + qty), gross_proceeds=str(gross),
                            exit_pending=order["reason"],
                            proceeds=str(proceeds), exit_price=str(gross / (prior_sold + qty)))
-            # A partially filled IOC can leave a residual below Binance's minimum lot size.
-            if remaining == 0 or remaining < Decimal(details["min_quantity"]):
-                cost = Decimal(details["cost"])
-                pnl = proceeds - cost
-                reason = order["reason"]
-                details.update(exit_time=at.isoformat(), exit_reason=reason, net_pnl=str(pnl),
-                               net_pct=str(pnl / cost * 100), dust=str(remaining),
-                               lesson=f"{symbol}: đóng theo quy tắc {reason}; PnL ròng {pnl:.4f} USDT.")
-                changes.update(state="closed", closed_at=at)
-        await db.execute(update(store.trades).where(store.trades.c.id == trade["id"]).values(**changes))
+            if remaining == 0:
+                close_reason = order["reason"]
+            elif is_dust(await adapter.filters(symbol), quote / qty, remaining):
+                close_reason = "dust"
+        if close_reason:
+            await self.close(trade, details, at, close_reason)
+        else:
+            await db.execute(update(store.trades).where(store.trades.c.id == trade["id"]).values(
+                state="open", details=details,
+            ))
         await db.execute(update(store.orders).where(store.orders.c.id == order["id"]).values(state="settled"))
         await db.commit()
 
@@ -284,20 +306,27 @@ class Engine:
             (amounts["free"] + amounts["locked"]) * (ONE if asset == "USDT" else prices.get(asset + "USDT", (ZERO,))[0])
             for asset, amounts in balances.items()
         )
+        dust_closed = set()
         for trade in active:
             symbol, details = trade["symbol"], trade["details"]
             if trade["state"] != "open" or trade["id"] in pending_ids or symbol not in prices or symbol not in symbols:
                 continue
-            reason = exit_trigger(details, prices[symbol][0], now, self.config)
+            price, filters = prices[symbol][0], symbols[symbol][1]
+            remaining = Decimal(details["remaining"])
+            if is_dust(filters, price, remaining):
+                await self.close(trade, dict(details), now, "dust")
+                dust_closed.add(trade["id"])
+                continue
+            reason = exit_trigger(details, price, now, self.config)
             if reason:
                 available = balances.get(details["base"], {}).get("free", ZERO)
-                terms = order_terms(symbols[symbol][1], prices[symbol][0],
-                                    min(available, Decimal(details["remaining"])), "SELL")
+                terms = order_terms(filters, price, min(available, remaining), "SELL")
                 if terms:
                     await self.submit(trade, "SELL", reason, terms, now)
 
         previous = (await db.execute(select(store.state).where(store.state.c.sandbox == self.sandbox))).mappings().first()
         hour_start = now.replace(minute=0, second=0, microsecond=0)
+        active = [trade for trade in active if trade["id"] not in dust_closed]
         slots = self.config.max_positions - len(active)
         if slots > 0 and (not previous or previous["account"] != self.account
                           or previous["status"] != "running" or previous["updated_at"] < hour_start):
@@ -345,7 +374,7 @@ class Engine:
                 continue
             accepted = await self.submit(
                 {"id": uuid4(), "symbol": symbol, "setup": setup,
-                 "details": {"base": base, "min_quantity": str(filters.min_quantity), "fees": {},
+                 "details": {"base": base, "fees": {},
                              "signal": signal, "news": news_snapshot}},
                 "BUY", "ta_entry", terms, now, new=True,
             )
