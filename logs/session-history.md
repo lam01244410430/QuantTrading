@@ -531,3 +531,7 @@ blocks both entries and exits when the shared exchange halt is active and
 can reconcile existing submissions. Remainders below the sell minimum lot
 or notional close as dust and release the position slot without an order.
 The Vietnamese dashboard labels dust exits.
+
+2026-12-06 (Devin): Follow-up review fixes use the actual best bid for dust
+checks and training SELL limits. Partial fills book without active symbol
+filters, and a failing symbol reconciliation does not abort the training tick.

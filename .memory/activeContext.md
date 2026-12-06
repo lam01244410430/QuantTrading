@@ -5,7 +5,8 @@
 production sandbox key authenticated against Demo Trading, not Spot Testnet.
 The owner will switch the environment and deploy; no production changes were made.
 Training entries and exits respect the shared-key exchange halt. Remnants
-below the sell lot/notional minimum close as dust at zero residual proceeds.
+below the sell lot/notional minimum at the best bid close as dust at zero
+residual proceeds. Fills are booked without loading current symbol filters.
 
 **2026-12-06 — Bot exit-cap fix.** `live.place_order` derives reduce-only
 eligibility from the owned exchange/live bot row and booked position inside

@@ -128,7 +128,7 @@ def round_quantity(filters, qty):
 
 def is_dust(filters, bid, remaining):
     qty = round_quantity(filters, remaining)
-    return qty <= 0 or qty < filters.min_quantity or (bid is not None and qty * bid < filters.min_notional)
+    return qty <= 0 or qty < filters.min_quantity or qty * bid < filters.min_notional
 
 
 def order_terms(filters, reference, maximum, side):
@@ -242,8 +242,6 @@ class Engine:
                            proceeds=str(proceeds), exit_price=str(gross / (prior_sold + qty)))
             if remaining == 0:
                 close_reason = order["reason"]
-            elif is_dust(await adapter.filters(symbol), None, remaining):
-                close_reason = "dust"
         if close_reason:
             await self.close(trade, details, at, close_reason)
         else:
@@ -284,7 +282,10 @@ class Engine:
         )).mappings().all()
         for order in pending:
             trade = {"id": order["trade_id"], "symbol": order["symbol"], "details": order["details"]}
-            await self.settle(trade, order, now)
+            try:
+                await self.settle(trade, order, now)
+            except (exchange.ExchangeError, exchange.ExchangeUnavailable):
+                logger.warning("Sandbox training order reconciliation unavailable for %s", trade["symbol"])
         active = (await db.execute(select(store.trades).where(
             *recent_filter, store.trades.c.state.in_(("opening", "open")),
         ))).mappings().all()
@@ -355,7 +356,7 @@ class Engine:
             async with semaphore:
                 try:
                     rows = await self.adapter.spot_klines(symbol, interval="1h", limit=100)
-                except exchange.ExchangeError:
+                except (exchange.ExchangeError, exchange.ExchangeUnavailable):
                     return None
             ta = entry_signal(rows, symbol, learned, now)
             scale, news_snapshot = sentiment_filter(news, symbol, now)

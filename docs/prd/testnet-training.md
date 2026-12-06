@@ -40,3 +40,5 @@ Residuals below the sandbox minimum lot or notional at the best bid free
 their training slot. Sell IOC orders use that bid as the limit price. Dust
 is journaled at zero realized proceeds for the residual; the exchange balance
 is not moved. A missing bid or a temporarily locked balance is not dust.
+Partial fills settle independently of symbol filters; dust is evaluated
+after settlement when the pair has active filters and a bid.

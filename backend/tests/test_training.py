@@ -97,10 +97,6 @@ class FakeExchange:
     async def get_order(self, symbol, client_order_id):
         return self.by_id.get(client_order_id)
 
-    async def filters(self, symbol):
-        assert symbol == "NEWUSDT"
-        return FILTERS
-
 
 @pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
 def test_shared_exchange_halt_blocks_training_entries_and_exits(replay_database):
@@ -165,9 +161,9 @@ def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_databas
     asyncio.run(scenario())
 
 
-def open_position(remaining):
+def open_position(remaining, symbol="NEWUSDT"):
     return dict(
-        id=uuid4(), sandbox="testnet", account="test-account", symbol="NEWUSDT", setup="breakout",
+        id=uuid4(), sandbox="testnet", account="test-account", symbol=symbol, setup="breakout",
         state="open", created_at=NOW, details={
             "remaining": remaining, "cost": "10", "base": "NEW", "fees": {},
             "entry_time": NOW.isoformat(), "stop": "8", "take": "15",
@@ -211,6 +207,48 @@ def test_training_position_uses_bid_for_dust_and_sell_limit(replay_database, qty
                 assert "exit_price" not in rows[0]["details"]
             else:
                 assert rows == [] and slots == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
+def test_reconciliation_books_inactive_pair_and_continues_past_symbol_error(replay_database):
+    class InactiveMarket(Market):
+        async def get_order(self, symbol, client_order_id):
+            if symbol == "ERRORUSDT":
+                raise exchange.ExchangeError(400, -1121, "Invalid symbol")
+            assert symbol == "DELISTEDUSDT"
+            return {"orderId": 1, "executedQty": ".6", "status": "EXPIRED"}
+
+        async def filters(self, symbol):
+            raise exchange.ExchangeError(200, 0, "symbol_not_trading")
+
+    async def scenario():
+        fake = InactiveMarket("10", "4", "1")
+        fake.fills[1] = [{"qty": ".6", "price": "12", "commission": ".01", "commissionAsset": "USDT",
+                          "time": int(NOW.timestamp() * 1000)}]
+        engine = create_async_engine(replay_database)
+        try:
+            async with engine.connect() as db:
+                executor = training.Engine(db, fake, "testnet", "test-account", training.Config())
+                failed, delisted, active = (open_position("1", symbol) for symbol in
+                                            ("ERRORUSDT", "DELISTEDUSDT", "NEWUSDT"))
+                orders = [dict(id=uuid4(), trade_id=trade["id"], side="SELL", reason="atr_take_profit",
+                               state="pending", created_at=NOW) for trade in (failed, delisted)]
+                await db.execute(store.trades.insert(), [failed, delisted, active])
+                await db.execute(store.orders.insert(), orders)
+                await db.commit()
+                await executor.tick(NOW + timedelta(days=3))
+                order_states = dict((await db.execute(select(store.orders.c.id, store.orders.c.state))).all())
+                assert order_states == {orders[0]["id"]: "pending", orders[1]["id"]: "settled"}
+                rows = {row["symbol"]: row for row in (await db.execute(select(store.trades))).mappings()}
+                assert rows["DELISTEDUSDT"]["state"] == "open"
+                assert D(rows["DELISTEDUSDT"]["details"]["remaining"]) == D(".4")
+                assert D(rows["DELISTEDUSDT"]["details"]["proceeds"]) == D("7.19")
+                assert rows["NEWUSDT"]["details"]["exit_reason"] == "dust"
+                assert await db.scalar(select(store.state.c.status)) == "running"
         finally:
             await engine.dispose()
 
