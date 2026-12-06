@@ -267,6 +267,22 @@ def test_compose_coin_run_and_insufficient_data():
                 assert detail["result"]["summary"]["bars"] == len(rows)
             else:
                 assert detail["error"] == "insufficient_data"
+        response = client.post("/backtests", headers=headers, json={
+            "symbol": "BTCUSDT", "interval": "1h", "strategy": "sma_cross", "params": {"fast": 2, "slow": 3},
+            "start_time": int(base.timestamp()),
+            "end_time": int((base + timedelta(hours=9)).timestamp()),
+        })
+        assert response.status_code == 202
+        rid = response.json()["id"]
+        run_ids.append(UUID(rid))
+        deadline = monotonic() + 20
+        while True:
+            detail = client.get(f"/backtests/{rid}", headers=headers).json()
+            if detail["status"] in {"succeeded", "failed"} or monotonic() >= deadline:
+                break
+            sleep(0.1)
+        assert detail["status"] == "failed"
+        assert detail["error"] == "data_gap"
     finally:
         try:
             if client is not None and headers is not None:

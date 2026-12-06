@@ -32,6 +32,12 @@ def _text(value: Decimal | None) -> str | None:
     return None if value is None else format(value.quantize(_QUANTUM, rounding=ROUND_HALF_EVEN), "f")
 
 
+def _efficiency(in_sample_sharpe: Decimal | None, out_of_sample_sharpe: Decimal | None) -> str | None:
+    if in_sample_sharpe is None or in_sample_sharpe <= 0 or out_of_sample_sharpe is None:
+        return None
+    return _text(out_of_sample_sharpe / in_sample_sharpe)
+
+
 def fold_starts(bars: int, train_bars: int, test_bars: int) -> list[int]:
     """Train-window starts; the last test window ends on the newest bar."""
     if bars < train_bars + test_bars:
@@ -154,9 +160,7 @@ def walk_forward(
             folds=folds,
             in_sample_sharpe=_text(in_sample_sharpe),
             out_of_sample_sharpe=_text(out_of_sample_sharpe),
-            efficiency=_text(out_of_sample_sharpe / in_sample_sharpe)
-            if in_sample_sharpe is not None and in_sample_sharpe > 0 and out_of_sample_sharpe is not None
-            else None,
+            efficiency=_efficiency(in_sample_sharpe, out_of_sample_sharpe),
             profitable_folds=sum(Decimal(fold.out_of_sample.return_pct) > 0 for fold in folds),
             sharpe_variance=_text(sum(spreads, Decimal("0")) / len(spreads)),
         )
@@ -205,6 +209,9 @@ def research_approval(run_row, now: datetime) -> str | None:
             return "research_not_approved"
     except (KeyError, TypeError, ValueError, InvalidOperation):
         return "research_not_approved"
+    history = (run_row.get("result") or {}).get("history") or {}
+    if int(history.get("missing_bars") or 0) > 0:
+        return "research_data_gap"
     folds = report.get("folds")
     if not isinstance(folds, list) or len(folds) < RESEARCH_APPROVAL_MIN_FOLDS:
         return "research_too_few_folds"

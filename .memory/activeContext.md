@@ -1,5 +1,26 @@
 # Active context
 
+**2026-12-06 — PR #57 review follow-up.**
+Consensus bots share the 26-bar warmup with backtests and skip a short post-gap
+window after advancing `last_candle_open_ts`, without clearing stopped state.
+Bot-list approval now includes the linked run's `result.history`, so gapped
+research appears as `research_data_gap`. Ruff and focused Compose regressions
+passed (52 tests in `test_bots.py` and `test_walk_forward.py`; 2 targeted
+`test_trading.py` tests). Open consensus positions still evaluate available
+exit voters on short post-gap windows; only flat entry/stopped-clear decisions
+skip below the warmup.
+
+**2026-12-06 — Contiguous backtest, research and bot candle handling.**
+Non-SYNTH ranged/portfolio backtests reject missing intervals with `data_gap`;
+research approval rejects recorded gaps, and bots calculate signals only on
+the newest contiguous segment of their 500 closed candles. The web localizes
+both backtest and research gap errors. Added seeded rolling-window parity
+coverage for all five supported strategies and clarified weak walk-forward
+copy when in-sample Sharpe is nonpositive. No parity mismatches were found.
+Ruff passed; the selected Compose tests passed after correcting one missing
+test import, and the bot gap regression passed after adding cleanup for market
+series state; web Vitest (12), typecheck and build passed.
+
 **2026-12-06 — CI and exchange-panel browser checks.** GitHub Actions runs
 the core pytest suite, Ruff, web typecheck/tests/build, Compose backend tests,
 and a Chromium Playwright flow in paper mode. Compose test environments set

@@ -13,7 +13,9 @@ from .database import backtests, candles, live_orders, market_series_state, pape
 from .schemas import LIVE_BOT_ENTRY_NOTIONAL_USDT, LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .sizing import ATR_PERIOD, entry_budget
 from .walk_forward import research_approval, verdict
-from .strategies import btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit
+from .strategies import (
+    CONSENSUS_WARMUP, btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit,
+)
 
 INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
              "4h": timedelta(hours=4), "1d": timedelta(days=1)}
@@ -177,6 +179,10 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     rows = list(reversed(rows))
     if not rows:
         return False
+    segment_start = len(rows) - 1
+    while segment_start > 0 and rows[segment_start]["open_ts"] - rows[segment_start - 1]["open_ts"] == interval:
+        segment_start -= 1
+    rows = rows[segment_start:]
     latest = rows[-1]
     if bot["last_candle_open_ts"] and latest["open_ts"] <= bot["last_candle_open_ts"]:
         return False
@@ -202,6 +208,8 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
     closes = [Decimal(row["close"]) for row in rows]
     if bot["strategy"] == "consensus":
+        if position <= 0 and len(rows) < CONSENSUS_WARMUP:
+            return False
         action = None
         if position > 0:
             if consensus_exit(bot["state"].get("voters", []), closes) and not await _exit_behind_pending(
@@ -555,6 +563,9 @@ async def _bot_models(connection, username, *, bot_id=None):
     report = select(backtests.c.result["walk_forward"]).where(
         backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
     ).scalar_subquery()
+    research_history = select(backtests.c.result["history"]).where(
+        backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
+    ).scalar_subquery()
     research_request = select(backtests.c.request).where(
         backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
     ).scalar_subquery()
@@ -565,6 +576,7 @@ async def _bot_models(connection, username, *, bot_id=None):
         paper_bots,
         (func.count(paper_trade_orders.c.id) + live_count).label("orders_count"),
         report.label("report"),
+        research_history.label("research_history"),
         research_request.label("research_request"),
         research_created_at.label("research_created_at"),
     ).outerjoin(paper_trade_orders, paper_trade_orders.c.bot_id == paper_bots.c.id)
@@ -578,18 +590,22 @@ async def _bot_models(connection, username, *, bot_id=None):
         **{key: (format(value, "f") if key in ("order_notional_usdt", "position_qty")
                  else format(value.normalize(), "f") if key == "risk_pct" and value is not None else value)
            for key, value in row.items()
-           if key not in ("orders_count", "report", "research_request", "research_created_at", "research_run_id")},
+           if key not in (
+               "orders_count", "report", "research_history", "research_request", "research_created_at",
+               "research_run_id",
+           )},
         "orders_count": row["orders_count"],
         "research": _research(
             row["research_run_id"], row["report"], row["research_request"], row["research_created_at"],
+            row["research_history"],
         ),
     }) for row in rows]
 
 
-def _research(run_id, report, request, created_at):
+def _research(run_id, report, request, created_at, history):
     if not report:
         return None
-    run_row = {"request": request, "result": {"walk_forward": report}, "created_at": created_at}
+    run_row = {"request": request, "result": {"walk_forward": report, "history": history}, "created_at": created_at}
     approval_reason = research_approval(run_row, datetime.now(timezone.utc))
     return {
         "run_id": run_id, "verdict": verdict(report), "folds": len(report["folds"]),

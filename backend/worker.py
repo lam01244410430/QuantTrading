@@ -19,6 +19,7 @@ from .portfolio import align, simulate_portfolio
 from .metrics import BARS_PER_YEAR, compute_metrics
 from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
 from .synthetic import FIXTURE, closed_series, source_bytes
+from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
 
 logger = logging.getLogger(__name__)
@@ -119,7 +120,7 @@ async def run_backtest(ctx, run_id: str) -> None:
                 warmup = (
                     params["slow"] if request.strategy == "sma_cross"
                     else params["period"] + 1 if request.strategy in ("rsi_reversion", "breakout", "momentum")
-                    else 26 if request.strategy == "consensus"
+                    else CONSENSUS_WARMUP if request.strategy == "consensus"
                     else params["period"]
                 )
                 search = request.walk_forward
@@ -134,6 +135,9 @@ async def run_backtest(ctx, run_id: str) -> None:
                     rows = series[request.symbol]
                     # The run covers the bars every coin has.
                     coverage = coverage_of(rows, request.interval)
+                if coverage is not None and coverage.missing_bars > 0:
+                    await runs.finish_run(engine, rid, error="data_gap")
+                    return
                 if len(rows) < (search.train_bars + search.test_bars if search else warmup + 2):
                     await runs.finish_run(engine, rid, error="insufficient_data")
                     return

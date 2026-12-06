@@ -16,6 +16,10 @@ exchange orders. The canonical CLI and `quanttrading/` engine remain unchanged.
   requires enough history for strategy warmup plus two bars. Metrics include
   return, buy-and-hold return, annualized Sharpe, max drawdown percent,
   round-trip win rate, round trips and exposure.
+- Non-SYNTH runs whose loaded coverage contains missing intervals fail with
+  `data_gap` instead of simulating across them. This includes date-range and
+  aligned portfolio gaps. The default no-range single-coin load uses its
+  newest contiguous stretch; SYNTH behavior is unchanged.
 - On success, produce `fills.csv`, `equity.csv` and `summary.json`; `--html` adds a standalone report. A rejected run produces diagnostics rather than partial simulation outputs (see [exit and I/O behavior](../usage.md#exit-statuses-and-errors)).
 
 **Implementation and checks:** `quanttrading/`, `fixtures/fixture_v1_basic.csv`, and `tests/` (including deterministic expected outputs and offline scope). The dashboard worker reuses the engine, but the CLI does not depend on the dashboard.

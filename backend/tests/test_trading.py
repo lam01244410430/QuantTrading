@@ -1051,6 +1051,49 @@ def test_new_bot_does_not_trade_candles_that_predate_its_start(client, headers):
     assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
 
 
+def test_bot_uses_only_the_contiguous_candles_after_a_gap(client, headers):
+    interval = timedelta(minutes=15)
+    now = datetime.now(timezone.utc)
+    floor = now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0)
+    baseline = _insert_bot_series([3, 2, 1], latest_open=floor - interval * 4)
+    bot = _create_sma_bot(client, headers)
+    _insert_bot_series([4, 5], latest_open=baseline + interval * 3)
+    original_gap_status = []
+
+    async def clear_gap_status(connection):
+        original_gap_status.extend(dict(row) for row in (
+            await connection.execute(select(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+        ).mappings())
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "15m",
+        ))
+
+    try:
+        database(clear_gap_status)
+        assert not database(lambda connection: bots.decide(connection, bot["id"], now))
+        assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
+    finally:
+        async def restore_gap_status(connection):
+            await connection.execute(delete(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+            if original_gap_status:
+                await connection.execute(insert(market_series_state), original_gap_status)
+
+        database(restore_gap_status)
+
+
 def test_create_baselines_an_unclosed_candle_that_already_ended(client, headers):
     now = datetime.now(timezone.utc)
     interval = timedelta(minutes=15)
@@ -1663,6 +1706,128 @@ def test_consensus_bot_does_not_enter_while_bitcoin_is_dropping(client, headers)
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
 
 
+def test_consensus_open_position_exits_on_rsi_signal_after_short_gap(client, headers):
+    interval = timedelta(minutes=15)
+
+    async def snapshot_gap_state(connection):
+        rows = [dict(row) for row in (await connection.execute(
+            select(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            )
+        )).mappings()]
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "15m",
+        ))
+        return rows
+
+    original_gap_state = database(snapshot_gap_state)
+    try:
+        bot = _open_consensus_position(client, headers)
+        assert _run_bot_cycle() == 1
+
+        async def position_state(connection):
+            return (await connection.execute(select(
+                paper_bots.c.position_qty, paper_bots.c.state, paper_bots.c.last_candle_open_ts,
+            ).where(paper_bots.c.id == bot["id"]))).mappings().one()
+
+        opened = database(position_state)
+        assert Decimal(opened["position_qty"]) > 0
+        assert "rsi_reversion" in opened["state"]["voters"]
+        first_post_gap_open = opened["last_candle_open_ts"] + interval * 10
+        latest_open = first_post_gap_open + interval * 19
+        closes = [Decimal("94") + Decimal("0.5") * index for index in range(20)]
+        _insert_bot_series(closes, latest_open=latest_open, one_minute_price=str(closes[-1]))
+
+        assert bots.signal("rsi_reversion", {}, closes, True) == "SELL"
+        assert bots.signal("ma_deviation", {}, closes, True) is None
+        assert database(lambda connection: bots.decide(
+            connection, bot["id"], latest_open + interval,
+        ))
+        assert _intents(bot["id"])[-1][:2] == ("SELL", "pending")
+    finally:
+        async def restore_gap_state(connection):
+            await connection.execute(delete(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+            if original_gap_state:
+                await connection.execute(insert(market_series_state), original_gap_state)
+        database(restore_gap_state)
+
+
+def test_stopped_consensus_bot_keeps_state_after_short_post_gap_window(client, headers):
+    interval = timedelta(minutes=15)
+    now = datetime.now(timezone.utc)
+    current_open = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    latest_open = current_open - interval
+    baseline = _insert_bot_series([100] * 30, latest_open=latest_open - interval * 50)
+
+    async def snapshot_gap_state(connection):
+        rows = [dict(row) for row in (await connection.execute(
+            select(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            )
+        )).mappings()]
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "15m",
+        ))
+        return rows
+
+    original_gap_state = database(snapshot_gap_state)
+    try:
+        response = client.post("/paper/bots", headers=headers, json={
+            "name": "Stopped desk", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
+            "order_notional_usdt": "100",
+        })
+        assert response.status_code == 201, response.text
+        bot_id = response.json()["id"]
+
+        async def stop_before_gap(connection):
+            await connection.execute(update(paper_bots).where(
+                paper_bots.c.id == bot_id,
+            ).values(state={"stopped": True}, last_candle_open_ts=baseline))
+
+        database(stop_before_gap)
+        _insert_bot_series(list(range(100, 86, -1)), latest_open=latest_open)
+
+        assert not database(lambda connection: bots.decide(connection, bot_id, datetime.now(timezone.utc)))
+
+        async def bot_state(connection):
+            return (await connection.execute(select(
+                paper_bots.c.state, paper_bots.c.last_candle_open_ts,
+            ).where(paper_bots.c.id == bot_id))).mappings().one()
+
+        state = database(bot_state)
+        assert state["state"] == {"stopped": True}
+        assert state["last_candle_open_ts"] == latest_open
+        assert _intents(bot_id) == []
+    finally:
+        async def restore_gap_state(connection):
+            await connection.execute(delete(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+            if original_gap_state:
+                await connection.execute(insert(market_series_state), original_gap_state)
+        database(restore_gap_state)
+
+
 def _consensus_exit_candle(*, stopping):
     """The price is back at 100: above the stop, and the strategies that opened the position say SELL."""
     async def advance(connection):
@@ -1718,7 +1883,8 @@ def test_consensus_exit_turns_a_waiting_bitcoin_guard_sale_into_the_full_exit(cl
     assert [(event["action"], event["detail"]) for event in events] == [("SELL", None), ("BUY", None)]
 
 
-def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params=None, risk_pct=None, status="succeeded"):
+def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params=None, risk_pct=None,
+                         status="succeeded", history=None):
     run_id = uuid4()
     now = datetime.now(timezone.utc)
     fold = {
@@ -1732,12 +1898,15 @@ def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params
     }
 
     async def add(connection):
+        result = {"walk_forward": {
+            "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
+            "profitable_folds": profitable,
+        }}
+        if history is not None:
+            result["history"] = history
         await connection.execute(insert(backtests).values(
             id=run_id, username=environ["QT_ADMIN_USERNAME"], status=status, request=request,
-            result={"walk_forward": {
-                "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
-                "profitable_folds": profitable,
-            }},
+            result=result,
             created_at=now,
         ))
     database(add)
@@ -1751,7 +1920,7 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
     }
     run_ids = [_insert_research_run(), _insert_research_run(sharpe="-0.1"), _insert_research_run(efficiency="0.2"),
                _insert_research_run(params={"fast": 3, "slow": 8}), _insert_research_run(risk_pct="1"),
-               _insert_research_run(status="failed")]
+               _insert_research_run(status="failed"), _insert_research_run(history={"missing_bars": 1})]
     try:
         plain = _create_sma_bot(client, headers, name="Plain")
         assert plain["research"] is None
@@ -1778,13 +1947,24 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
             "order_notional_usdt": "100", "research_run_id": str(run_ids[0]),
         })
         assert consensus.status_code == 422
+        gapped = client.post("/paper/bots", headers=headers, json={
+            **body, "name": "Gapped research", "research_run_id": str(run_ids[6]),
+        })
+        assert gapped.status_code == 201, gapped.text
+        gap_listing = next(bot for bot in client.get("/paper/bots", headers=headers).json()["bots"]
+                           if bot["id"] == gapped.json()["id"])
+        assert gap_listing["research"]["approved"] is False
+        assert gap_listing["research"]["approval_reason"] == "research_data_gap"
 
         # Deleting the run leaves the bot running without research.
         async def drop(connection):
             await connection.execute(delete(backtests).where(backtests.c.id == run_ids[0]))
         database(drop)
         listed = client.get("/paper/bots", headers=headers).json()["bots"]
-        assert sorted(bot["research"]["verdict"] if bot["research"] else "" for bot in listed) == ["", "", "bad", "weak"]
+        assert sorted(
+            bot["research"]["verdict"] if bot["research"] else ""
+            for bot in listed
+        ) == ["", "", "bad", "good", "weak"]
     finally:
         async def cleanup(connection):
             await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))

@@ -47,7 +47,7 @@ describe("i18n", () => {
   it("translates all research approval errors in each locale", () => {
     const codes = [
       "research_required", "research_not_approved", "research_too_few_folds",
-      "research_too_few_trades", "research_no_costs", "research_stale",
+      "research_too_few_trades", "research_no_costs", "research_stale", "research_data_gap",
     ];
     for (const locale of LOCALES) {
       for (const code of codes) expect(paperOrderError(409, code, translator(locale))).not.toContain(code);

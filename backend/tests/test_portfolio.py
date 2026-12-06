@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import delete, insert, select
 
+from backend import market
 from backend.database import backtests, candles, create_engine
 from backend.coin_backtest import simulate_coin
 from backend.portfolio import align, correlations, simulate_portfolio
@@ -254,6 +255,37 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has():
             "portfolio": {"symbols": ["LINKUSDT", "ETHUSDT"]},
         })
         assert rejected.status_code == 422
+
+        gap_time = base + timedelta(hours=30)
+
+        async def remove_gap(engine):
+            async with engine.begin() as connection:
+                result = await connection.execute(delete(candles).where(
+                    candles.c.exchange == market.EXCHANGE,
+                    candles.c.market == market.MARKET,
+                    candles.c.symbol == "LINKUSDT", candles.c.timeframe == "1h",
+                    candles.c.open_ts == gap_time,
+                ))
+                assert result.rowcount == 1
+
+        asyncio.run(with_engine(remove_gap))
+        gap = client.post("/backtests", headers=headers, json={
+            "symbol": "ETHUSDT", "interval": "1h", "strategy": "sma_cross",
+            "start_time": int((base + timedelta(hours=5)).timestamp()),
+            "end_time": int((base + timedelta(hours=80)).timestamp()),
+            "portfolio": {"symbols": ["ETHUSDT", "LINKUSDT"], "weighting": "inverse_volatility"},
+        })
+        assert gap.status_code == 202
+        gap_id = gap.json()["id"]
+        run_ids.append(UUID(gap_id))
+        deadline = monotonic() + 20
+        while True:
+            gap_detail = client.get(f"/backtests/{gap_id}", headers=headers).json()
+            if gap_detail["status"] in {"succeeded", "failed"} or monotonic() >= deadline:
+                break
+            sleep(0.1)
+        assert gap_detail["status"] == "failed"
+        assert gap_detail["error"] == "data_gap"
     finally:
         try:
             if client is not None and headers is not None:
