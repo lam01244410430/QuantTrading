@@ -4,7 +4,7 @@ from os import environ
 
 from arq import cron, func
 
-from . import knowledge, runs, telegram, worker
+from . import knowledge, runs, telegram, training, training_news, worker
 
 
 def worker_cron_jobs(*, disabled: bool = False):
@@ -16,6 +16,8 @@ def worker_cron_jobs(*, disabled: bool = False):
         cron(worker.backfill_history, second=20, timeout=120),
         cron(worker.reconcile_exchange, second=35, timeout=50),
         cron(telegram.tick, second=50, timeout=50),
+        cron(training.tick, name="cron:training_tick", second=42, timeout=120),
+        cron(training_news.tick, name="cron:training_news_tick", minute={3, 18, 33, 48}, second=15, timeout=110),
         cron(knowledge.weekly_recrawl, weekday="sun", hour=3, minute=0, timeout=172800),
     ]
 

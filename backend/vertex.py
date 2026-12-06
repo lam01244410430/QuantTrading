@@ -14,6 +14,9 @@ class VertexClient(Protocol):
     def generate(self, system: str, prompt: str) -> str:
         ...
 
+    def generate_json(self, system: str, prompt: str) -> str:
+        ...
+
 
 class GoogleVertexClient:
     def __init__(self, project: str, location: str, embedding_model: str, gemini_model: str):
@@ -40,12 +43,18 @@ class GoogleVertexClient:
         return values
 
     def generate(self, system: str, prompt: str) -> str:
+        return self._generate(system, prompt)
+
+    def generate_json(self, system: str, prompt: str) -> str:
+        return self._generate(system, prompt, mime_type="application/json")
+
+    def _generate(self, system: str, prompt: str, mime_type: str | None = None) -> str:
         from google.genai.types import GenerateContentConfig
 
         response = self.client.models.generate_content(
             model=self.gemini_model,
             contents=prompt,
-            config=GenerateContentConfig(system_instruction=system),
+            config=GenerateContentConfig(system_instruction=system, response_mime_type=mime_type),
         )
         if not response.text:
             raise RuntimeError("Vertex returned no text")

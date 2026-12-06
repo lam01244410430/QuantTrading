@@ -1,5 +1,9 @@
 # Progress
 
+- Sandbox training discovers USDT pairs from the selected Binance sandbox,
+  combines hourly PTKT with RSS/Vertex sentiment, and learns bounded weights
+  from reconciled round trips. It is disabled by default and refuses live mode.
+
 `[x]` done · `[-]` in progress · `[ ]` not started
 
 - [x] Step 6a: audit/upgrade vulnerable dependencies, harden API docs/CSP/Redis/Compose environments, fix localized dashboard issues, investigate bot exit limits, update docs and verify before push. Pip audits found no known vulnerabilities; root pytest 161, Ruff, web 189 tests/typecheck/build, deploy tests, Compose `test_compose.py` 7 and E2E 1 passed. Broad Compose backend test interrupted at 258 passes/590 seconds. UI is visually unverified.

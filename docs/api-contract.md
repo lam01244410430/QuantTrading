@@ -264,6 +264,16 @@ Optional backend configuration: `QT_FIRECRAWL_API_KEY`,
 uses Application Default Credentials through `GOOGLE_APPLICATION_CREDENTIALS`;
 production mounts `deploy/gcp-wif.json` read-only only when that file exists.
 
+## Sandbox training
+
+Both endpoints require the same administrator session as other private
+FastAPI routes. The Next.js `/training` page reads them server-side.
+
+| Endpoint | Result |
+| --- | --- |
+| `GET /api/v1/training/status` | Sandbox and worker status/heartbeat, selected universe, open or pending positions, latest market/coin sentiment and source URLs, and learned weights and PnL grouped by pair/setup. Statistics use the latest 500 closed trips. |
+| `GET /api/v1/training/lessons?limit=30&offset=0` | Newest closed trips, with string decimal quantities and USDT values, fee amounts by asset, TA/news snapshots, exit reason and Vietnamese lesson. Limit is 1–100; offset is nonnegative. |
+
 ## Other planned surfaces, not implemented
 
 Only the drafts below are unimplemented; do not wire UI calls to them yet.

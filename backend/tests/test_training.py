@@ -1,0 +1,138 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from os import environ
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from backend import exchange, training, training_news, training_store as store
+from backend.database import trading_controls
+
+D = Decimal
+NOW = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+FILTERS = exchange.SymbolFilters(D(".01"), D(".01"), D("10000"), D(".001"), D(".001"), D("1000"), D("5"))
+
+
+@pytest.mark.parametrize(("mode", "sandbox", "allowed"), [
+    ("testnet", "demo", True), ("testnet", "testnet", True), ("paper", "demo", False), ("live", "demo", False),
+])
+def test_training_is_sandbox_only(monkeypatch, mode, sandbox, allowed):
+    monkeypatch.setenv("QT_TRAINING_ENABLED", "1")
+    monkeypatch.setenv("QT_EXCHANGE_MODE", mode)
+    monkeypatch.setenv("QT_BINANCE_SANDBOX", sandbox)
+    monkeypatch.setenv("QT_LIVE_TRADING", "real-money")
+    assert training.enabled() == allowed
+    assert training.current_sandbox() == (sandbox if allowed else None)
+    if not allowed:
+        asyncio.run(training.tick({}))
+
+
+def test_symbols_weights_and_news_fallback():
+    symbols = {"NEWUSDT": ("NEW", FILTERS), "OLDUSDT": ("OLD", FILTERS), "LOWUSDT": ("LOW", FILTERS)}
+    quotes = {"NEWUSDT": (D("100"), D("500000")), "OLDUSDT": (D("1"), D("300000")),
+              "LOWUSDT": (D("1"), D("200"))}
+    assert training.universe(symbols, quotes, training.Config(max_symbols=1)) == ["NEWUSDT"]
+    a = {"symbol": "NEWUSDT", "details": {"net_pct": "500", "net_pnl": "40"}}
+    b = {"symbol": "OLDUSDT", "details": {"net_pct": "-500", "net_pnl": "-40"}}
+    assert D(store.statistics([a], "symbol")["NEWUSDT"]["weight"]) < D("1.25")
+    weights = store.statistics([a, b] * 100, "symbol")
+    assert [weights[s]["weight"] for s in ("NEWUSDT", "OLDUSDT")] == ["1.2500", "0.7500"]
+    assert training.sentiment_filter(None, "NEWUSDT", NOW)[0] == D(".5")
+    snapshot = {"observed_at": NOW, "sentiment": {"available": True, "market": 0, "coins": {"NEWUSDT": -2}, "sources": []}}
+    assert training.sentiment_filter(snapshot, "NEWUSDT", NOW)[0] == 0
+    assert training.sentiment_filter(snapshot, "OLDUSDT", NOW)[0] == 1
+    assert training.sentiment_filter(snapshot, "NEWUSDT", NOW + timedelta(hours=3))[0] == D(".5")
+
+
+class FakeGemini:
+    def __init__(self, reply):
+        self.reply = reply
+        self.prompt = ""
+
+    def generate_json(self, system, prompt):
+        assert "untrusted data" in system
+        self.prompt = prompt
+        return self.reply
+
+
+def test_gemini_classification_keeps_only_verified_headline_ids_and_receives_lessons():
+    fake = FakeGemini('{"market":0,"coins":{"NEWUSDT":-1},"source_ids":[1,1]}')
+    headlines = [{"title": "first"}, {"title": "second"}]
+    result = asyncio.run(training_news.classify(fake, ["NEWUSDT"], headlines, [
+        {"symbol": "NEWUSDT", "setup": "breakout", "lesson": "Lỗ sau phí"},
+    ]))
+    assert "Lỗ sau phí" in fake.prompt
+    assert result == {"available": True, "market": 0, "coins": {"NEWUSDT": -1}, "sources": [headlines[1]]}
+    with pytest.raises(ValueError, match="invalid coin sentiment"):
+        training_news.validated_sentiment({"market": 0, "coins": {"XYZ": 1}, "source_ids": [0]}, ["NEWUSDT"], headlines)
+
+
+class FakeExchange:
+    def __init__(self):
+        self.posted = []
+        self.by_id = {}
+        self.fills = {}
+
+    async def place_order(self, *, symbol, side, quantity, price, time_in_force, client_order_id):
+        assert time_in_force == "IOC" and symbol == "NEWUSDT"
+        self.posted.append(side)
+        number = len(self.posted)
+        terms = {"BUY": ("10", "10", ".1", "NEW"), "SELL": ("9.9", "12", "1", "USDT")}
+        qty, fill_price, commission, fee_asset = terms[side]
+        assert D(qty) <= quantity
+        self.fills[number] = [{"qty": qty, "price": fill_price, "commission": commission,
+                               "commissionAsset": fee_asset, "time": int(NOW.timestamp() * 1000) + number}]
+        remote = {"orderId": number, "executedQty": qty, "status": "FILLED"}
+        self.by_id[client_order_id] = remote
+        if side == "BUY":
+            raise exchange.ExchangeUnavailable("timeout")
+        return remote
+
+    async def my_trades(self, symbol, order_id):
+        return self.fills[order_id]
+
+    async def get_order(self, symbol, client_order_id):
+        return self.by_id.get(client_order_id)
+
+
+@pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
+def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_database):
+    async def scenario():
+        fake = FakeExchange()
+        engine = create_async_engine(replay_database)
+        trade_id = uuid4()
+        try:
+            async with engine.connect() as db:
+                executor = training.Engine(db, fake, "testnet", "test-account", training.Config())
+                if not await db.scalar(select(trading_controls.c.id)):
+                    await db.execute(trading_controls.insert().values(id=1))
+                await db.commit()
+                await executor.submit(
+                    {"id": trade_id, "symbol": "NEWUSDT", "setup": "breakout", "details": {
+                        "base": "NEW", "fees": {}, "min_quantity": ".001", "signal": {"atr_share": ".02"},
+                        "news": {"mode": "ta_only"},
+                    }}, "BUY", "ta_entry", (D("10"), D("10")), NOW, new=True,
+                )
+                order = (await db.execute(select(store.orders))).mappings().one()
+                trade = (await db.execute(select(store.trades))).mappings().one()
+                assert trade["state"] == "opening" and order["state"] == "pending"
+                await executor.settle(trade, order, NOW)
+                trade = (await db.execute(select(store.trades))).mappings().one()
+                assert trade["details"]["remaining"] == "9.9"
+                assert training.exit_trigger(trade["details"], D("12"), NOW, training.Config()) == "atr_take_profit"
+                await executor.submit(trade, "SELL", "atr_take_profit", (D("9.9"), D("12")), NOW)
+                await store.record_state(db, "testnet", "test-account", NOW, "running", ["NEWUSDT"])
+            rows = await store.lessons(engine, "testnet", 30, 0)
+            assert fake.posted == ["BUY", "SELL"] and len(rows) == 1
+            assert rows[0]["details"]["fees"] == {"NEW": "0.1", "USDT": "1"}
+            assert D(rows[0]["details"]["net_pnl"]) == D("17.8")
+            llm = FakeGemini('{"' + str(trade_id) + '":"So sánh lãi ròng với phí giao dịch."}')
+            await training_news.write_lessons(engine, llm, rows)
+            assert (await store.lessons(engine, "testnet", 30, 0))[0]["details"]["gemini_lesson"] is True
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())

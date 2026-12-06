@@ -2,7 +2,7 @@ from os import environ
 
 from sqlalchemy import (
     UUID, BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey,
-    Index, Integer, LargeBinary, MetaData, Numeric, SmallInteger, String, Table, Text, UniqueConstraint, func,
+    Index, Integer, LargeBinary, MetaData, Numeric, SmallInteger, String, Table, Text, UniqueConstraint, func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -435,6 +435,49 @@ exchange_credentials = Table(
     Column("account_id", String(32)),
     Column("failures", Integer, nullable=False, server_default="0"),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+)
+training_trades = Table(
+    "training_trades", metadata,
+    Column("id", UUID, primary_key=True),
+    Column("sandbox", String(8), nullable=False),
+    Column("account", String(64), nullable=False),
+    Column("symbol", String(32), nullable=False),
+    Column("setup", String(32), nullable=False),
+    Column("state", String(12), nullable=False),
+    Column("details", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("closed_at", DateTime(timezone=True)),
+    CheckConstraint("sandbox IN ('testnet', 'demo')", name="ck_training_trade_sandbox"),
+    CheckConstraint("state IN ('opening', 'open', 'closed', 'unfilled')", name="ck_training_trade_state"),
+)
+Index("ix_training_trade_closed", training_trades.c.sandbox, training_trades.c.account, training_trades.c.closed_at)
+Index("ux_training_active_symbol", training_trades.c.sandbox, training_trades.c.account, training_trades.c.symbol,
+      unique=True, postgresql_where=text("state IN ('opening', 'open')"))
+training_orders = Table(
+    "training_orders", metadata,
+    Column("id", UUID, primary_key=True),
+    Column("trade_id", UUID, ForeignKey("training_trades.id"), nullable=False, index=True),
+    Column("side", String(4), nullable=False),
+    Column("reason", String(32), nullable=False),
+    Column("state", String(12), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    CheckConstraint("side IN ('BUY', 'SELL')", name="ck_training_order_side"),
+    CheckConstraint("state IN ('pending', 'settled', 'unfilled')", name="ck_training_order_state"),
+)
+Index("ux_training_pending_order", training_orders.c.trade_id, unique=True, postgresql_where=text("state = 'pending'"))
+training_state = Table(
+    "training_state", metadata,
+    Column("sandbox", String(8), primary_key=True),
+    Column("account", String(64), nullable=False),
+    Column("status", String(32), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("universe", JSONB, nullable=False),
+)
+training_news = Table(
+    "training_news", metadata,
+    Column("sandbox", String(8), primary_key=True),
+    Column("observed_at", DateTime(timezone=True), nullable=False),
+    Column("sentiment", JSONB, nullable=False),
 )
 reconciliation_breaks = Table(
     "reconciliation_breaks",

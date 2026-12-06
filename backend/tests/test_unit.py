@@ -41,7 +41,10 @@ def test_openapi_matches_published_contract():
 
 def test_worker_cron_jobs_can_be_disabled_for_compose_tests():
     assert worker_cron_jobs(disabled=True) == []
-    assert len(worker_cron_jobs(disabled=False)) == 6
+    active = worker_cron_jobs(disabled=False)
+    assert len(active) == 8
+    assert {job.name for job in active} >= {"cron:training_tick", "cron:training_news_tick"}
+    assert len({job.name for job in active}) == len(active)
 
 
 def test_paper_order_openapi_documents_both_422_shapes():

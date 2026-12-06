@@ -17,7 +17,8 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, credentials, events, history, knowledge, live, market, runs, streams, trading
+from . import auth, bots, credentials, events, exchange, history, knowledge, live, market, runs, streams, trading
+from . import training, training_store
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
@@ -34,6 +35,7 @@ from .schemas import (
     TradingControls, PasswordConfirmation, PaperBotStatusRequest,
 )
 from .synthetic import candle_series, decimal_text
+from .training_schemas import TrainingLessons, TrainingOverview
 from quanttrading.engine import ACCOUNTING
 
 
@@ -654,6 +656,24 @@ async def get_backtest(id: UUID, request: Request, admin: CurrentAdmin) -> Backt
     if result is None:
         raise HTTPException(404, detail="Backtest run not found")
     return result
+
+
+@router.get("/training/status", tags=["training"], responses=UNAUTHORIZED)
+async def training_status(request: Request, _admin: CurrentAdmin) -> TrainingOverview:
+    sandbox = training.current_sandbox()
+    return TrainingOverview(**await training_store.overview(
+        request.app.state.engine, sandbox, training.enabled(), bool(sandbox and exchange.credentials()),
+    ))
+
+
+@router.get("/training/lessons", tags=["training"], responses=UNAUTHORIZED)
+async def training_lessons(
+    request: Request, _admin: CurrentAdmin, limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> TrainingLessons:
+    return TrainingLessons(lessons=await training_store.lessons(
+        request.app.state.engine, training.current_sandbox(), limit, offset,
+    ))
 
 
 @router.get("/knowledge/sources", tags=["knowledge"], responses=UNAUTHORIZED)

@@ -1,5 +1,10 @@
 # Active context
 
+**2026-12-06 — Sandbox training.** Added opt-in sandbox training jobs and
+`/training` dashboard; see `docs/prd/testnet-training.md`. The shared
+production sandbox key authenticated against Demo Trading, not Spot Testnet.
+The owner will switch the environment and deploy; no production changes were made.
+
 **2026-12-06 — Bot exit-cap fix.** `live.place_order` derives reduce-only
 eligibility from the owned exchange/live bot row and booked position inside
 the order transaction. Only a SELL no larger than that position skips
