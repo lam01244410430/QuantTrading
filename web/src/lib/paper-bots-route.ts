@@ -4,17 +4,29 @@ import { SESSION_COOKIE_NAME } from "@/lib/backend";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isBotId(value: string) { return UUID_RE.test(value); }
-export async function readBotPassword(request: Request): Promise<{ valid: true; password?: string } | { valid: false }> {
+export function isResearchRunId(value: string) { return UUID_RE.test(value); }
+export async function readBotStatusInput(request: Request): Promise<{
+  valid: true; password?: string; research_run_id?: string;
+} | { valid: false }> {
   const raw = await request.text();
   if (!raw.trim()) return { valid: true };
   try {
     const input: unknown = JSON.parse(raw);
     if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false };
     const body = input as Record<string, unknown>;
-    if (Object.keys(body).some((key) => key !== "password")) return { valid: false };
-    if (body.password === undefined) return { valid: true };
-    if (typeof body.password !== "string" || !body.password || body.password.length > 1024) return { valid: false };
-    return { valid: true, password: body.password };
+    if (Object.keys(body).some((key) => key !== "password" && key !== "research_run_id")) return { valid: false };
+    if (body.password !== undefined && (typeof body.password !== "string" || !body.password || body.password.length > 1024)) {
+      return { valid: false };
+    }
+    if (body.research_run_id !== undefined
+      && (typeof body.research_run_id !== "string" || !isResearchRunId(body.research_run_id))) {
+      return { valid: false };
+    }
+    return {
+      valid: true,
+      ...(typeof body.password === "string" ? { password: body.password } : {}),
+      ...(typeof body.research_run_id === "string" ? { research_run_id: body.research_run_id } : {}),
+    };
   } catch {
     return { valid: false };
   }

@@ -15,24 +15,27 @@ migration `0023`).
   parameters must equal the parameters chosen by the run's last window:
   those are the ones fitted on the newest data. Anything else is refused with
   `research_not_found` or `research_mismatch` (409).
-- Bots list their research as `research`: the run id, out-of-sample Sharpe,
-  efficiency, profitable windows and a verdict. `backend/walk_forward.py:
-  verdict` is `good` when the out-of-sample Sharpe is positive, efficiency is
-  at least 0.5 and more than half the windows are profitable; `bad` when the
-  out-of-sample Sharpe is not positive; `weak` otherwise. The dashboard card
-  uses the same rule.
-- The gate warns, it does not block: a bot without research, or with a `weak`
-  or `bad` verdict, still starts, and the Bots panel shows a warning on it.
-  Paper and sandbox bots are for learning, including about bad parameters.
+- Bots list their research as `research`: the run id, verdict, approval state
+  and reason, out-of-sample Sharpe, efficiency, profitable windows and fold
+  count. Approval requires a `good` verdict, at least four folds and ten total
+  out-of-sample fills, fee rate at least 0.001, slippage at least 5 bps, and
+  both the run and its last test fold within 30 days. Rejections use
+  `research_not_approved`, `research_too_few_folds`,
+  `research_too_few_trades`, `research_no_costs` or `research_stale`.
+- Exchange and live bots require a linked, matching, approved run both at
+  creation and whenever started. Paper bots may omit research; a provided run
+  must match, but its approval result does not block paper trading.
 - Deleting the run sets the column to null; the bot then counts as having no
-  research. Bot parameters cannot be edited, so the link cannot go stale.
+  research. Recency is rechecked at start, so an old link cannot keep a bot
+  eligible indefinitely.
 - `consensus` has no walk-forward, so it refuses `research_run_id`. Mainnet
-  bots are consensus only (ADR 017) and therefore always show the warning; the
-  gate does not widen what may trade real money.
+  bots are consensus only (ADR 017); consequently consensus exchange/live bots
+  are refused with `research_required` until a compatible research workflow
+  exists.
 
 ## Consequences
 
-- The verdict is computed on read from the stored report, so a later change
-  of the rule applies to existing bots.
+- Verdict and approval are computed on read from the stored report, so a later
+  change of the rule applies to existing bots.
 - The run list is limited to the newest 100 runs; an older run cannot be
   picked in the form.

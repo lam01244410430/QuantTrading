@@ -10,6 +10,7 @@ export interface BacktestRequest {
   starting_capital: string;
   position_size: string;
   fee_rate: string;
+  slippage_bps?: string;
   strategy?: BacktestStrategy | null;
   params?: Record<string, number> | null;
   allocation_pct?: string;
@@ -335,6 +336,8 @@ export interface PaperBotRequest {
 export interface BotResearch {
   run_id: string;
   verdict: "good" | "weak" | "bad";
+  approved: boolean;
+  approval_reason: string | null;
   out_of_sample_sharpe: string | null;
   efficiency: string | null;
   profitable_folds: number;

@@ -382,6 +382,8 @@ class BotResearch(BaseModel):
     """Out-of-sample result of the walk-forward run a bot's parameters come from."""
     run_id: UUID
     verdict: Literal["good", "weak", "bad"]
+    approved: bool
+    approval_reason: str | None
     out_of_sample_sharpe: SignedDecimal | None
     efficiency: SignedDecimal | None
     profitable_folds: int
@@ -1007,7 +1009,7 @@ class PasswordConfirmation(BaseModel):
 
 
 class PaperBotStatusRequest(PasswordConfirmation):
-    pass
+    research_run_id: UUID | None = None
 
 
 class LiveRiskStatus(BaseModel):

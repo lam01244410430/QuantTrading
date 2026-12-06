@@ -379,6 +379,7 @@ async def start_paper_bot(
     return await bots.set_bot_status(
         request.app.state.engine, admin.admin.username, id, "running",
         redis=request.app.state.redis, password=body.password if body else None,
+        research_run_id=body.research_run_id if body else None,
     )
 
 

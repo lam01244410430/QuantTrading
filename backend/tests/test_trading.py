@@ -1718,11 +1718,16 @@ def test_consensus_exit_turns_a_waiting_bitcoin_guard_sale_into_the_full_exit(cl
     assert [(event["action"], event["detail"]) for event in events] == [("SELL", None), ("BUY", None)]
 
 
-def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=2, params=None, risk_pct=None, status="succeeded"):
+def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params=None, risk_pct=None, status="succeeded"):
     run_id = uuid4()
-    fold = {"params": params or {"fast": 2, "slow": 3}}
+    now = datetime.now(timezone.utc)
+    fold = {
+        "params": params or {"fast": 2, "slow": 3}, "test_end": int(now.timestamp()),
+        "out_of_sample": {"fills": 3},
+    }
     request = {
         "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross",
+        "fee_rate": "0.001", "slippage_bps": "5",
         "walk_forward": {"grid": {"fast": [2, 3]}}, **({"risk_pct": risk_pct} if risk_pct else {}),
     }
 
@@ -1730,9 +1735,10 @@ def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=2, params
         await connection.execute(insert(backtests).values(
             id=run_id, username=environ["QT_ADMIN_USERNAME"], status=status, request=request,
             result={"walk_forward": {
-                "folds": [fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
+                "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
                 "profitable_folds": profitable,
             }},
+            created_at=now,
         ))
     database(add)
     return run_id
@@ -1753,7 +1759,9 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
             created = client.post("/paper/bots", headers=headers, json={**body, "research_run_id": str(run_id)})
             assert created.status_code == 201, created.text
             research = created.json()["research"]
-            assert (research["run_id"], research["verdict"], research["folds"]) == (str(run_id), verdict, 3)
+            assert (research["run_id"], research["verdict"], research["folds"]) == (str(run_id), verdict, 4)
+            assert research["approved"] is (verdict == "good")
+            assert research["approval_reason"] == (None if verdict == "good" else "research_not_approved")
         # Other parameters, other sizing, another market, an unfinished or unknown run: refused.
         for payload, detail in (
             ({"research_run_id": str(run_ids[3])}, "research_mismatch"),

@@ -19,6 +19,12 @@ export function paperOrderError(
     if (detail === "filter_lot_size") return t("orderErr.lotSize");
     if (detail === "research_not_found") return t("research.err.notFound");
     if (detail === "research_mismatch") return t("research.err.mismatch");
+    if (detail === "research_required") return t("research.err.required");
+    if (detail === "research_not_approved") return t("research.err.notApproved");
+    if (detail === "research_too_few_folds") return t("research.err.tooFewFolds");
+    if (detail === "research_too_few_trades") return t("research.err.tooFewTrades");
+    if (detail === "research_no_costs") return t("research.err.noCosts");
+    if (detail === "research_stale") return t("research.err.stale");
     if (detail === "volatility_unavailable") return t("orderErr.volatility");
     if (typeof detail === "string" && /^(exchange|filter|sandbox|order|stream|price|risk|symbol)_[a-z0-9_-]+$/.test(detail)) {
       return t("orderErr.exchangeGate", { code: detail });

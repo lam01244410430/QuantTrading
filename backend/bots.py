@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
 import logging
@@ -11,7 +12,7 @@ from . import exchange, live, market, trading
 from .database import backtests, candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
 from .schemas import LIVE_BOT_ENTRY_NOTIONAL_USDT, LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .sizing import ATR_PERIOD, entry_budget
-from .walk_forward import verdict
+from .walk_forward import research_approval, verdict
 from .strategies import btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit
 
 INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
@@ -554,10 +555,18 @@ async def _bot_models(connection, username, *, bot_id=None):
     report = select(backtests.c.result["walk_forward"]).where(
         backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
     ).scalar_subquery()
+    research_request = select(backtests.c.request).where(
+        backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
+    ).scalar_subquery()
+    research_created_at = select(backtests.c.created_at).where(
+        backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
+    ).scalar_subquery()
     query = select(
         paper_bots,
         (func.count(paper_trade_orders.c.id) + live_count).label("orders_count"),
         report.label("report"),
+        research_request.label("research_request"),
+        research_created_at.label("research_created_at"),
     ).outerjoin(paper_trade_orders, paper_trade_orders.c.bot_id == paper_bots.c.id)
     query = query.where(paper_bots.c.username == username)
     if bot_id:
@@ -568,36 +577,52 @@ async def _bot_models(connection, username, *, bot_id=None):
     return [PaperBot.model_validate({
         **{key: (format(value, "f") if key in ("order_notional_usdt", "position_qty")
                  else format(value.normalize(), "f") if key == "risk_pct" and value is not None else value)
-           for key, value in row.items() if key not in ("orders_count", "report", "research_run_id")},
+           for key, value in row.items()
+           if key not in ("orders_count", "report", "research_request", "research_created_at", "research_run_id")},
         "orders_count": row["orders_count"],
-        "research": _research(row["research_run_id"], row["report"]),
+        "research": _research(
+            row["research_run_id"], row["report"], row["research_request"], row["research_created_at"],
+        ),
     }) for row in rows]
 
 
-def _research(run_id, report):
+def _research(run_id, report, request, created_at):
     if not report:
         return None
+    run_row = {"request": request, "result": {"walk_forward": report}, "created_at": created_at}
+    approval_reason = research_approval(run_row, datetime.now(timezone.utc))
     return {
         "run_id": run_id, "verdict": verdict(report), "folds": len(report["folds"]),
+        "approved": approval_reason is None, "approval_reason": approval_reason,
         **{key: report[key] for key in ("out_of_sample_sharpe", "efficiency", "profitable_folds")},
     }
 
 
+def _research_value(body, key):
+    return body.get(key) if isinstance(body, Mapping) else getattr(body, key)
+
+
 async def _check_research(connection, username, body):
     """The run must be this user's finished walk-forward of the same market whose last window chose `body.params`."""
-    run = (await connection.execute(select(backtests.c.request, backtests.c.result).where(
-        backtests.c.id == body.research_run_id, backtests.c.username == username,
+    run = (await connection.execute(select(
+        backtests.c.request, backtests.c.result, backtests.c.created_at,
+    ).where(
+        backtests.c.id == _research_value(body, "research_run_id"), backtests.c.username == username,
         backtests.c.status == "succeeded",
     ))).mappings().first()
     report = run and (run["result"] or {}).get("walk_forward")
     if not report or not report["folds"]:
         raise HTTPException(409, detail="research_not_found")
     request = run["request"]
-    same = all(request.get(key) == getattr(body, key) for key in ("symbol", "interval", "strategy"))
+    same = all(request.get(key) == _research_value(body, key) for key in ("symbol", "interval", "strategy"))
     sized = Decimal(request["risk_pct"]) if request.get("risk_pct") else None
-    mine = Decimal(body.risk_pct) if body.risk_pct else None
-    if not same or sized != mine or report["folds"][-1]["params"] != body.params.model_dump():
+    risk_pct = _research_value(body, "risk_pct")
+    mine = Decimal(risk_pct) if risk_pct else None
+    params = _research_value(body, "params")
+    params = params.model_dump() if hasattr(params, "model_dump") else params
+    if not same or sized != mine or report["folds"][-1]["params"] != params:
         raise HTTPException(409, detail="research_mismatch")
+    return run
 
 
 async def list_bots(engine, username):
@@ -608,6 +633,16 @@ async def list_bots(engine, username):
 async def create_bot(engine, username, body: PaperBotCreate, redis=None):
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
+        requires_research = body.venue in ("exchange", "live")
+        if requires_research and body.research_run_id is None:
+            raise HTTPException(409, detail="research_required")
+        run = None
+        if body.research_run_id is not None:
+            run = await _check_research(connection, username, body)
+        if requires_research:
+            reason = research_approval(run, now)
+            if reason:
+                raise HTTPException(409, detail=reason)
         if body.venue == "live":
             await live._confirm_password(connection, redis, username, body.password)
         await trading._ensure_risk_settings(connection, username)
@@ -628,8 +663,6 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
         if (body.venue == "live") != (exchange.mode() == "live") and body.venue != "paper":
             # A sandbox bot cannot run on mainnet, and a real-money bot runs only there.
             raise HTTPException(409, detail="live_bots_disabled")
-        if body.research_run_id is not None:
-            await _check_research(connection, username, body)
         values = body.model_dump(exclude={"password"})
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",
@@ -642,7 +675,7 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
         return (await _bot_models(connection, username, bot_id=result.scalar_one()))[0]
 
 
-async def set_bot_status(engine, username, bot_id, status, redis=None, password=None):
+async def set_bot_status(engine, username, bot_id, status, redis=None, password=None, research_run_id=None):
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
@@ -650,7 +683,29 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
         ).with_for_update())).mappings().first()
         if bot is None:
             raise HTTPException(404, detail="Not found")
+        research_link = None
         if status == "running":
+            if research_run_id is not None:
+                research_request = {
+                    "research_run_id": research_run_id,
+                    "symbol": bot["symbol"],
+                    "interval": bot["interval"],
+                    "strategy": bot["strategy"],
+                    "risk_pct": bot["risk_pct"],
+                    "params": bot["params"],
+                }
+                run = await _check_research(connection, username, research_request)
+                research_link = research_run_id
+            elif bot["venue"] in ("exchange", "live"):
+                if bot["research_run_id"] is None:
+                    raise HTTPException(409, detail="research_required")
+                run = await _check_research(connection, username, bot)
+            else:
+                run = None
+            if bot["venue"] in ("exchange", "live"):
+                reason = research_approval(run, now)
+                if reason:
+                    raise HTTPException(409, detail=reason)
             if bot["venue"] == "live":
                 await live._confirm_password(connection, redis, username, password)
             halted = await connection.scalar(
@@ -660,8 +715,11 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             )
             if halted:
                 raise HTTPException(409, detail="risk_halted")
+        values = {"status": status, "updated_at": now}
+        if research_link is not None:
+            values["research_run_id"] = research_link
         await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
-            status=status, updated_at=now,
+            **values,
             **({"last_candle_open_ts": await _baseline_open(
                 connection, bot["symbol"], bot["interval"], now,
             )}

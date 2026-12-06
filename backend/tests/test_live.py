@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, bots, exchange, live, trading, user_stream
 from backend.database import (
-    admins, audit_log, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
+    admins, audit_log, backtests, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
     paper_bots, paper_trade_orders, trading_controls,
 )
 from backend.schemas import ConsensusBotCreate, LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest, SmaCrossBotCreate
@@ -269,13 +269,80 @@ def test_mainnet_orders_are_manual_and_capped_at_20_usdt(live_env):
 
 def test_exchange_bots_cannot_be_created_in_live_mode(live_env):
     async def scenario(engine, _adapter):
+        async with engine.begin() as connection:
+            run_id = await _approved_research_run(connection, {"fast": 5, "slow": 20})
         body = SmaCrossBotCreate(
             name="Mainnet bot", symbol="BTCUSDT", interval="15m", strategy="sma_cross",
             params={"fast": 5, "slow": 20}, order_notional_usdt="20", venue="exchange",
+            research_run_id=run_id,
         )
         return await detail(bots.create_bot(engine, USER, body))
 
     assert live_env.run(scenario) == (409, "live_bots_disabled")
+
+
+def test_exchange_bots_require_approved_research_to_create_and_start(env):
+    async def scenario(engine, _adapter):
+        body = SmaCrossBotCreate(
+            name="Researched sandbox bot", symbol="BTCUSDT", interval="15m", strategy="sma_cross",
+            params={"fast": 5, "slow": 20}, order_notional_usdt="20", venue="exchange",
+        )
+        missing_create = await detail(bots.create_bot(engine, USER, body))
+        now = datetime.now(timezone.utc)
+        async with engine.begin() as connection:
+            bad_run = await _approved_research_run(connection, body.params.model_dump(), now=now, sharpe="0")
+            stale_run = await _approved_research_run(
+                connection, body.params.model_dump(), now=now, created_at=now - timedelta(days=31),
+            )
+            missing_bot_id, bad_bot_id, stale_bot_id = uuid4(), uuid4(), uuid4()
+            for bot_id, research_run_id in (
+                (missing_bot_id, None), (bad_bot_id, bad_run), (stale_bot_id, stale_run),
+            ):
+                await connection.execute(insert(paper_bots).values(
+                    id=bot_id, username=USER, name="Stopped sandbox bot", symbol="BTCUSDT", interval="15m",
+                    strategy="sma_cross", params=body.params.model_dump(), order_notional_usdt="20",
+                    status="stopped", position_qty=0, venue="exchange", research_run_id=research_run_id,
+                ))
+        bad_body = body.model_copy(update={"research_run_id": bad_run})
+        bad_create = await detail(bots.create_bot(engine, USER, bad_body))
+        missing_start = await detail(bots.set_bot_status(engine, USER, missing_bot_id, "running"))
+        bad_start = await detail(bots.set_bot_status(engine, USER, bad_bot_id, "running"))
+        stale_start = await detail(bots.set_bot_status(engine, USER, stale_bot_id, "running"))
+        async with engine.begin() as connection:
+            mismatched_run = await _approved_research_run(
+                connection, {"fast": 6, "slow": 20}, now=now,
+            )
+            good_run = await _approved_research_run(connection, body.params.model_dump(), now=now)
+        mismatched_relink = await detail(bots.set_bot_status(
+            engine, USER, stale_bot_id, "running", research_run_id=mismatched_run,
+        ))
+        relinked = await bots.set_bot_status(
+            engine, USER, stale_bot_id, "running", research_run_id=good_run,
+        )
+        paper = await bots.create_bot(engine, USER, body.model_copy(update={
+            "name": "Paper relink bot", "venue": "paper", "research_run_id": None,
+        }))
+        paper_relinked = await bots.set_bot_status(
+            engine, USER, paper.id, "running", research_run_id=bad_run,
+        )
+        good = await bots.create_bot(engine, USER, body.model_copy(update={"research_run_id": good_run}))
+        await bots.set_bot_status(engine, USER, good.id, "stopped")
+        started = await bots.set_bot_status(engine, USER, good.id, "running")
+        return (
+            missing_create, bad_create, missing_start, bad_start, stale_start, mismatched_relink,
+            (relinked.status, relinked.research.approved, str(relinked.research.run_id) == str(good_run)),
+            (paper_relinked.status, paper_relinked.research.approved, str(paper_relinked.research.run_id) == str(bad_run)),
+            good.research.approved, started.status,
+        )
+
+    assert env.run(scenario) == (
+        (409, "research_required"), (409, "research_not_approved"),
+        (409, "research_required"), (409, "research_not_approved"), (409, "research_stale"),
+        (409, "research_mismatch"),
+        ("running", True, True),
+        ("running", False, True),
+        True, "running",
+    )
 
 
 def test_a_sandbox_bot_keeps_its_position_when_the_backend_moves_to_mainnet(live_env):
@@ -396,8 +463,9 @@ def test_real_money_bots_are_consensus_bots_with_the_fixed_entry(live_env, monke
         )
 
     async def scenario(engine, adapter):
-        created = await bots.create_bot(engine, USER, body(password=PASSWORD), redis=Redis())
-        # Off mainnet the bot can be neither created nor run.
+        missing_research = await detail(bots.create_bot(
+            engine, USER, body(password=PASSWORD), redis=Redis(),
+        ))
         monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
         refused = await detail(bots.create_bot(
             engine, USER, body(name="Sandbox", password=PASSWORD), redis=Redis(),
@@ -406,15 +474,15 @@ def test_real_money_bots_are_consensus_bots_with_the_fixed_entry(live_env, monke
         bot_id, intent_id = await _live_bot(engine)
         await bots.execute_intents(engine, adapter=adapter)
         intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
-        return created.venue, refused, (intent["status"], intent["detail"], position, len(orders))
+        return missing_research, refused, (intent["status"], intent["detail"], position, len(orders))
 
     assert live_env.run(scenario) == (
-        "live", (409, "live_bots_disabled"), ("rejected", "live_bots_disabled", 0, 0),
+        (409, "research_required"), (409, "research_required"), ("rejected", "live_bots_disabled", 0, 0),
     )
     assert live_env.fake.posts == 0
 
 
-def test_live_bot_create_and_start_require_password(live_env):
+def test_live_consensus_create_and_start_require_walk_forward_research(live_env):
     def body(**changes):
         return ConsensusBotCreate(**({
             "name": "Mainnet bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
@@ -423,20 +491,21 @@ def test_live_bot_create_and_start_require_password(live_env):
 
     async def scenario(engine, _adapter):
         missing_create = await detail(bots.create_bot(engine, USER, body(), redis=Redis()))
-        created = await bots.create_bot(engine, USER, body(password=PASSWORD), redis=Redis())
-        await bots.set_bot_status(engine, USER, created.id, "stopped")
+        bot_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Mainnet bot", symbol="BTCUSDT", interval="15m",
+                strategy="consensus", params={}, order_notional_usdt="10", status="stopped",
+                position_qty=0, venue="live",
+            ))
         missing_start = await detail(bots.set_bot_status(
-            engine, USER, created.id, "running", redis=Redis(),
+            engine, USER, bot_id, "running", redis=Redis(),
         ))
-        started = await bots.set_bot_status(
-            engine, USER, created.id, "running", redis=Redis(), password=settings().password,
-        )
-        return missing_create, missing_start, started.status
+        return missing_create, missing_start
 
     assert live_env.run(scenario) == (
-        (403, "password_confirmation_required"),
-        (403, "password_confirmation_required"),
-        "running",
+        (409, "research_required"),
+        (409, "research_required"),
     )
 
 
@@ -939,14 +1008,39 @@ def test_market_orders_are_sent_as_ioc_limits_inside_the_price_band(env):
     assert [(p["type"], p["timeInForce"], p["price"]) for p in seen] == [("LIMIT", "IOC", "105.00")]
 
 
+async def _approved_research_run(connection, params, *, now=None, sharpe="1.2", efficiency="0.8",
+                                 profitable_folds=4, fills=3, fee_rate="0.001", slippage_bps="5",
+                                 created_at=None, test_end=None):
+    now = now or datetime.now(timezone.utc)
+    run_id = uuid4()
+    fold = {
+        "params": params, "test_end": int((test_end or now).timestamp()),
+        "out_of_sample": {"fills": fills},
+    }
+    await connection.execute(insert(backtests).values(
+        id=run_id, username=USER, status="succeeded", created_at=created_at or now,
+        request={
+            "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross",
+            "fee_rate": fee_rate, "slippage_bps": slippage_bps,
+        },
+        result={"walk_forward": {
+            "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe,
+            "efficiency": efficiency, "profitable_folds": profitable_folds,
+        }},
+    ))
+    return run_id
+
+
 def _exchange_bot(action="BUY", position="0"):
     async def create(engine):
         bot_id, intent_id, now = uuid4(), uuid4(), datetime.now(timezone.utc)
         async with engine.begin() as connection:
+            research_run_id = await _approved_research_run(connection, {"fast": 5, "slow": 20}, now=now)
             await connection.execute(insert(paper_bots).values(
                 id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
                 strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
                 status="running", position_qty=Decimal(position), venue="exchange",
+                research_run_id=research_run_id,
             ))
             await connection.execute(insert(paper_bot_intents).values(
                 id=intent_id, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT",

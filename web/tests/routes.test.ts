@@ -58,7 +58,7 @@ describe("BFF route handlers security, auth, and contract parity", () => {
     });
   });
 
-  it("forwards an optional password when starting a bot", async () => {
+  it("forwards optional password and research link when starting a bot", async () => {
     mockedCookieValue = "valid-token";
     const sent: (string | undefined)[] = [];
     globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
@@ -72,9 +72,20 @@ describe("BFF route handlers security, auth, and contract parity", () => {
     const paperRequest = new Request(`https://app.example.com/api/paper/bots/${id}/start`, {
       method: "POST", headers: SAME_ORIGIN_HEADERS,
     });
+    const researchRunId = "f6b4d7b1-46fc-4f83-9c38-fb5c30a4a71d";
+    const researchRequest = new Request(`https://app.example.com/api/paper/bots/${id}/start`, {
+      method: "POST", headers: SAME_ORIGIN_HEADERS, body: JSON.stringify({ research_run_id: researchRunId }),
+    });
+    const invalidResearchRequest = new Request(`https://app.example.com/api/paper/bots/${id}/start`, {
+      method: "POST", headers: SAME_ORIGIN_HEADERS, body: JSON.stringify({ research_run_id: "latest" }),
+    });
     expect((await startPaperBotPost(passwordRequest, { params: Promise.resolve({ id }) })).status).toBe(200);
     expect((await startPaperBotPost(paperRequest, { params: Promise.resolve({ id }) })).status).toBe(200);
-    expect(sent.map((body) => body ? JSON.parse(body) : undefined)).toEqual([{ password: "confirm" }, undefined]);
+    expect((await startPaperBotPost(researchRequest, { params: Promise.resolve({ id }) })).status).toBe(200);
+    expect((await startPaperBotPost(invalidResearchRequest, { params: Promise.resolve({ id }) })).status).toBe(422);
+    expect(sent.map((body) => body ? JSON.parse(body) : undefined)).toEqual([
+      { password: "confirm" }, undefined, { research_run_id: researchRunId },
+    ]);
   });
 
   it("forwards password confirmation when creating a live bot", async () => {
