@@ -58,6 +58,7 @@ jobs:
           admin_password="ci-$(openssl rand -hex 16)"
           {
             printf 'QT_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'QT_REDIS_PASSWORD=%s\n' "$(openssl rand -hex 32)"
             printf 'QT_ADMIN_USERNAME=admin\n'
             printf 'QT_ADMIN_PASSWORD=%s\n' "$admin_password"
             printf 'QT_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
@@ -116,6 +117,7 @@ jobs:
           admin_password="ci-$(openssl rand -hex 16)"
           {
             printf 'QT_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'QT_REDIS_PASSWORD=%s\n' "$(openssl rand -hex 32)"
             printf 'QT_ADMIN_USERNAME=admin\n'
             printf 'QT_ADMIN_PASSWORD=%s\n' "$admin_password"
             printf 'QT_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"

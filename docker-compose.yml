@@ -12,19 +12,11 @@ x-database-env: &database-env
 
 x-worker-env: &worker-env
   <<: *database-env
-  QT_REDIS_URL: redis://redis:6379/0
+  QT_REDIS_URL: "redis://:${QT_REDIS_PASSWORD:?set QT_REDIS_PASSWORD}@redis:6379/0"
   QT_DISABLE_WORKER_CRON: ${QT_DISABLE_WORKER_CRON:-0}
   QT_MARKET_SYNC_ENABLED: ${QT_MARKET_SYNC_ENABLED:-1}
   QT_HISTORY_BACKFILL: ${QT_HISTORY_BACKFILL:-1}
   QT_MARKET_SOURCE: ${QT_MARKET_SOURCE:-rest}
-  QT_EXCHANGE_MODE: ${QT_EXCHANGE_MODE:-paper}
-  QT_BINANCE_TESTNET_API_KEY: ${QT_BINANCE_TESTNET_API_KEY:-}
-  QT_BINANCE_TESTNET_API_SECRET: ${QT_BINANCE_TESTNET_API_SECRET:-}
-  QT_BINANCE_SANDBOX: ${QT_BINANCE_SANDBOX:-testnet}
-  QT_LIVE_TRADING: ${QT_LIVE_TRADING:-}
-  QT_BINANCE_LIVE_API_KEY: ${QT_BINANCE_LIVE_API_KEY:-}
-  QT_BINANCE_LIVE_API_SECRET: ${QT_BINANCE_LIVE_API_SECRET:-}
-  QT_CREDENTIALS_KEY: ${QT_CREDENTIALS_KEY:-}
   QT_MAX_PRICE_DEVIATION_PCT: ${QT_MAX_PRICE_DEVIATION_PCT:-5}
   QT_ORDER_RATE_LIMIT: ${QT_ORDER_RATE_LIMIT:-30}
   QT_BOTS_SOURCE: ${QT_BOTS_SOURCE:-cron}
@@ -34,6 +26,18 @@ x-worker-env: &worker-env
   QT_PAPER_SLIPPAGE_BPS: ${QT_PAPER_SLIPPAGE_BPS:-0}
   QT_PAPER_DEPTH_PARTICIPATION: ${QT_PAPER_DEPTH_PARTICIPATION:-0.25}
   QT_BINANCE_API_URL: ${QT_BINANCE_API_URL:-https://data-api.binance.vision}
+
+x-exchange-env: &exchange-env
+  QT_EXCHANGE_MODE: ${QT_EXCHANGE_MODE:-paper}
+  QT_BINANCE_TESTNET_API_KEY: ${QT_BINANCE_TESTNET_API_KEY:-}
+  QT_BINANCE_TESTNET_API_SECRET: ${QT_BINANCE_TESTNET_API_SECRET:-}
+  QT_BINANCE_SANDBOX: ${QT_BINANCE_SANDBOX:-testnet}
+  QT_LIVE_TRADING: ${QT_LIVE_TRADING:-}
+  QT_BINANCE_LIVE_API_KEY: ${QT_BINANCE_LIVE_API_KEY:-}
+  QT_BINANCE_LIVE_API_SECRET: ${QT_BINANCE_LIVE_API_SECRET:-}
+  QT_CREDENTIALS_KEY: ${QT_CREDENTIALS_KEY:-}
+
+x-integration-env: &integration-env
   QT_FIRECRAWL_API_KEY: ${QT_FIRECRAWL_API_KEY:-}
   QT_TELEGRAM_BOT_TOKEN: ${QT_TELEGRAM_BOT_TOKEN:-}
   QT_TELEGRAM_CHAT_ID: ${QT_TELEGRAM_CHAT_ID:-}
@@ -61,7 +65,9 @@ services:
       retries: 30
   redis:
     image: ${QT_REDIS_IMAGE:-redis:7.4-alpine}
-    command: [redis-server, --appendonly, "yes", --appendfsync, everysec]
+    command: [redis-server, --appendonly, "yes", --appendfsync, everysec, --requirepass, "${QT_REDIS_PASSWORD:?set QT_REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${QT_REDIS_PASSWORD:?set QT_REDIS_PASSWORD}
     volumes:
       - redis-data:/data
     healthcheck:
@@ -82,7 +88,7 @@ services:
     <<: *backend
     command: [python, -m, uvicorn, backend.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log, --no-proxy-headers]
     environment:
-      <<: [*worker-env, *admin-env]
+      <<: [*worker-env, *exchange-env, *integration-env, *admin-env]
       QT_LOGIN_LIMIT: ${QT_LOGIN_LIMIT:-10}
       QT_LOGIN_WINDOW_SECONDS: ${QT_LOGIN_WINDOW_SECONDS:-60}
       QT_TRUSTED_PROXY_CIDRS: ${QT_TRUSTED_PROXY_CIDRS:-${QT_WEB_BFF_IP:-172.30.0.10}/32}
@@ -128,7 +134,8 @@ services:
   worker:
     <<: *backend
     command: [python, -m, arq, backend.arq_settings.WorkerSettings]
-    environment: *worker-env
+    environment:
+      <<: [*worker-env, *exchange-env, *integration-env]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -171,7 +178,7 @@ services:
         PYTHON_IMAGE: ${QT_PYTHON_IMAGE:-python:3.12-slim}
     command: [python, -m, pytest, -q, -p, no:cacheprovider, backend/tests]
     environment:
-      <<: [*worker-env, *admin-env]
+      <<: [*worker-env, *exchange-env, *integration-env, *admin-env]
       QT_ADMIN_PASSWORD: ${QT_ADMIN_PASSWORD:?set QT_ADMIN_PASSWORD}
       QT_TEST_API_URL: http://api:8000
       QT_DISABLE_WORKER_CRON: "1"

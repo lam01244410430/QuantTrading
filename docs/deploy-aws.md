@@ -110,6 +110,13 @@ openssl rand -base64 32
 > is embedded in `QT_DATABASE_URL`), use `openssl rand -hex 32` (or URL-safe
 > base64 without `@`, `/`, `:`, `?`, `%`).
 
+`QT_REDIS_PASSWORD` is optional in Secrets Manager. If supplied, it must be
+64 lowercase hexadecimal characters. If absent, the deploy script creates
+`/etc/quanttrading/redis-password` once with owner `root:root` and mode `0600`,
+reuses it on later deploys, and writes the selected value into the rendered
+mode-0600 environment file. Redis uses this password for both service access
+and its authenticated healthcheck.
+
 ```json
 {
   "QT_DOMAIN": "quant.example.com",
@@ -124,7 +131,8 @@ openssl rand -base64 32
 }
 ```
 
-Optional overrides supported in the same JSON object: `QT_LOGIN_LIMIT`,
+Optional overrides supported in the same JSON object: `QT_REDIS_PASSWORD`,
+`QT_LOGIN_LIMIT`,
 `QT_LOGIN_WINDOW_SECONDS`, `QT_TRUSTED_PROXY_CIDRS`,
 `QT_WEB_TRUSTED_PROXY_CIDRS`, `QT_BFF_SUBNET`, `QT_BFF_IP_RANGE`,
 `QT_WEB_BFF_IP`, `QT_CADDY_BFF_IP`.
@@ -183,7 +191,9 @@ sudo git clone https://github.com/lam01244410430/QuantTrading.git /opt/quanttrad
 
 `deploy/deploy-aws.sh` reads `quanttrading/prod` from AWS Secrets Manager,
 writes `/etc/quanttrading/prod.env` atomically with mode `0600` (never echoing
-secret values), and starts the production Compose stack:
+secret values), stores/reuses the Redis password at
+`/etc/quanttrading/redis-password` when the secret omits it, and starts the
+production Compose stack:
 
 ```sh
 cd /opt/quanttrading

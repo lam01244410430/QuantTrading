@@ -1,6 +1,6 @@
 # API surface reference
 
-The [API contract](../api-contract.md) and [OpenAPI snapshot](../../backend/openapi.json) are authoritative for FastAPI. The table maps that interface to the browser-facing [BFF handlers](../../web/src/app/api); their paths, envelopes and some defaults differ intentionally.
+The [API contract](../api-contract.md) and [OpenAPI snapshot](../../backend/openapi.json) are authoritative for FastAPI. The table maps that interface to the browser-facing [BFF handlers](../../web/src/app/api); their paths, envelopes and some defaults differ intentionally. FastAPI's `/docs`, `/redoc`, and `/openapi.json` routes are disabled unless `QT_API_DOCS=1`; `backend/export_openapi.py` still exports the schema directly with `app.openapi()`.
 
 | Browser → BFF | BFF → FastAPI | Input and successful response |
 | --- | --- | --- |

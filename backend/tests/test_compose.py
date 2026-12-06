@@ -3,12 +3,14 @@ import json
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from os import environ
+from pathlib import Path
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 import httpx
 import jwt
 import pytest
+import yaml
 from arq import create_pool
 from sqlalchemy import delete, insert, select, text, update
 
@@ -17,13 +19,38 @@ from backend.database import admins, backtests, create_engine, sessions
 from backend.schemas import BacktestRequest
 from backend.synthetic import FIXTURE
 
-pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
+requires_compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
 
 
 @pytest.fixture
 def client():
     with httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=5) as api:
         yield api
+
+
+@requires_compose
+def test_api_docs_are_disabled_by_default():
+    with httpx.Client(base_url=environ["QT_TEST_API_URL"], timeout=5) as api:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert api.get(path).status_code == 404
+
+
+def test_collector_environment_excludes_exchange_credentials():
+    compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text())
+    collector_env = compose["services"]["collector"]["environment"]
+    exchange_credentials = {
+        "QT_CREDENTIALS_KEY",
+        "QT_EXCHANGE_MODE",
+        "QT_BINANCE_TESTNET_API_KEY",
+        "QT_BINANCE_TESTNET_API_SECRET",
+        "QT_BINANCE_SANDBOX",
+        "QT_LIVE_TRADING",
+        "QT_BINANCE_LIVE_API_KEY",
+        "QT_BINANCE_LIVE_API_SECRET",
+        "QT_FIRECRAWL_API_KEY",
+        "QT_TELEGRAM_BOT_TOKEN",
+    }
+    assert exchange_credentials.isdisjoint(collector_env)
 
 
 def login(api):
@@ -69,6 +96,7 @@ def test_runs():
         database(remove_runs)
 
 
+@requires_compose
 def test_auth_verifies_claims_and_persisted_session(client):
     assert client.get("/auth/me").status_code == 401
     assert client.post("/auth/login", json={"username": auth.admin_username(), "password": "wrong"}).status_code == 401
@@ -113,6 +141,7 @@ def test_auth_verifies_claims_and_persisted_session(client):
     assert client.get("/auth/me", headers=headers).status_code == 401
 
 
+@requires_compose
 def test_timescale_candles(client, headers):
     async def hypertable(connection):
         return await connection.scalar(text(
@@ -146,6 +175,7 @@ def terminal_result(client, headers, rid):
 
 
 @pytest.mark.parametrize("interval", ["1d", "15m"])
+@requires_compose
 def test_enqueue_worker_and_chart_result(client, headers, interval, test_runs):
     assert client.post("/backtests", json={"interval": interval}).status_code == 401
     response = client.post("/backtests", headers=headers, json={"interval": interval})
@@ -185,6 +215,7 @@ def test_enqueue_worker_and_chart_result(client, headers, interval, test_runs):
     assert client.get(f"/backtests/{rid}", headers=headers).json() == result
 
 
+@requires_compose
 def test_failed_simulation_persists_error(client, headers, test_runs):
     response = client.post("/backtests", headers=headers, json={"starting_capital": "1.00"})
     assert response.status_code == 202
@@ -194,6 +225,7 @@ def test_failed_simulation_persists_error(client, headers, test_runs):
     assert (data["status"], data["error"], data["result"]) == ("failed", "E101_INSUFFICIENT_CASH", None)
 
 
+@requires_compose
 def test_worker_reconciles_lost_jobs_without_api_read(test_runs):
     queued, running = uuid4(), uuid4()
     test_runs.extend([queued, running])
@@ -236,6 +268,7 @@ def test_worker_reconciles_lost_jobs_without_api_read(test_runs):
     pytest.fail("Worker did not reconcile lost/expired jobs")
 
 
+@requires_compose
 def test_stream_health_requires_auth_and_reports_lag_percentiles(client, headers):
     assert client.get("/ops/stream-health").status_code == 401
     response = client.get("/ops/stream-health", headers=headers)
