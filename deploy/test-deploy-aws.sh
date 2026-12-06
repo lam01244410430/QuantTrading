@@ -15,6 +15,7 @@ cleanup() {
   rm -rf "${TMPDIR_TEST}"
 }
 trap cleanup EXIT
+export QT_ENV_OVERRIDES_FILE="${TMPDIR_TEST}/prod.overrides.env"
 
 write_stub_aws() {
   local payload="$1"
@@ -254,6 +255,78 @@ fi
 if printf '%s' "${BAD_REDIS_OUT}" | grep -Fq "not-hex"; then
   echo "FAIL: invalid Redis password was echoed" >&2
   exit 1
+fi
+
+reject_override() {
+  local expected="$1" hidden="${2:-}" output
+  if output="$(PATH="${TMPDIR_TEST}:${PATH}" QT_ENV_FILE="${ENV_OUT}" "${DEPLOY_SCRIPT}" --render-env-only 2>&1)"; then
+    echo "FAIL: invalid production override was accepted" >&2
+    exit 1
+  fi
+  if [[ "${output}" != *"${expected}"* || ( -n "${hidden}" && "${output}" == *"${hidden}"* ) ]]; then
+    echo "FAIL: production override did not produce the expected redacted error" >&2
+    exit 1
+  fi
+  cmp -s "${ENV_OUT}" "${TMPDIR_TEST}/original.env"
+}
+
+echo "Test 9: override files must be root-owned, mode 0600, and not symlinks"
+write_stub_aws "${PAYLOAD_OK}"
+cp "${ENV_OUT}" "${TMPDIR_TEST}/original.env"
+(umask 077; printf '%s\n' 'QT_EXCHANGE_MODE=testnet' > "${QT_ENV_OVERRIDES_FILE}")
+if [[ "${EUID}" -eq 0 ]]; then
+  chown 65534 "${QT_ENV_OVERRIDES_FILE}"
+fi
+reject_override "root-owned regular file with mode 0600"
+
+if [[ "${EUID}" -eq 0 ]]; then
+  chown 0 "${QT_ENV_OVERRIDES_FILE}"
+  chmod 0644 "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "root-owned regular file with mode 0600"
+  chmod 0600 "${QT_ENV_OVERRIDES_FILE}"
+  mv "${QT_ENV_OVERRIDES_FILE}" "${TMPDIR_TEST}/override-target"
+  ln -s "${TMPDIR_TEST}/override-target" "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "Cannot open production overrides file"
+  rm "${QT_ENV_OVERRIDES_FILE}"
+  mv "${TMPDIR_TEST}/override-target" "${QT_ENV_OVERRIDES_FILE}"
+
+  echo "Test 10: override values use secret validation and failed renders preserve prod.env"
+  printf '%s\n' 'QT_ADMIN_PASSWORD=private#override' > "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "QT_ADMIN_PASSWORD" 'private#override'
+  printf '%s\n' 'QT_POSTGRES_PASSWORD=private@override' > "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "QT_POSTGRES_PASSWORD" 'private@override'
+  printf '%s\n' 'QT_REDIS_PASSWORD=private_override' > "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "QT_REDIS_PASSWORD" 'private_override'
+  printf '%s\n' '-QT_JWT_SECRET' > "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "Missing required secret keys: QT_JWT_SECRET"
+  printf '%s\n' 'COMPOSE_FILE=private_override' > "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "Invalid production override at line 1" 'private_override'
+  printf '%s\n' '-QT_LIVE_TRADING=private_override' > "${QT_ENV_OVERRIDES_FILE}"
+  reject_override "Invalid production override at line 1" 'private_override'
+
+  echo "Test 11: host overrides replace, add and remove supported keys without echoing values"
+  PAYLOAD_LIVE="$(python3 -c '
+import json, sys
+payload = json.loads(sys.argv[1])
+payload.update(QT_EXCHANGE_MODE="live", QT_LIVE_TRADING="real-money", QT_BINANCE_LIVE_API_KEY="unused-live-key")
+print(json.dumps(payload))
+' "${PAYLOAD_OK}")"
+  write_stub_aws "${PAYLOAD_LIVE}"
+  printf '%s\n' 'QT_EXCHANGE_MODE=testnet' 'QT_BINANCE_SANDBOX=demo' 'QT_TRAINING_ENABLED=1' \
+    '-QT_LIVE_TRADING' 'QT_FIRECRAWL_API_KEY=override+=value' > "${QT_ENV_OVERRIDES_FILE}"
+  OUT="$(PATH="${TMPDIR_TEST}:${PATH}" QT_ENV_FILE="${ENV_OUT}" "${DEPLOY_SCRIPT}" --render-env-only 2>&1)"
+  grep -qxF 'QT_EXCHANGE_MODE=testnet' "${ENV_OUT}"
+  grep -qxF 'QT_BINANCE_SANDBOX=demo' "${ENV_OUT}"
+  grep -qxF 'QT_TRAINING_ENABLED=1' "${ENV_OUT}"
+  grep -qxF 'QT_BINANCE_LIVE_API_KEY=unused-live-key' "${ENV_OUT}"
+  grep -qxF 'QT_FIRECRAWL_API_KEY=override+=value' "${ENV_OUT}"
+  if grep -q '^QT_LIVE_TRADING=' "${ENV_OUT}" || [[ "${OUT}" == *'override+=value'* ]]; then
+    echo "FAIL: live confirmation was not removed or an override value was logged" >&2
+    exit 1
+  fi
+  [[ "$(stat -c '%a' "${ENV_OUT}")" == "600" ]]
+else
+  echo "Skipping root-only override success and validation cases; run as root to exercise them."
 fi
 
 echo "All deploy-aws.sh tests passed!"

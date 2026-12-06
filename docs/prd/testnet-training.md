@@ -9,8 +9,9 @@ loads a per-user or mainnet key. Use the dedicated sandbox account for training
 and avoid placing manual orders there. Leave training disabled during account
 or environment changes and while resolving sandbox reset discrepancies.
 
-The existing AWS deploy script renders the training variables from the same
-Secrets Manager JSON. In addition to the flag, optional `QT_TRAINING_` variables
+The AWS deploy script renders training variables from Secrets Manager and
+supports [host-local overrides](../deploy-aws.md#4-deploy-with-deploydeploy-awssh).
+In addition to the flag, optional `QT_TRAINING_` variables
 are `MAX_SYMBOLS` (40), `MIN_QUOTE_VOLUME` (100000 USDT in 24 hours),
 `MAX_MIN_NOTIONAL` (25 USDT), `RISK_PCT` (1% of marked sandbox equity per entry),
 `MAX_POSITIONS` (8), `STOP_ATR` (2), `TAKE_ATR` (3), and `MAX_HOURS` (48).

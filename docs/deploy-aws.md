@@ -200,6 +200,31 @@ cd /opt/quanttrading
 sudo AWS_REGION=ap-southeast-1 ./deploy/deploy-aws.sh
 ```
 
+For host-local settings, create `/etc/quanttrading/prod.overrides.env` as a
+root-owned regular file with mode `0600` in a root-controlled directory.
+`QT_ENV_OVERRIDES_FILE` selects a different path. If the file is absent,
+deployment uses Secrets Manager alone. Each `KEY=VALUE` line replaces or adds a
+supported deployment key; `-KEY` removes it. Blank lines and full-line comments
+starting with `#` are ignored. The effective settings use the same validation
+as the secret, and required keys cannot be removed. Removing
+`QT_REDIS_PASSWORD` selects the existing host-local Redis password fallback.
+The file is parsed as data, not sourced as shell code. An invalid override
+leaves the existing `prod.env` untouched.
+
+For example, on an approved Demo Training host whose sandbox keys already
+come from Secrets Manager:
+
+```dotenv
+QT_EXCHANGE_MODE=testnet
+QT_BINANCE_SANDBOX=demo
+QT_TRAINING_ENABLED=1
+-QT_LIVE_TRADING
+```
+
+Both normal deployment and `--render-env-only` apply the override. PostgreSQL
+backups read the resulting `prod.env` (or the same `QT_ENV_FILE` if customized);
+they do not read the override file directly.
+
 The script starts the stream collector too (`COMPOSE_PROFILES=stream` by
 default). REST polling and cron bots stay on unless `QT_MARKET_SOURCE` or
 `QT_BOTS_SOURCE` is set to `stream`. To deploy without the collector, pass

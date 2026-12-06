@@ -535,3 +535,10 @@ The Vietnamese dashboard labels dust exits.
 2026-12-06 (Devin): Follow-up review fixes use the actual best bid for dust
 checks and training SELL limits. Partial fills book without active symbol
 filters, and a failing symbol reconciliation does not abort the training tick.
+
+2026-12-06 (Devin): Added a root-owned mode-0600 host override to the AWS
+environment renderer after the production instance role was denied
+`PutSecretValue`. The override can set or remove recognized deployment keys
+without changing IAM or the secret. Tests cover precedence, removal, shared
+validation, file permissions, and preserving the last rendered env on error.
+The production override and deployment are explicitly deferred until merge.
