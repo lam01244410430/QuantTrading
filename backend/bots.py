@@ -206,10 +206,10 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     await connection.execute(update(paper_bots).where(
         paper_bots.c.id == bot_id,
     ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
-    if bot["strategy"] == "consensus" and len(rows) < CONSENSUS_WARMUP:
-        return False
     closes = [Decimal(row["close"]) for row in rows]
     if bot["strategy"] == "consensus":
+        if position <= 0 and len(rows) < CONSENSUS_WARMUP:
+            return False
         action = None
         if position > 0:
             if consensus_exit(bot["state"].get("voters", []), closes) and not await _exit_behind_pending(

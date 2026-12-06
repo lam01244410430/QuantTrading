@@ -1706,6 +1706,63 @@ def test_consensus_bot_does_not_enter_while_bitcoin_is_dropping(client, headers)
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
 
 
+def test_consensus_open_position_exits_on_rsi_signal_after_short_gap(client, headers):
+    interval = timedelta(minutes=15)
+
+    async def snapshot_gap_state(connection):
+        rows = [dict(row) for row in (await connection.execute(
+            select(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            )
+        )).mappings()]
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "15m",
+        ))
+        return rows
+
+    original_gap_state = database(snapshot_gap_state)
+    try:
+        bot = _open_consensus_position(client, headers)
+        assert _run_bot_cycle() == 1
+
+        async def position_state(connection):
+            return (await connection.execute(select(
+                paper_bots.c.position_qty, paper_bots.c.state, paper_bots.c.last_candle_open_ts,
+            ).where(paper_bots.c.id == bot["id"]))).mappings().one()
+
+        opened = database(position_state)
+        assert Decimal(opened["position_qty"]) > 0
+        assert "rsi_reversion" in opened["state"]["voters"]
+        first_post_gap_open = opened["last_candle_open_ts"] + interval * 10
+        latest_open = first_post_gap_open + interval * 19
+        closes = [Decimal("94") + Decimal("0.5") * index for index in range(20)]
+        _insert_bot_series(closes, latest_open=latest_open, one_minute_price=str(closes[-1]))
+
+        assert bots.signal("rsi_reversion", {}, closes, True) == "SELL"
+        assert bots.signal("ma_deviation", {}, closes, True) is None
+        assert database(lambda connection: bots.decide(
+            connection, bot["id"], latest_open + interval,
+        ))
+        assert _intents(bot["id"])[-1][:2] == ("SELL", "pending")
+    finally:
+        async def restore_gap_state(connection):
+            await connection.execute(delete(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+            if original_gap_state:
+                await connection.execute(insert(market_series_state), original_gap_state)
+        database(restore_gap_state)
+
+
 def test_stopped_consensus_bot_keeps_state_after_short_post_gap_window(client, headers):
     interval = timedelta(minutes=15)
     now = datetime.now(timezone.utc)

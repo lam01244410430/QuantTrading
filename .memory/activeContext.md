@@ -6,7 +6,9 @@ window after advancing `last_candle_open_ts`, without clearing stopped state.
 Bot-list approval now includes the linked run's `result.history`, so gapped
 research appears as `research_data_gap`. Ruff and focused Compose regressions
 passed (52 tests in `test_bots.py` and `test_walk_forward.py`; 2 targeted
-`test_trading.py` tests).
+`test_trading.py` tests). Open consensus positions still evaluate available
+exit voters on short post-gap windows; only flat entry/stopped-clear decisions
+skip below the warmup.
 
 **2026-12-06 — Contiguous backtest, research and bot candle handling.**
 Non-SYNTH ranged/portfolio backtests reject missing intervals with `data_gap`;
