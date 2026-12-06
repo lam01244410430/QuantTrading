@@ -1,9 +1,9 @@
 # Active context
 
 **2026-12-04 — Telegram alerts and daily PnL report.** The worker's
-`telegram.tick` (every minute) sends bot orders/refusals and paper or exchange
-halts since its cursor after a five-minute settle delay; global and exchange
-halts also come from the audit log. Once per UTC day after 00:05 it reports the
+`telegram.tick` (every minute) sends bot orders/refusals and paper, live-user,
+and system halts from the audit log after a five-minute settle delay. Once per
+UTC day after 00:05 it reports the
 previous day's PnL from opening equity snapshots (`telegram_state`, migration
 `0025`), suppressing live PnL when a credentials audit follows the previous
 live snapshot.

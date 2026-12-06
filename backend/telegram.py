@@ -13,8 +13,8 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from .database import (
-    audit_log, live_equity_snapshots, live_risk_settings, paper_bot_events, paper_bots, paper_equity_snapshots,
-    paper_risk_settings, paper_trade_orders, telegram_state,
+    audit_log, live_equity_snapshots, paper_bot_events, paper_bots, paper_equity_snapshots, paper_trade_orders,
+    telegram_state,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,10 @@ ACTIONS = {"BUY": "MUA", "SELL": "BÁN", "REJECTED": "BỊ TỪ CHỐI"}
 SYSTEM_HALT_ACTIONS = {
     "controls.global_halt": "DỪNG GIAO DỊCH TOÀN HỆ THỐNG",
     "controls.exchange_halt": "DỪNG LỆNH SÀN TOÀN HỆ THỐNG",
+}
+USER_HALT_ACTIONS = {
+    "paper.halt": "DỪNG GIAO DỊCH (paper)",
+    "risk.halt": "DỪNG GIAO DỊCH (sàn)",
 }
 
 
@@ -79,26 +83,23 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
     )
     for name, symbol, venue, action, detail in events:
         lines.append(f"Bot {name} ({symbol}, {venue}): {ACTIONS[action]}" + (f" — {detail}" if detail else ""))
-    for table, label in ((paper_risk_settings, "paper"), (live_risk_settings, "sàn")):
-        halts = await connection.execute(
-            select(table.c.username, *([table.c.halt_reason] if table is live_risk_settings else []))
-            .where(table.c.halted, table.c.halted_at > after, table.c.halted_at <= until)
-        )
-        for row in halts:
-            reason = f" — {row[1]}" if len(row) > 1 and row[1] else ""
-            lines.append(f"DỪNG GIAO DỊCH ({label}) cho {row[0]}{reason}")
-    system_halts = await connection.execute(
-        select(audit_log.c.action, audit_log.c.detail)
+    halt_actions = (*USER_HALT_ACTIONS, *SYSTEM_HALT_ACTIONS)
+    halts = await connection.execute(
+        select(audit_log.c.username, audit_log.c.action, audit_log.c.detail)
         .where(
-            audit_log.c.action.in_(tuple(SYSTEM_HALT_ACTIONS)),
+            audit_log.c.action.in_(halt_actions),
             audit_log.c.created_at > after,
             audit_log.c.created_at <= until,
         )
         .order_by(audit_log.c.created_at)
     )
-    for action, detail in system_halts:
+    for username, action, detail in halts:
         reason = detail.get("reason") if isinstance(detail, dict) else None
-        lines.append(SYSTEM_HALT_ACTIONS[action] + (f" — {reason}" if reason else ""))
+        if action in USER_HALT_ACTIONS:
+            line = f"{USER_HALT_ACTIONS[action]} cho {username}"
+        else:
+            line = SYSTEM_HALT_ACTIONS[action]
+        lines.append(line + (f" — {reason}" if reason else ""))
     if len(lines) > MAX_ALERT_LINES:
         lines = lines[:MAX_ALERT_LINES] + [f"… và {len(lines) - MAX_ALERT_LINES} sự kiện khác"]
     return lines

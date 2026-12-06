@@ -15,7 +15,7 @@ from quanttrading.engine import ACCOUNTING
 from quanttrading.execution import TAKER, FeeModel, Fill, SlippageModel, resting_fill, totals, walk_book
 
 from .database import (
-    candles, paper_balances, paper_bots, paper_equity_snapshots, paper_risk_settings,
+    audit_log, candles, paper_balances, paper_bots, paper_equity_snapshots, paper_risk_settings,
     paper_trade_fills, paper_trade_orders, trading_controls,
 )
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, MarketDataUnavailable, base_asset, live_market_data
@@ -664,6 +664,9 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
                 halted=True, halted_at=now, updated_at=now,
             )
         )
+        await connection.execute(insert(audit_log).values(
+            username=username, action="paper.halt", detail={},
+        ))
         await connection.execute(
             update(paper_bots).where(paper_bots.c.username == username).values(
                 status="stopped", updated_at=now,

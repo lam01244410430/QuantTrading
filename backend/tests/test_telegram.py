@@ -5,12 +5,12 @@ from os import environ
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, select
 
-from backend import auth, telegram
+from backend import auth, telegram, trading
 from backend.database import (
     audit_log, create_engine, live_equity_snapshots, paper_bot_events, paper_bots, paper_equity_snapshots,
-    paper_risk_settings, telegram_state,
+    telegram_state,
 )
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
@@ -104,20 +104,23 @@ def test_tick_sends_each_bot_event_once_and_retries_a_failed_send(sent):
 def test_alerts_report_a_halt(sent):
     async def scenario(engine):
         username = auth.admin_username()
+        await trading.halt_paper_trading(engine, username)
+        await trading.resume_paper_trading(engine, username)
         async with engine.begin() as connection:
-            now = datetime.now(timezone.utc)
-            previous = (await connection.execute(select(
-                paper_risk_settings.c.halted, paper_risk_settings.c.halted_at,
-            ).where(paper_risk_settings.c.username == username))).one_or_none()
-            if previous is None:
-                await connection.execute(insert(paper_risk_settings).values(username=username))
-            await connection.execute(update(paper_risk_settings).where(
-                paper_risk_settings.c.username == username).values(halted=True, halted_at=now))
-            lines = await telegram.alerts(connection, now - timedelta(seconds=1), now)
-            later = await telegram.alerts(connection, now, now + timedelta(seconds=1))
-            await connection.execute(update(paper_risk_settings).where(
-                paper_risk_settings.c.username == username,
-            ).values(halted=bool(previous and previous[0]), halted_at=previous[1] if previous else None))
+            event = (await connection.execute(
+                select(audit_log.c.id, audit_log.c.created_at)
+                .where(audit_log.c.username == username, audit_log.c.action == "paper.halt")
+                .order_by(audit_log.c.id.desc()).limit(1)
+            )).one()
+            try:
+                lines = await telegram.alerts(
+                    connection, event.created_at - timedelta(seconds=1), event.created_at + timedelta(seconds=1),
+                )
+                later = await telegram.alerts(
+                    connection, event.created_at + timedelta(seconds=1), event.created_at + timedelta(seconds=2),
+                )
+            finally:
+                await connection.execute(delete(audit_log).where(audit_log.c.id == event.id))
         return lines, later
 
     lines, later = run(scenario)
@@ -142,6 +145,12 @@ def test_alerts_include_system_halts_only_inside_the_window():
                     "action": "controls.exchange_halt",
                     "detail": {},
                     "created_at": now - timedelta(seconds=20),
+                },
+                {
+                    "username": "risk-user",
+                    "action": "risk.halt",
+                    "detail": {"reason": "daily_loss"},
+                    "created_at": now - timedelta(seconds=15),
                 },
                 {
                     "username": "system",
@@ -169,6 +178,7 @@ def test_alerts_include_system_halts_only_inside_the_window():
     assert "DỪNG GIAO DỊCH TOÀN HỆ THỐNG — manual" in lines
     assert "DỪNG LỆNH SÀN TOÀN HỆ THỐNG" in lines
     assert "DỪNG LỆNH SÀN TOÀN HỆ THỐNG — " not in lines
+    assert "DỪNG GIAO DỊCH (sàn) cho risk-user — daily_loss" in lines
     assert not any("outside_before" in line or "outside_after" in line for line in lines)
 
 
