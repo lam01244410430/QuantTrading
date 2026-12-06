@@ -720,6 +720,10 @@ async def _match_limit_orders(engine, books: Books) -> int:
     matched = 0
     price_cache = {}
     async with engine.begin() as connection:
+        if await connection.scalar(
+            select(trading_controls.c.global_halt).where(trading_controls.c.id == 1)
+        ):
+            return 0
         result = await connection.execute(
             select(paper_trade_orders)
             .where(

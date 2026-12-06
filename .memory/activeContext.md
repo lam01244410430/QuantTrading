@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-06 — Live order safety.** Manual requests accept an optional
+`client_request_id` and reuse/conflict checks are enforced in `backend/live.py`.
+Submission rechecks halts and cancels an active exchange order immediately;
+global paper halt skips resting-order matching. Password confirmation is
+required for live-risk increases, live/global resume, and live bot create/start.
+Only fake adapters are used in tests; production was not touched.
+
 **2026-12-04 — Telegram alerts and daily PnL report.** The worker's
 `telegram.tick` (every minute) sends bot orders/refusals and paper, live-user,
 and system halts from the audit log after a five-minute settle delay. Live user

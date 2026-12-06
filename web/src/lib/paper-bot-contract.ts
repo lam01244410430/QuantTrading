@@ -15,7 +15,7 @@ export const LIVE_BOT_CAPITAL_USDT = 50;
 export function validatePaperBot(input: unknown): { valid: true; request: PaperBotRequest } | { valid: false; error: string } {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { valid: false, error: "Invalid bot request" };
   const body = input as Record<string, unknown>;
-  if (Object.keys(body).some((key) => !["name", "symbol", "interval", "strategy", "params", "order_notional_usdt", "venue", "risk_pct", "research_run_id"].includes(key))) {
+  if (Object.keys(body).some((key) => !["name", "symbol", "interval", "strategy", "params", "order_notional_usdt", "venue", "risk_pct", "research_run_id", "password"].includes(key))) {
     return { valid: false, error: "Unknown bot field" };
   }
   if (typeof body.name !== "string" || body.name.length < 1 || body.name.length > 64 || /[\u0000-\u001f\u007f-\u009f]/.test(body.name) || !body.name.trim()) {
@@ -66,6 +66,11 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (body.venue !== undefined && body.venue !== "paper" && body.venue !== "exchange" && body.venue !== "live") {
     return { valid: false, error: "Invalid venue" };
   }
+  const password = body.password;
+  if (
+    (password !== undefined && (typeof password !== "string" || !password || password.length > 1024)) ||
+    (body.venue === "live" && typeof password !== "string")
+  ) return { valid: false, error: "Invalid password confirmation" };
   // A real-money bot is a consensus bot with the fixed entry size (ADR 017).
   if (body.venue === "live" && (body.strategy !== "consensus" || Number(amount) !== LIVE_BOT_ENTRY_NOTIONAL_USDT)) {
     return { valid: false, error: "Invalid venue" };
@@ -84,5 +89,6 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
     ...(body.venue === "exchange" || body.venue === "live" ? { venue: body.venue } : {}),
     ...(body.risk_pct !== undefined ? { risk_pct: body.risk_pct } : {}),
     ...(body.research_run_id !== undefined ? { research_run_id: body.research_run_id } : {}),
+    ...(password === undefined ? {} : { password: password as string }),
   } };
 }

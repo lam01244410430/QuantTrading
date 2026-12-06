@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from backend import auth, bots, market, trading
 from backend.database import (
     backtests, candles, create_engine, market_series_state, paper_balances, paper_bot_events, paper_bots,
-    paper_equity_snapshots, paper_risk_settings, paper_trade_orders,
+    paper_equity_snapshots, paper_risk_settings, paper_trade_orders, trading_controls,
 )
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
@@ -611,6 +611,40 @@ def test_stop_limit_triggers_and_fills_in_same_match_pass(client, headers):
         asyncio.run(engine.dispose())
     order = client.get("/paper/orders?status=filled", headers=headers).json()["orders"][0]
     assert order["triggered_at"] is not None
+
+
+def test_global_halt_prevents_matching_and_stop_triggers(client, headers):
+    def global_halt(value):
+        async def set_value(connection):
+            await connection.execute(
+                update(trading_controls).where(trading_controls.c.id == 1).values(global_halt=value)
+            )
+        database(set_value)
+
+    global_halt(False)
+    insert_btc_bars(price="110")
+    set_book(bid="119", ask="120")
+    limit = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "0.1", "limit_price": "110",
+    })
+    stop = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "STOP_LIMIT",
+        "quantity": "0.1", "stop_price": "105", "limit_price": "110",
+    })
+    assert limit.status_code == stop.status_code == 201, (limit.text, stop.text)
+    limit_id, stop_id = limit.json()["id"], stop.json()["id"]
+
+    global_halt(True)
+    try:
+        assert run_matcher() == 0
+        opened = client.get("/paper/orders?status=open", headers=headers).json()["orders"]
+        states = {order["id"]: (order["status"], order["triggered_at"]) for order in opened}
+        assert states[limit_id] == ("open", None)
+        assert states[stop_id] == ("open", None)
+        assert order_fills(client, headers, limit_id) == []
+        assert order_fills(client, headers, stop_id) == []
+    finally:
+        global_halt(False)
 
 
 def test_stop_limit_cancel_releases_reservation_before_trigger(client, headers):

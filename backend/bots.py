@@ -605,9 +605,11 @@ async def list_bots(engine, username):
         return await _bot_models(connection, username)
 
 
-async def create_bot(engine, username, body: PaperBotCreate):
+async def create_bot(engine, username, body: PaperBotCreate, redis=None):
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
+        if body.venue == "live":
+            await live._confirm_password(connection, redis, username, body.password)
         await trading._ensure_risk_settings(connection, username)
         settings = (await connection.execute(
             select(paper_risk_settings.c.halted)
@@ -628,7 +630,7 @@ async def create_bot(engine, username, body: PaperBotCreate):
             raise HTTPException(409, detail="live_bots_disabled")
         if body.research_run_id is not None:
             await _check_research(connection, username, body)
-        values = body.model_dump()
+        values = body.model_dump(exclude={"password"})
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",
             position_qty=Decimal("0"),
@@ -640,7 +642,7 @@ async def create_bot(engine, username, body: PaperBotCreate):
         return (await _bot_models(connection, username, bot_id=result.scalar_one()))[0]
 
 
-async def set_bot_status(engine, username, bot_id, status):
+async def set_bot_status(engine, username, bot_id, status, redis=None, password=None):
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
@@ -649,6 +651,8 @@ async def set_bot_status(engine, username, bot_id, status):
         if bot is None:
             raise HTTPException(404, detail="Not found")
         if status == "running":
+            if bot["venue"] == "live":
+                await live._confirm_password(connection, redis, username, password)
             halted = await connection.scalar(
                 select(paper_risk_settings.c.halted)
                 .where(paper_risk_settings.c.username == username)

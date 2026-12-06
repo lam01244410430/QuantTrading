@@ -37,7 +37,7 @@ class FakeBinance:
 
     def __init__(self, key="key", secret=SECRET):
         self.key, self.secret = key, secret
-        self.orders, self.trades, self.posts = {}, [], 0
+        self.orders, self.trades, self.posts, self.cancels = {}, [], 0, 0
         self.balances = {"USDT": ["1000", "0"], "BTC": ["0", "0"]}
         self.fail_next_post = self.down = False
         self.uid = 1 if key == "key" else 2
@@ -87,6 +87,7 @@ class FakeBinance:
             code = -2011 if request.method == "DELETE" else -2013
             return httpx.Response(400, json={"code": code, "msg": "Unknown order sent."})
         if request.method == "DELETE":
+            self.cancels += 1
             order["status"] = "CANCELED"
         return httpx.Response(200, json=order)
 
@@ -395,10 +396,12 @@ def test_real_money_bots_are_consensus_bots_with_the_fixed_entry(live_env, monke
         )
 
     async def scenario(engine, adapter):
-        created = await bots.create_bot(engine, USER, body())
+        created = await bots.create_bot(engine, USER, body(password=PASSWORD), redis=Redis())
         # Off mainnet the bot can be neither created nor run.
         monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
-        refused = await detail(bots.create_bot(engine, USER, body(name="Sandbox")))
+        refused = await detail(bots.create_bot(
+            engine, USER, body(name="Sandbox", password=PASSWORD), redis=Redis(),
+        ))
         await live.update_risk(engine, Redis(), USER, settings())
         bot_id, intent_id = await _live_bot(engine)
         await bots.execute_intents(engine, adapter=adapter)
@@ -409,6 +412,32 @@ def test_real_money_bots_are_consensus_bots_with_the_fixed_entry(live_env, monke
         "live", (409, "live_bots_disabled"), ("rejected", "live_bots_disabled", 0, 0),
     )
     assert live_env.fake.posts == 0
+
+
+def test_live_bot_create_and_start_require_password(live_env):
+    def body(**changes):
+        return ConsensusBotCreate(**({
+            "name": "Mainnet bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
+            "order_notional_usdt": "10", "venue": "live",
+        } | changes))
+
+    async def scenario(engine, _adapter):
+        missing_create = await detail(bots.create_bot(engine, USER, body(), redis=Redis()))
+        created = await bots.create_bot(engine, USER, body(password=PASSWORD), redis=Redis())
+        await bots.set_bot_status(engine, USER, created.id, "stopped")
+        missing_start = await detail(bots.set_bot_status(
+            engine, USER, created.id, "running", redis=Redis(),
+        ))
+        started = await bots.set_bot_status(
+            engine, USER, created.id, "running", redis=Redis(), password=settings().password,
+        )
+        return missing_create, missing_start, started.status
+
+    assert live_env.run(scenario) == (
+        (403, "password_confirmation_required"),
+        (403, "password_confirmation_required"),
+        "running",
+    )
 
 
 def test_sandbox_selects_testnet_or_demo_and_nothing_else(monkeypatch):
@@ -455,6 +484,52 @@ def test_orders_are_refused_until_enabled_with_the_password(env):
     assert order.client_order_id.startswith("qt-") and len(order.client_order_id) <= 36
     assert [(fill["trade_id"], fill["liquidity"]) for fill in fills] == [(7001, "taker")]
     assert actions == ["order.blocked", "risk.update", "order.submit"]
+    assert env.fake.posts == 1
+
+
+@pytest.mark.parametrize("halt", ["user", "global"])
+def test_order_sent_during_halt_is_cancelled_immediately(env, halt):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        send = adapter.place_order
+
+        async def send_then_halt(**kwargs):
+            remote = await send(**kwargs)
+            async with engine.begin() as connection:
+                if halt == "user":
+                    await live._set_user_halt(connection, USER, "send_race")
+                else:
+                    await live._set_global_halt(connection, USER, "send_race")
+            return remote
+
+        adapter.place_order = send_then_halt
+        order = await live.place_order(engine, adapter, USER, limit())
+        remote_status = env.fake.orders[order.client_order_id]["status"]
+        return order.status, remote_status, env.fake.cancels
+
+    assert env.run(scenario) == ("cancelled", "CANCELED", 1)
+
+
+def test_manual_order_idempotency_returns_existing_order_and_rejects_reuse(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        request_id = uuid4()
+        body = LiveOrderRequest(
+            symbol="BTCUSDT", side="BUY", type="MARKET", quantity="0.1",
+            client_request_id=request_id,
+        )
+        first = await live.place_order(engine, adapter, USER, body, order_id=request_id)
+        retry = await live.place_order(engine, adapter, USER, body, order_id=request_id)
+        changed = LiveOrderRequest(
+            symbol="BTCUSDT", side="BUY", type="MARKET", quantity="0.2",
+            client_request_id=request_id,
+        )
+        mismatch = await detail(live.place_order(engine, adapter, USER, changed, order_id=request_id))
+        return first, retry, mismatch
+
+    first, retry, mismatch = env.run(scenario)
+    assert first.id == retry.id
+    assert mismatch == (409, "idempotency_key_reused")
     assert env.fake.posts == 1
 
 
@@ -512,7 +587,7 @@ def test_user_kill_switch_cancels_exchange_orders_and_blocks_new_ones(env):
         order = await live.place_order(engine, adapter, USER, limit())
         halted = await live.halt_user(engine, adapter, USER)
         blocked = await detail(live.place_order(engine, adapter, USER, limit()))
-        await live.resume_user(engine, USER)
+        await live.resume_user(engine, Redis(), USER, settings().password)
         again = await live.place_order(engine, adapter, USER, limit())
         cancelled = await live.cancel_order(engine, adapter, USER, again.id)
         return order, halted, blocked, cancelled
@@ -525,6 +600,60 @@ def test_user_kill_switch_cancels_exchange_orders_and_blocks_new_ones(env):
     assert cancelled.status == "cancelled"
 
 
+def test_live_and_global_resume_require_password_confirmation(env):
+    async def scenario(engine, _adapter):
+        async with engine.begin() as connection:
+            await live._settings(connection, USER)
+            await live._set_user_halt(connection, USER, "test")
+        user_missing = await detail(live.resume_user(engine, Redis(), USER, None))
+        user_resumed = await live.resume_user(engine, Redis(), USER, settings().password)
+        async with engine.begin() as connection:
+            await live._set_global_halt(connection, USER, "test")
+        global_missing = await detail(live.resume_global(engine, Redis(), USER, None))
+        global_resumed = await live.resume_global(engine, Redis(), USER, settings().password)
+        return user_missing, user_resumed.halted, global_missing, global_resumed.global_halt
+
+    assert env.run(scenario) == (
+        (403, "password_confirmation_required"), False,
+        (403, "password_confirmation_required"), False,
+    )
+
+
+@pytest.mark.parametrize("field", [
+    "max_order_notional_usdt", "max_position_notional_usdt", "max_total_exposure_usdt",
+    "max_open_orders", "daily_loss_limit_usdt",
+])
+def test_increasing_each_live_risk_limit_requires_password(env, field):
+    async def scenario(engine, _adapter):
+        async with engine.begin() as connection:
+            await live._settings(connection, USER, lock=True)
+            await connection.execute(update(live_risk_settings).where(
+                live_risk_settings.c.username == USER,
+            ).values(
+                live_enabled=False,
+                max_order_notional_usdt=10, max_position_notional_usdt=10,
+                max_total_exposure_usdt=10, max_open_orders=1, daily_loss_limit_usdt=10,
+            ))
+        values = {
+            "live_enabled": False, "max_order_notional_usdt": "10",
+            "max_position_notional_usdt": "10", "max_total_exposure_usdt": "10",
+            "max_open_orders": 1, "daily_loss_limit_usdt": "10",
+        }
+        target = "11" if field != "max_open_orders" else 2
+        missing = await detail(live.update_risk(
+            engine, Redis(), USER, LiveRiskSettingsUpdate(**(values | {field: target})),
+        ))
+        accepted = await live.update_risk(
+            engine, Redis(), USER,
+            LiveRiskSettingsUpdate(**(values | {field: target, "password": PASSWORD})),
+        )
+        accepted_value = getattr(accepted, field)
+        return missing, accepted_value if field == "max_open_orders" else Decimal(accepted_value)
+
+    expected = 2 if field == "max_open_orders" else Decimal("11")
+    assert env.run(scenario) == ((403, "password_confirmation_required"), expected)
+
+
 def test_global_kill_switch_blocks_exchange_and_paper_orders(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())
@@ -534,7 +663,7 @@ def test_global_kill_switch_blocks_exchange_and_paper_orders(env):
         paper = await detail(trading.create_order(engine, USER, PaperOrderRequest(
             symbol="BTCUSDT", side="BUY", type="LIMIT", quantity="1", limit_price="100",
         ), NoBooks()))
-        resumed = await live.resume_global(engine, USER)
+        resumed = await live.resume_global(engine, Redis(), USER, settings().password)
         return halted, blocked, paper, resumed
 
     halted, blocked, paper, resumed = env.run(scenario)
@@ -587,12 +716,12 @@ def test_reconciliation_breaks_halt_trading_until_resolved(env):
         first = await live.reconcile(engine, adapter)
         second = await live.reconcile(engine, adapter)
         status = await live.get_status(engine, USER)
-        blocked = await detail(live.resume_global(engine, USER))
+        blocked = await detail(live.resume_global(engine, Redis(), USER, settings().password))
         breaks = (await live.list_breaks(engine)).breaks
         for item in breaks:
             await live.resolve_break(engine, USER, item.id)
-        await live.resume_global(engine, USER)
-        await live.resume_user(engine, USER)
+        await live.resume_global(engine, Redis(), USER, settings().password)
+        await live.resume_user(engine, Redis(), USER, settings().password)
         return first, second, status, blocked, sorted(item.kind for item in breaks), await live.get_status(engine, USER)
 
     first, second, status, blocked, kinds, after = env.run(scenario)
@@ -617,7 +746,7 @@ def test_repeated_adapter_failures_halt_exchange_orders_but_not_paper(env):
         paper = await trading.create_order(engine, USER, PaperOrderRequest(
             symbol="BTCUSDT", side="BUY", type="LIMIT", quantity="1", limit_price="100",
         ), NoBooks())
-        resumed = await live.resume_global(engine, USER)
+        resumed = await live.resume_global(engine, Redis(), USER, settings().password)
         placed = await live.place_order(engine, adapter, USER, limit())
         return halted, blocked, paper, resumed, placed
 
