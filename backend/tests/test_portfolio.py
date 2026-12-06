@@ -184,6 +184,10 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has():
             ))
     stamps = sorted({row["open_ts"] for row in rows})
     original_rows = []
+    seeded = False
+    client = None
+    headers = None
+    run_ids = []
 
     async def with_engine(action):
         engine = create_engine()
@@ -193,6 +197,7 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has():
             await engine.dispose()
 
     async def seed(engine):
+        nonlocal seeded
         async with engine.begin() as connection:
             original_rows.extend(dict(row) for row in (
                 await connection.execute(select(candles).where(
@@ -203,16 +208,26 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has():
                 candles.c.symbol.in_(("ETHUSDT", "LINKUSDT")), candles.c.timeframe == "1h",
             ))
             await connection.execute(insert(candles), rows)
+        seeded = True
 
-    asyncio.run(with_engine(seed))
-    client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
-    login = client.post("/auth/login", json={
-        "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
-    })
-    assert login.status_code == 200
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    run_ids = []
+    async def restore(engine):
+        async with engine.begin() as connection:
+            await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+            await connection.execute(delete(candles).where(
+                candles.c.symbol.in_(("ETHUSDT", "LINKUSDT")), candles.c.timeframe == "1h",
+                candles.c.open_ts.in_(stamps),
+            ))
+            if original_rows:
+                await connection.execute(insert(candles), original_rows)
+
     try:
+        asyncio.run(with_engine(seed))
+        client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
+        login = client.post("/auth/login", json={
+            "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
+        })
+        assert login.status_code == 200
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
         response = client.post("/backtests", headers=headers, json={
             "symbol": "ETHUSDT", "interval": "1h", "strategy": "sma_cross", "params": {"fast": 2, "slow": 4},
             "portfolio": {"symbols": ["ETHUSDT", "LINKUSDT"], "weighting": "inverse_volatility", "rebalance_bars": 12},
@@ -240,16 +255,13 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has():
         })
         assert rejected.status_code == 422
     finally:
-        client.post("/auth/logout", headers=headers)
-        client.close()
-
-        async def cleanup(engine):
-            async with engine.begin() as connection:
-                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
-                await connection.execute(delete(candles).where(
-                    candles.c.symbol.in_(("ETHUSDT", "LINKUSDT")), candles.c.timeframe == "1h",
-                    candles.c.open_ts.in_(stamps),
-                ))
-                if original_rows:
-                    await connection.execute(insert(candles), original_rows)
-        asyncio.run(with_engine(cleanup))
+        try:
+            if client is not None and headers is not None:
+                client.post("/auth/logout", headers=headers)
+        finally:
+            try:
+                if client is not None:
+                    client.close()
+            finally:
+                if seeded:
+                    asyncio.run(with_engine(restore))

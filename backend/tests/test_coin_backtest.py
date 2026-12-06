@@ -198,8 +198,13 @@ def test_compose_coin_run_and_insufficient_data():
     short.update(symbol="AVAXUSDT", timeframe="4h", open_ts=base, open=Decimal("20"),
                  high=Decimal("20"), low=Decimal("20"), close=Decimal("20"))
     original_rows = []
+    seeded = False
+    client = None
+    headers = None
+    run_ids = []
 
     async def seed():
+        nonlocal seeded
         engine = create_engine()
         try:
             async with engine.begin() as connection:
@@ -213,18 +218,32 @@ def test_compose_coin_run_and_insufficient_data():
                         candles.c.symbol == symbol, candles.c.timeframe == interval,
                     ))
                 await connection.execute(insert(candles), [*btc_rows, short])
+            seeded = True
         finally:
             await engine.dispose()
 
-    asyncio.run(seed())
-    client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
-    token_response = client.post("/auth/login", json={
-        "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
-    })
-    assert token_response.status_code == 200
-    headers = {"Authorization": f"Bearer {token_response.json()['access_token']}"}
-    run_ids = []
+    async def cleanup():
+        engine = create_engine()
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+                await connection.execute(delete(candles).where(
+                    ((candles.c.symbol == "BTCUSDT") & (candles.c.timeframe == "1h"))
+                    | ((candles.c.symbol == "AVAXUSDT") & (candles.c.timeframe == "4h"))
+                ))
+                if original_rows:
+                    await connection.execute(insert(candles), original_rows)
+        finally:
+            await engine.dispose()
+
     try:
+        asyncio.run(seed())
+        client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
+        token_response = client.post("/auth/login", json={
+            "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
+        })
+        assert token_response.status_code == 200
+        headers = {"Authorization": f"Bearer {token_response.json()['access_token']}"}
         for payload, expected in (
             ({"symbol": "BTCUSDT", "interval": "1h", "strategy": "sma_cross",
               "params": {"fast": 2, "slow": 3}}, "succeeded"),
@@ -249,20 +268,16 @@ def test_compose_coin_run_and_insufficient_data():
             else:
                 assert detail["error"] == "insufficient_data"
     finally:
-        client.post("/auth/logout", headers=headers)
-        client.close()
-        async def cleanup():
-            engine = create_engine()
-            async with engine.begin() as connection:
-                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
-                await connection.execute(delete(candles).where(
-                    ((candles.c.symbol == "BTCUSDT") & (candles.c.timeframe == "1h"))
-                    | ((candles.c.symbol == "AVAXUSDT") & (candles.c.timeframe == "4h"))
-                ))
-                if original_rows:
-                    await connection.execute(insert(candles), original_rows)
-            await engine.dispose()
-        asyncio.run(cleanup())
+        try:
+            if client is not None and headers is not None:
+                client.post("/auth/logout", headers=headers)
+        finally:
+            try:
+                if client is not None:
+                    client.close()
+            finally:
+                if seeded:
+                    asyncio.run(cleanup())
 
 
 @pytest.mark.parametrize("slippage_bps", ["0", "25"])
