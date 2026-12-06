@@ -3,6 +3,8 @@
 - Sandbox training discovers USDT pairs from the selected Binance sandbox,
   combines hourly PTKT with RSS/Vertex sentiment, and learns bounded weights
   from reconciled round trips. It is disabled by default and refuses live mode.
+- Production deployment can apply validated host-local overrides without a
+  Secrets Manager write. The Demo switch is pending deployment after merge.
 
 `[x]` done · `[-]` in progress · `[ ]` not started
 

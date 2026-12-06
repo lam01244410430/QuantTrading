@@ -8,6 +8,11 @@ Training entries and exits respect the shared-key exchange halt. Remnants
 below the sell lot/notional minimum at the best bid close as dust at zero
 residual proceeds. Fills are booked without loading current symbol filters.
 
+**2026-12-06 — Production env overrides.** The instance role cannot write
+`quanttrading/prod`. The deploy script supports a root-owned mode-0600 override
+file merged into `prod.env`. The production Demo switch is pending merge and
+explicit follow-up; no host file or IAM policy was changed.
+
 **2026-12-06 — Bot exit-cap fix.** `live.place_order` derives reduce-only
 eligibility from the owned exchange/live bot row and booked position inside
 the order transaction. Only a SELL no larger than that position skips

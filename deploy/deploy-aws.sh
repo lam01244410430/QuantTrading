@@ -10,6 +10,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 SECRET_ID="${QT_AWS_SECRET_ID:-quanttrading/prod}"
 ENV_FILE="${QT_ENV_FILE:-/etc/quanttrading/prod.env}"
+OVERRIDES_FILE="${QT_ENV_OVERRIDES_FILE:-/etc/quanttrading/prod.overrides.env}"
 AWS_REGION_VAL="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
 RENDER_ONLY=0
 
@@ -53,6 +54,7 @@ aws "${AWS_ARGS[@]}" | python3 -c '
 import json
 import os
 import re
+import stat
 import sys
 
 REQUIRED_KEYS = (
@@ -106,7 +108,7 @@ OPTIONAL_KEYS = (
 FORBIDDEN_CHARS = set("$\x27\"`\\#")
 POSTGRES_URL_UNSAFE = set("@/:?%")
 
-out_path = sys.argv[1]
+out_path, overrides_path = sys.argv[1:]
 raw = sys.stdin.read()
 try:
     data = json.loads(raw)
@@ -117,6 +119,38 @@ except json.JSONDecodeError as exc:
 if not isinstance(data, dict):
     sys.stderr.write("Secrets Manager payload must be a JSON object\n")
     raise SystemExit(1)
+
+def apply_overrides(data, path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return
+    except OSError:
+        sys.exit("Cannot open production overrides file")
+
+    allowed_keys = set(REQUIRED_KEYS + OPTIONAL_KEYS)
+    with os.fdopen(fd, encoding="utf-8", newline="") as fh:
+        metadata = os.fstat(fh.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o600:
+            sys.exit("Production overrides must be a root-owned regular file with mode 0600")
+        try:
+            for number, raw_line in enumerate(fh, 1):
+                line = raw_line.removesuffix("\n")
+                if not line or line.startswith("#"):
+                    continue
+                remove = line.startswith("-")
+                key, separator, value = line[1:].partition("=") if remove else line.partition("=")
+                if key not in allowed_keys or bool(separator) == remove:
+                    sys.exit(f"Invalid production override at line {number}: expected a supported KEY=VALUE or -KEY")
+                if remove:
+                    data.pop(key, None)
+                else:
+                    data[key] = value
+        except (OSError, UnicodeError):
+            sys.exit("Cannot read production overrides file as UTF-8")
+
+
+apply_overrides(data, overrides_path)
 
 missing = [k for k in REQUIRED_KEYS if not isinstance(data.get(k), str) or not data[k].strip()]
 if missing:
@@ -151,7 +185,7 @@ for key in (*REQUIRED_KEYS, *OPTIONAL_KEYS):
 fd = os.open(out_path, os.O_WRONLY | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8") as fh:
     fh.writelines(lines)
-' "${TMP_ENV}"
+' "${TMP_ENV}" "${OVERRIDES_FILE}"
 
 REDIS_PASSWORD_FILE="${ENV_DIR}/redis-password"
 if [[ "${REDIS_PASSWORD_FILE}" == "/etc/quanttrading/redis-password" && "${EUID}" -ne 0 ]]; then
