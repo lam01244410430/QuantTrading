@@ -22,7 +22,7 @@ from backend.database import (
     reconciliation_breaks, trading_controls,
 )
 from backend.schemas import LiveCredentialsUpdate, LiveOrderRequest
-from backend.tests.test_live import PASSWORD, SECRET, USER, FakeBinance, Redis, settings
+from backend.tests.test_live import PASSWORD, SECRET, USER, FakeBinance, Redis, _approved_research_run, settings
 
 OTHER = "second"
 OWN_KEY, OWN_SECRET = "ownkey0123456789abcd", "ownsecret0123456789"
@@ -282,10 +282,12 @@ def test_the_account_cannot_change_while_an_exchange_bot_runs_or_holds_a_positio
     async def scenario(engine, client, accounts):
         bot_id = uuid4()
         async with engine.begin() as connection:
+            research_run_id = await _approved_research_run(connection, {"fast": 5, "slow": 20})
             await connection.execute(insert(paper_bots).values(
                 id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
                 strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
                 status="running", position_qty=Decimal("0.2"), venue="exchange",
+                research_run_id=research_run_id,
             ))
         for change in ({"status": "stopped"}, {"position_qty": Decimal("0")}):
             with pytest.raises(HTTPException) as error:
@@ -386,10 +388,11 @@ def test_the_account_cannot_change_while_a_bot_order_is_not_yet_booked_into_its_
         await enable(engine, accounts, USER)
         bot_id, intent_id = uuid4(), uuid4()
         async with engine.begin() as connection:
+            research_run_id = await _approved_research_run(connection, {"fast": 5, "slow": 20})
             await connection.execute(insert(paper_bots).values(
                 id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
                 strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
-                status="stopped", venue="exchange",
+                status="stopped", venue="exchange", research_run_id=research_run_id,
             ))
             await connection.execute(insert(paper_bot_intents).values(
                 id=intent_id, bot_id=bot_id, exchange="binance", market="spot", symbol="BTCUSDT",

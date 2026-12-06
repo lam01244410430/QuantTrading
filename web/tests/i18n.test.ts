@@ -43,6 +43,16 @@ describe("i18n", () => {
     expect(paperOrderError(409, "risk_halted", translator("vi"))).toContain("Giao dịch đang bị dừng");
     expect(paperOrderError(500, null, translator("zh"))).toBe("请求失败（500）。");
   });
+
+  it("translates all research approval errors in each locale", () => {
+    const codes = [
+      "research_required", "research_not_approved", "research_too_few_folds",
+      "research_too_few_trades", "research_no_costs", "research_stale",
+    ];
+    for (const locale of LOCALES) {
+      for (const code of codes) expect(paperOrderError(409, code, translator(locale))).not.toContain(code);
+    }
+  });
 });
 
 describe("server errors, exchange codes and dates", () => {

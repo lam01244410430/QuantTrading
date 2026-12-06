@@ -30,7 +30,7 @@ sandbox.
 | Q3 | Statistical robustness | Bootstrap confidence interval for Sharpe and return, Monte Carlo reshuffle of trade order for drawdown, deflated Sharpe for the number of parameter sets tried. | Fixed seed gives identical output; the walk-forward report shows whether out-of-sample Sharpe is distinguishable from zero. |
 | Q4 | Risk-based sizing | Volatility-targeted position size (ATR / realised volatility) as an alternative to `allocation_pct`, in backtests and paper bots through the same function. | Backtest and paper bot produce the same quantity for the same bars (parity test). |
 | Q5 | Portfolio backtest | Several symbols on one capital base: equal-weight and inverse-volatility allocation, periodic rebalance, correlation matrix, portfolio Sharpe/drawdown. | Single-symbol portfolio reproduces the existing coin backtest exactly. |
-| Q6 | Research-to-bot gate | A bot records the walk-forward run that justified its parameters; the UI warns when a bot runs parameters with no passing out-of-sample result. | Paper and sandbox only; mainnet bots remain refused. |
+| Q6 | Research-to-bot gate | Exchange/live bots require a linked, matching, recent walk-forward run that passes verdict, fold, fill and cost thresholds; the UI shows approval state and reason. | Paper bots remain unaffected by approval; consensus exchange/live bots are refused because consensus has no walk-forward run. |
 
 Order: Q1 → Q2 → Q3 → Q4 → Q5 → Q6. Q2 comes before Q3 because resampling
 on ≤ 1000 bars gives intervals too wide to be useful.
@@ -74,9 +74,13 @@ on ≤ 1000 bars gives intervals too wide to be useful.
 - `research_run_id` on `POST /paper/bots` (migration `0023`): a succeeded
   walk-forward run of the same symbol, interval, strategy and `risk_pct` whose
   last window chose the bot's parameters; otherwise 409.
-- Bots carry `research` (out-of-sample Sharpe, efficiency, profitable windows,
-  verdict from `backend/walk_forward.py: verdict`).
+- Exchange/live bots require `good`, at least four folds and ten out-of-sample
+  fills, fee rate ≥ 0.001, slippage ≥ 5 bps, and a run and last test fold no
+  older than 30 days. The gate runs at creation and again before start.
+- Bots expose the out-of-sample report, verdict, approval state and rejection
+  reason. Paper bots may link research but are not blocked by approval.
 - UI: a walk-forward run picker in the Bots form that fills the parameters,
-  and a badge and warning on every bot whose verdict is not `good`.
-- The gate warns and never blocks. `consensus`, and so every mainnet bot,
-  cannot link research.
+  requires a linked run for exchange/live venue, and shows approval state and
+  reason on each bot card.
+- `consensus`, and so every mainnet bot, cannot link research and is refused
+  on exchange/live venue with `research_required`.

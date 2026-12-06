@@ -5,7 +5,8 @@ Each fold picks the best parameter set on `train_bars` and trades the next
 window, so no bar is traded with parameters that were fitted on it.
 """
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, localcontext
 
 from quanttrading import metrics as pure
 from quanttrading.engine import ACCOUNTING
@@ -20,6 +21,11 @@ from .sizing import ATR_PERIOD
 from .strategies import decide, indicators
 
 _QUANTUM = Decimal("0.0001")
+RESEARCH_APPROVAL_MIN_FOLDS = 4
+RESEARCH_APPROVAL_MIN_FILLS = 10
+RESEARCH_APPROVAL_MIN_FEE_RATE = Decimal("0.001")
+RESEARCH_APPROVAL_MIN_SLIPPAGE_BPS = Decimal("5")
+RESEARCH_APPROVAL_MAX_AGE = timedelta(days=30)
 
 
 def _text(value: Decimal | None) -> str | None:
@@ -167,3 +173,63 @@ def verdict(report) -> str:
         return "bad"
     solid = Decimal(read("efficiency") or 0) >= Decimal("0.5")
     return "good" if solid and read("profitable_folds") * 2 > len(read("folds")) else "weak"
+
+
+def _approval_time(value):
+    if isinstance(value, datetime):
+        result = value
+    elif isinstance(value, (int, float, Decimal)):
+        try:
+            result = datetime.fromtimestamp(float(value), timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    elif isinstance(value, str):
+        try:
+            result = (
+                datetime.fromtimestamp(float(value), timezone.utc)
+                if value.isdigit() else datetime.fromisoformat(value.replace("Z", "+00:00"))
+            )
+        except (OverflowError, OSError, ValueError):
+            return None
+    else:
+        return None
+    if result.tzinfo is None:
+        result = result.replace(tzinfo=timezone.utc)
+    return result.astimezone(timezone.utc)
+
+
+def research_approval(run_row, now: datetime) -> str | None:
+    report = (run_row.get("result") or {}).get("walk_forward")
+    try:
+        if not report or verdict(report) != "good":
+            return "research_not_approved"
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        return "research_not_approved"
+    folds = report.get("folds")
+    if not isinstance(folds, list) or len(folds) < RESEARCH_APPROVAL_MIN_FOLDS:
+        return "research_too_few_folds"
+    try:
+        fills = sum(int(fold["out_of_sample"]["fills"]) for fold in folds)
+    except (KeyError, TypeError, ValueError):
+        fills = 0
+    if fills < RESEARCH_APPROVAL_MIN_FILLS:
+        return "research_too_few_trades"
+    request = run_row.get("request") or {}
+    try:
+        if (
+            Decimal(str(request.get("fee_rate", "0"))) < RESEARCH_APPROVAL_MIN_FEE_RATE
+            or Decimal(str(request.get("slippage_bps", "0"))) < RESEARCH_APPROVAL_MIN_SLIPPAGE_BPS
+        ):
+            return "research_no_costs"
+    except (InvalidOperation, TypeError, ValueError):
+        return "research_no_costs"
+    created_at = _approval_time(run_row.get("created_at"))
+    last_test_end = _approval_time(folds[-1].get("test_end"))
+    now = _approval_time(now)
+    if (
+        created_at is None or last_test_end is None or now is None
+        or not now - RESEARCH_APPROVAL_MAX_AGE <= created_at <= now
+        or not now - RESEARCH_APPROVAL_MAX_AGE <= last_test_end <= now
+    ):
+        return "research_stale"
+    return None

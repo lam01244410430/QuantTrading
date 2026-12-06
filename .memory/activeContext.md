@@ -26,12 +26,12 @@ ago; out once it is `exit_pct` below it) run through the shared
 and bots take them (migration `0024`). Not consensus members; not on mainnet.
 Next: Telegram daily PnL report and alerts.
 
-**2026-12-03 — Quant roadmap, phase Q6: research-to-bot gate.** A bot can
-record the walk-forward run whose last window chose its parameters
-(`research_run_id`, migration `0023`, ADR 020). The API refuses a run of
-another market, sizing or parameter set; bots list a `research` verdict and
-the Bots panel warns on every bot without a `good` one. Warning only; consensus
-and mainnet bots cannot link research. The quant roadmap is complete.
+**2026-12-06 — Quant roadmap, phase Q6: research approval gate.** Exchange/live
+bots require a matching linked run at create and start, with a good verdict,
+four folds, ten out-of-sample fills, realistic fees/slippage, and a run and
+last fold no older than 30 days. `research` exposes approval and rejection
+reason; paper bots remain unblocked by approval. Consensus has no walk-forward,
+so consensus exchange/live bots are refused with `research_required`.
 
 **2026-12-04 — Mainnet warning text.** The exchange panel's real-money warning
 names the manual 20 USDT cap and the consensus-bot limits (10 USDT per entry,

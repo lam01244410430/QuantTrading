@@ -15,7 +15,7 @@ from backend.coin_backtest import simulate_coin
 from backend.database import backtests, candles, create_engine
 from backend.schemas import BacktestRequest, parameter_grid
 from backend.strategies import decide, indicators, signal
-from backend.walk_forward import verdict, fold_starts, walk_forward
+from backend.walk_forward import research_approval, verdict, fold_starts, walk_forward
 from backend.worker import run_backtest
 from quanttrading.engine import ACCOUNTING
 
@@ -211,6 +211,56 @@ def test_verdict_needs_an_out_of_sample_edge_in_most_windows():
     assert verdict({**report, "efficiency": None}) == "weak"
     assert verdict({**report, "out_of_sample_sharpe": "0"}) == "bad"
     assert verdict({**report, "out_of_sample_sharpe": None}) == "bad"
+
+
+def _approval_run(now, *, fold_count=4, fills=3, sharpe="1", efficiency="0.6", profitable=None,
+                  fee_rate="0.001", slippage_bps="5", created_at=None, test_end=None):
+    return {
+        "request": {"fee_rate": fee_rate, "slippage_bps": slippage_bps},
+        "result": {"walk_forward": {
+            "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
+            "profitable_folds": fold_count if profitable is None else profitable,
+            "folds": [
+                {"test_end": int((test_end or now).timestamp()), "out_of_sample": {"fills": fills}}
+                for _ in range(fold_count)
+            ],
+        }},
+        "created_at": created_at or now,
+    }
+
+
+def test_research_approval_requires_good_verdict():
+    now = datetime.now(timezone.utc)
+    assert research_approval(_approval_run(now, sharpe="0"), now) == "research_not_approved"
+
+
+def test_research_approval_requires_four_folds():
+    now = datetime.now(timezone.utc)
+    assert research_approval(_approval_run(now, fold_count=3), now) == "research_too_few_folds"
+
+
+def test_research_approval_requires_ten_out_of_sample_fills():
+    now = datetime.now(timezone.utc)
+    assert research_approval(_approval_run(now, fills=2), now) == "research_too_few_trades"
+
+
+@pytest.mark.parametrize(("fee_rate", "slippage_bps"), [("0.0009", "5"), ("0.001", "4.99")])
+def test_research_approval_requires_realistic_costs(fee_rate, slippage_bps):
+    now = datetime.now(timezone.utc)
+    run = _approval_run(now, fee_rate=fee_rate, slippage_bps=slippage_bps)
+    assert research_approval(run, now) == "research_no_costs"
+
+
+@pytest.mark.parametrize("stale_field", ["created_at", "test_end"])
+def test_research_approval_requires_a_recent_run_and_last_fold(stale_field):
+    now = datetime.now(timezone.utc)
+    changes = {stale_field: now - timedelta(days=31)}
+    assert research_approval(_approval_run(now, **changes), now) == "research_stale"
+
+
+def test_research_approval_accepts_good_recent_costed_run():
+    now = datetime.now(timezone.utc)
+    assert research_approval(_approval_run(now), now) is None
 
 
 def test_too_few_bars_is_insufficient_data():

@@ -587,6 +587,21 @@
       "BotResearch": {
         "description": "Out-of-sample result of the walk-forward run a bot's parameters come from.",
         "properties": {
+          "approval_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Reason"
+          },
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
           "efficiency": {
             "anyOf": [
               {
@@ -637,6 +652,8 @@
         "required": [
           "run_id",
           "verdict",
+          "approved",
+          "approval_reason",
           "out_of_sample_sharpe",
           "efficiency",
           "profitable_folds",

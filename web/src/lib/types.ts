@@ -335,6 +335,8 @@ export interface PaperBotRequest {
 export interface BotResearch {
   run_id: string;
   verdict: "good" | "weak" | "bad";
+  approved: boolean;
+  approval_reason: string | null;
   out_of_sample_sharpe: string | null;
   efficiency: string | null;
   profitable_folds: number;

@@ -39,7 +39,7 @@
 - [x] Vietnamese beginner user guide with annotated screenshots (`docs/user-guide/huong-dan-nguoi-moi.md`).
 - [x] Quant roadmap Q4: optional ATR-based entry size (`risk_pct`) shared by coin backtests and bots (ADR 018).
 - [x] Quant roadmap Q5: portfolio backtest of several coins on one capital base, equal or inverse-volatility weights, rebalance, correlation matrix (ADR 019).
-- [x] Quant roadmap Q6 ([roadmap](../docs/roadmap-quant.md)): research-to-bot gate; bots record their walk-forward run and the panel warns without a passing out-of-sample result (ADR 020).
+- [x] Quant roadmap Q6 ([roadmap](../docs/roadmap-quant.md)): exchange/live bots require approved walk-forward research at create/start; paper approval remains optional, consensus exchange/live is refused (ADR 020).
 - [x] `breakout` and `momentum` strategies (migration `0024`) for coin and portfolio backtests, walk-forward and bots; form fields in three languages.
 - [x] Telegram alerts (bot events and durable audit-log paper/user/system halts) with transition-only live halt audits, a five-minute settle delay, and daily PnL report; live PnL is guarded against post-snapshot credential changes (migration `0025`).
 - [x] Live order safety: submission-time halt cancellation, global-halt paper matcher guard, manual idempotency keys, and password confirmation for risk increases/resumes/live-bot create/start. Fake-adapter tests only; production untouched.
