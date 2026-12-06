@@ -5,7 +5,7 @@ from os import environ
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import exchange, training, training_news, training_store as store
@@ -96,6 +96,29 @@ class FakeExchange:
 
     async def get_order(self, symbol, client_order_id):
         return self.by_id.get(client_order_id)
+
+
+@pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
+def test_shared_exchange_halt_blocks_training_entries_and_exits(replay_database):
+    async def scenario():
+        fake = FakeExchange()
+        engine = create_async_engine(replay_database)
+        try:
+            async with engine.connect() as db:
+                executor = training.Engine(db, fake, "testnet", "test-account", training.Config())
+                await db.execute(update(trading_controls).values(exchange_halt=True))
+                await db.commit()
+                trade = {"id": uuid4()}
+                assert not await executor.submit(trade, "BUY", "ta_entry", (D("10"), D("10")), NOW, new=True)
+                assert not await executor.submit(trade, "SELL", "atr_stop", (D("10"), D("10")), NOW)
+                await executor.tick(NOW)
+                assert await db.scalar(select(store.state.c.status)) == "halted"
+                assert not (await db.execute(select(store.orders))).first()
+                assert fake.posted == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")

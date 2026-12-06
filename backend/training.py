@@ -175,6 +175,10 @@ class Engine:
     def __init__(self, db, adapter, sandbox, account, config):
         self.db, self.adapter, self.sandbox, self.account, self.config = db, adapter, sandbox, account, config
 
+    async def halted(self):
+        controls = (await self.db.execute(select(trading_controls).where(trading_controls.c.id == 1))).mappings().one()
+        return controls["global_halt"] or controls["exchange_halt"] or controls["sandbox"] != self.sandbox
+
     async def settle(self, trade, order, now, remote=None):
         db, adapter = self.db, self.adapter
         symbol, side = trade["symbol"], order["side"]
@@ -232,8 +236,7 @@ class Engine:
         await db.commit()
 
     async def submit(self, trade, side, reason, terms, now, *, new=False):
-        controls = (await self.db.execute(select(trading_controls).where(trading_controls.c.id == 1))).mappings().one()
-        if controls["global_halt"] or controls["sandbox"] != self.sandbox:
+        if await self.halted():
             return False
         order = dict(id=uuid4(), trade_id=trade["id"], side=side, reason=reason, state="pending", created_at=now)
         if new:
@@ -270,8 +273,7 @@ class Engine:
         pending_ids = set((await db.execute(select(store.orders.c.trade_id).join(
             store.trades, store.orders.c.trade_id == store.trades.c.id,
         ).where(*recent_filter, store.orders.c.state == "pending"))).scalars())
-        controls = (await db.execute(select(trading_controls).where(trading_controls.c.id == 1))).mappings().one()
-        if controls["global_halt"] or controls["sandbox"] != self.sandbox:
+        if await self.halted():
             await store.record_state(db, self.sandbox, self.account, now, "halted", [])
             return
         symbols = await adapter.spot_usdt_symbols()
