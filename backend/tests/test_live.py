@@ -533,6 +533,47 @@ def test_manual_order_idempotency_returns_existing_order_and_rejects_reuse(env):
     assert env.fake.posts == 1
 
 
+@pytest.mark.parametrize(
+    ("status", "existing_symbol", "expected"),
+    [
+        ("pending_submit", "BTCUSDT", (503, "exchange_unavailable")),
+        ("new", "BTCUSDT", (200, "new")),
+        ("new", "ETHUSDT", (409, "idempotency_key_reused")),
+    ],
+)
+def test_concurrent_manual_order_idempotency_uses_inserted_row(env, status, existing_symbol, expected):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        request_id = uuid4()
+        body = limit()
+        original_balances = adapter.balances
+
+        async def balances_with_concurrent_order():
+            balances = await original_balances()
+            async with engine.begin() as connection:
+                await connection.execute(insert(live_orders).values(
+                    id=request_id, username=USER, mode="testnet", client_order_id="qt-" + request_id.hex,
+                    symbol=existing_symbol, side=body.side, type=body.type, quantity=Decimal(body.quantity),
+                    limit_price=Decimal(body.limit_price), status=status,
+                ))
+            return balances
+
+        adapter.balances = balances_with_concurrent_order
+        try:
+            order = await live.place_order(engine, adapter, USER, body, order_id=request_id)
+            outcome = (200, order.status)
+        except HTTPException as error:
+            outcome = (error.status_code, error.detail)
+        async with engine.connect() as connection:
+            audit_count = await connection.scalar(select(func.count()).select_from(audit_log).where(
+                audit_log.c.username == USER, audit_log.c.action == "order.submit",
+            ))
+        return outcome, audit_count
+
+    assert env.run(scenario) == (expected, 0)
+    assert env.fake.posts == 0
+
+
 def test_paper_mode_never_reaches_the_exchange(env, monkeypatch):
     monkeypatch.setenv("QT_EXCHANGE_MODE", "paper")
 
