@@ -2,6 +2,7 @@
 
 `[x]` done · `[-]` in progress · `[ ]` not started
 
+- [x] Step 6a: audit/upgrade vulnerable dependencies, harden API docs/CSP/Redis/Compose environments, fix localized dashboard issues, investigate bot exit limits, update docs and verify before push. Pip audits found no known vulnerabilities; root pytest 161, Ruff, web 189 tests/typecheck/build, deploy tests, Compose `test_compose.py` 7 and E2E 1 passed. Broad Compose backend test interrupted at 258 passes/590 seconds. UI is visually unverified.
 - [x] Canonical local CSV backtester, fixture, deterministic outputs and offline-scope tests.
 - [x] Synthetic Compose stack, admin authentication, BFF dashboard and ARQ backtest jobs.
 - [x] On-demand synthetic paper replay, retries, dead letters, and fee-bearing simulated fills.

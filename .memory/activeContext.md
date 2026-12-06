@@ -1,5 +1,19 @@
 # Active context
 
+**2026-12-06 — Step 6a security and UX hardening.**
+Upgraded the vulnerable Python locks with uv-generated hashes; disabled
+FastAPI docs routes unless `QT_API_DOCS=1`; added route-wide CSP and a browser
+assertion; required authenticated Redis in Compose and deploy rendering; and
+removed exchange/integration credentials from the collector environment.
+Localized no-source Knowledge responses, initial candle backfill feedback,
+Buy-only daily-loss warnings, and paper-mode copy. Backend/dev pip-audit found
+no known vulnerabilities; root pytest passed (161), Ruff passed, web
+typecheck/Vitest/build passed (189 tests), deploy tests passed, Compose
+`test_compose.py` passed (7), and E2E passed (1). A broad Compose backend run
+was interrupted after 258 passes at 590 seconds; no failures had appeared.
+OpenAPI was regenerated with Python 3.12. Root `requirements.txt` is absent,
+so `requirements-dev.txt` was audited instead.
+
 **2026-12-06 — PR #57 review follow-up.**
 Consensus bots share the 26-bar warmup with backtests and skip a short post-gap
 window after advancing `last_candle_open_ts`, without clearing stopped state.
