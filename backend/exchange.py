@@ -188,6 +188,26 @@ class BinanceSpotAdapter:
             self._filters[symbol] = parse_filters(payload, symbol)
         return self._filters[symbol]
 
+    async def spot_usdt_symbols(self) -> dict:
+        payload = await self._send("GET", "/api/v3/exchangeInfo", {"symbolStatus": "TRADING"})
+        return {
+            row["symbol"]: (row["baseAsset"], parse_filters({"symbols": [row]}, row["symbol"]))
+            for row in payload["symbols"]
+            if row["status"] == "TRADING" and row["quoteAsset"] == "USDT"
+            and row.get("isSpotTradingAllowed", False)
+        }
+
+    async def spot_tickers(self) -> list:
+        return await self._send("GET", "/api/v3/ticker/24hr", {"type": "MINI"})
+
+    async def spot_book_tickers(self) -> list:
+        return await self._send("GET", "/api/v3/ticker/bookTicker")
+
+    async def spot_klines(self, symbol: str, *, interval: str, limit: int, start_ms: int | None = None) -> list:
+        return await self._send("GET", "/api/v3/klines", {
+            "symbol": symbol, "interval": interval, "limit": limit, "startTime": start_ms,
+        })
+
     async def place_order(
         self, *, symbol: str, side: str, quantity: Decimal, price: Decimal,
         time_in_force: str, client_order_id: str,

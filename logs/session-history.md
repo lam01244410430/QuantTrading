@@ -513,3 +513,25 @@ cron disabled, with one upstream OpenTelemetry deprecation warning. The worker
 was restored to its default cron setting. Compose used existing local Redis
 authentication transiently because `backend/.env` does not define
 `QT_REDIS_PASSWORD`; no secret was written. Production was untouched.
+
+2026-12-06 (Devin): Added opt-in Binance sandbox training with a dynamic
+USDT universe, closed-candle TA, RSS/Vertex sentiment and half-size TA-only
+fallback, IOC order reconciliation, a net-PnL lesson journal, learned weights,
+and an authenticated Vietnamese dashboard. SSM read-only sandbox account
+probes returned Spot Testnet 401 and Demo Trading 200 with the configured
+shared sandbox key. No mainnet request, production change or order was made.
+The owner will update Secrets Manager and deploy.
+Verification: Compose backend pytest (369), focused training/API unit tests
+(20), root pytest (161), web typecheck/Vitest (189)/production build, Ruff and
+deploy script tests passed. UI was not visually verified; sandbox orders and
+Vertex calls were tested with fakes, not run against production.
+
+2026-12-06 (Devin): Addressed PR #60 review findings. Sandbox training now
+blocks both entries and exits when the shared exchange halt is active and
+can reconcile existing submissions. Remainders below the sell minimum lot
+or notional close as dust and release the position slot without an order.
+The Vietnamese dashboard labels dust exits.
+
+2026-12-06 (Devin): Follow-up review fixes use the actual best bid for dust
+checks and training SELL limits. Partial fills book without active symbol
+filters, and a failing symbol reconciliation does not abort the training tick.

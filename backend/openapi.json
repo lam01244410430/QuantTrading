@@ -4604,6 +4604,219 @@
         "title": "TradingControls",
         "type": "object"
       },
+      "TrainingLessons": {
+        "properties": {
+          "lessons": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingTrade"
+            },
+            "title": "Lessons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lessons"
+        ],
+        "title": "TrainingLessons",
+        "type": "object"
+      },
+      "TrainingNews": {
+        "properties": {
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "sentiment": {
+            "additionalProperties": true,
+            "title": "Sentiment",
+            "type": "object"
+          }
+        },
+        "required": [
+          "observed_at",
+          "sentiment"
+        ],
+        "title": "TrainingNews",
+        "type": "object"
+      },
+      "TrainingOverview": {
+        "properties": {
+          "by_setup": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TrainingStats"
+            },
+            "title": "By Setup",
+            "type": "object"
+          },
+          "by_symbol": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TrainingStats"
+            },
+            "title": "By Symbol",
+            "type": "object"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "news": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingNews"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingTrade"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "enum": [
+                  "testnet",
+                  "demo"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "universe": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Universe",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "sandbox",
+          "enabled",
+          "status",
+          "updated_at",
+          "universe",
+          "positions",
+          "by_symbol",
+          "by_setup",
+          "news"
+        ],
+        "title": "TrainingOverview",
+        "type": "object"
+      },
+      "TrainingStats": {
+        "properties": {
+          "net_pnl": {
+            "title": "Net Pnl",
+            "type": "string"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "string"
+          },
+          "wins": {
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trades",
+          "wins",
+          "net_pnl",
+          "weight"
+        ],
+        "title": "TrainingStats",
+        "type": "object"
+      },
+      "TrainingTrade": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "setup": {
+            "title": "Setup",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "opening",
+              "open",
+              "closed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "setup",
+          "state",
+          "created_at",
+          "closed_at",
+          "details"
+        ],
+        "title": "TrainingTrade",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -7464,6 +7677,99 @@
         "summary": "Resume Paper Risk",
         "tags": [
           "paper"
+        ]
+      }
+    },
+    "/api/v1/training/lessons": {
+      "get": {
+        "operationId": "training_lessons_api_v1_training_lessons_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingLessons"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Training Lessons",
+        "tags": [
+          "training"
+        ]
+      }
+    },
+    "/api/v1/training/status": {
+      "get": {
+        "operationId": "training_status_api_v1_training_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Training Status",
+        "tags": [
+          "training"
         ]
       }
     }

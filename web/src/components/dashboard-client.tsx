@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -535,6 +536,9 @@ export function DashboardClient({
                   {t(`nav.${view}`)}
                 </button>
               ))}
+              <Link href="/training" className="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-[var(--bar-muted)] hover:text-white">
+                Huấn luyện
+              </Link>
             </nav>
             <Badge className="border-transparent bg-[var(--accent)] font-bold text-[var(--accent-fg)]">{t("nav.paperBadge")}</Badge>
             <span className="hidden text-[10px] text-[var(--bar-muted)] sm:inline">{CONTRACT_VERSION}</span>
