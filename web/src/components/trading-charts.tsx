@@ -570,7 +570,7 @@ export function MarketCandleChart({
       </CardHeader>
       <CardContent className="min-h-0 flex-1">
         {candles.length === 0 ? (
-          <div className="flex h-full items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
+          <div role="status" className="flex h-full items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
             {t("chart.waiting")}
           </div>
         ) : (

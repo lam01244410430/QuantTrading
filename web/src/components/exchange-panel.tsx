@@ -204,7 +204,7 @@ export function ExchangePanel() {
             max: LIVE_MAX_ORDER_NOTIONAL_USDT, entry: LIVE_BOT_ENTRY_NOTIONAL_USDT, total: LIVE_BOT_CAPITAL_USDT,
           })}
         </p> : <p className="text-text-muted">
-          {t("exchange.note.sandbox")}
+          {t(paper ? "exchange.note.paper" : "exchange.note.sandbox")}
         </p>}
         {blocked && <p role="status" className="rounded border border-border-strong p-3">{liveMessage(blocked, blocked, t)}</p>}
         {error && <p role="alert" className="text-negative">{error}</p>}

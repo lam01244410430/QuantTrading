@@ -1,0 +1,14 @@
+alembic==1.16.5
+arq==0.26.3
+asyncpg==0.30.0
+cryptography==50.0.2
+fastapi==0.165.1
+httpx==0.28.1
+pgvector==0.4.1
+pydantic==2.11.7
+PyJWT==2.15.1
+SQLAlchemy==2.0.43
+starlette==1.6.0
+uvicorn==0.35.0
+websockets==15.0.1
+google-genai==2.3.0

@@ -57,6 +57,15 @@ if [[ "${MODE}" != "600" ]]; then
   echo "FAIL: expected mode 600, got ${MODE}" >&2
   exit 1
 fi
+REDIS_PASSWORD="$(sed -n 's/^QT_REDIS_PASSWORD=//p' "${ENV_OUT}")"
+if [[ ! "${REDIS_PASSWORD}" =~ ^[0-9a-f]{64}$ || "$(<"${TMPDIR_TEST}/etc/redis-password")" != "${REDIS_PASSWORD}" ]]; then
+  echo "FAIL: generated Redis password was not rendered and persisted" >&2
+  exit 1
+fi
+if [[ "$(stat -c '%a' "${TMPDIR_TEST}/etc/redis-password")" != "600" ]]; then
+  echo "FAIL: expected Redis password file mode 600" >&2
+  exit 1
+fi
 
 for secret in "${PG_HEX}" "${ADMIN_B64}" "${JWT_B64}" "fc-test-optional-key"; do
   if printf '%s' "${OUT}" | grep -Fq "${secret}"; then
@@ -203,6 +212,47 @@ ENV_NO_FIRECRAWL="${TMPDIR_TEST}/etc/no-firecrawl.env"
 PATH="${TMPDIR_TEST}:${PATH}" QT_ENV_FILE="${ENV_NO_FIRECRAWL}" "${DEPLOY_SCRIPT}" --render-env-only >/dev/null
 if grep -q '^QT_FIRECRAWL_API_KEY=' "${ENV_NO_FIRECRAWL}"; then
   echo "FAIL: absent Firecrawl key was rendered" >&2
+  exit 1
+fi
+if [[ "$(sed -n 's/^QT_REDIS_PASSWORD=//p' "${ENV_NO_FIRECRAWL}")" != "${REDIS_PASSWORD}" ]]; then
+  echo "FAIL: absent Redis secret did not reuse the existing password" >&2
+  exit 1
+fi
+
+echo "Test 7: supplied Redis password is validated, persisted and rendered"
+REDIS_SECRET="$(openssl rand -hex 32)"
+PAYLOAD_REDIS="$(python3 -c '
+import json, sys
+print(json.dumps({
+    "QT_DOMAIN": "quant.example.com",
+    "QT_POSTGRES_PASSWORD": "safeHexPassword0123456789abcdef",
+    "QT_ADMIN_USERNAME": "admin",
+    "QT_ADMIN_PASSWORD": "safeAdminBase64Value+/==",
+    "QT_JWT_SECRET": "safeJwtBase64Value+/==",
+    "QT_REDIS_PASSWORD": sys.argv[1],
+}))
+' "${REDIS_SECRET}")"
+write_stub_aws "${PAYLOAD_REDIS}"
+ENV_WITH_REDIS="${TMPDIR_TEST}/etc/with-redis.env"
+PATH="${TMPDIR_TEST}:${PATH}" QT_ENV_FILE="${ENV_WITH_REDIS}" "${DEPLOY_SCRIPT}" --render-env-only >/dev/null
+if [[ "$(sed -n 's/^QT_REDIS_PASSWORD=//p' "${ENV_WITH_REDIS}")" != "${REDIS_SECRET}" ||
+      "$(<"${TMPDIR_TEST}/etc/redis-password")" != "${REDIS_SECRET}" ]]; then
+  echo "FAIL: supplied Redis password was not persisted and rendered" >&2
+  exit 1
+fi
+
+echo "Test 8: invalid Redis passwords are rejected without echoing the value"
+write_stub_aws '{"QT_DOMAIN":"quant.example.com","QT_POSTGRES_PASSWORD":"safeHexPassword0123456789abcdef","QT_ADMIN_USERNAME":"admin","QT_ADMIN_PASSWORD":"safeAdminBase64Value+/==","QT_JWT_SECRET":"safeJwtBase64Value+/==","QT_REDIS_PASSWORD":"not-hex"}'
+set +e
+BAD_REDIS_OUT="$(PATH="${TMPDIR_TEST}:${PATH}" QT_ENV_FILE="${TMPDIR_TEST}/etc/bad-redis.env" "${DEPLOY_SCRIPT}" --render-env-only 2>&1)"
+BAD_REDIS_RC=$?
+set -e
+if [[ "${BAD_REDIS_RC}" -eq 0 ]] || ! printf '%s' "${BAD_REDIS_OUT}" | grep -Fq "QT_REDIS_PASSWORD"; then
+  echo "FAIL: invalid Redis password was not rejected by key name" >&2
+  exit 1
+fi
+if printf '%s' "${BAD_REDIS_OUT}" | grep -Fq "not-hex"; then
+  echo "FAIL: invalid Redis password was echoed" >&2
   exit 1
 fi
 

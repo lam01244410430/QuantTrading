@@ -27,6 +27,7 @@ done
 
 command -v aws >/dev/null 2>&1 || { echo "aws CLI is required" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 1; }
+command -v openssl >/dev/null 2>&1 || { echo "openssl is required" >&2; exit 1; }
 if [[ "${RENDER_ONLY}" -eq 0 ]]; then
   command -v docker >/dev/null 2>&1 || { echo "docker is required" >&2; exit 1; }
 fi
@@ -51,6 +52,7 @@ fi
 aws "${AWS_ARGS[@]}" | python3 -c '
 import json
 import os
+import re
 import sys
 
 REQUIRED_KEYS = (
@@ -62,6 +64,7 @@ REQUIRED_KEYS = (
 )
 
 OPTIONAL_KEYS = (
+    "QT_REDIS_PASSWORD",
     "QT_EXCHANGE_MODE",
     "QT_BINANCE_TESTNET_API_KEY",
     "QT_BINANCE_TESTNET_API_SECRET",
@@ -116,6 +119,11 @@ for key in (*REQUIRED_KEYS, *OPTIONAL_KEYS):
     if key not in data or data[key] is None:
         continue
     val = str(data[key])
+    if key == "QT_REDIS_PASSWORD" and not val:
+        continue
+    if key == "QT_REDIS_PASSWORD" and not re.fullmatch(r"[0-9a-f]{64}", val):
+        sys.stderr.write("Secret key QT_REDIS_PASSWORD must be 64 lowercase hex characters (use openssl rand -hex 32)\n")
+        raise SystemExit(1)
     if any(ch in FORBIDDEN_CHARS or ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in val):
         sys.stderr.write(
             f"Secret key {key} contains disallowed characters for Docker Compose env-file "
@@ -135,6 +143,38 @@ fd = os.open(out_path, os.O_WRONLY | os.O_TRUNC, 0o600)
 with os.fdopen(fd, "w", encoding="utf-8") as fh:
     fh.writelines(lines)
 ' "${TMP_ENV}"
+
+REDIS_PASSWORD_FILE="${ENV_DIR}/redis-password"
+if [[ "${REDIS_PASSWORD_FILE}" == "/etc/quanttrading/redis-password" && "${EUID}" -ne 0 ]]; then
+  echo "deploy must run as root to manage ${REDIS_PASSWORD_FILE}" >&2
+  exit 1
+fi
+if grep -q '^QT_REDIS_PASSWORD=' "${TMP_ENV}"; then
+  REDIS_PASSWORD="$(sed -n 's/^QT_REDIS_PASSWORD=//p' "${TMP_ENV}")"
+elif [[ -f "${REDIS_PASSWORD_FILE}" ]]; then
+  REDIS_PASSWORD="$(<"${REDIS_PASSWORD_FILE}")"
+else
+  REDIS_PASSWORD="$(openssl rand -hex 32)"
+  printf 'QT_REDIS_PASSWORD=%s\n' "${REDIS_PASSWORD}" >> "${TMP_ENV}"
+fi
+if [[ ! "${REDIS_PASSWORD}" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "Stored Redis password must be 64 lowercase hex characters" >&2
+  exit 1
+fi
+if ! grep -q '^QT_REDIS_PASSWORD=' "${TMP_ENV}"; then
+  printf 'QT_REDIS_PASSWORD=%s\n' "${REDIS_PASSWORD}" >> "${TMP_ENV}"
+fi
+if [[ ! -f "${REDIS_PASSWORD_FILE}" ]] || [[ "$(<"${REDIS_PASSWORD_FILE}")" != "${REDIS_PASSWORD}" ]]; then
+  REDIS_TMP="$(mktemp "${ENV_DIR}/.redis-password.XXXXXX")"
+  chmod 600 "${REDIS_TMP}"
+  printf '%s\n' "${REDIS_PASSWORD}" > "${REDIS_TMP}"
+  mv -f "${REDIS_TMP}" "${REDIS_PASSWORD_FILE}"
+fi
+chmod 600 "${REDIS_PASSWORD_FILE}"
+if [[ "${EUID}" -eq 0 ]]; then
+  chown root:root "${REDIS_PASSWORD_FILE}"
+fi
+unset REDIS_PASSWORD
 
 chmod 600 "${TMP_ENV}"
 mv -f "${TMP_ENV}" "${ENV_FILE}"

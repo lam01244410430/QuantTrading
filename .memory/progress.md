@@ -2,6 +2,7 @@
 
 `[x]` done · `[-]` in progress · `[ ]` not started
 
+- [x] Step 6a: audit/upgrade vulnerable dependencies, harden API docs/CSP/Redis/Compose environments, fix localized dashboard issues, investigate bot exit limits, update docs and verify before push. Pip audits found no known vulnerabilities; root pytest 161, Ruff, web 189 tests/typecheck/build, deploy tests, Compose `test_compose.py` 7 and E2E 1 passed. Broad Compose backend test interrupted at 258 passes/590 seconds. UI is visually unverified.
 - [x] Canonical local CSV backtester, fixture, deterministic outputs and offline-scope tests.
 - [x] Synthetic Compose stack, admin authentication, BFF dashboard and ARQ backtest jobs.
 - [x] On-demand synthetic paper replay, retries, dead letters, and fee-bearing simulated fills.
@@ -54,3 +55,4 @@ Mainnet bots and billing remain outside scope.
 - [x] Reject non-SYNTH backtests with missing selected-range or aligned portfolio candles; prevent research approval on gapped history and limit bot signals to the newest contiguous candle segment. Added EN/VI/ZH errors, seeded strategy parity tests, and nonpositive in-sample walk-forward verdict handling. Compose tests passed after fixing a missing test import; the bot gap test also passed after state cleanup was added. Ruff and web tests/typecheck/build passed, with no parity mismatches.
 - [x] PR #57 review follow-up: share consensus warmup between bots and backtests, preserve stopped state when a post-gap window is too short, and include run history in bot-list approval. Ruff and focused Compose regressions passed.
 - [x] PR #57 follow-up: keep the consensus warmup skip limited to flat entry/stopped-clear decisions so open positions can exit on available voters after a gap. Compose regressions and Ruff passed.
+- [x] PR #58 review follow-up: forward `QT_API_DOCS` through Compose; regenerate the universal hash lock with Windows `colorama` and PyYAML 6.0.3. Compose tests, audits, platform resolution checks, root pytest and Ruff passed.

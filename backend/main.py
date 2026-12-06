@@ -65,6 +65,9 @@ app = FastAPI(
     version="0.1.0",
     description="Server-only API for public Binance Spot market data, historical Binance Spot coin backtests, and virtual paper trading.",
     lifespan=lifespan,
+    docs_url="/docs" if environ.get("QT_API_DOCS") == "1" else None,
+    redoc_url="/redoc" if environ.get("QT_API_DOCS") == "1" else None,
+    openapi_url="/openapi.json" if environ.get("QT_API_DOCS") == "1" else None,
 )
 router = APIRouter(prefix="/api/v1")
 bearer = HTTPBearer(bearerFormat="JWT", auto_error=False)

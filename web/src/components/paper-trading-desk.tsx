@@ -53,10 +53,12 @@ export function PaperTradingDesk() {
   const [cancellingId, setCancellingId] = React.useState<string | null>(null);
   const [refreshErrorMessage, setRefreshErrorMessage] = React.useState<string | null>(null);
   const [orderErrorMessage, setOrderErrorMessage] = React.useState<string | null>(null);
+  const [orderErrorSide, setOrderErrorSide] = React.useState<PaperSide | null>(null);
   const [noticeMessage, setNoticeMessage] = React.useState<string | null>(null);
 
   const clearOrderFeedback = () => {
     setOrderErrorMessage(null);
+    setOrderErrorSide(null);
     setNoticeMessage(null);
   };
 
@@ -217,6 +219,7 @@ export function PaperTradingDesk() {
       };
       if (!response.ok || !payload.order) {
         setOrderErrorMessage(paperOrderError(response.status, payload.error, t));
+        setOrderErrorSide(payload.error === "risk_daily_loss" ? "BUY" : null);
         return;
       }
       setNoticeMessage(
@@ -306,6 +309,7 @@ export function PaperTradingDesk() {
             disabled={!selectedMarket || riskStatus?.halted === true}
             refreshError={refreshErrorMessage}
             orderError={orderErrorMessage}
+            orderErrorSide={orderErrorSide}
             notice={noticeMessage}
             onType={(value) => { clearOrderFeedback(); setOrderType(value); }}
             onQuantity={(value) => { clearOrderFeedback(); setQuantity(value); }}
