@@ -176,8 +176,8 @@ def test_alerts_include_system_halts_only_inside_the_window():
 
     lines = run(scenario)
     assert "DỪNG GIAO DỊCH TOÀN HỆ THỐNG — manual" in lines
-    assert "DỪNG LỆNH SÀN TOÀN HỆ THỐNG" in lines
-    assert "DỪNG LỆNH SÀN TOÀN HỆ THỐNG — " not in lines
+    assert "DỪNG LỆNH SÀN DÙNG KEY CHUNG (key riêng vẫn giao dịch)" in lines
+    assert "DỪNG LỆNH SÀN DÙNG KEY CHUNG (key riêng vẫn giao dịch) — " not in lines
     assert "DỪNG GIAO DỊCH (sàn) cho risk-user — daily_loss" in lines
     assert not any("outside_before" in line or "outside_after" in line for line in lines)
 

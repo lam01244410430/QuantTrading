@@ -28,7 +28,7 @@ SETTLE = timedelta(minutes=5)
 ACTIONS = {"BUY": "MUA", "SELL": "BÁN", "REJECTED": "BỊ TỪ CHỐI"}
 SYSTEM_HALT_ACTIONS = {
     "controls.global_halt": "DỪNG GIAO DỊCH TOÀN HỆ THỐNG",
-    "controls.exchange_halt": "DỪNG LỆNH SÀN TOÀN HỆ THỐNG",
+    "controls.exchange_halt": "DỪNG LỆNH SÀN DÙNG KEY CHUNG (key riêng vẫn giao dịch)",
 }
 USER_HALT_ACTIONS = {
     "paper.halt": "DỪNG GIAO DỊCH (paper)",
