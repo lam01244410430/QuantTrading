@@ -200,6 +200,9 @@ class BinanceSpotAdapter:
     async def spot_tickers(self) -> list:
         return await self._send("GET", "/api/v3/ticker/24hr", {"type": "MINI"})
 
+    async def spot_book_tickers(self) -> list:
+        return await self._send("GET", "/api/v3/ticker/bookTicker")
+
     async def spot_klines(self, symbol: str, *, interval: str, limit: int, start_ms: int | None = None) -> list:
         return await self._send("GET", "/api/v3/klines", {
             "symbol": symbol, "interval": interval, "limit": limit, "startTime": start_ms,

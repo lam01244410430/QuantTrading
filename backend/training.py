@@ -122,21 +122,17 @@ def sentiment_filter(snapshot, symbol, now):
                  "market": sentiment["market"], "coin": coin, "sources": sentiment["sources"]}
 
 
-def protective_price(filters, reference, side):
-    return filters.round_price(reference * (ONE + BAND if side == "BUY" else ONE - BAND), up=side == "SELL")
-
-
 def round_quantity(filters, qty):
     return (qty / filters.step_size).to_integral_value(ROUND_DOWN) * filters.step_size if filters.step_size else qty
 
 
-def is_dust(filters, reference, remaining):
+def is_dust(filters, bid, remaining):
     qty = round_quantity(filters, remaining)
-    return qty <= 0 or qty < filters.min_quantity or qty * protective_price(filters, reference, "SELL") < filters.min_notional
+    return qty <= 0 or qty < filters.min_quantity or (bid is not None and qty * bid < filters.min_notional)
 
 
 def order_terms(filters, reference, maximum, side):
-    price = protective_price(filters, reference, side)
+    price = filters.round_price(reference * (ONE + BAND) if side == "BUY" else reference, up=False)
     if price <= 0:
         return None
     qty = min(maximum / price if side == "BUY" else maximum, filters.max_quantity or Decimal("Infinity"))
@@ -246,7 +242,7 @@ class Engine:
                            proceeds=str(proceeds), exit_price=str(gross / (prior_sold + qty)))
             if remaining == 0:
                 close_reason = order["reason"]
-            elif is_dust(await adapter.filters(symbol), quote / qty, remaining):
+            elif is_dust(await adapter.filters(symbol), None, remaining):
                 close_reason = "dust"
         if close_reason:
             await self.close(trade, details, at, close_reason)
@@ -300,6 +296,11 @@ class Engine:
             return
         symbols = await adapter.spot_usdt_symbols()
         prices = ticker_index(await adapter.spot_tickers(), now)
+        bids = {
+            row["symbol"]: Decimal(row["bidPrice"])
+            for row in await adapter.spot_book_tickers()
+            if row["symbol"] in symbols and Decimal(row["bidPrice"]) > 0
+        } if active else {}
         candidates = universe(symbols, prices, self.config)
         balances = await adapter.balances()
         equity = sum(
@@ -311,16 +312,19 @@ class Engine:
             symbol, details = trade["symbol"], trade["details"]
             if trade["state"] != "open" or trade["id"] in pending_ids or symbol not in prices or symbol not in symbols:
                 continue
-            price, filters = prices[symbol][0], symbols[symbol][1]
+            bid = bids.get(symbol)
+            if bid is None:
+                continue
+            filters = symbols[symbol][1]
             remaining = Decimal(details["remaining"])
-            if is_dust(filters, price, remaining):
+            if is_dust(filters, bid, remaining):
                 await self.close(trade, dict(details), now, "dust")
                 dust_closed.add(trade["id"])
                 continue
-            reason = exit_trigger(details, price, now, self.config)
+            reason = exit_trigger(details, prices[symbol][0], now, self.config)
             if reason:
                 available = balances.get(details["base"], {}).get("free", ZERO)
-                terms = order_terms(filters, price, min(available, remaining), "SELL")
+                terms = order_terms(filters, bid, min(available, remaining), "SELL")
                 if terms:
                     await self.submit(trade, "SELL", reason, terms, now)
 

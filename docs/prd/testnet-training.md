@@ -19,8 +19,8 @@ protective orders: price gaps, insufficient balances, sandbox resets or outages
 can prevent timely exits. The minute worker uses protective limit IOC orders,
 records client IDs before sending, and reconciles a missing result before
 allowing another order on the same position. Its state is account/sandbox
-scoped; both the global halt and the shared-key exchange halt apply. Price and candle data come from the
-selected sandbox, not the public mainnet collector.
+scoped; both the global halt and the shared-key exchange halt apply. Price and
+candle data come from the selected sandbox, not the public mainnet collector.
 
 Entries rank closed 1h TA signals using bounded pair/setup weights estimated
 from the most recent 500 closed trades. Every group starts near neutral and
@@ -36,6 +36,7 @@ uses fill-minute USDT rates for costs in third assets. A Gemini note can replace
 the deterministic Vietnamese fallback asynchronously. Demo outcomes are
 training data, not evidence of future profitability.
 
-Unsellable residuals below the sandbox minimum lot or notional free their
-training slot. They are journaled as dust at zero proceeds for the residual;
-the exchange balance is not moved. A temporarily locked balance is not dust.
+Residuals below the sandbox minimum lot or notional at the best bid free
+their training slot. Sell IOC orders use that bid as the limit price. Dust
+is journaled at zero realized proceeds for the residual; the exchange balance
+is not moved. A missing bid or a temporarily locked balance is not dust.
