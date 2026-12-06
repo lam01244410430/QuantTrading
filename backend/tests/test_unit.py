@@ -12,6 +12,7 @@ from redis.exceptions import ConnectionError
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import auth, market, runs, worker
+from backend.arq_settings import worker_cron_jobs
 from backend.main import app, create_backtest, session
 from backend.schemas import Admin, BacktestRequest
 from backend.synthetic import FIXTURE, fixture_rows, source_bytes
@@ -36,6 +37,11 @@ def test_invalid_login_never_echoes_or_logs_input(body, caplog):
 def test_openapi_matches_published_contract():
     schema = Path(__file__).resolve().parents[1] / "openapi.json"
     assert app.openapi() == json.loads(schema.read_text())
+
+
+def test_worker_cron_jobs_can_be_disabled_for_compose_tests():
+    assert worker_cron_jobs(disabled=True) == []
+    assert len(worker_cron_jobs(disabled=False)) == 6
 
 
 def test_paper_order_openapi_documents_both_422_shapes():

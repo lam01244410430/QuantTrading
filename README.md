@@ -49,13 +49,47 @@ required columns, CLI parameters and bounds, generated files, and error codes.
 
 ## Tests
 
-In the activated virtual environment, install the hash-pinned test
-requirements, then run the tests:
+GitHub Actions runs the offline core suite, Ruff, the web checks, the Compose
+backend suite, and a Chromium browser test for exchange-panel password gates.
+For local root tests, install the hash-pinned requirements and run:
 
 ```sh
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+For web checks:
+
+```sh
+cd web
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+The exchange-panel browser test uses the local Compose dashboard in its
+default paper mode:
+
+```sh
+npx playwright install --with-deps chromium
+npm run e2e
+```
+
+Compose backend tests run with worker cron jobs disabled so candle sync,
+backfill, paper matching, and reporting cannot race test-owned rows. The
+worker remains online for queued backtests and explicitly enqueued reaping.
+For a local Compose test run:
+
+```sh
+QT_DISABLE_WORKER_CRON=1 QT_MARKET_SYNC_ENABLED=0 QT_HISTORY_BACKFILL=0 \
+  docker compose --env-file backend/.env up -d --build --wait postgres redis api worker
+QT_DISABLE_WORKER_CRON=1 QT_MARKET_SYNC_ENABLED=0 QT_HISTORY_BACKFILL=0 \
+  docker compose --env-file backend/.env --profile test run --rm tests
+```
+
+Set `QT_ADMIN_PASSWORD` to the Compose admin password before `npm run e2e`;
+set `PLAYWRIGHT_BASE_URL` if the dashboard is not on `http://127.0.0.1:3000`.
 
 ## Roadmap
 

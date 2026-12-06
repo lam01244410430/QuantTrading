@@ -9,10 +9,11 @@ __pycache__/
 /web/node_modules/
 /web/.next/
 /web/out/
+/web/playwright-report/
+/web/test-results/
 /web/next-env.d.ts
 *.tsbuildinfo
 /.quanttrading-data/
 *.db
 *.db-shm
 *.db-wal
-

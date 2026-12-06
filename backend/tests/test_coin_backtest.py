@@ -2,20 +2,20 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from os import environ
+from time import monotonic, sleep
 from uuid import UUID
 
 import httpx
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import delete, insert
+from sqlalchemy import delete, insert, select
 
-from backend import worker
 from backend.coin_backtest import simulate_coin
 from backend.database import backtests, candles, create_engine
 from backend.metrics import compute_metrics
 from backend.schemas import BacktestMetrics, BacktestRequest, EquityPoint
 from backend.synthetic import FIXTURE
-from backend.worker import run_backtest, simulate_result
+from backend.worker import simulate_result
 
 
 def bars(closes, opens=None):
@@ -180,7 +180,7 @@ def test_legacy_synth_request_still_validates_and_coin_params_default():
 
 
 @pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose API")
-def test_compose_coin_run_and_insufficient_data(monkeypatch):
+def test_compose_coin_run_and_insufficient_data():
     base = datetime(2000, 1, 1, tzinfo=timezone.utc)
     older_rows = bars([8, 7])
     rows = bars([3, 2, 1, 4, 5], [3, 2, 1, 4, 100])
@@ -197,39 +197,53 @@ def test_compose_coin_run_and_insufficient_data(monkeypatch):
     short = dict(rows[0])
     short.update(symbol="AVAXUSDT", timeframe="4h", open_ts=base, open=Decimal("20"),
                  high=Decimal("20"), low=Decimal("20"), close=Decimal("20"))
+    original_rows = []
+    seeded = False
+    client = None
+    headers = None
+    run_ids = []
 
     async def seed():
+        nonlocal seeded
         engine = create_engine()
         try:
             async with engine.begin() as connection:
+                for symbol, interval in (("BTCUSDT", "1h"), ("AVAXUSDT", "4h")):
+                    original_rows.extend(dict(row) for row in (
+                        await connection.execute(select(candles).where(
+                            candles.c.symbol == symbol, candles.c.timeframe == interval,
+                        ))
+                    ).mappings())
+                    await connection.execute(delete(candles).where(
+                        candles.c.symbol == symbol, candles.c.timeframe == interval,
+                    ))
                 await connection.execute(insert(candles), [*btc_rows, short])
+            seeded = True
         finally:
             await engine.dispose()
 
-    asyncio.run(seed())
-    original_closed_series = worker.closed_series
+    async def cleanup():
+        engine = create_engine()
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+                await connection.execute(delete(candles).where(
+                    ((candles.c.symbol == "BTCUSDT") & (candles.c.timeframe == "1h"))
+                    | ((candles.c.symbol == "AVAXUSDT") & (candles.c.timeframe == "4h"))
+                ))
+                if original_rows:
+                    await connection.execute(insert(candles), original_rows)
+        finally:
+            await engine.dispose()
 
-    def test_closed_series(symbol, interval):
-        query = original_closed_series(symbol, interval)
-        if symbol == "BTCUSDT":
-            return query.where(candles.c.open_ts.in_([row["open_ts"] for row in btc_rows]))
-        if symbol == "AVAXUSDT":
-            return query.where(candles.c.open_ts == base)
-        return query
-
-    monkeypatch.setattr(
-        worker,
-        "closed_series",
-        test_closed_series,
-    )
-    client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
-    token_response = client.post("/auth/login", json={
-        "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
-    })
-    assert token_response.status_code == 200
-    headers = {"Authorization": f"Bearer {token_response.json()['access_token']}"}
-    run_ids = []
     try:
+        asyncio.run(seed())
+        client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
+        token_response = client.post("/auth/login", json={
+            "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
+        })
+        assert token_response.status_code == 200
+        headers = {"Authorization": f"Bearer {token_response.json()['access_token']}"}
         for payload, expected in (
             ({"symbol": "BTCUSDT", "interval": "1h", "strategy": "sma_cross",
               "params": {"fast": 2, "slow": 3}}, "succeeded"),
@@ -240,14 +254,12 @@ def test_compose_coin_run_and_insufficient_data(monkeypatch):
             assert response.status_code == 202
             rid = response.json()["id"]
             run_ids.append(UUID(rid))
-            async def run_job():
-                engine = create_engine()
-                try:
-                    await run_backtest({"engine": engine}, rid)
-                finally:
-                    await engine.dispose()
-            asyncio.run(run_job())
-            detail = client.get(f"/backtests/{rid}", headers=headers).json()
+            deadline = monotonic() + 20
+            while True:
+                detail = client.get(f"/backtests/{rid}", headers=headers).json()
+                if detail["status"] in {"succeeded", "failed"} or monotonic() >= deadline:
+                    break
+                sleep(0.1)
             assert detail["status"] == expected
             if expected == "succeeded":
                 assert detail["result"]["summary"]["contract_id"] == "coin-strategy/v1"
@@ -256,24 +268,16 @@ def test_compose_coin_run_and_insufficient_data(monkeypatch):
             else:
                 assert detail["error"] == "insufficient_data"
     finally:
-        client.post("/auth/logout", headers=headers)
-        client.close()
-        async def cleanup():
-            engine = create_engine()
-            async with engine.begin() as connection:
-                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
-                await connection.execute(delete(candles).where(
-                    candles.c.symbol == "BTCUSDT",
-                    candles.c.timeframe == "1h",
-                    candles.c.open_ts.in_([row["open_ts"] for row in btc_rows]),
-                ))
-                await connection.execute(delete(candles).where(
-                    candles.c.symbol == "AVAXUSDT",
-                    candles.c.timeframe == "4h",
-                    candles.c.open_ts == base,
-                ))
-            await engine.dispose()
-        asyncio.run(cleanup())
+        try:
+            if client is not None and headers is not None:
+                client.post("/auth/logout", headers=headers)
+        finally:
+            try:
+                if client is not None:
+                    client.close()
+            finally:
+                if seeded:
+                    asyncio.run(cleanup())
 
 
 @pytest.mark.parametrize("slippage_bps", ["0", "25"])

@@ -3,20 +3,19 @@ import random
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from os import environ
+from time import monotonic, sleep
 from uuid import UUID
 
 import httpx
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import delete, insert
+from sqlalchemy import delete, insert, select
 
-from backend import worker
 from backend.coin_backtest import simulate_coin
 from backend.database import backtests, candles, create_engine
 from backend.schemas import BacktestRequest, parameter_grid
 from backend.strategies import decide, indicators, signal
 from backend.walk_forward import research_approval, verdict, fold_starts, walk_forward
-from backend.worker import run_backtest
 from quanttrading.engine import ACCOUNTING
 
 STRATEGIES = {
@@ -269,13 +268,18 @@ def test_too_few_bars_is_insufficient_data():
 
 
 @pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose API")
-def test_compose_walk_forward_run(monkeypatch):
+def test_compose_walk_forward_run():
     base = datetime(2000, 1, 1, tzinfo=timezone.utc)
     rows = bars(random_closes(100))
     for index, row in enumerate(rows):
         row.update(exchange="binance", market="spot", symbol="ETHUSDT", timeframe="1h",
                    signal=0, is_closed=True, open_ts=base + timedelta(hours=index))
     stamps = [row["open_ts"] for row in rows]
+    original_rows = []
+    seeded = False
+    client = None
+    headers = None
+    run_ids = []
 
     async def with_engine(action):
         engine = create_engine()
@@ -285,23 +289,37 @@ def test_compose_walk_forward_run(monkeypatch):
             await engine.dispose()
 
     async def seed(engine):
+        nonlocal seeded
         async with engine.begin() as connection:
+            original_rows.extend(dict(row) for row in (
+                await connection.execute(select(candles).where(
+                    candles.c.symbol == "ETHUSDT", candles.c.timeframe == "1h",
+                ))
+            ).mappings())
+            await connection.execute(delete(candles).where(
+                candles.c.symbol == "ETHUSDT", candles.c.timeframe == "1h",
+            ))
             await connection.execute(insert(candles), rows)
+        seeded = True
 
-    asyncio.run(with_engine(seed))
-    original = worker.closed_series
-    monkeypatch.setattr(
-        worker, "closed_series",
-        lambda symbol, interval: original(symbol, interval).where(candles.c.open_ts.in_(stamps)),
-    )
-    client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
-    login = client.post("/auth/login", json={
-        "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
-    })
-    assert login.status_code == 200
-    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    run_ids = []
+    async def restore(engine):
+        async with engine.begin() as connection:
+            await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+            await connection.execute(delete(candles).where(
+                candles.c.symbol == "ETHUSDT", candles.c.timeframe == "1h",
+                candles.c.open_ts.in_(stamps),
+            ))
+            if original_rows:
+                await connection.execute(insert(candles), original_rows)
+
     try:
+        asyncio.run(with_engine(seed))
+        client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
+        login = client.post("/auth/login", json={
+            "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
+        })
+        assert login.status_code == 200
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
         for walk, expected in (
             ({"train_bars": 60, "test_bars": 20, "grid": {"fast": [2, 3], "slow": [8, 13]}}, "succeeded"),
             ({"train_bars": 90, "test_bars": 20, "grid": {"fast": [2]}}, "failed"),
@@ -312,8 +330,12 @@ def test_compose_walk_forward_run(monkeypatch):
             assert response.status_code == 202
             rid = response.json()["id"]
             run_ids.append(UUID(rid))
-            asyncio.run(with_engine(lambda engine: run_backtest({"engine": engine}, rid)))
-            detail = client.get(f"/backtests/{rid}", headers=headers).json()
+            deadline = monotonic() + 20
+            while True:
+                detail = client.get(f"/backtests/{rid}", headers=headers).json()
+                if detail["status"] in {"succeeded", "failed"} or monotonic() >= deadline:
+                    break
+                sleep(0.1)
             assert detail["status"] == expected
             if expected == "succeeded":
                 assert detail["request"]["walk_forward"]["train_bars"] == 60
@@ -328,17 +350,16 @@ def test_compose_walk_forward_run(monkeypatch):
         })
         assert rejected.status_code == 422
     finally:
-        client.post("/auth/logout", headers=headers)
-        client.close()
-
-        async def cleanup(engine):
-            async with engine.begin() as connection:
-                await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
-                await connection.execute(delete(candles).where(
-                    candles.c.symbol == "ETHUSDT", candles.c.timeframe == "1h",
-                    candles.c.open_ts.in_(stamps),
-                ))
-        asyncio.run(with_engine(cleanup))
+        try:
+            if client is not None and headers is not None:
+                client.post("/auth/logout", headers=headers)
+        finally:
+            try:
+                if client is not None:
+                    client.close()
+            finally:
+                if seeded:
+                    asyncio.run(with_engine(restore))
 
 
 def test_sized_train_windows_see_the_bars_before_them(monkeypatch):

@@ -1,5 +1,19 @@
 # Active context
 
+**2026-12-06 — CI and exchange-panel browser checks.** GitHub Actions runs
+the core pytest suite, Ruff, web typecheck/tests/build, Compose backend tests,
+and a Chromium Playwright flow in paper mode. Compose test environments set
+`QT_DISABLE_WORKER_CRON=1`; the worker remains online for queued backtests and
+explicit reaping while market sync, backfill, paper matching and reports are
+not scheduled. Compose coin, portfolio and walk-forward tests wait for queued
+backtests to finish in the real worker and isolate/restore their candle rows.
+Local verification passed: root pytest, Ruff `E9`/`F`, web tests/typecheck/build,
+three consecutive Compose backend runs (338 passed each), and the exchange
+panel E2E (1 passed). PR #56's first snapshot had core/lint/web green with
+backend/e2e/Devin Review pending. Review fixes raise only the disposable
+Compose login limit to its bounded maximum and guard candle restoration with
+the seed transaction's commit state; focused backend tests and Ruff pass.
+
 **2026-12-06 — Live order safety.** Manual requests accept an optional
 `client_request_id` and reuse/conflict checks are enforced in `backend/live.py`.
 Submission rechecks halts and cancels an active exchange order immediately;

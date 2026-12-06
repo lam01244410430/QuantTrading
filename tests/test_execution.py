@@ -4,12 +4,11 @@ import json
 import pytest
 
 from quanttrading import metrics
-from quanttrading.backtest import main
 from quanttrading.engine import ExecutionConfig
 from quanttrading.execution import (
     MAKER, TAKER, FeeModel, Fill, SlippageModel, bar_fill, resting_fill, totals, vwap, walk_book,
 )
-from test_backtest import BASIC, OUTPUT_SHA, RAW, edit, run, sha
+from test_backtest import OUTPUT_SHA, run, sha
 
 ASKS = [(D("101"), D("2")), (D("100"), D("1")), (D("103"), D("5"))]
 BIDS = [(D("98"), D("2")), (D("99"), D("1")), (D("96"), D("5"))]
