@@ -1,5 +1,13 @@
 # Active context
 
+**2026-12-06 — PR #58 review follow-up.** Compose passes `QT_API_DOCS` through
+to FastAPI and the setting is documented in README and `.env.example`. The dev
+lock is universal with hashes, includes the Windows `colorama` marker, and
+pins PyYAML 6.0.3 for CPython 3.14 wheels. Both Python locks audit cleanly;
+root pytest (161), Ruff, Linux Python 3.10/3.12 resolution, Windows Python
+3.14 resolution, and Compose `test_compose.py` (9) passed. CI monitoring is
+paused pending the next handoff.
+
 **2026-12-06 — Step 6a security and UX hardening.**
 Upgraded the vulnerable Python locks with uv-generated hashes; disabled
 FastAPI docs routes unless `QT_API_DOCS=1`; added route-wide CSP and a browser
