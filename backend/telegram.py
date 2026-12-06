@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from .database import (
-    live_equity_snapshots, live_risk_settings, paper_bot_events, paper_bots, paper_equity_snapshots,
+    audit_log, live_equity_snapshots, live_risk_settings, paper_bot_events, paper_bots, paper_equity_snapshots,
     paper_risk_settings, paper_trade_orders, telegram_state,
 )
 
@@ -26,6 +26,10 @@ REPORT_AFTER = time(0, 5)  # UTC; the day's opening equity snapshots exist by th
 # Rows are stamped when their transaction starts; jobs commit within their 130 s timeout.
 SETTLE = timedelta(minutes=5)
 ACTIONS = {"BUY": "MUA", "SELL": "BÁN", "REJECTED": "BỊ TỪ CHỐI"}
+SYSTEM_HALT_ACTIONS = {
+    "controls.global_halt": "DỪNG GIAO DỊCH TOÀN HỆ THỐNG",
+    "controls.exchange_halt": "DỪNG LỆNH SÀN TOÀN HỆ THỐNG",
+}
 
 
 def configured() -> tuple[str, str] | None:
@@ -83,6 +87,18 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         for row in halts:
             reason = f" — {row[1]}" if len(row) > 1 and row[1] else ""
             lines.append(f"DỪNG GIAO DỊCH ({label}) cho {row[0]}{reason}")
+    system_halts = await connection.execute(
+        select(audit_log.c.action, audit_log.c.detail)
+        .where(
+            audit_log.c.action.in_(tuple(SYSTEM_HALT_ACTIONS)),
+            audit_log.c.created_at > after,
+            audit_log.c.created_at <= until,
+        )
+        .order_by(audit_log.c.created_at)
+    )
+    for action, detail in system_halts:
+        reason = detail.get("reason") if isinstance(detail, dict) else None
+        lines.append(SYSTEM_HALT_ACTIONS[action] + (f" — {reason}" if reason else ""))
     if len(lines) > MAX_ALERT_LINES:
         lines = lines[:MAX_ALERT_LINES] + [f"… và {len(lines) - MAX_ALERT_LINES} sự kiện khác"]
     return lines

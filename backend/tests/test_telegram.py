@@ -9,7 +9,8 @@ from sqlalchemy import delete, func, insert, select, update
 
 from backend import auth, telegram
 from backend.database import (
-    create_engine, paper_bot_events, paper_bots, paper_equity_snapshots, paper_risk_settings, telegram_state,
+    audit_log, create_engine, paper_bot_events, paper_bots, paper_equity_snapshots, paper_risk_settings,
+    telegram_state,
 )
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
@@ -120,6 +121,53 @@ def test_alerts_report_a_halt(sent):
     lines, later = run(scenario)
     halt = f"DỪNG GIAO DỊCH (paper) cho {auth.admin_username()}"
     assert halt in lines and halt not in later
+
+
+def test_alerts_include_system_halts_only_inside_the_window():
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            now = await connection.scalar(select(func.now()))
+            after = now - timedelta(minutes=1)
+            rows = [
+                {
+                    "username": "system",
+                    "action": "controls.global_halt",
+                    "detail": {"reason": "manual"},
+                    "created_at": now - timedelta(seconds=30),
+                },
+                {
+                    "username": "system",
+                    "action": "controls.exchange_halt",
+                    "detail": {},
+                    "created_at": now - timedelta(seconds=20),
+                },
+                {
+                    "username": "system",
+                    "action": "controls.global_halt",
+                    "detail": {"reason": "outside_before"},
+                    "created_at": after - timedelta(seconds=1),
+                },
+                {
+                    "username": "system",
+                    "action": "controls.exchange_halt",
+                    "detail": {"reason": "outside_after"},
+                    "created_at": now + timedelta(seconds=1),
+                },
+            ]
+            audit_ids = (await connection.execute(
+                insert(audit_log).values(rows).returning(audit_log.c.id)
+            )).scalars().all()
+            try:
+                lines = await telegram.alerts(connection, after, now)
+            finally:
+                await connection.execute(delete(audit_log).where(audit_log.c.id.in_(audit_ids)))
+        return lines
+
+    lines = run(scenario)
+    assert "DỪNG GIAO DỊCH TOÀN HỆ THỐNG — manual" in lines
+    assert "DỪNG LỆNH SÀN TOÀN HỆ THỐNG" in lines
+    assert "DỪNG LỆNH SÀN TOÀN HỆ THỐNG — " not in lines
+    assert not any("outside_before" in line or "outside_after" in line for line in lines)
 
 
 def test_report_is_the_change_between_two_opening_snapshots(sent):
