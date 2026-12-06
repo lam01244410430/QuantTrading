@@ -705,6 +705,33 @@ def test_reconcile_cancels_orders_resting_under_a_halt_and_fixes_the_day_baselin
     assert env.fake.orders[order.client_order_id]["status"] == "CANCELED"
 
 
+def test_repeated_user_halt_only_audits_the_transition(env):
+    async def scenario(engine, adapter):
+        async with engine.begin() as connection:
+            await live._set_user_halt(connection, USER, "first")
+            first_count = await connection.scalar(
+                select(func.count()).select_from(audit_log).where(
+                    audit_log.c.username == USER, audit_log.c.action == "risk.halt",
+                )
+            )
+        async with engine.begin() as connection:
+            await live._set_user_halt(connection, USER, "repeated")
+            repeated_count = await connection.scalar(
+                select(func.count()).select_from(audit_log).where(
+                    audit_log.c.username == USER, audit_log.c.action == "risk.halt",
+                )
+            )
+            audit_ids = (await connection.execute(
+                select(audit_log.c.id).where(
+                    audit_log.c.username == USER, audit_log.c.action == "risk.halt",
+                )
+            )).scalars().all()
+            await connection.execute(delete(audit_log).where(audit_log.c.id.in_(audit_ids)))
+        return first_count, repeated_count
+
+    assert env.run(scenario) == (1, 1)
+
+
 def test_market_sell_is_valued_at_the_reference_price_and_stale_prices_delay_the_baseline(env, monkeypatch):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())

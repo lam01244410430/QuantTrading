@@ -695,20 +695,22 @@ async def _cancel_all(engine, source, username: str | None) -> tuple[int, int]:
 async def _set_user_halt(connection, username: str, reason: str) -> None:
     await _settings(connection, username)
     now = _now()
-    await connection.execute(
+    result = await connection.execute(
         update(live_risk_settings).where(
             live_risk_settings.c.username == username, live_risk_settings.c.halted.is_(False),
         ).values(halted=True, halted_at=now, halt_reason=reason, updated_at=now)
     )
-    await _audit(connection, username, "risk.halt", reason=reason)
+    if result.rowcount:
+        await _audit(connection, username, "risk.halt", reason=reason)
 
 
 async def _set_global_halt(connection, username: str, reason: str) -> None:
-    await connection.execute(
+    result = await connection.execute(
         update(trading_controls).where(trading_controls.c.id == 1, trading_controls.c.global_halt.is_(False))
         .values(global_halt=True, reason=reason, set_by=username, set_at=_now())
     )
-    await _audit(connection, username, "controls.global_halt", reason=reason)
+    if result.rowcount:
+        await _audit(connection, username, "controls.global_halt", reason=reason)
 
 
 async def halt_user(engine, adapter, username: str, reason: str = "manual") -> LiveHaltStatus:

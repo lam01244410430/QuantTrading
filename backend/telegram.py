@@ -1,0 +1,203 @@
+"""Telegram alerts and the daily PnL report, sent by the worker.
+
+Read-only over trading state: it reports committed rows and never places,
+changes or cancels an order. Without a bot token and chat id it does nothing.
+"""
+import logging
+from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal
+from os import environ
+
+import httpx
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from .database import (
+    audit_log, live_equity_snapshots, paper_bot_events, paper_bots, paper_equity_snapshots, paper_trade_orders,
+    telegram_state,
+)
+
+logger = logging.getLogger(__name__)
+
+API_URL = "https://api.telegram.org"
+MESSAGE_LIMIT = 4000
+MAX_ALERT_LINES = 30
+REPORT_AFTER = time(0, 5)  # UTC; the day's opening equity snapshots exist by then.
+# Rows are stamped when their transaction starts; jobs commit within their 130 s timeout.
+SETTLE = timedelta(minutes=5)
+ACTIONS = {"BUY": "MUA", "SELL": "BÁN", "REJECTED": "BỊ TỪ CHỐI"}
+SYSTEM_HALT_ACTIONS = {
+    "controls.global_halt": "DỪNG GIAO DỊCH TOÀN HỆ THỐNG",
+    "controls.exchange_halt": "DỪNG LỆNH SÀN DÙNG KEY CHUNG (key riêng vẫn giao dịch)",
+}
+USER_HALT_ACTIONS = {
+    "paper.halt": "DỪNG GIAO DỊCH (paper)",
+    "risk.halt": "DỪNG GIAO DỊCH (sàn)",
+}
+
+
+def configured() -> tuple[str, str] | None:
+    token = environ.get("QT_TELEGRAM_BOT_TOKEN", "").strip()
+    chat = environ.get("QT_TELEGRAM_CHAT_ID", "").strip()
+    return (token, chat) if token and chat else None
+
+
+async def send(client: httpx.AsyncClient, text: str) -> bool:
+    token, chat = configured()
+    try:
+        response = await client.post(
+            f"{API_URL}/bot{token}/sendMessage",
+            json={"chat_id": chat, "text": text[:MESSAGE_LIMIT], "disable_web_page_preview": True},
+        )
+    except httpx.HTTPError:
+        # The request URL holds the token; log nothing from the exception.
+        logger.warning("Telegram send failed")
+        return False
+    if response.status_code != 200:
+        logger.warning("Telegram send refused with status %s", response.status_code)
+        return False
+    return True
+
+
+def _money(value) -> str:
+    return f"{Decimal(value):,.2f}"
+
+
+def _change(start, end) -> str:
+    start, end = Decimal(start), Decimal(end)
+    change = end - start
+    percent = f" ({change / start * 100:+.2f}%)" if start > 0 else ""
+    return f"{change:+,.2f} USDT{percent}"
+
+
+async def alerts(connection, after: datetime, until: datetime) -> list[str]:
+    """Bot orders and refusals, and trading halts, committed in (after, until]."""
+    lines = []
+    events = await connection.execute(
+        select(
+            paper_bots.c.name, paper_bots.c.symbol, paper_bots.c.venue,
+            paper_bot_events.c.action, paper_bot_events.c.detail,
+        ).select_from(paper_bot_events.join(paper_bots))
+        .where(paper_bot_events.c.created_at > after, paper_bot_events.c.created_at <= until)
+        .order_by(paper_bot_events.c.created_at)
+    )
+    for name, symbol, venue, action, detail in events:
+        lines.append(f"Bot {name} ({symbol}, {venue}): {ACTIONS[action]}" + (f" — {detail}" if detail else ""))
+    halt_actions = (*USER_HALT_ACTIONS, *SYSTEM_HALT_ACTIONS)
+    halts = await connection.execute(
+        select(audit_log.c.username, audit_log.c.action, audit_log.c.detail)
+        .where(
+            audit_log.c.action.in_(halt_actions),
+            audit_log.c.created_at > after,
+            audit_log.c.created_at <= until,
+        )
+        .order_by(audit_log.c.created_at)
+    )
+    for username, action, detail in halts:
+        reason = detail.get("reason") if isinstance(detail, dict) else None
+        if action in USER_HALT_ACTIONS:
+            line = f"{USER_HALT_ACTIONS[action]} cho {username}"
+        else:
+            line = SYSTEM_HALT_ACTIONS[action]
+        lines.append(line + (f" — {reason}" if reason else ""))
+    if len(lines) > MAX_ALERT_LINES:
+        lines = lines[:MAX_ALERT_LINES] + [f"… và {len(lines) - MAX_ALERT_LINES} sự kiện khác"]
+    return lines
+
+
+async def report(connection, day) -> str | None:
+    """PnL of the UTC day before `day`, from the opening equity snapshots of both days."""
+    previous = day - timedelta(days=1)
+    start = datetime.combine(previous, time(), timezone.utc)
+    end = datetime.combine(day, time(), timezone.utc)
+    lines = [f"Báo cáo ngày {previous.isoformat()} (UTC)"]
+
+    async def equity(table, label, *where, guard_credentials=False):
+        columns = [table.c.username, table.c.day, table.c.equity_usdt]
+        if guard_credentials:
+            columns.append(table.c.created_at)
+        rows = (await connection.execute(
+            select(*columns)
+            .where(table.c.day.in_((previous, day)), *where)
+        )).all()
+        by_user: dict[str, dict] = {}
+        for row in rows:
+            snapshot = {"equity": row[2]}
+            if guard_credentials:
+                snapshot["created_at"] = row[3]
+            by_user.setdefault(row[0], {})[row[1]] = snapshot
+        for username, values in sorted(by_user.items()):
+            if day not in values:
+                continue
+            line = f"{label} {username}: {_money(values[day]['equity'])} USDT"
+            if previous in values:
+                changed_credentials = False
+                if guard_credentials:
+                    changed_credentials = await connection.scalar(
+                        select(audit_log.c.id)
+                        .where(
+                            audit_log.c.username == username,
+                            audit_log.c.action.in_(("credentials.update", "credentials.delete")),
+                            audit_log.c.created_at > values[previous]["created_at"],
+                        )
+                        .limit(1)
+                    ) is not None
+                if changed_credentials:
+                    line += ", đã đổi API key — không tính PnL"
+                else:
+                    line += f", PnL {_change(values[previous]['equity'], values[day]['equity'])}"
+            lines.append(line)
+
+    await equity(paper_equity_snapshots, "Paper")
+    for sandbox in (await connection.execute(
+        select(live_equity_snapshots.c.sandbox).where(live_equity_snapshots.c.day == day).distinct()
+    )).scalars():
+        await equity(
+            live_equity_snapshots,
+            f"Sàn ({sandbox})",
+            live_equity_snapshots.c.sandbox == sandbox,
+            guard_credentials=True,
+        )
+    if len(lines) == 1:
+        return None
+
+    filled = await connection.scalar(select(func.count()).where(
+        paper_trade_orders.c.status == "filled",
+        paper_trade_orders.c.filled_at >= start, paper_trade_orders.c.filled_at < end,
+    ))
+    counts = dict((await connection.execute(
+        select(paper_bot_events.c.action, func.count())
+        .where(paper_bot_events.c.created_at >= start, paper_bot_events.c.created_at < end)
+        .group_by(paper_bot_events.c.action)
+    )).all())
+    running = await connection.scalar(select(func.count()).where(paper_bots.c.status == "running"))
+    lines.append(f"Lệnh paper khớp: {filled}")
+    lines.append(
+        f"Bot: {running} đang chạy; {counts.get('BUY', 0)} mua, {counts.get('SELL', 0)} bán, "
+        f"{counts.get('REJECTED', 0)} bị từ chối"
+    )
+    return "\n".join(lines)
+
+
+async def tick(ctx) -> None:
+    """Send what happened since the last tick, and once a UTC day the report. A failed send is retried next tick."""
+    if configured() is None:
+        return
+    async with ctx["engine"].begin() as connection:
+        await connection.execute(pg_insert(telegram_state).values(id=1).on_conflict_do_nothing())
+        state = (await connection.execute(select(telegram_state).where(telegram_state.c.id == 1).with_for_update())).one()
+        now = await connection.scalar(select(func.now()))
+        until = now - SETTLE
+        values = {}
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            if until > state.cursor:
+                lines = await alerts(connection, state.cursor, until)
+                if not lines or await send(client, "\n".join(lines)):
+                    values["cursor"] = until
+            today = now.astimezone(timezone.utc).date()
+            if now.astimezone(timezone.utc).time() >= REPORT_AFTER and (state.report_day is None or state.report_day < today):
+                text = await report(connection, today)
+                if text is None or await send(client, text):
+                    values["report_day"] = today
+        if values:
+            await connection.execute(update(telegram_state).where(telegram_state.c.id == 1).values(**values))
