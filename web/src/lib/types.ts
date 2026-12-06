@@ -10,6 +10,7 @@ export interface BacktestRequest {
   starting_capital: string;
   position_size: string;
   fee_rate: string;
+  slippage_bps?: string;
   strategy?: BacktestStrategy | null;
   params?: Record<string, number> | null;
   allocation_pct?: string;

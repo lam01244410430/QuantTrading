@@ -173,6 +173,9 @@ export function DashboardClient({
   const [feeRate, setFeeRate] = React.useState(
     initialDetail?.request.fee_rate ?? DEFAULT_BACKTEST_REQUEST.fee_rate
   );
+  const [slippageBps, setSlippageBps] = React.useState(
+    initialDetail?.request.slippage_bps ?? (symbol === "SYNTH" ? "0" : "5")
+  );
 
   const [runs, setRuns] = React.useState<BacktestRun[]>(initialRuns);
   const [activeRun, setActiveRun] = React.useState<BacktestDetail | null>(initialDetail);
@@ -334,6 +337,7 @@ export function DashboardClient({
       starting_capital: startingCapital.trim(),
       position_size: positionSize.trim(),
       fee_rate: feeRate.trim(),
+      ...(symbol !== "SYNTH" ? { slippage_bps: slippageBps.trim() } : {}),
       ...(symbol === "SYNTH" ? {} : {
         strategy,
         params: strategy === "sma_cross"
@@ -461,6 +465,7 @@ export function DashboardClient({
       setStartingCapital(detail.request.starting_capital);
       setPositionSize(detail.request.position_size);
       setFeeRate(detail.request.fee_rate);
+      setSlippageBps(detail.request.slippage_bps ?? (detail.request.symbol === "SYNTH" ? "0" : "5"));
 
       if (detail.status === "succeeded") {
         await loadCandlesForRun(detail);
@@ -489,6 +494,7 @@ export function DashboardClient({
 
   function handleResetDefaults() {
     setSymbol("SYNTH");
+    setSlippageBps("0");
     setInterval(DEFAULT_BACKTEST_REQUEST.interval);
     setStrategy("sma_cross");
     setFast("7"); setSlow("25"); setPeriod("14");
@@ -571,6 +577,8 @@ export function DashboardClient({
                   <select value={symbol} onChange={(e) => {
                     const next = e.target.value as BacktestRequest["symbol"];
                     setSymbol(next);
+                    if (next === "SYNTH") setSlippageBps("0");
+                    else if (symbol === "SYNTH") setSlippageBps("5");
                     if (next === "SYNTH" && interval !== "1d" && interval !== "15m") setInterval("1d");
                   }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
                     <option value="SYNTH">{t("backtest.synthOption")}</option>
@@ -697,6 +705,14 @@ export function DashboardClient({
                     {t("backtest.feeHint")}
                   </p>
                 </div>
+                {symbol !== "SYNTH" && <div className="space-y-1.5">
+                  <label htmlFor="slippage_bps" className="block text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                    {t("backtest.slippage")}
+                  </label>
+                  <Input id="slippage_bps" value={slippageBps} onChange={(e) => setSlippageBps(e.target.value)}
+                    className="font-mono" inputMode="decimal" required />
+                  <p className="text-meta text-[var(--text-muted)]">{t("backtest.slippageHint")}</p>
+                </div>}
 
                 {fieldIssues.length > 0 ? (
                   <div

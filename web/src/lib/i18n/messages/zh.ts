@@ -106,6 +106,8 @@ export const zh: Record<MessageKey, string> = {
   "backtest.positionHint": "1 至 1,000,000 的整数",
   "backtest.feeRate": "手续费率",
   "backtest.feeHint": "0 至 0.01（含），最多 8 位小数",
+  "backtest.slippage": "滑点（bps）",
+  "backtest.slippageHint": "0 至 1000 bps（最多 2 位小数）",
   "backtest.run": "运行回测",
   "backtest.reset": "恢复默认值",
   "backtest.recentRuns": "最近运行",

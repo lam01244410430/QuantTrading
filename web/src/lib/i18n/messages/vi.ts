@@ -106,6 +106,8 @@ export const vi: Record<MessageKey, string> = {
   "backtest.positionHint": "Số nguyên từ 1 đến 1000000",
   "backtest.feeRate": "Tỷ lệ phí",
   "backtest.feeHint": "Từ 0 đến 0.01 (tối đa 8 chữ số thập phân, dùng dấu chấm)",
+  "backtest.slippage": "Trượt giá (bps)",
+  "backtest.slippageHint": "Từ 0 đến 1000 bps (tối đa 2 chữ số thập phân)",
   "backtest.run": "Chạy backtest",
   "backtest.reset": "Đặt lại về mặc định",
   "backtest.recentRuns": "Lần chạy gần đây",

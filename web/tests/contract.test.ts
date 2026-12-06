@@ -89,6 +89,16 @@ describe("ohlc-signal/v2.1.1 parameter validation", () => {
     expect(validateBacktestRequest({ symbol: "SYNTH", strategy: "sma_cross" }).valid).toBe(false);
   });
 
+  it("accepts bounded slippage for Binance pairs only", () => {
+    const coin = { symbol: "BTCUSDT", interval: "1h", strategy: "sma_cross" };
+    expect(validateBacktestRequest({ ...coin, slippage_bps: "5.25" }).request?.slippage_bps).toBe("5.25");
+    expect(validateBacktestRequest(coin).request?.slippage_bps).toBe("0");
+    for (const slippage_bps of ["1000.01", "10000", "1.234", "-1"]) {
+      expect(validateBacktestRequest({ ...coin, slippage_bps }).valid).toBe(false);
+    }
+    expect(validateBacktestRequest({ symbol: "SYNTH", slippage_bps: "0" }).valid).toBe(false);
+  });
+
   it("rejects out-of-bounds capital, position size, fee rate, symbol, and interval", () => {
     expect(
       validateBacktestRequest({

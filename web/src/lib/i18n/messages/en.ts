@@ -104,6 +104,8 @@ export const en = {
   "backtest.positionHint": "Integer 1 through 1,000,000",
   "backtest.feeRate": "Fee Rate",
   "backtest.feeHint": "0 through 0.01 inclusive (max 8 decimals)",
+  "backtest.slippage": "Slippage (bps)",
+  "backtest.slippageHint": "0 through 1000 bps (max 2 decimals)",
   "backtest.run": "Run Backtest",
   "backtest.reset": "Reset to contract defaults",
   "backtest.recentRuns": "Recent Runs",

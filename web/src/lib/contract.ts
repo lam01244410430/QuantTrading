@@ -27,6 +27,7 @@ export const DEFAULT_BACKTEST_REQUEST: BacktestRequest = {
 const CAPITAL_RE = /^[0-9]{1,10}(\.[0-9]{1,2})?$/;
 const SIZE_RE = /^[1-9][0-9]{0,6}$/;
 const FEE_RE = /^[0-9]{1,2}(\.[0-9]{1,8})?$/;
+const SLIPPAGE_RE = /^[0-9]{1,4}(\.[0-9]{1,2})?$/;
 const ALLOCATION_RE = /^[0-9]{1,3}(\.[0-9]{1,2})?$/;
 const VALID_INTERVALS: ReadonlySet<string> = new Set<Interval>(["1d", "15m"]);
 const COIN_INTERVALS: ReadonlySet<string> = new Set(["15m", "1h", "4h", "1d"]);
@@ -49,6 +50,7 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "starting_capital",
   "position_size",
   "fee_rate",
+  "slippage_bps",
   "strategy",
   "params",
   "allocation_pct",
@@ -120,6 +122,9 @@ export function validateBacktestRequest(
   }
   if (record.strategy !== undefined && record.strategy !== null) {
     issues.push(issue("strategy", "SYNTH does not accept a strategy."));
+  }
+  if (Object.hasOwn(record, "slippage_bps")) {
+    issues.push(issue("slippage_bps", "SYNTH does not accept slippage."));
   }
   if (record.walk_forward !== undefined && record.walk_forward !== null) {
     issues.push(issue("walk_forward", "SYNTH does not accept walk-forward."));
@@ -255,6 +260,10 @@ function validateCoinBacktestRequest(
   if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
     issues.push(issue("interval", "Select a supported candle interval."));
   }
+  const slippage = record.slippage_bps === undefined ? "0" : record.slippage_bps;
+  if (typeof slippage !== "string" || !SLIPPAGE_RE.test(slippage) || Number(slippage) > 1000) {
+    issues.push(issue("slippage_bps", "Must be between 0 and 1000 bps with at most 2 decimals."));
+  }
   if (strategy !== "sma_cross" && strategy !== "rsi_reversion" && strategy !== "ma_deviation" && strategy !== "consensus" && !isTrendStrategy(strategy)) {
     issues.push(issue("strategy", "Select a strategy."));
   }
@@ -357,6 +366,7 @@ function validateCoinBacktestRequest(
       strategy: strategy as BacktestStrategy,
       params,
       allocation_pct: allocation as string,
+      slippage_bps: slippage as string,
       ...(risk !== undefined ? { risk_pct: risk as string } : {}),
       ...(walkForward ? { walk_forward: walkForward } : {}),
       ...(portfolio !== undefined ? { portfolio: portfolio as PortfolioRequest } : {}),
