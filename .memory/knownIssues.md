@@ -2,7 +2,7 @@
 
 | Symptom / risk | Current handling |
 | --- | --- |
-| Historical candles are missing inside a selected backtest range | Non-SYNTH runs whose loaded coverage contains gaps fail with `data_gap`; no-range single-coin runs use the newest contiguous segment. Research approval rejects known gaps, and bots use only the newest contiguous segment of up to 500 closed candles. Current production Binance series have no holes; the SYNTH 1d gap is exempt. |
+| Historical candles are missing inside a selected backtest range | Non-SYNTH runs whose loaded coverage contains gaps fail with `data_gap`; no-range single-coin runs use the newest contiguous segment. Research approval rejects known gaps, and bots use only the newest contiguous segment of up to 500 closed candles. Consensus skips segments shorter than its 26-bar warmup without clearing stopped state. Current production Binance series have no holes; the SYNTH 1d gap is exempt. |
 | Consensus bots cannot run on exchange/live venue | Consensus has no walk-forward parameters to link; these venue requests intentionally return `research_required` until research supports the strategy. Paper consensus is unaffected. |
 | Missing backtest inputs or unsafe validation details | BFF run creation now applies canonical defaults for omitted parameters (`ad8aa6d`) and never echoes unknown parameter names (`01f714e`). Keep missing-field and invalid-field tests distinct. |
 | Logins share one IP limit if the BFF is not trusted | Align `QT_WEB_BFF_IP` with FastAPI's `QT_TRUSTED_PROXY_CIDRS`; Compose now derives the default CIDR from the BFF IP (`9601deb`). Use the custom Node server for peer-aware hosting; keep Uvicorn proxy-header rewriting disabled. |

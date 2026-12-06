@@ -563,6 +563,9 @@ async def _bot_models(connection, username, *, bot_id=None):
     report = select(backtests.c.result["walk_forward"]).where(
         backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
     ).scalar_subquery()
+    research_history = select(backtests.c.result["history"]).where(
+        backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
+    ).scalar_subquery()
     research_request = select(backtests.c.request).where(
         backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
     ).scalar_subquery()
@@ -573,6 +576,7 @@ async def _bot_models(connection, username, *, bot_id=None):
         paper_bots,
         (func.count(paper_trade_orders.c.id) + live_count).label("orders_count"),
         report.label("report"),
+        research_history.label("research_history"),
         research_request.label("research_request"),
         research_created_at.label("research_created_at"),
     ).outerjoin(paper_trade_orders, paper_trade_orders.c.bot_id == paper_bots.c.id)
@@ -586,18 +590,22 @@ async def _bot_models(connection, username, *, bot_id=None):
         **{key: (format(value, "f") if key in ("order_notional_usdt", "position_qty")
                  else format(value.normalize(), "f") if key == "risk_pct" and value is not None else value)
            for key, value in row.items()
-           if key not in ("orders_count", "report", "research_request", "research_created_at", "research_run_id")},
+           if key not in (
+               "orders_count", "report", "research_history", "research_request", "research_created_at",
+               "research_run_id",
+           )},
         "orders_count": row["orders_count"],
         "research": _research(
             row["research_run_id"], row["report"], row["research_request"], row["research_created_at"],
+            row["research_history"],
         ),
     }) for row in rows]
 
 
-def _research(run_id, report, request, created_at):
+def _research(run_id, report, request, created_at, history):
     if not report:
         return None
-    run_row = {"request": request, "result": {"walk_forward": report}, "created_at": created_at}
+    run_row = {"request": request, "result": {"walk_forward": report, "history": history}, "created_at": created_at}
     approval_reason = research_approval(run_row, datetime.now(timezone.utc))
     return {
         "run_id": run_id, "verdict": verdict(report), "folds": len(report["folds"]),

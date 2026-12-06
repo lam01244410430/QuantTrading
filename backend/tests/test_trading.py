@@ -1826,7 +1826,8 @@ def test_consensus_exit_turns_a_waiting_bitcoin_guard_sale_into_the_full_exit(cl
     assert [(event["action"], event["detail"]) for event in events] == [("SELL", None), ("BUY", None)]
 
 
-def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params=None, risk_pct=None, status="succeeded"):
+def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params=None, risk_pct=None,
+                         status="succeeded", history=None):
     run_id = uuid4()
     now = datetime.now(timezone.utc)
     fold = {
@@ -1840,12 +1841,15 @@ def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params
     }
 
     async def add(connection):
+        result = {"walk_forward": {
+            "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
+            "profitable_folds": profitable,
+        }}
+        if history is not None:
+            result["history"] = history
         await connection.execute(insert(backtests).values(
             id=run_id, username=environ["QT_ADMIN_USERNAME"], status=status, request=request,
-            result={"walk_forward": {
-                "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
-                "profitable_folds": profitable,
-            }},
+            result=result,
             created_at=now,
         ))
     database(add)
@@ -1859,7 +1863,7 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
     }
     run_ids = [_insert_research_run(), _insert_research_run(sharpe="-0.1"), _insert_research_run(efficiency="0.2"),
                _insert_research_run(params={"fast": 3, "slow": 8}), _insert_research_run(risk_pct="1"),
-               _insert_research_run(status="failed")]
+               _insert_research_run(status="failed"), _insert_research_run(history={"missing_bars": 1})]
     try:
         plain = _create_sma_bot(client, headers, name="Plain")
         assert plain["research"] is None
@@ -1886,13 +1890,24 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
             "order_notional_usdt": "100", "research_run_id": str(run_ids[0]),
         })
         assert consensus.status_code == 422
+        gapped = client.post("/paper/bots", headers=headers, json={
+            **body, "name": "Gapped research", "research_run_id": str(run_ids[6]),
+        })
+        assert gapped.status_code == 201, gapped.text
+        gap_listing = next(bot for bot in client.get("/paper/bots", headers=headers).json()["bots"]
+                           if bot["id"] == gapped.json()["id"])
+        assert gap_listing["research"]["approved"] is False
+        assert gap_listing["research"]["approval_reason"] == "research_data_gap"
 
         # Deleting the run leaves the bot running without research.
         async def drop(connection):
             await connection.execute(delete(backtests).where(backtests.c.id == run_ids[0]))
         database(drop)
         listed = client.get("/paper/bots", headers=headers).json()["bots"]
-        assert sorted(bot["research"]["verdict"] if bot["research"] else "" for bot in listed) == ["", "", "bad", "weak"]
+        assert sorted(
+            bot["research"]["verdict"] if bot["research"] else ""
+            for bot in listed
+        ) == ["", "", "bad", "good", "weak"]
     finally:
         async def cleanup(connection):
             await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))

@@ -52,3 +52,4 @@
 Mainnet bots and billing remain outside scope.
 
 - [x] Reject non-SYNTH backtests with missing selected-range or aligned portfolio candles; prevent research approval on gapped history and limit bot signals to the newest contiguous candle segment. Added EN/VI/ZH errors, seeded strategy parity tests, and nonpositive in-sample walk-forward verdict handling. Compose tests passed after fixing a missing test import; the bot gap test also passed after state cleanup was added. Ruff and web tests/typecheck/build passed, with no parity mismatches.
+- [x] PR #57 review follow-up: share consensus warmup between bots and backtests, preserve stopped state when a post-gap window is too short, and include run history in bot-list approval. Ruff and focused Compose regressions passed.
