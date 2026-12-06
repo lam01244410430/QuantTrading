@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AnswerWithCitations } from "./knowledge-panel";
+import { AnswerWithCitations, knowledgeAnswerText } from "./knowledge-panel";
+import { translator } from "@/lib/i18n/translate";
 
 function renderAnswer(answer: string, numbers: number[]) {
   return renderToStaticMarkup(
@@ -58,5 +59,10 @@ describe("AnswerWithCitations", () => {
     expect(markup.match(/<a\b/g)).toHaveLength(2);
     expect(markup).not.toContain('href="#knowledge-citation-5"');
     expect(markup.replace(/<[^>]+>/g, "")).toBe("[1,4,5]");
+  });
+
+  it.each(["en", "vi", "zh"] as const)("localizes the no-source answer for %s", (locale) => {
+    const t = translator(locale);
+    expect(knowledgeAnswerText("Chưa có kiến thức phù hợp trong thư viện.", [], t)).toBe(t("kb.noContext"));
   });
 });

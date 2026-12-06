@@ -3,8 +3,17 @@ import { expect, test } from "@playwright/test";
 test("risk changes and global resume require the account password", async ({ page }) => {
   const password = process.env.QT_ADMIN_PASSWORD;
   expect(password, "QT_ADMIN_PASSWORD must be set for the e2e test").toBeTruthy();
+  const cspErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /content security policy|csp violation/i.test(message.text())) {
+      cspErrors.push(message.text());
+    }
+  });
 
-  await page.goto("/");
+  const response = await page.goto("/");
+  const csp = response?.headers()["content-security-policy"];
+  expect(csp).toContain("default-src 'self'");
+  expect(csp).toContain("frame-ancestors 'none'");
   await page.getByLabel("Username").fill(process.env.QT_ADMIN_USERNAME ?? "admin");
   await page.getByLabel("Password").fill(password!);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -65,4 +74,5 @@ test("risk changes and global resume require the account password", async ({ pag
   await page.getByRole("button", { name: "Lift global halt" }).click();
   expect((await correctResumePassword).status()).toBe(200);
   await expect(page.getByRole("button", { name: "Global kill switch" })).toBeVisible();
+  expect(cspErrors).toEqual([]);
 });

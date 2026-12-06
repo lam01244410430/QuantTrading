@@ -80,7 +80,7 @@ export function DateRangeFields({
             </label>
           </div>
           <p className="text-meta text-[var(--text-muted)]" data-testid="history-coverage">
-            {coverage ? coverageText(coverage, t) : coverage === null ? t("range.none") : "…"}
+            {coverage ? coverageText(coverage, t) : coverage === null ? t("range.none") : t("range.loading")}
           </p>
         </>
       ) : (

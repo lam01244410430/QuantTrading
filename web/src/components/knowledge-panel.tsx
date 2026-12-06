@@ -16,7 +16,7 @@ import {
   validateKnowledgeSource,
 } from "@/lib/knowledge-contract";
 import { useI18n } from "@/components/locale-provider";
-import { tError } from "@/lib/i18n/translate";
+import { tError, type Translate } from "@/lib/i18n/translate";
 import { formatDateTime } from "@/lib/format";
 import { tStatus } from "@/lib/i18n/translate";
 import type {
@@ -55,6 +55,10 @@ function domain(url: string): string {
   } catch {
     return url;
   }
+}
+
+export function knowledgeAnswerText(answer: string, citations: KnowledgeCitation[], t: Translate): string {
+  return citations.length === 0 ? t("kb.noContext") : answer;
 }
 
 
@@ -289,7 +293,10 @@ export function KnowledgePanel() {
               {answer && (
                 <div className="mt-5 space-y-4 border-t border-[var(--border)] pt-4">
                   <div aria-live="polite" className="text-sm">
-                    <AnswerWithCitations answer={answer.answer} citations={answer.citations} />
+                    <AnswerWithCitations
+                      answer={knowledgeAnswerText(answer.answer, answer.citations, t)}
+                      citations={answer.citations}
+                    />
                   </div>
                   {answer.citations.length > 0 && (
                     <div className="space-y-3">
@@ -334,7 +341,9 @@ export function KnowledgePanel() {
                         <p className="font-medium">{query.question}</p>
                         <time className="text-xs text-[var(--text-muted)]">{formatDateTime(query.created_at, locale)}</time>
                       </div>
-                      <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-[var(--text-muted)]">{query.answer}</p>
+                      <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-[var(--text-muted)]">
+                        {knowledgeAnswerText(query.answer, query.citations, t)}
+                      </p>
                     </li>
                   ))}
                 </ul>

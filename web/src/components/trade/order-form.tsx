@@ -11,12 +11,13 @@ import { useI18n } from "@/components/locale-provider";
 
 export function OrderForm({
   type, quantity, limitPrice, stopPrice, baseAsset, usdtAvailable, baseAvailable, marketPrice,
-  submitting, disabled, refreshError, orderError, notice,
+  submitting, disabled, refreshError, orderError, orderErrorSide, notice,
   onType, onQuantity, onLimitPrice, onStopPrice, onSideSelect, onSubmit,
 }: {
   type: PaperOrderType; quantity: string; limitPrice: string; stopPrice: string;
   baseAsset: string; usdtAvailable: string; baseAvailable: string; marketPrice: string;
   submitting: boolean; disabled: boolean; refreshError: string | null; orderError: string | null;
+  orderErrorSide?: PaperSide | null;
   notice: string | null; onType: (type: PaperOrderType) => void;
   onSideSelect: (side: PaperSide) => void;
   onQuantity: (value: string) => void; onLimitPrice: (value: string) => void;
@@ -87,7 +88,8 @@ export function OrderForm({
               <div className="flex justify-between text-text-muted"><span>{t("order.feeEstimate")}</span><span className="font-mono">{fee === null ? "—" : `${type === "MARKET" ? "≈ " : ""}${formatPrice(fee)} USDT`}</span></div>
             </div>
             {refreshError && <div role="alert" className="rounded border border-negative/30 bg-negative-bg px-3 py-2 text-xs text-negative">{refreshError}</div>}
-            {orderError && <div role="alert" className="rounded border border-negative/30 bg-negative-bg px-3 py-2 text-xs text-negative">{orderError}</div>}
+            {orderError && (orderErrorSide == null || orderErrorSide === side) &&
+              <div role="alert" className="rounded border border-negative/30 bg-negative-bg px-3 py-2 text-xs text-negative">{orderError}</div>}
             {notice && <div role="status" className="rounded border border-positive/30 bg-positive-bg px-3 py-2 text-xs text-positive">{notice}</div>}
             <Button type="submit" className={`w-full ${side === "BUY" ? "border-positive bg-positive text-white" : "border-negative bg-negative text-white"}`}
               disabled={submitting || disabled}>{submitting ? t("common.submitting") : t("order.submit", { side: t(`side.${side}`), asset: baseAsset })}</Button>
