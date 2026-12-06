@@ -373,6 +373,82 @@ async def _live_bot(engine, action="BUY", position="0", detail=None, **values):
     return bot_id, intent_id
 
 
+def test_mainnet_bot_exit_over_user_notional_cap_reduces_booked_position(live_env, monkeypatch):
+    async def risen_price(_connection, _symbol, _now=None):
+        return Decimal("300")
+
+    monkeypatch.setattr(trading, "_required_price", risen_price)
+
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="50"))
+        live_env.fake.balances["BTC"] = ["0.2", "0"]
+        bot = await _live_bot(engine, "SELL", "0.2", "stop_loss")
+        await bots.execute_intents(engine, adapter=adapter)
+        intent, position, orders, _ = await _bot_state(engine, *bot)
+        return intent["status"], position, orders[0]["status"], orders[0]["quantity"]
+
+    assert live_env.run(scenario) == ("placed", Decimal("0"), "filled", Decimal("0.2"))
+    assert live_env.fake.posts == 1
+
+
+def test_manual_sell_over_user_notional_cap_is_rejected(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="50"))
+        env.fake.balances["BTC"] = ["1", "0"]
+        return await detail(live.place_order(engine, adapter, USER, market("0.6", side="SELL")))
+
+    assert env.run(scenario) == (409, "risk_order_notional")
+    assert env.fake.posts == 0
+
+
+def test_mainnet_bot_buy_over_user_notional_cap_is_rejected(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="5"))
+        bot_id, _ = await _live_bot(engine)
+        return await detail(live.place_order(
+            engine, adapter, USER, market("0.06"), order_id=uuid4(), bot_id=bot_id,
+        ))
+
+    assert live_env.run(scenario) == (409, "risk_order_notional")
+    assert live_env.fake.posts == 0
+
+
+def test_mainnet_bot_sell_over_booked_position_is_not_exempt(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="50"))
+        live_env.fake.balances["BTC"] = ["1", "0"]
+        bot_id, _ = await _live_bot(engine, "SELL", "0.1", "stop_loss")
+        return await detail(live.place_order(
+            engine, adapter, USER, market("0.6", side="SELL"), order_id=uuid4(), bot_id=bot_id,
+        ))
+
+    assert live_env.run(scenario) == (409, "risk_order_notional")
+    assert live_env.fake.posts == 0
+
+
+def test_halted_mainnet_bot_exit_is_still_rejected(live_env, monkeypatch):
+    async def risen_price(_connection, _symbol, _now=None):
+        return Decimal("300")
+
+    monkeypatch.setattr(trading, "_required_price", risen_price)
+
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="50"))
+        live_env.fake.balances["BTC"] = ["0.2", "0"]
+        bot_id, _ = await _live_bot(engine, "SELL", "0.2", "stop_loss")
+        await live.halt_user(engine, adapter, USER)
+        return await detail(live.place_order(
+            engine, adapter, USER, market("0.2", side="SELL"), order_id=uuid4(), bot_id=bot_id,
+        ))
+
+    assert live_env.run(scenario) == (409, "risk_halted")
+    assert live_env.fake.posts == 0
+
+
 def test_mainnet_consensus_bots_enter_with_10_usdt_inside_a_50_usdt_total(live_env):
     async def scenario(engine, adapter):
         await live.reconcile(engine, adapter)

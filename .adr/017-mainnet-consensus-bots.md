@@ -36,8 +36,9 @@ Builds on [ADR 016](016-consensus-bot.md).
 - Before a sale, a bot's booked position is lowered to what the account holds
   of the coin (Binance may take the buy fee in the coin), so a full sale
   leaves no remainder that would block the next entry.
-- The user's risk limits, `live_enabled`, kill switches, rate limit,
-  idempotent intent IDs and reconciliation apply unchanged.
+- A server-verified bot SELL no larger than its booked position bypasses only
+  `max_order_notional_usdt`. Every other user risk limit, `live_enabled`, kill
+  switch, rate limit, idempotent intent ID and reconciliation still applies.
 
 ## Consequences
 
