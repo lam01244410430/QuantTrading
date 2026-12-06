@@ -136,6 +136,11 @@ describe("exchange sandbox BFF routes", () => {
       () => "retry-id",
     )).rejects.toThrow("unavailable");
     expect(requestKey.current).toBe("retry-id");
+    await expect(withLiveOrderRequestId(
+      requestKey, body, async () => { throw Object.assign(new Error("rate limited"), { status: 429 }); },
+      () => "new-id",
+    )).rejects.toThrow("rate limited");
+    expect(requestKey.current).toBe("retry-id");
   });
 
   it("forwards password confirmation to both resume endpoints", async () => {

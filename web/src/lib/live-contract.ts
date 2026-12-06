@@ -72,7 +72,9 @@ export async function withLiveOrderRequestId<T>(
   } catch (error) {
     const status = typeof error === "object" && error !== null && "status" in error
       ? (error as { status?: unknown }).status : undefined;
-    if (typeof status === "number" && status < 500) requestKey.current = null;
+    if (
+      typeof status === "number" && status >= 400 && status < 500 && status !== 429
+    ) requestKey.current = null;
     throw error;
   }
 }
