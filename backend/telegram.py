@@ -111,27 +111,52 @@ async def report(connection, day) -> str | None:
     end = datetime.combine(day, time(), timezone.utc)
     lines = [f"Báo cáo ngày {previous.isoformat()} (UTC)"]
 
-    async def equity(table, label, *where):
+    async def equity(table, label, *where, guard_credentials=False):
+        columns = [table.c.username, table.c.day, table.c.equity_usdt]
+        if guard_credentials:
+            columns.append(table.c.created_at)
         rows = (await connection.execute(
-            select(table.c.username, table.c.day, table.c.equity_usdt)
+            select(*columns)
             .where(table.c.day.in_((previous, day)), *where)
         )).all()
         by_user: dict[str, dict] = {}
-        for username, snapshot_day, value in rows:
-            by_user.setdefault(username, {})[snapshot_day] = value
+        for row in rows:
+            snapshot = {"equity": row[2]}
+            if guard_credentials:
+                snapshot["created_at"] = row[3]
+            by_user.setdefault(row[0], {})[row[1]] = snapshot
         for username, values in sorted(by_user.items()):
             if day not in values:
                 continue
-            line = f"{label} {username}: {_money(values[day])} USDT"
+            line = f"{label} {username}: {_money(values[day]['equity'])} USDT"
             if previous in values:
-                line += f", PnL {_change(values[previous], values[day])}"
+                changed_credentials = False
+                if guard_credentials:
+                    changed_credentials = await connection.scalar(
+                        select(audit_log.c.id)
+                        .where(
+                            audit_log.c.username == username,
+                            audit_log.c.action.in_(("credentials.update", "credentials.delete")),
+                            audit_log.c.created_at > values[previous]["created_at"],
+                        )
+                        .limit(1)
+                    ) is not None
+                if changed_credentials:
+                    line += ", đã đổi API key — không tính PnL"
+                else:
+                    line += f", PnL {_change(values[previous]['equity'], values[day]['equity'])}"
             lines.append(line)
 
     await equity(paper_equity_snapshots, "Paper")
     for sandbox in (await connection.execute(
         select(live_equity_snapshots.c.sandbox).where(live_equity_snapshots.c.day == day).distinct()
     )).scalars():
-        await equity(live_equity_snapshots, f"Sàn ({sandbox})", live_equity_snapshots.c.sandbox == sandbox)
+        await equity(
+            live_equity_snapshots,
+            f"Sàn ({sandbox})",
+            live_equity_snapshots.c.sandbox == sandbox,
+            guard_credentials=True,
+        )
     if len(lines) == 1:
         return None
 

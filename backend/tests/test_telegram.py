@@ -9,8 +9,8 @@ from sqlalchemy import delete, func, insert, select, update
 
 from backend import auth, telegram
 from backend.database import (
-    audit_log, create_engine, paper_bot_events, paper_bots, paper_equity_snapshots, paper_risk_settings,
-    telegram_state,
+    audit_log, create_engine, live_equity_snapshots, paper_bot_events, paper_bots, paper_equity_snapshots,
+    paper_risk_settings, telegram_state,
 )
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
@@ -82,7 +82,9 @@ def test_tick_sends_each_bot_event_once_and_retries_a_failed_send(sent):
             settling = await _event(connection, "SELL", created_at=db_now - timedelta(minutes=1))
             await connection.execute(delete(telegram_state))
             await connection.execute(insert(telegram_state).values(
-                id=1, cursor=cursor, report_day=db_now.astimezone(timezone.utc).date(),
+                id=1,
+                cursor=cursor,
+                report_day=db_now.astimezone(timezone.utc).date() + timedelta(days=1),
             ))
         outcome["ok"] = False
         await telegram.tick(ctx)
@@ -191,6 +193,62 @@ def test_report_is_the_change_between_two_opening_snapshots(sent):
     assert text.splitlines()[0] == "Báo cáo ngày 2031-05-01 (UTC)"
     assert f"Paper {auth.admin_username()}: 10,300.00 USDT, PnL +300.00 USDT (+3.00%)" in text.splitlines()
     assert "Lệnh paper khớp: 0" in text
+
+
+def test_report_suppresses_live_pnl_after_a_credential_change(sent):
+    day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
+    previous_created_at = datetime(2031, 5, 1, 0, 0, tzinfo=timezone.utc)
+    current_created_at = datetime(2031, 5, 2, 0, 0, tzinfo=timezone.utc)
+
+    async def scenario(engine):
+        username = auth.admin_username()
+        async with engine.begin() as connection:
+            await connection.execute(insert(live_equity_snapshots).values([
+                {
+                    "username": username,
+                    "day": day - timedelta(days=1),
+                    "sandbox": "testnet",
+                    "equity_usdt": Decimal("10000"),
+                    "created_at": previous_created_at,
+                },
+                {
+                    "username": username,
+                    "day": day,
+                    "sandbox": "testnet",
+                    "equity_usdt": Decimal("10300"),
+                    "created_at": current_created_at,
+                },
+            ]))
+            without_audit = await telegram.report(connection, day)
+            audit_id = await connection.scalar(
+                insert(audit_log).values(
+                    username=username,
+                    action="credentials.update",
+                    detail={"sandbox": "testnet"},
+                    created_at=previous_created_at + timedelta(minutes=1),
+                ).returning(audit_log.c.id)
+            )
+            try:
+                with_audit = await telegram.report(connection, day)
+            finally:
+                await connection.execute(delete(audit_log).where(audit_log.c.id == audit_id))
+                await connection.execute(delete(live_equity_snapshots).where(
+                    live_equity_snapshots.c.username == username,
+                    live_equity_snapshots.c.day.in_((day - timedelta(days=1), day)),
+                    live_equity_snapshots.c.sandbox == "testnet",
+                ))
+        return without_audit, with_audit
+
+    without_audit, with_audit = run(scenario)
+    assert (
+        f"Sàn (testnet) {auth.admin_username()}: 10,300.00 USDT, "
+        "PnL +300.00 USDT (+3.00%)"
+    ) in without_audit.splitlines()
+    changed_line = (
+        f"Sàn (testnet) {auth.admin_username()}: 10,300.00 USDT, "
+        "đã đổi API key — không tính PnL"
+    )
+    assert changed_line in with_audit.splitlines()
 
 
 def test_send_posts_to_the_chat_and_hides_the_token_on_failure(monkeypatch, caplog):

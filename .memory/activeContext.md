@@ -2,8 +2,11 @@
 
 **2026-12-04 — Telegram alerts and daily PnL report.** The worker's
 `telegram.tick` (every minute) sends bot orders/refusals and paper or exchange
-halts since its cursor, and once per UTC day after 00:05 the previous day's PnL
-from the opening equity snapshots (`telegram_state`, migration `0025`).
+halts since its cursor after a five-minute settle delay; global and exchange
+halts also come from the audit log. Once per UTC day after 00:05 it reports the
+previous day's PnL from opening equity snapshots (`telegram_state`, migration
+`0025`), suppressing live PnL when a credentials audit follows the previous
+live snapshot.
 Read-only; off until `QT_TELEGRAM_BOT_TOKEN` and `QT_TELEGRAM_CHAT_ID` are in
 the `quanttrading/prod` secret. Messages are Vietnamese.
 
