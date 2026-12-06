@@ -23,6 +23,8 @@ API_URL = "https://api.telegram.org"
 MESSAGE_LIMIT = 4000
 MAX_ALERT_LINES = 30
 REPORT_AFTER = time(0, 5)  # UTC; the day's opening equity snapshots exist by then.
+# Rows are stamped when their transaction starts; jobs commit within their 130 s timeout.
+SETTLE = timedelta(minutes=5)
 ACTIONS = {"BUY": "MUA", "SELL": "BÁN", "REJECTED": "BỊ TỪ CHỐI"}
 
 
@@ -143,11 +145,13 @@ async def tick(ctx) -> None:
         await connection.execute(pg_insert(telegram_state).values(id=1).on_conflict_do_nothing())
         state = (await connection.execute(select(telegram_state).where(telegram_state.c.id == 1).with_for_update())).one()
         now = await connection.scalar(select(func.now()))
+        until = now - SETTLE
         values = {}
         async with httpx.AsyncClient(timeout=10.0) as client:
-            lines = await alerts(connection, state.cursor, now)
-            if not lines or await send(client, "\n".join(lines)):
-                values["cursor"] = now
+            if until > state.cursor:
+                lines = await alerts(connection, state.cursor, until)
+                if not lines or await send(client, "\n".join(lines)):
+                    values["cursor"] = until
             today = now.astimezone(timezone.utc).date()
             if now.astimezone(timezone.utc).time() >= REPORT_AFTER and (state.report_day is None or state.report_day < today):
                 text = await report(connection, today)

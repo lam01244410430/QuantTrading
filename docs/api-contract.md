@@ -248,8 +248,9 @@ financial advice; the LLM cannot place or change orders, bots, or risk settings.
 Telegram notifications (worker only, no API): with `QT_TELEGRAM_BOT_TOKEN` and
 `QT_TELEGRAM_CHAT_ID` set, `backend/telegram.py: tick` runs every minute and
 sends bot orders and refusals and trading halts committed since the last tick,
-and once per UTC day after 00:05 the previous day's PnL from the opening
-equity snapshots. It reads only; without both values it does nothing.
+with alerts arriving about 5 minutes after the event, and once per UTC day
+after 00:05 the previous day's PnL from the opening equity snapshots. It reads
+only; without both values it does nothing.
 
 Optional backend configuration: `QT_FIRECRAWL_API_KEY`,
 `QT_GCP_PROJECT`, `QT_VERTEX_LOCATION` (default `global`),

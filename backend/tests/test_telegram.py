@@ -5,7 +5,7 @@ from os import environ
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 
 from backend import auth, telegram
 from backend.database import (
@@ -48,7 +48,7 @@ def sent(monkeypatch):
     run(clear)
 
 
-async def _event(connection, action, detail=None):
+async def _event(connection, action, detail=None, created_at=None):
     bot_id = uuid4()
     await connection.execute(insert(paper_bots).values(
         id=bot_id, username=auth.admin_username(), name=f"Telegram {bot_id}", symbol="BTCUSDT", interval="15m",
@@ -56,6 +56,7 @@ async def _event(connection, action, detail=None):
     ))
     await connection.execute(insert(paper_bot_events).values(
         id=uuid4(), bot_id=bot_id, candle_open_ts=datetime.now(timezone.utc), action=action, detail=detail,
+        created_at=created_at or datetime.now(timezone.utc),
     ))
     return f"Bot Telegram {bot_id} (BTCUSDT, paper)"
 
@@ -71,25 +72,30 @@ def test_tick_sends_each_bot_event_once_and_retries_a_failed_send(sent):
     async def scenario(engine):
         ctx = {"engine": engine}
         async with engine.begin() as connection:
-            # Nothing older than the notifier's starting point is replayed.
-            old = await _event(connection, "BUY")
+            db_now = await connection.scalar(select(func.now()))
+            cursor = db_now - timedelta(minutes=10)
+            old = await _event(connection, "BUY", created_at=db_now - timedelta(minutes=11))
+            refused = await _event(
+                connection, "REJECTED", "risk_daily_loss", db_now - timedelta(minutes=6),
+            )
+            settling = await _event(connection, "SELL", created_at=db_now - timedelta(minutes=1))
             await connection.execute(delete(telegram_state))
-            # Keep the daily report out of this test.
-            await connection.execute(insert(telegram_state).values(id=1, report_day=datetime.now(timezone.utc).date()))
-        await telegram.tick(ctx)
-        async with engine.begin() as connection:
-            refused = await _event(connection, "REJECTED", "risk_daily_loss")
+            await connection.execute(insert(telegram_state).values(
+                id=1, cursor=cursor, report_day=db_now.astimezone(timezone.utc).date(),
+            ))
         outcome["ok"] = False
         await telegram.tick(ctx)
         outcome["ok"] = True
         await telegram.tick(ctx)
         await telegram.tick(ctx)
-        return old, refused
+        return old, refused, settling
 
-    old, refused = run(scenario)
+    old, refused, settling = run(scenario)
     line = f"{refused}: BỊ TỪ CHỐI — risk_daily_loss"
+    assert len(messages) == 2
     assert [line in message for message in messages] == [True, True]
     assert not any(old in message for message in messages)
+    assert not any(settling in message for message in messages)
 
 
 def test_alerts_report_a_halt(sent):
