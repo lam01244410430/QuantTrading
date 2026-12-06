@@ -177,6 +177,10 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     rows = list(reversed(rows))
     if not rows:
         return False
+    segment_start = len(rows) - 1
+    while segment_start > 0 and rows[segment_start]["open_ts"] - rows[segment_start - 1]["open_ts"] == interval:
+        segment_start -= 1
+    rows = rows[segment_start:]
     latest = rows[-1]
     if bot["last_candle_open_ts"] and latest["open_ts"] <= bot["last_candle_open_ts"]:
         return False

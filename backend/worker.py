@@ -134,6 +134,9 @@ async def run_backtest(ctx, run_id: str) -> None:
                     rows = series[request.symbol]
                     # The run covers the bars every coin has.
                     coverage = coverage_of(rows, request.interval)
+                if coverage is not None and coverage.missing_bars > 0:
+                    await runs.finish_run(engine, rid, error="data_gap")
+                    return
                 if len(rows) < (search.train_bars + search.test_bars if search else warmup + 2):
                     await runs.finish_run(engine, rid, error="insufficient_data")
                     return

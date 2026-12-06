@@ -14,8 +14,8 @@ from sqlalchemy import delete, insert, select
 from backend.coin_backtest import simulate_coin
 from backend.database import backtests, candles, create_engine
 from backend.schemas import BacktestRequest, parameter_grid
-from backend.strategies import decide, indicators, signal
-from backend.walk_forward import research_approval, verdict, fold_starts, walk_forward
+from backend.strategies import consensus_exit, consensus_votes, decide, indicators, signal
+from backend.walk_forward import _efficiency, research_approval, verdict, fold_starts, walk_forward
 from quanttrading.engine import ACCOUNTING
 
 STRATEGIES = {
@@ -81,6 +81,31 @@ def test_precomputed_indicators_decide_exactly_like_signal(strategy):
                 assert decide(strategy, params, values[index], closes[index], position_open) == expected
                 actions.add(expected)
     assert actions == {None, "BUY", "SELL"}
+
+
+@pytest.mark.parametrize(
+    ("strategy", "params"),
+    [(name, params) for name in STRATEGIES for params in ({}, STRATEGIES[name])],
+)
+def test_rolling_bot_window_matches_precomputed_backtest_signals(strategy, params):
+    closes = [Decimal(str(close)) for close in random_closes(800, seed=23)]
+    with localcontext(ACCOUNTING):
+        values = indicators(strategy, params, closes)
+        for index in range(500, len(closes)):
+            window = closes[index - 499:index + 1]
+            for position_open in (False, True):
+                expected = signal(strategy, params, window, position_open)
+                actual = decide(strategy, params, values[index], closes[index], position_open)
+                assert actual == expected, (strategy, index, position_open)
+
+
+@pytest.mark.parametrize("in_sample", [Decimal("0"), Decimal("-0.1")])
+def test_efficiency_requires_positive_in_sample_sharpe(in_sample):
+    efficiency = _efficiency(in_sample, Decimal("0.8"))
+    report = {"out_of_sample_sharpe": "0.8", "efficiency": efficiency, "profitable_folds": 2, "folds": [{}, {}]}
+
+    assert efficiency is None
+    assert verdict(report) == "weak"
 
 
 def test_start_trades_only_from_that_bar_with_earlier_bars_as_warm_up():
@@ -259,7 +284,23 @@ def test_research_approval_requires_a_recent_run_and_last_fold(stale_field):
 
 def test_research_approval_accepts_good_recent_costed_run():
     now = datetime.now(timezone.utc)
-    assert research_approval(_approval_run(now), now) is None
+    run = _approval_run(now)
+    assert research_approval(run, now) is None
+    run["result"]["history"] = None
+    assert research_approval(run, now) is None
+
+
+def test_research_approval_rejects_a_run_with_missing_candles():
+    now = datetime.now(timezone.utc)
+    run = _approval_run(now)
+    run["result"]["history"] = {"missing_bars": 1}
+    assert research_approval(run, now) == "research_data_gap"
+
+
+def test_consensus_has_no_votes_or_exits_without_enough_closed_bars():
+    closes = [Decimal("100")] * 10
+    assert consensus_votes(closes) == []
+    assert not consensus_exit(["sma_cross", "rsi_reversion", "ma_deviation"], closes)
 
 
 def test_too_few_bars_is_insufficient_data():

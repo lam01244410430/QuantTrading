@@ -128,9 +128,23 @@ function verdict(report: WalkForwardReport): "good" | "weak" | "bad" {
   return Number(report.efficiency ?? 0) >= 0.5 && report.profitable_folds * 2 > report.folds.length ? "good" : "weak";
 }
 
+export function walkForwardVerdict(report: WalkForwardReport): {
+  outcome: "good" | "weak" | "bad";
+  message: MessageKey;
+} {
+  const outcome = verdict(report);
+  return {
+    outcome,
+    message: outcome === "weak" && Number(report.in_sample_sharpe ?? 0) <= 0
+      ? "wf.verdict.weakNoInSample"
+      : `wf.verdict.${outcome}` as MessageKey,
+  };
+}
+
 export function WalkForwardCard({ report }: { report: WalkForwardReport }) {
   const { t, locale } = useI18n();
-  const outcome = verdict(report);
+  const assessment = walkForwardVerdict(report);
+  const { outcome } = assessment;
   const tone = outcome === "good" ? "var(--positive)" : outcome === "weak" ? "var(--warning)" : "var(--negative)";
   const cells: [string, string][] = [
     [t("wf.inSampleSharpe"), report.in_sample_sharpe ?? "—"],
@@ -147,7 +161,7 @@ export function WalkForwardCard({ report }: { report: WalkForwardReport }) {
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-sm font-medium" style={{ color: tone }} data-testid="walk-forward-verdict">
-          {t(`wf.verdict.${outcome}`)}
+          {t(assessment.message)}
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {cells.map(([label, value]) => (

@@ -1051,6 +1051,49 @@ def test_new_bot_does_not_trade_candles_that_predate_its_start(client, headers):
     assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
 
 
+def test_bot_uses_only_the_contiguous_candles_after_a_gap(client, headers):
+    interval = timedelta(minutes=15)
+    now = datetime.now(timezone.utc)
+    floor = now.replace(minute=(now.minute // 15) * 15, second=0, microsecond=0)
+    baseline = _insert_bot_series([3, 2, 1], latest_open=floor - interval * 4)
+    bot = _create_sma_bot(client, headers)
+    _insert_bot_series([4, 5], latest_open=baseline + interval * 3)
+    original_gap_status = []
+
+    async def clear_gap_status(connection):
+        original_gap_status.extend(dict(row) for row in (
+            await connection.execute(select(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+        ).mappings())
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "15m",
+        ))
+
+    try:
+        database(clear_gap_status)
+        assert not database(lambda connection: bots.decide(connection, bot["id"], now))
+        assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
+    finally:
+        async def restore_gap_status(connection):
+            await connection.execute(delete(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+            if original_gap_status:
+                await connection.execute(insert(market_series_state), original_gap_status)
+
+        database(restore_gap_status)
+
+
 def test_create_baselines_an_unclosed_candle_that_already_ended(client, headers):
     now = datetime.now(timezone.utc)
     interval = timedelta(minutes=15)

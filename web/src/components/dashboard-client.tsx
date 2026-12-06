@@ -118,9 +118,9 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 function readableBacktestError(error: string | null | undefined, t: Translate) {
-  return error === "insufficient_data"
-    ? t("backtest.err.insufficientData")
-    : error ?? t("backtest.err.failed");
+  if (error === "insufficient_data") return t("backtest.err.insufficientData");
+  if (error === "data_gap") return t("backtest.err.dataGap");
+  return error ?? t("backtest.err.failed");
 }
 
 export function DashboardClient({
