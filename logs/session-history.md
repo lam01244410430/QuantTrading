@@ -500,3 +500,16 @@ uv resolution passed. Root pytest passed (161), Ruff passed, and Compose
 `test_compose.py` passed (9) with the worker online and cron disabled. The
 resolved Compose config confirmed `QT_API_DOCS=1` reaches the API environment.
 CI monitoring remains paused as requested; production was untouched.
+
+2026-12-06: Live exchange bot SELLs now bypass `risk_order_notional` only
+when `live.place_order` confirms the owned exchange/live bot's booked position
+covers the SELL quantity in the same order transaction. Manual orders, BUYs,
+oversized bot SELLs and every other risk gate are unchanged. Added mocked-
+adapter coverage for a price-appreciated exit over the user's cap, manual SELL
+and bot BUY rejection, oversized SELL rejection, and halt enforcement. Updated
+the API reference and mainnet-bot ADR, and removed the resolved known issue.
+Ruff passed; Compose `test_live.py` passed (60) with the worker online and
+cron disabled, with one upstream OpenTelemetry deprecation warning. The worker
+was restored to its default cron setting. Compose used existing local Redis
+authentication transiently because `backend/.env` does not define
+`QT_REDIS_PASSWORD`; no secret was written. Production was untouched.

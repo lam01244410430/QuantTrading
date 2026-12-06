@@ -323,7 +323,7 @@ def pretrade_violation(
     quantity: Decimal,
     reference_price: Decimal, free_base: Decimal, free_quote: Decimal, holdings: dict[str, Decimal],
     open_buys: dict[str, Decimal], open_orders: int, day_start_equity: Decimal, equity: Decimal,
-    series_status: str | None, own_account: bool = False,
+    series_status: str | None, own_account: bool = False, reduce_only: bool = False,
 ) -> str | None:
     """The one gate every exchange order passes before it is recorded or sent."""
     if controls["global_halt"]:
@@ -350,7 +350,7 @@ def pretrade_violation(
                 return "risk_price_band"
         # A sell limit is only a floor, so a sell is valued at no less than the reference price.
         notional = quantity * (protect_price if side == "BUY" else max(protect_price, reference_price))
-        if notional > Decimal(settings["max_order_notional_usdt"]):
+        if not reduce_only and notional > Decimal(settings["max_order_notional_usdt"]):
             return "risk_order_notional"
         if side == "SELL":
             return "insufficient_balance" if free_base < quantity else None
@@ -533,6 +533,17 @@ async def place_order(
                 live_orders.c.status.in_(ACTIVE) | live_orders.c.id.in_(list(before)),
             )
         )).mappings().all()
+        bot = None
+        if bot_id is not None:
+            bot = (await connection.execute(
+                select(paper_bots.c.venue, paper_bots.c.strategy, paper_bots.c.position_qty).where(
+                    paper_bots.c.id == bot_id, paper_bots.c.username == username,
+                )
+            )).mappings().first()
+        reduce_only = (
+            bot is not None and bot["venue"] in ("exchange", "live") and body.side == "SELL"
+            and quantity <= Decimal(bot["position_qty"])
+        )
         active = [row for row in rows if row["status"] in ACTIVE]
         marks = await _prices(connection, {
             base_asset(row["symbol"]) for row in rows if row["side"] == "BUY" and row["limit_price"] is None
@@ -557,10 +568,7 @@ async def place_order(
                 if bot_id is None:
                     if worst > LIVE_MAX_ORDER_NOTIONAL_USDT:
                         live_violation = "live_order_cap"
-                elif not await connection.scalar(select(func.count()).select_from(paper_bots).where(
-                    paper_bots.c.id == bot_id, paper_bots.c.username == username,
-                    paper_bots.c.venue == "live", paper_bots.c.strategy == "consensus",
-                )):
+                elif bot is None or bot["venue"] != "live" or bot["strategy"] != "consensus":
                     live_violation = "live_bots_disabled"
                 elif body.side == "BUY":
                     # A sale only lowers the money at risk, so the ceilings apply to entries.
@@ -577,6 +585,7 @@ async def place_order(
             limit_price=limit_price, protect_price=protect, quantity=quantity, reference_price=reference,
             free_base=balances.get(base, zero)["free"], free_quote=balances.get(QUOTE_ASSET, zero)["free"],
             holdings=holdings, open_buys=open_buys, open_orders=len(active),
+            reduce_only=reduce_only,
             day_start_equity=await _day_start_equity(connection, username, equity, now), equity=equity,
             series_status=await connection.scalar(select(market_series_state.c.status).where(
                 market_series_state.c.exchange == EXCHANGE, market_series_state.c.market == MARKET,

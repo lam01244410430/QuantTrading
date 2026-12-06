@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-06 — Bot exit-cap fix.** `live.place_order` derives reduce-only
+eligibility from the owned exchange/live bot row and booked position inside
+the order transaction. Only a SELL no larger than that position skips
+`risk_order_notional`; all other risk checks remain. Ruff passed and Compose
+`test_live.py` passed (60) with the worker online and cron disabled. The worker
+was restored to its default cron setting. Production is not touched.
+
 **2026-12-06 — PR #58 review follow-up.** Compose passes `QT_API_DOCS` through
 to FastAPI and the setting is documented in README and `.env.example`. The dev
 lock is universal with hashes, includes the Windows `colorama` marker, and
