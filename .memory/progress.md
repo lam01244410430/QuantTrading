@@ -41,7 +41,7 @@
 - [x] Quant roadmap Q5: portfolio backtest of several coins on one capital base, equal or inverse-volatility weights, rebalance, correlation matrix (ADR 019).
 - [x] Quant roadmap Q6 ([roadmap](../docs/roadmap-quant.md)): research-to-bot gate; bots record their walk-forward run and the panel warns without a passing out-of-sample result (ADR 020).
 - [x] `breakout` and `momentum` strategies (migration `0024`) for coin and portfolio backtests, walk-forward and bots; form fields in three languages.
-- [x] Telegram alerts (bot events and durable audit-log paper/user/system halts) with a five-minute settle delay and daily PnL report; live PnL is guarded against post-snapshot credential changes (migration `0025`).
+- [x] Telegram alerts (bot events and durable audit-log paper/user/system halts) with transition-only live halt audits, a five-minute settle delay, and daily PnL report; live PnL is guarded against post-snapshot credential changes (migration `0025`).
 - [x] `consensus` bot and backtest (ADR 016, migration `0020`): tiered entry size, hard stop, Bitcoin drop guard.
 - [ ] Mainnet bots with a 50 USDT total cap (owner request); needs an ADR replacing the manual-only rule of ADR 013.
 - [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.
