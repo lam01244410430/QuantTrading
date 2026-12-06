@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ruff==0.8.6
+      - run: ruff check .
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create a disposable Compose environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          admin_password="ci-$(openssl rand -hex 16)"
+          {
+            printf 'QT_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'QT_ADMIN_USERNAME=admin\n'
+            printf 'QT_ADMIN_PASSWORD=%s\n' "$admin_password"
+            printf 'QT_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
+            printf 'QT_CREDENTIALS_KEY=%s\n' "$(openssl rand -base64 32)"
+            printf 'QT_EXCHANGE_MODE=paper\n'
+            printf 'QT_MARKET_SYNC_ENABLED=0\n'
+            printf 'QT_HISTORY_BACKFILL=0\n'
+            printf 'QT_DISABLE_WORKER_CRON=1\n'
+            printf 'QT_API_PORT=8000\n'
+            printf 'QT_WEB_PORT=3000\n'
+            printf 'QT_BFF_SUBNET=172.31.0.0/28\n'
+            printf 'QT_BFF_IP_RANGE=172.31.0.0/29\n'
+            printf 'QT_WEB_BFF_IP=172.31.0.10\n'
+          } > .env
+          echo "::add-mask::$admin_password"
+      - name: Start backend services
+        run: docker compose --env-file .env up -d --build --wait postgres redis api worker
+      - name: Run backend tests
+        run: docker compose --env-file .env --profile test run --rm tests
+      - name: Dump Compose logs on failure
+        if: failure()
+        run: |
+          if [ -f .env ]; then
+            docker compose --env-file .env logs --no-color || true
+          fi
+      - name: Stop Compose services
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            docker compose --env-file .env down --remove-orphans || true
+            rm -f .env
+          fi
+
+  e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Create a disposable Compose environment
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          admin_password="ci-$(openssl rand -hex 16)"
+          {
+            printf 'QT_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)"
+            printf 'QT_ADMIN_USERNAME=admin\n'
+            printf 'QT_ADMIN_PASSWORD=%s\n' "$admin_password"
+            printf 'QT_JWT_SECRET=%s\n' "$(openssl rand -hex 32)"
+            printf 'QT_CREDENTIALS_KEY=%s\n' "$(openssl rand -base64 32)"
+            printf 'QT_EXCHANGE_MODE=paper\n'
+            printf 'QT_MARKET_SYNC_ENABLED=0\n'
+            printf 'QT_HISTORY_BACKFILL=0\n'
+            printf 'QT_DISABLE_WORKER_CRON=1\n'
+            printf 'QT_API_PORT=8000\n'
+            printf 'QT_WEB_PORT=3000\n'
+            printf 'QT_BFF_SUBNET=172.31.0.0/28\n'
+            printf 'QT_BFF_IP_RANGE=172.31.0.0/29\n'
+            printf 'QT_WEB_BFF_IP=172.31.0.10\n'
+          } > .env
+          echo "::add-mask::$admin_password"
+          echo "QT_ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+      - name: Start the safe Compose stack
+        working-directory: .
+        run: docker compose --env-file .env up -d --build --wait postgres redis api worker web
+      - run: npm run e2e
+      - name: Dump Compose logs on failure
+        if: failure()
+        working-directory: .
+        run: |
+          if [ -f .env ]; then
+            docker compose --env-file .env logs --no-color || true
+          fi
+      - name: Stop Compose services
+        if: always()
+        working-directory: .
+        run: |
+          if [ -f .env ]; then
+            docker compose --env-file .env down --remove-orphans || true
+            rm -f .env
+          fi

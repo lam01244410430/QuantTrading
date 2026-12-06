@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from arq import create_pool
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import paper, runs

@@ -217,7 +217,18 @@ def test_worker_reconciles_lost_jobs_without_api_read(test_runs):
         return result.all()
 
     database(insert_stale_runs)
-    deadline = monotonic() + runs.REAP_INTERVAL + 10
+
+    async def enqueue_reconcile():
+        redis = await create_pool(
+            runs.redis_settings(), job_serializer=runs.serialize_job, job_deserializer=json.loads,
+        )
+        try:
+            return await redis.enqueue_job("reconcile")
+        finally:
+            await redis.aclose()
+
+    assert asyncio.run(enqueue_reconcile()) is not None
+    deadline = monotonic() + 10
     while monotonic() < deadline:
         if database(expired_rows) == [("failed", "job_expired")] * 2:
             return

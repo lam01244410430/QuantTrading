@@ -43,6 +43,7 @@
 - [x] `breakout` and `momentum` strategies (migration `0024`) for coin and portfolio backtests, walk-forward and bots; form fields in three languages.
 - [x] Telegram alerts (bot events and durable audit-log paper/user/system halts) with transition-only live halt audits, a five-minute settle delay, and daily PnL report; live PnL is guarded against post-snapshot credential changes (migration `0025`).
 - [x] Live order safety: submission-time halt cancellation, global-halt paper matcher guard, manual idempotency keys, and password confirmation for risk increases/resumes/live-bot create/start. Fake-adapter tests only; production untouched.
+- [x] Add CI gates for core pytest, Ruff, web, Compose backend tests, and Chromium exchange-panel e2e; isolate worker cron mutations and make Compose backtest tests await queued worker jobs with isolated candles. Local checks: root pytest, Ruff, web tests/typecheck/build, three Compose runs (338 passed each), and one browser E2E passed; Actions awaits PR CI.
 - [x] `consensus` bot and backtest (ADR 016, migration `0020`): tiered entry size, hard stop, Bitcoin drop guard.
 - [ ] Mainnet bots with a 50 USDT total cap (owner request); needs an ADR replacing the manual-only rule of ADR 013.
 - [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.

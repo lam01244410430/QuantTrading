@@ -323,7 +323,7 @@ export function ExchangePanel() {
           </label>
           {riskNeedsConfirmation && <label className="space-y-1 text-xs text-text-muted">
             {t("exchange.risk.password")}
-            <Input type="password" autoComplete="current-password" value={password} required maxLength={1024}
+            <Input type="password" autoComplete="current-password" value={password} maxLength={1024}
               onChange={(event) => setPassword(event.target.value)} />
           </label>}
           <div className="sm:col-span-3"><Button type="submit" disabled={busy}>{t("exchange.risk.save")}</Button></div>

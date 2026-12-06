@@ -3,14 +3,14 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from os import environ
+from time import monotonic, sleep
 from uuid import UUID
 
 import httpx
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import delete, insert
+from sqlalchemy import delete, insert, select
 
-from backend import worker
 from backend.database import backtests, candles, create_engine
 from backend.coin_backtest import simulate_coin
 from backend.portfolio import align, correlations, simulate_portfolio
@@ -173,7 +173,7 @@ def test_portfolio_request_rules():
 
 
 @pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose API")
-def test_compose_portfolio_run_uses_the_bars_every_coin_has(monkeypatch):
+def test_compose_portfolio_run_uses_the_bars_every_coin_has():
     base = datetime(2000, 1, 1, tzinfo=timezone.utc)
     rows = []
     for symbol, closes in (("ETHUSDT", WAVE), ("LINKUSDT", WAVE[5:])):
@@ -183,6 +183,7 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has(monkeypatch):
                 open_ts=base + timedelta(hours=index),
             ))
     stamps = sorted({row["open_ts"] for row in rows})
+    original_rows = []
 
     async def with_engine(action):
         engine = create_engine()
@@ -193,14 +194,17 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has(monkeypatch):
 
     async def seed(engine):
         async with engine.begin() as connection:
+            original_rows.extend(dict(row) for row in (
+                await connection.execute(select(candles).where(
+                    candles.c.symbol.in_(("ETHUSDT", "LINKUSDT")), candles.c.timeframe == "1h",
+                ))
+            ).mappings())
+            await connection.execute(delete(candles).where(
+                candles.c.symbol.in_(("ETHUSDT", "LINKUSDT")), candles.c.timeframe == "1h",
+            ))
             await connection.execute(insert(candles), rows)
 
     asyncio.run(with_engine(seed))
-    original = worker.closed_series
-    monkeypatch.setattr(
-        worker, "closed_series",
-        lambda symbol, interval: original(symbol, interval).where(candles.c.open_ts.in_(stamps)),
-    )
     client = httpx.Client(base_url=environ["QT_TEST_API_URL"] + "/api/v1", timeout=10)
     login = client.post("/auth/login", json={
         "username": environ["QT_ADMIN_USERNAME"], "password": environ["QT_ADMIN_PASSWORD"],
@@ -216,8 +220,12 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has(monkeypatch):
         assert response.status_code == 202
         rid = response.json()["id"]
         run_ids.append(UUID(rid))
-        asyncio.run(with_engine(lambda engine: worker.run_backtest({"engine": engine}, rid)))
-        detail = client.get(f"/backtests/{rid}", headers=headers).json()
+        deadline = monotonic() + 20
+        while True:
+            detail = client.get(f"/backtests/{rid}", headers=headers).json()
+            if detail["status"] in {"succeeded", "failed"} or monotonic() >= deadline:
+                break
+            sleep(0.1)
         assert detail["status"] == "succeeded"
         assert detail["request"]["portfolio"]["rebalance_bars"] == 12
         result = detail["result"]
@@ -242,4 +250,6 @@ def test_compose_portfolio_run_uses_the_bars_every_coin_has(monkeypatch):
                     candles.c.symbol.in_(("ETHUSDT", "LINKUSDT")), candles.c.timeframe == "1h",
                     candles.c.open_ts.in_(stamps),
                 ))
+                if original_rows:
+                    await connection.execute(insert(candles), original_rows)
         asyncio.run(with_engine(cleanup))

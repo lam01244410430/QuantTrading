@@ -1,17 +1,16 @@
 import json
 from datetime import timezone as datetime_timezone
+from os import environ
 
 from arq import cron, func
 
 from . import knowledge, runs, telegram, worker
 
 
-class WorkerSettings:
-    functions = [
-        worker.run_backtest,
-        func(knowledge.ingest_source, timeout=knowledge.INGEST_JOB_TIMEOUT),
-    ]
-    cron_jobs = [
+def worker_cron_jobs(*, disabled: bool = False):
+    if disabled:
+        return []
+    return [
         cron(worker.reconcile, second=set(range(0, 60, runs.REAP_INTERVAL))),
         cron(worker.scheduled_market_tick, second=5, timeout=130),
         cron(worker.backfill_history, second=20, timeout=120),
@@ -19,6 +18,15 @@ class WorkerSettings:
         cron(telegram.tick, second=50, timeout=50),
         cron(knowledge.weekly_recrawl, weekday="sun", hour=3, minute=0, timeout=172800),
     ]
+
+
+class WorkerSettings:
+    functions = [
+        worker.run_backtest,
+        worker.reconcile,
+        func(knowledge.ingest_source, timeout=knowledge.INGEST_JOB_TIMEOUT),
+    ]
+    cron_jobs = worker_cron_jobs(disabled=environ.get("QT_DISABLE_WORKER_CRON") == "1")
     on_startup = worker.startup
     on_shutdown = worker.shutdown
     job_timeout = runs.JOB_TIMEOUT + 5

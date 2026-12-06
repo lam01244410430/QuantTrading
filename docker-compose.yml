@@ -13,6 +13,7 @@ x-database-env: &database-env
 x-worker-env: &worker-env
   <<: *database-env
   QT_REDIS_URL: redis://redis:6379/0
+  QT_DISABLE_WORKER_CRON: ${QT_DISABLE_WORKER_CRON:-0}
   QT_MARKET_SYNC_ENABLED: ${QT_MARKET_SYNC_ENABLED:-1}
   QT_HISTORY_BACKFILL: ${QT_HISTORY_BACKFILL:-1}
   QT_MARKET_SOURCE: ${QT_MARKET_SOURCE:-rest}
@@ -173,6 +174,7 @@ services:
       <<: [*worker-env, *admin-env]
       QT_ADMIN_PASSWORD: ${QT_ADMIN_PASSWORD:?set QT_ADMIN_PASSWORD}
       QT_TEST_API_URL: http://api:8000
+      QT_DISABLE_WORKER_CRON: "1"
       QT_MARKET_SYNC_ENABLED: "0"
     depends_on:
       api:
