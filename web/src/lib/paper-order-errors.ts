@@ -29,6 +29,7 @@ export function paperOrderError(
   if (status === 503) return t("orderErr.price");
   if (status === 422 && detail === "min_notional") return t("orderErr.minNotional");
   if (status === 422 && detail === "Invalid research run") return t("research.err.invalid");
+  if (status === 403 && detail === "password_confirmation_required") return t("live.err.password_confirmation_required");
   if (status === 422) return t("orderErr.invalid");
   if (typeof detail === "string" && detail) return tError(t, detail);
   return t("orderErr.generic", { status });

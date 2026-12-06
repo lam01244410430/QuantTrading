@@ -319,6 +319,7 @@ class PaperBotBase(BaseModel):
     risk_pct: RiskPct | None = None
     # A walk-forward run of the same symbol, interval and strategy whose last window chose `params`.
     research_run_id: UUID | None = None
+    password: SecretStr | None = None
 
     @model_validator(mode="after")
     def validate_values(self):
@@ -933,6 +934,7 @@ class LiveOrderRequest(BaseModel):
     type: LiveOrderType
     quantity: PaperQuantity
     limit_price: PaperLimitPrice | None = None
+    client_request_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_order(self) -> "LiveOrderRequest":
@@ -984,7 +986,7 @@ class LiveRiskSettingsUpdate(BaseModel):
     max_total_exposure_usdt: LiveLimit
     max_open_orders: Annotated[int, Field(ge=1, le=50)]
     daily_loss_limit_usdt: LiveLimit
-    # Required when the update turns `live_enabled` on.
+    # Required when enabling orders or loosening any live risk limit.
     password: Annotated[SecretStr, Field(min_length=1, max_length=1024)] | None = None
 
     @model_validator(mode="after")
@@ -996,6 +998,16 @@ class LiveRiskSettingsUpdate(BaseModel):
             if Decimal(getattr(self, name)) <= 0:
                 raise ValueError(f"{name} must be positive")
         return self
+
+
+class PasswordConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: Annotated[SecretStr, Field(min_length=1, max_length=1024)] | None = None
+
+
+class PaperBotStatusRequest(PasswordConfirmation):
+    pass
 
 
 class LiveRiskStatus(BaseModel):

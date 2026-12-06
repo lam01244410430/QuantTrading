@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE_NAME } from "@/lib/backend";
-import { liveMessage } from "@/lib/live-contract";
+import { liveMessage, validateLiveOrder, withLiveOrderRequestId } from "@/lib/live-contract";
 import { cancelNotice, exchangeBlock, haltNotice, sandboxLabel } from "@/components/exchange-panel";
 import type { LiveStatus } from "@/lib/types";
 
@@ -16,6 +16,8 @@ import { POST as cancelOrder } from "@/app/api/live/orders/[id]/cancel/route";
 import { PUT as putRisk } from "@/app/api/live/risk/route";
 import { DELETE as deleteKey, PUT as putKey } from "@/app/api/live/credentials/route";
 import { POST as haltAll } from "@/app/api/ops/trading-halt/route";
+import { POST as resumeRisk } from "@/app/api/live/risk/resume/route";
+import { POST as resumeTrading } from "@/app/api/ops/trading-resume/route";
 
 const headers = {
   host: "app.example.com", origin: "https://app.example.com",
@@ -83,7 +85,10 @@ describe("exchange sandbox BFF routes", () => {
       }
       return new Response(JSON.stringify({ ...risk, halted: false }), { status: 200 });
     }) as unknown as typeof fetch;
-    const order = { symbol: "AVAXUSDT", side: "BUY", type: "LIMIT", quantity: "7.41", limit_price: "6.474" };
+    const order = {
+      symbol: "AVAXUSDT", side: "BUY", type: "LIMIT", quantity: "7.41",
+      limit_price: "6.474", client_request_id: "e1f7a32e-124a-4de8-9bf0-3aee7f96ff11",
+    };
     const refused = await placeOrder(post("/api/live/orders", order));
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ ok: false, error: "exchange_halt" });
@@ -94,6 +99,61 @@ describe("exchange sandbox BFF routes", () => {
     expect(seen).toEqual([
       { url: expect.stringMatching(/\/api\/v1\/live\/orders$/), body: order, auth: "Bearer valid-token" },
       { url: expect.stringMatching(/\/api\/v1\/live\/risk$/), body: { ...risk, password: "pw" }, auth: "Bearer valid-token" },
+    ]);
+  });
+
+  it("validates and preserves optional live-order request IDs", () => {
+    const id = "e1f7a32e-124a-4de8-9bf0-3aee7f96ff11";
+    expect(validateLiveOrder({
+      symbol: "BTCUSDT", side: "BUY", type: "MARKET", quantity: "1", client_request_id: id,
+    })).toMatchObject({ valid: true, request: { client_request_id: id } });
+    expect(validateLiveOrder({
+      symbol: "BTCUSDT", side: "BUY", type: "MARKET", quantity: "1", client_request_id: "bad",
+    }).valid).toBe(false);
+  });
+
+  it("reuses the same client request ID after a network failure", async () => {
+    const requestKey = { current: null as string | null };
+    const requests: { client_request_id?: string }[] = [];
+    let attempts = 0;
+    const send = async (body: { client_request_id?: string }) => {
+      requests.push(body);
+      if (attempts++ === 0) throw new TypeError("network unavailable");
+      return { ok: true };
+    };
+    const body = { symbol: "BTCUSDT", side: "BUY" as const, type: "MARKET" as const, quantity: "1" };
+    await expect(withLiveOrderRequestId(requestKey, body, send, () => "e1f7a32e-124a-4de8-9bf0-3aee7f96ff11"))
+      .rejects.toThrow("network unavailable");
+    await withLiveOrderRequestId(requestKey, body, send, () => "another-id");
+    expect(requests[0].client_request_id).toBe(requests[1].client_request_id);
+    await expect(withLiveOrderRequestId(
+      requestKey, body, async () => { throw Object.assign(new Error("conflict"), { status: 409 }); },
+      () => "conflict-id",
+    )).rejects.toThrow("conflict");
+    expect(requestKey.current).toBeNull();
+    await expect(withLiveOrderRequestId(
+      requestKey, body, async () => { throw Object.assign(new Error("unavailable"), { status: 503 }); },
+      () => "retry-id",
+    )).rejects.toThrow("unavailable");
+    expect(requestKey.current).toBe("retry-id");
+    await expect(withLiveOrderRequestId(
+      requestKey, body, async () => { throw Object.assign(new Error("rate limited"), { status: 429 }); },
+      () => "new-id",
+    )).rejects.toThrow("rate limited");
+    expect(requestKey.current).toBe("retry-id");
+  });
+
+  it("forwards password confirmation to both resume endpoints", async () => {
+    const seen: { url: string; body: unknown }[] = [];
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as unknown as typeof fetch;
+    await resumeRisk(post("/api/live/risk/resume", { password: "pw" }));
+    await resumeTrading(post("/api/ops/trading-resume", { password: "pw" }));
+    expect(seen).toEqual([
+      { url: expect.stringMatching(/\/api\/v1\/live\/risk\/resume$/), body: { password: "pw" } },
+      { url: expect.stringMatching(/\/api\/v1\/ops\/trading-resume$/), body: { password: "pw" } },
     ]);
   });
 });

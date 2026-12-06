@@ -264,7 +264,14 @@ async def get_risk(engine, username: str) -> LiveRiskStatus:
 async def update_risk(engine, redis, username: str, body: LiveRiskSettingsUpdate) -> LiveRiskStatus:
     async with engine.begin() as connection:
         current = await _settings(connection, username, lock=True)
-        if body.live_enabled and not current["live_enabled"]:
+        limits_increased = (
+            any(Decimal(getattr(body, name)) > Decimal(current[name]) for name in (
+                "max_order_notional_usdt", "max_position_notional_usdt",
+                "max_total_exposure_usdt", "daily_loss_limit_usdt",
+            ))
+            or body.max_open_orders > current["max_open_orders"]
+        )
+        if (body.live_enabled and not current["live_enabled"]) or limits_increased:
             await _confirm_password(connection, redis, username, body.password)
         values = body.model_dump(exclude={"password"})
         await connection.execute(
@@ -459,6 +466,25 @@ async def _live_bot_capital(connection, username: str) -> Decimal:
     ) + unbooked * LIVE_BOT_ENTRY_NOTIONAL_USDT
 
 
+def _existing_order_result(existing, username: str, body: LiveOrderRequest) -> LiveOrder | None:
+    if existing is None:
+        return None
+    if (
+        existing["username"] != username
+        or existing["symbol"] != body.symbol
+        or existing["side"] != body.side
+        or existing["type"] != body.type
+        or Decimal(existing["quantity"]) != Decimal(body.quantity)
+        or (
+            None if existing["limit_price"] is None else Decimal(existing["limit_price"])
+        ) != (None if body.limit_price is None else Decimal(body.limit_price))
+    ):
+        raise HTTPException(409, detail="idempotency_key_reused")
+    if existing["status"] == "pending_submit":
+        raise HTTPException(503, detail="exchange_unavailable")
+    return _order_model(existing)
+
+
 async def place_order(
     engine, adapter, username: str, body: LiveOrderRequest, *,
     order_id: UUID | None = None, bot_id: UUID | None = None,
@@ -470,11 +496,9 @@ async def place_order(
             existing = (await connection.execute(
                 select(live_orders).where(live_orders.c.id == order_id)
             )).mappings().first()
-        if existing is not None:
-            if existing["status"] == "pending_submit":
-                # Outcome still unknown; reconciliation settles it by client order ID.
-                raise HTTPException(503, detail="exchange_unavailable")
-            return _order_model(existing)
+        existing_result = _existing_order_result(existing, username, body)
+        if existing_result is not None:
+            return existing_result
     quantity = Decimal(body.quantity)
     limit_price = Decimal(body.limit_price) if body.limit_price is not None else None
     # Open buys as they stood before the balances were read: a fill the user-data stream mirrors in between
@@ -497,6 +521,7 @@ async def place_order(
     client_order_id = "qt-" + order_id.hex
     base = base_asset(body.symbol)
     zero = {"free": Decimal("0"), "locked": Decimal("0")}
+    duplicate_order = None
     async with engine.begin() as connection:
         settings = await _settings(connection, username, lock=True)
         controls = await _controls(connection)
@@ -559,16 +584,29 @@ async def place_order(
             )),
         ) or filters.violation(quantity, protect, limit=True)
         if violation is None:
-            await connection.execute(insert(live_orders).values(
-                id=order_id, username=username, mode=exchange.mode(), client_order_id=client_order_id,
-                symbol=body.symbol, side=body.side, type=body.type, quantity=quantity,
-                limit_price=limit_price, status="pending_submit", bot_id=bot_id,
-                created_at=now, updated_at=now,
-            ))
-        await _audit(
-            connection, username, "order.submit" if violation is None else "order.blocked",
-            client_order_id=client_order_id, reason=violation, **body.model_dump(),
-        )
+            inserted = await connection.execute(
+                pg_insert(live_orders).values(
+                    id=order_id, username=username, mode=exchange.mode(), client_order_id=client_order_id,
+                    symbol=body.symbol, side=body.side, type=body.type, quantity=quantity,
+                    limit_price=limit_price, status="pending_submit", bot_id=bot_id,
+                    created_at=now, updated_at=now,
+                ).on_conflict_do_nothing(index_elements=[live_orders.c.id])
+            )
+            if inserted.rowcount == 0:
+                existing = (await connection.execute(
+                    select(live_orders).where(live_orders.c.id == order_id).with_for_update()
+                )).mappings().first()
+                if existing is None:
+                    raise HTTPException(503, detail="exchange_unavailable")
+                duplicate_order = _existing_order_result(existing, username, body)
+        if duplicate_order is None:
+            await _audit(
+                connection, username, "order.submit" if violation is None else "order.blocked",
+                client_order_id=client_order_id, reason=violation,
+                **body.model_dump(exclude={"client_request_id"}),
+            )
+    if duplicate_order is not None:
+        return duplicate_order
     if violation is not None:
         raise HTTPException(409, detail=violation)
     try:
@@ -590,7 +628,19 @@ async def place_order(
     async with engine.begin() as connection:
         await _adapter_ok(connection, adapter)
         await _apply_exchange_order(connection, order_id, remote)
-    order = await _order(engine, order_id)
+    async with engine.begin() as connection:
+        settings = await _settings(connection, username, lock=True)
+        controls = await _controls(connection)
+        order = (await connection.execute(
+            select(live_orders).where(live_orders.c.id == order_id)
+        )).mappings().one()
+        cancel = order["status"] in ACTIVE and (
+            settings["halted"] or controls["global_halt"]
+            or (controls["exchange_halt"] and adapter.owner is None)
+        )
+    if cancel:
+        await _cancel_at_exchange(engine, adapter, order)
+        order = await _order(engine, order_id)
     if order["filled_quantity"] > 0:
         try:
             await _sync_fills(engine, adapter, order)
@@ -723,8 +773,9 @@ async def halt_user(engine, adapter, username: str, reason: str = "manual") -> L
     )
 
 
-async def resume_user(engine, username: str) -> LiveRiskStatus:
+async def resume_user(engine, redis, username: str, password) -> LiveRiskStatus:
     async with engine.begin() as connection:
+        await _confirm_password(connection, redis, username, password)
         if await _open_breaks(connection):
             raise HTTPException(409, detail="open_reconciliation_breaks")
         await _settings(connection, username)
@@ -750,8 +801,9 @@ async def halt_global(engine, source, username: str, reason: str = "manual") -> 
     return GlobalHaltStatus(**controls.model_dump(), cancelled_orders=cancelled, failed_cancels=failed)
 
 
-async def resume_global(engine, username: str) -> TradingControls:
+async def resume_global(engine, redis, username: str, password) -> TradingControls:
     async with engine.begin() as connection:
+        await _confirm_password(connection, redis, username, password)
         if await _open_breaks(connection):
             raise HTTPException(409, detail="open_reconciliation_breaks")
         await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(

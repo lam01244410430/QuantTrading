@@ -158,32 +158,31 @@ is close-based paper matching, not a live order book or execution
 guarantee. These orders use separate `paper_trade_orders` and `paper_balances`
 tables; synthetic replay continues using its existing tables.
 
-## Exchange orders (Binance Spot testnet only)
+## Exchange orders (testnet and guarded mainnet)
 
 Off unless `QT_EXCHANGE_MODE=testnet` and both testnet key variables are set;
 `live` (Binance mainnet, real money) is refused at startup unless
 `QT_LIVE_TRADING=real-money`; `sandbox` is then `mainnet`, orders are manual
-only and capped at 20 USDT each (ADR 013). All routes need the admin session. They are
-not exposed through the BFF yet.
+only and capped at 20 USDT each (ADR 013). All routes need the admin session.
 
 | Route | Purpose |
 | --- | --- |
 | `GET /api/v1/live/status` | Mode, `sandbox` (`testnet` or `demo`), whether credentials are set, halts, open breaks, last reconciliation |
 | `PUT`/`DELETE /api/v1/live/credentials` | Store or remove the caller's own sandbox API key. `PUT` takes `api_key`, `api_secret` and `password`, checks the key with a signed read on the sandbox, and stores it encrypted. Returns the status with `credentials_source` (`user`, `shared` or null) and the last 4 characters of the key; the key and secret are never returned. `409 open_orders_exist` while the caller has open exchange orders, unless the new key belongs to the exchange account already stored; `409 exchange_bots_active` while an exchange bot of the caller runs or holds a position. An order placed across a key change is refused with `409 credentials_changed`. `422 credentials_rejected`, `503 credentials_storage_disabled` without `QT_CREDENTIALS_KEY` |
-| `GET`/`PUT /api/v1/live/risk` | Per-user limits; turning `live_enabled` on needs `password` (403 otherwise; 429 after 5 attempts in 15 minutes) |
-| `POST /api/v1/live/risk/halt`, `/resume` | User kill switch; halt cancels open exchange orders |
+| `GET`/`PUT /api/v1/live/risk` | Per-user limits; turning `live_enabled` on or increasing any limit needs `password` (403 otherwise; 429 after 5 attempts in 15 minutes) |
+| `POST /api/v1/live/risk/halt`, `/resume` | User kill switch; halt cancels open exchange orders; resume takes `{password}` and requires confirmation |
 | `GET /api/v1/live/account` | Exchange balances and USDT equity |
-| `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate; MARKET is sent as LIMIT IOC at the edge of the price band |
+| `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate; optional `client_request_id` UUID makes a manual request idempotent. Repeating the same key and order returns its existing result (except `pending_submit`, which returns 503); reusing it with a different username, symbol, side, type, quantity or limit price returns `409 idempotency_key_reused`. MARKET is sent as LIMIT IOC at the edge of the price band. After submission, active orders are cancelled immediately if a user, global, or applicable shared-key exchange halt arrived during the send. |
 | `GET /api/v1/live/orders`, `POST /api/v1/live/orders/{id}/cancel` | Mirror of exchange orders; cancel |
 | `GET /api/v1/live/reconciliation`, `POST .../{id}/resolve` | Breaks found by reconciliation |
-| `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders. Resume also lifts `exchange_halt` |
+| `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders and prevents paper LIMIT/STOP_LIMIT matching. Resume takes `{password}` and requires confirmation; it also lifts `exchange_halt`. |
 
 The dashboard reaches these only through the Next.js BFF: `/api/live/status`,
 `/api/live/account`, `/api/live/risk` (`GET`/`PUT`), `/api/live/risk/halt|resume`,
 `/api/live/orders` (`GET`/`POST`), `/api/live/orders/{id}/cancel`,
 `/api/live/reconciliation`, `/api/live/reconciliation/{id}/resolve` and
 `/api/ops/trading-halt|resume`. Each needs the session cookie; state changes
-also need a same-origin request. The BFF validates order and risk bodies with
+also need a same-origin request. The BFF validates order, risk and password-confirmation bodies with
 an allowlist before forwarding and returns `{ok:false,error}` with the
 backend's status and error code. Order rate limits stay in the backend.
 
@@ -195,7 +194,7 @@ while `live_enabled` is on and no halt is set. Its orders appear in
 intent is never submitted twice; an order with an unknown outcome keeps the
 intent pending until reconciliation settles it.
 
-`"venue": "live"` creates a real-money bot ([ADR 017](../.adr/017-mainnet-consensus-bots.md)): `consensus` only,
+`"venue": "live"` creates a real-money bot ([ADR 017](../.adr/017-mainnet-consensus-bots.md)): `consensus` only and requires `password` confirmation on creation and every start (403 without it; 429 when rate-limited),
 `order_notional_usdt` exactly `10`, and only while the backend runs in `live` mode (`409 live_bots_disabled`
 otherwise, as for an `exchange` bot on mainnet). Each entry is 10 USDT and the user's `live` bots together hold at
 most 50 USDT; a further entry is rejected with `live_bot_capital`. A Bitcoin-guard half sale below the symbol's

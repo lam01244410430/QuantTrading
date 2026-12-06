@@ -10,7 +10,9 @@ export const LIVE_MAX_ORDER_NOTIONAL_USDT = 20;
 const QUANTITY_RE = /^[0-9]{1,10}(\.[0-9]{1,8})?$/;
 const LIMIT_PRICE_RE = /^[0-9]{1,12}(\.[0-9]{1,8})?$/;
 const LIMIT_RE = /^[0-9]{1,7}(\.[0-9]{1,8})?$/;
-const ORDER_KEYS: ReadonlySet<string> = new Set(["symbol", "side", "type", "quantity", "limit_price"]);
+const ORDER_KEYS: ReadonlySet<string> = new Set([
+  "symbol", "side", "type", "quantity", "limit_price", "client_request_id",
+]);
 const LIMIT_KEYS = [
   "max_order_notional_usdt", "max_position_notional_usdt",
   "max_total_exposure_usdt", "daily_loss_limit_usdt",
@@ -30,8 +32,13 @@ export function validateLiveOrder(input: unknown):
   | { valid: true; request: LiveOrderRequest }
   | { valid: false; error: "Invalid exchange order" } {
   const invalid = { valid: false, error: "Invalid exchange order" } as const;
-  if (!isRecord(input) || Object.keys(input).some((key) => !ORDER_KEYS.has(key))) return invalid;
+  if (
+    !isRecord(input) || Object.keys(input).some((key) => !ORDER_KEYS.has(key)) ||
+    (input.client_request_id !== undefined &&
+      (typeof input.client_request_id !== "string" || !UUID_RE.test(input.client_request_id)))
+  ) return invalid;
   const { symbol, side, type, quantity, limit_price: limitPrice } = input;
+  const clientRequestId = input.client_request_id as string | undefined;
   if (
     typeof symbol !== "string" || !(PAPER_SYMBOLS as readonly string[]).includes(symbol) ||
     (side !== "BUY" && side !== "SELL") || (type !== "MARKET" && type !== "LIMIT") ||
@@ -39,10 +46,37 @@ export function validateLiveOrder(input: unknown):
   ) return invalid;
   if (type === "MARKET") {
     if (Object.hasOwn(input, "limit_price")) return invalid;
-    return { valid: true, request: { symbol, side, type, quantity } };
+    return { valid: true, request: {
+      symbol, side, type, quantity,
+      ...(clientRequestId ? { client_request_id: clientRequestId } : {}),
+    } };
   }
   if (!positive(limitPrice, LIMIT_PRICE_RE)) return invalid;
-  return { valid: true, request: { symbol, side, type, quantity, limit_price: limitPrice } };
+  return { valid: true, request: {
+    symbol, side, type, quantity, limit_price: limitPrice,
+    ...(clientRequestId ? { client_request_id: clientRequestId } : {}),
+  } };
+}
+
+export async function withLiveOrderRequestId<T>(
+  requestKey: { current: string | null },
+  request: Omit<LiveOrderRequest, "client_request_id">,
+  send: (body: LiveOrderRequest) => Promise<T>,
+  createId: () => string = () => crypto.randomUUID(),
+): Promise<T> {
+  const id = requestKey.current ?? (requestKey.current = createId());
+  try {
+    const result = await send({ ...request, client_request_id: id });
+    requestKey.current = null;
+    return result;
+  } catch (error) {
+    const status = typeof error === "object" && error !== null && "status" in error
+      ? (error as { status?: unknown }).status : undefined;
+    if (
+      typeof status === "number" && status >= 400 && status < 500 && status !== 429
+    ) requestKey.current = null;
+    throw error;
+  }
 }
 
 export function validateLiveRisk(input: unknown):
@@ -88,6 +122,16 @@ export function validateLiveCredentials(input: unknown):
     typeof password !== "string" || !password || password.length > 1024
   ) return invalid;
   return { valid: true, request: { api_key: apiKey, api_secret: apiSecret, password } };
+}
+
+export function validatePasswordConfirmation(input: unknown):
+  | { valid: true; request: { password?: string } }
+  | { valid: false; error: "Invalid password confirmation" } {
+  const invalid = { valid: false, error: "Invalid password confirmation" } as const;
+  if (!isRecord(input) || Object.keys(input).some((key) => key !== "password")) return invalid;
+  const password = input.password;
+  if (password !== undefined && (typeof password !== "string" || !password || password.length > 1024)) return invalid;
+  return { valid: true, request: password === undefined ? {} : { password } };
 }
 
 export function liveMessage(

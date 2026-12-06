@@ -351,9 +351,9 @@ export async function createPaperBot(sessionToken: string, body: PaperBotRequest
   return backendFetch<PaperBot>("/api/v1/paper/bots", { method: "POST", sessionToken, body, fetchImpl });
 }
 
-export async function setPaperBotStatus(sessionToken: string, id: string, action: "start" | "stop", fetchImpl?: typeof fetch) {
+export async function setPaperBotStatus(sessionToken: string, id: string, action: "start" | "stop", password?: string, fetchImpl?: typeof fetch) {
   return backendFetch<PaperBot>(`/api/v1/paper/bots/${encodeURIComponent(id)}/${action}`, {
-    method: "POST", sessionToken, fetchImpl,
+    method: "POST", sessionToken, body: password === undefined ? undefined : { password }, fetchImpl,
   });
 }
 

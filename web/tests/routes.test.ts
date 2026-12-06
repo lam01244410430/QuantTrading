@@ -22,7 +22,9 @@ import { GET as candlesGet } from "@/app/api/candles/route";
 import { GET as marketsGet } from "@/app/api/markets/route";
 import { GET as paperAccountGet } from "@/app/api/paper/account/route";
 import { GET as paperOrdersGet, POST as paperOrdersPost } from "@/app/api/paper/orders/route";
+import { POST as createPaperBotPost } from "@/app/api/paper/bots/route";
 import { POST as cancelPaperOrderPost } from "@/app/api/paper/orders/[id]/cancel/route";
+import { POST as startPaperBotPost } from "@/app/api/paper/bots/[id]/start/route";
 import { GET as healthGet } from "@/app/api/health/route";
 
 const SAME_ORIGIN_HEADERS = {
@@ -54,6 +56,43 @@ describe("BFF route handlers security, auth, and contract parity", () => {
       layer: "layer-1-bff",
       contract_version: "ohlc-signal/v2.1.1",
     });
+  });
+
+  it("forwards an optional password when starting a bot", async () => {
+    mockedCookieValue = "valid-token";
+    const sent: (string | undefined)[] = [];
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      sent.push(typeof init?.body === "string" ? init.body : undefined);
+      return new Response(JSON.stringify({ id: "e1f7a32e-124a-4de8-9bf0-3aee7f96ff11" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const id = "e1f7a32e-124a-4de8-9bf0-3aee7f96ff11";
+    const passwordRequest = new Request(`https://app.example.com/api/paper/bots/${id}/start`, {
+      method: "POST", headers: SAME_ORIGIN_HEADERS, body: JSON.stringify({ password: "confirm" }),
+    });
+    const paperRequest = new Request(`https://app.example.com/api/paper/bots/${id}/start`, {
+      method: "POST", headers: SAME_ORIGIN_HEADERS,
+    });
+    expect((await startPaperBotPost(passwordRequest, { params: Promise.resolve({ id }) })).status).toBe(200);
+    expect((await startPaperBotPost(paperRequest, { params: Promise.resolve({ id }) })).status).toBe(200);
+    expect(sent.map((body) => body ? JSON.parse(body) : undefined)).toEqual([{ password: "confirm" }, undefined]);
+  });
+
+  it("forwards password confirmation when creating a live bot", async () => {
+    mockedCookieValue = "valid-token";
+    let sent: unknown;
+    globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      sent = init?.body ? JSON.parse(String(init.body)) : undefined;
+      return new Response(JSON.stringify({ id: "e1f7a32e-124a-4de8-9bf0-3aee7f96ff11" }), { status: 201 });
+    }) as unknown as typeof fetch;
+    const request = new Request("https://app.example.com/api/paper/bots", {
+      method: "POST", headers: SAME_ORIGIN_HEADERS,
+      body: JSON.stringify({
+        name: "Live bot", symbol: "BTCUSDT", interval: "15m", strategy: "consensus",
+        params: {}, order_notional_usdt: "10", venue: "live", password: "confirm",
+      }),
+    });
+    expect((await createPaperBotPost(request)).status).toBe(201);
+    expect(sent).toMatchObject({ venue: "live", password: "confirm" });
   });
 
   it("login sets HttpOnly SameSite=lax Secure cookie with expires_in and NEVER leaks access_token in JSON", async () => {

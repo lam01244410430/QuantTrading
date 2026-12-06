@@ -330,6 +330,7 @@ export interface PaperBotRequest {
   venue?: "paper" | "exchange" | "live";
   risk_pct?: string;
   research_run_id?: string;
+  password?: string;
 }
 export interface BotResearch {
   run_id: string;
@@ -440,6 +441,7 @@ export interface LiveOrderRequest {
   type: LiveOrderType;
   quantity: string;
   limit_price?: string;
+  client_request_id?: string;
 }
 
 export interface LiveOrder {

@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useI18n } from "@/components/locale-provider";
 import { formatPrice, formatQty, formatDateTime, formatTime } from "@/lib/format";
 import { tError, translator, tStatus, type Translate } from "@/lib/i18n/translate";
-import { LIVE_MAX_ORDER_NOTIONAL_USDT, liveMessage } from "@/lib/live-contract";
+import { LIVE_MAX_ORDER_NOTIONAL_USDT, liveMessage, withLiveOrderRequestId } from "@/lib/live-contract";
 import { LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT } from "@/lib/paper-bot-contract";
 import { PAPER_SYMBOLS } from "@/lib/paper-contract";
 import type {
@@ -77,7 +77,7 @@ function riskValues(risk: LiveRiskStatus) {
 
 /** A refused request; `code` is the server's error code or text, translated where it is shown. */
 class LiveCallError extends Error {
-  constructor(readonly code: string | undefined) { super(code ?? "exchange_request_failed"); }
+  constructor(readonly code: string | undefined, readonly status: number) { super(code ?? "exchange_request_failed"); }
 }
 
 function errorText(caught: unknown, fallback: string, t: Translate) {
@@ -95,8 +95,8 @@ async function call<T>(path: string, method: "GET" | "POST" | "PUT" | "DELETE" =
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const payload = await response.json().catch(() => ({})) as T & { ok?: boolean; error?: string };
-  if (response.status === 401) { window.location.reload(); throw new Error("Unauthorized"); }
-  if (!response.ok || !payload.ok) throw new LiveCallError(payload.error);
+  if (response.status === 401) { window.location.reload(); throw new LiveCallError("Unauthorized", 401); }
+  if (!response.ok || !payload.ok) throw new LiveCallError(payload.error, response.status);
   return payload;
 }
 
@@ -122,10 +122,13 @@ export function ExchangePanel() {
   const [limits, setLimits] = React.useState<ReturnType<typeof riskValues> | null>(null);
   const [enabled, setEnabled] = React.useState(false);
   const [password, setPassword] = React.useState("");
+  const [userResumePassword, setUserResumePassword] = React.useState("");
+  const [globalResumePassword, setGlobalResumePassword] = React.useState("");
   const [apiKey, setApiKey] = React.useState("");
   const [apiSecret, setApiSecret] = React.useState("");
   const [keyPassword, setKeyPassword] = React.useState("");
   const dirty = React.useRef(false);
+  const orderRequestKey = React.useRef<string | null>(null);
 
   const refresh = React.useCallback(async () => {
     try {
@@ -180,6 +183,11 @@ export function ExchangePanel() {
   const real = status.mode === "live";
   const keyName = t(real ? "exchange.key.mainnet" : "exchange.key.sandbox");
   const anyHalt = status.controls.global_halt || status.controls.exchange_halt;
+  const riskNeedsConfirmation = Boolean(limits && (
+    (enabled && !status.risk.live_enabled) ||
+    LIMIT_FIELDS.some(([key]) => Number(limits[key]) > Number(status.risk[key])) ||
+    Number(limits.max_open_orders) > status.risk.max_open_orders
+  ));
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
@@ -214,7 +222,10 @@ export function ExchangePanel() {
             event.preventDefault();
             void act(async () => {
               const body = { symbol, side, type, quantity, ...(type === "LIMIT" ? { limit_price: limitPrice } : {}) };
-              const { order } = await call<{ order: LiveOrder }>("/api/live/orders", "POST", body);
+              const { order } = await withLiveOrderRequestId(
+                orderRequestKey, body,
+                (request) => call<{ order: LiveOrder }>("/api/live/orders", "POST", request),
+              );
               setQuantity("");
               return (t) => t("exchange.notice.order", {
                 status: tStatus(t, order.status), side: order.side, quantity: formatQty(order.quantity), symbol: order.symbol,
@@ -223,26 +234,26 @@ export function ExchangePanel() {
           }}>
             <label className="space-y-1 text-xs text-text-muted">{t("exchange.form.market")}
               <select className="h-9 w-full rounded border border-border-strong bg-surface px-2 text-sm text-text"
-                value={symbol} onChange={(event) => setSymbol(event.target.value)}>
+                value={symbol} onChange={(event) => { orderRequestKey.current = null; setSymbol(event.target.value); }}>
                 {PAPER_SYMBOLS.map((item) => <option key={item}>{item}</option>)}
               </select></label>
             <label className="space-y-1 text-xs text-text-muted">{t("common.side")}
               <select className="h-9 w-full rounded border border-border-strong bg-surface px-2 text-sm text-text"
-                value={side} onChange={(event) => setSide(event.target.value as PaperSide)}>
+                value={side} onChange={(event) => { orderRequestKey.current = null; setSide(event.target.value as PaperSide); }}>
                 <option>BUY</option><option>SELL</option>
               </select></label>
             <label className="space-y-1 text-xs text-text-muted">{t("exchange.form.type")}
               <select className="h-9 w-full rounded border border-border-strong bg-surface px-2 text-sm text-text"
-                value={type} onChange={(event) => setType(event.target.value as LiveOrderType)}>
+                value={type} onChange={(event) => { orderRequestKey.current = null; setType(event.target.value as LiveOrderType); }}>
                 <option>LIMIT</option><option>MARKET</option>
               </select></label>
             <label className="space-y-1 text-xs text-text-muted">{t("common.amount")}
               <Input value={quantity} inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,8})?" required
-                onChange={(event) => setQuantity(event.target.value)} /></label>
+                onChange={(event) => { orderRequestKey.current = null; setQuantity(event.target.value); }} /></label>
             <label className="space-y-1 text-xs text-text-muted">{t("exchange.form.limitPrice")}
               <Input value={type === "LIMIT" ? limitPrice : ""} inputMode="decimal" pattern="[0-9]{1,12}(\.[0-9]{1,8})?"
                 required={type === "LIMIT"} disabled={type === "MARKET"}
-                onChange={(event) => setLimitPrice(event.target.value)} /></label>
+                onChange={(event) => { orderRequestKey.current = null; setLimitPrice(event.target.value); }} /></label>
             <Button type="submit" disabled={busy || blocked !== null}>{t(real ? "exchange.submit.real" : "exchange.submit.sandbox")}</Button>
           </form>
 
@@ -310,7 +321,7 @@ export function ExchangePanel() {
               onChange={(event) => { dirty.current = true; setEnabled(event.target.checked); }} />
             {t("exchange.risk.allow")}
           </label>
-          {enabled && !status.risk.live_enabled && <label className="space-y-1 text-xs text-text-muted">
+          {riskNeedsConfirmation && <label className="space-y-1 text-xs text-text-muted">
             {t("exchange.risk.password")}
             <Input type="password" autoComplete="current-password" value={password} required maxLength={1024}
               onChange={(event) => setPassword(event.target.value)} />
@@ -362,20 +373,36 @@ export function ExchangePanel() {
           </> : <p className="text-text-muted sm:col-span-3">{t("exchange.key.disabled")}</p>}
         </form>}
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           {status.risk.halted
-            ? <Button type="button" disabled={busy} onClick={() => void act(async () => {
-              await call("/api/live/risk/resume", "POST"); return (t) => t("exchange.halt.resumedMine");
-            })}>{t("exchange.halt.resumeMine")}</Button>
+            ? <>
+              <label className="space-y-1 text-xs text-text-muted">{t("exchange.confirm.password")}
+                <Input type="password" autoComplete="current-password" value={userResumePassword} required maxLength={1024}
+                  onChange={(event) => setUserResumePassword(event.target.value)} />
+              </label>
+              <Button type="button" disabled={busy || !userResumePassword} onClick={() => void act(async () => {
+                const submittedPassword = userResumePassword; setUserResumePassword("");
+                await call("/api/live/risk/resume", "POST", { password: submittedPassword });
+                return (t) => t("exchange.halt.resumedMine");
+              })}>{t("exchange.halt.resumeMine")}</Button>
+            </>
             : confirm === "user"
               ? <Button type="button" variant="destructive" disabled={busy} onClick={() => void act(async () => {
                 const { risk } = await call<{ risk: CancelCounts }>("/api/live/risk/halt", "POST");
                 return (t) => haltNotice(t("exchange.halt.mineDone"), risk, t);
               })}>{t("exchange.halt.confirmMine")}</Button>
               : <Button type="button" variant="destructive" onClick={() => setConfirm("user")}>{t("exchange.halt.mine")}</Button>}
-          {anyHalt && <Button type="button" disabled={busy} onClick={() => void act(async () => {
-            await call("/api/ops/trading-resume", "POST"); return (t) => t("exchange.halt.lifted");
-          })}>{t(status.controls.global_halt ? "exchange.halt.liftGlobal" : "exchange.halt.liftExchange")}</Button>}
+          {anyHalt && <>
+            <label className="space-y-1 text-xs text-text-muted">{t("exchange.confirm.password")}
+              <Input type="password" autoComplete="current-password" value={globalResumePassword} required maxLength={1024}
+                onChange={(event) => setGlobalResumePassword(event.target.value)} />
+            </label>
+            <Button type="button" disabled={busy || !globalResumePassword} onClick={() => void act(async () => {
+              const submittedPassword = globalResumePassword; setGlobalResumePassword("");
+              await call("/api/ops/trading-resume", "POST", { password: submittedPassword });
+              return (t) => t("exchange.halt.lifted");
+            })}>{t(status.controls.global_halt ? "exchange.halt.liftGlobal" : "exchange.halt.liftExchange")}</Button>
+          </>}
           {/* The exchange halt leaves users with their own key trading, so the global switch stays available. */}
           {status.controls.global_halt
             ? null

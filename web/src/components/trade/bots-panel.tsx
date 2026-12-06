@@ -45,6 +45,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [notional, setNotional] = React.useState("100");
   const [riskPct, setRiskPct] = React.useState("");
   const [venue, setVenue] = React.useState("paper");
+  const [botPassword, setBotPassword] = React.useState("");
   const [runs, setRuns] = React.useState<BacktestRun[]>([]);
   // The walk-forward run chosen in the form, with the parameters and sizing it stands for.
   const [research, setResearch] = React.useState<{ id: string; params: Record<string, number>; riskPct: string } | null>(null);
@@ -102,6 +103,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
 
   async function action(url: string, method: string, body?: unknown) {
     setBusy(true); setError("");
+    if (body && typeof body === "object" && "password" in body) setBotPassword("");
     try {
       const response = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
       const data = await response.json().catch(() => ({})) as { error?: string };
@@ -130,6 +132,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     name, symbol, interval, strategy, params, order_notional_usdt: entry, venue: realMoney ? "live" : venue === "live" ? "paper" : venue,
     ...(riskPct.trim() && strategy !== "consensus" ? { risk_pct: riskPct.trim() } : {}),
     ...(linked ? { research_run_id: picked.id } : {}),
+    ...(realMoney && botPassword ? { password: botPassword } : {}),
   });
   return <section className="space-y-4 p-4">
     <p className="text-xs text-text-muted">{t("bots.intro")}</p>
@@ -219,6 +222,10 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         </select>
         {realMoney && <span className="block text-[10px] text-negative">{t("bots.liveWarning", { entry: LIVE_BOT_ENTRY_NOTIONAL_USDT, total: LIVE_BOT_CAPITAL_USDT })}</span>}
       </label>
+      {realMoney && <label className="space-y-1 text-xs text-text-muted">{t("bots.livePassword")}
+        <Input type="password" autoComplete="current-password" value={botPassword} required maxLength={1024}
+          onChange={(event) => setBotPassword(event.target.value)} />
+      </label>}
       <Button type="submit" disabled={busy || !createValidation.valid}>{t("bots.create")}</Button>
     </form>
     {error && <p role="alert" className="text-sm text-negative">{error}</p>}
@@ -242,8 +249,12 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
             <Badge className="ml-2" variant={bot.research?.verdict === "good" ? "positive" : bot.research?.verdict === "bad" ? "negative" : "warning"} data-testid="bot-research-badge">{t(`research.badge.${bot.research?.verdict ?? "none"}`)}</Badge></span>
           <span><Badge variant={bot.status === "running" ? "positive" : "default"}>{tStatus(t, bot.status)}</Badge> <span className="ml-2 font-mono">{t("bots.summary", { qty: formatQty(bot.position_qty), asset: baseAsset, count: bot.orders_count })}</span></span>
         </button>
-        <div className="mt-2 flex gap-2">
-          {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST")}>{t("bots.start")}</Button>}
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          {bot.venue === "live" && bot.status !== "running" && <label className="space-y-1 text-xs text-text-muted">{t("bots.startPassword")}
+            <Input type="password" autoComplete="current-password" value={botPassword} required maxLength={1024}
+              onChange={(event) => setBotPassword(event.target.value)} />
+          </label>}
+          {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy || (bot.venue === "live" && !botPassword)} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST", bot.venue === "live" ? { password: botPassword } : undefined)}>{t("bots.start")}</Button>}
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
         </div>
         {bot.research?.verdict === "good" ? null : <p className="mt-2 text-xs text-[var(--warning)]" role="note" data-testid="bot-research-warning">{t(`research.warn.${bot.research?.verdict ?? "none"}`)}</p>}

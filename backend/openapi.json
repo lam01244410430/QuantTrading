@@ -672,6 +672,19 @@
           "params": {
             "$ref": "#/components/schemas/BreakoutParams"
           },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "research_run_id": {
             "anyOf": [
               {
@@ -865,6 +878,19 @@
           },
           "params": {
             "$ref": "#/components/schemas/ConsensusParams"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "research_run_id": {
             "anyOf": [
@@ -1804,6 +1830,18 @@
       "LiveOrderRequest": {
         "additionalProperties": false,
         "properties": {
+          "client_request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Request Id"
+          },
           "limit_price": {
             "anyOf": [
               {
@@ -2164,6 +2202,19 @@
           },
           "params": {
             "$ref": "#/components/schemas/MaDeviationParams"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "research_run_id": {
             "anyOf": [
@@ -2581,6 +2632,19 @@
           "params": {
             "$ref": "#/components/schemas/MomentumParams"
           },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "research_run_id": {
             "anyOf": [
               {
@@ -2977,6 +3041,28 @@
           "bots"
         ],
         "title": "PaperBotList",
+        "type": "object"
+      },
+      "PaperBotStatusRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "PaperBotStatusRequest",
         "type": "object"
       },
       "PaperOrderRequest": {
@@ -3481,6 +3567,28 @@
         "title": "PaperTradeOrderList",
         "type": "object"
       },
+      "PasswordConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "PasswordConfirmation",
+        "type": "object"
+      },
       "PortfolioReport": {
         "properties": {
           "correlation": {
@@ -3817,6 +3925,19 @@
           "params": {
             "$ref": "#/components/schemas/RsiReversionParams"
           },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "research_run_id": {
             "anyOf": [
               {
@@ -4027,6 +4148,19 @@
           },
           "params": {
             "$ref": "#/components/schemas/SmaCrossParams"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "research_run_id": {
             "anyOf": [
@@ -6044,6 +6178,23 @@
     "/api/v1/live/risk/resume": {
       "post": {
         "operationId": "resume_live_risk_api_v1_live_risk_resume_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PasswordConfirmation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -6058,8 +6209,24 @@
           "401": {
             "description": "Invalid credentials or expired, revoked, or missing session"
           },
+          "403": {
+            "description": "Password confirmation required"
+          },
           "409": {
             "description": "Unresolved reconciliation breaks"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many password confirmations"
           }
         },
         "security": [
@@ -6391,6 +6558,23 @@
     "/api/v1/ops/trading-resume": {
       "post": {
         "operationId": "resume_all_trading_api_v1_ops_trading_resume_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PasswordConfirmation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -6405,8 +6589,24 @@
           "401": {
             "description": "Invalid credentials or expired, revoked, or missing session"
           },
+          "403": {
+            "description": "Password confirmation required"
+          },
           "409": {
             "description": "Unresolved reconciliation breaks"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many password confirmations"
           }
         },
         "security": [
@@ -6534,6 +6734,9 @@
           "401": {
             "description": "Invalid credentials or expired, revoked, or missing session"
           },
+          "403": {
+            "description": "Creating a live bot requires password confirmation"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -6543,6 +6746,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Password confirmation is rate-limited"
           }
         },
         "security": [
@@ -6684,6 +6890,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PaperBotStatusRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -6698,6 +6921,9 @@
           "401": {
             "description": "Invalid credentials or expired, revoked, or missing session"
           },
+          "403": {
+            "description": "Starting a live bot requires password confirmation"
+          },
           "404": {
             "description": "Resource not found"
           },
@@ -6710,6 +6936,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Password confirmation is rate-limited"
           }
         },
         "security": [
@@ -6738,6 +6967,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PaperBotStatusRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

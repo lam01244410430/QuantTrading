@@ -31,7 +31,7 @@ from .schemas import (
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
     GlobalHaltStatus, LiveAccount, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
     LiveCredentialsUpdate, LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
-    TradingControls,
+    TradingControls, PasswordConfirmation, PaperBotStatusRequest,
 )
 from .synthetic import candle_series, decimal_text
 from quanttrading.engine import ACCOUNTING
@@ -353,19 +353,43 @@ async def list_paper_bots(request: Request, admin: CurrentAdmin) -> PaperBotList
     return PaperBotList(bots=await bots.list_bots(request.app.state.engine, admin.admin.username))
 
 
-@router.post("/paper/bots", tags=["paper"], status_code=201, responses=UNAUTHORIZED)
+@router.post(
+    "/paper/bots", tags=["paper"], status_code=201,
+    responses=UNAUTHORIZED | {
+        403: {"description": "Creating a live bot requires password confirmation"},
+        429: {"description": "Password confirmation is rate-limited"},
+    },
+)
 async def create_paper_bot(body: PaperBotCreate, request: Request, admin: CurrentAdmin) -> PaperBot:
-    return await bots.create_bot(request.app.state.engine, admin.admin.username, body)
+    return await bots.create_bot(
+        request.app.state.engine, admin.admin.username, body, redis=request.app.state.redis,
+    )
 
 
-@router.post("/paper/bots/{id}/start", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
-async def start_paper_bot(id: UUID, request: Request, admin: CurrentAdmin) -> PaperBot:
-    return await bots.set_bot_status(request.app.state.engine, admin.admin.username, id, "running")
+@router.post(
+    "/paper/bots/{id}/start", tags=["paper"],
+    responses=UNAUTHORIZED | NOT_FOUND | {
+        403: {"description": "Starting a live bot requires password confirmation"},
+        429: {"description": "Password confirmation is rate-limited"},
+    },
+)
+async def start_paper_bot(
+    id: UUID, request: Request, admin: CurrentAdmin, body: PaperBotStatusRequest | None = None,
+) -> PaperBot:
+    return await bots.set_bot_status(
+        request.app.state.engine, admin.admin.username, id, "running",
+        redis=request.app.state.redis, password=body.password if body else None,
+    )
 
 
 @router.post("/paper/bots/{id}/stop", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
-async def stop_paper_bot(id: UUID, request: Request, admin: CurrentAdmin) -> PaperBot:
-    return await bots.set_bot_status(request.app.state.engine, admin.admin.username, id, "stopped")
+async def stop_paper_bot(
+    id: UUID, request: Request, admin: CurrentAdmin, body: PaperBotStatusRequest | None = None,
+) -> PaperBot:
+    return await bots.set_bot_status(
+        request.app.state.engine, admin.admin.username, id, "stopped",
+        redis=request.app.state.redis, password=body.password if body else None,
+    )
 
 
 @router.delete("/paper/bots/{id}", tags=["paper"], status_code=204, responses=UNAUTHORIZED | NOT_FOUND)
@@ -514,10 +538,19 @@ async def halt_live_risk(request: Request, admin: CurrentAdmin) -> LiveHaltStatu
 
 @router.post(
     "/live/risk/resume", tags=["live"],
-    responses=UNAUTHORIZED | {409: {"description": "Unresolved reconciliation breaks"}},
+    responses=UNAUTHORIZED | {
+        403: {"description": "Password confirmation required"},
+        409: {"description": "Unresolved reconciliation breaks"},
+        429: {"description": "Too many password confirmations"},
+    },
 )
-async def resume_live_risk(request: Request, admin: CurrentAdmin) -> LiveRiskStatus:
-    return await live.resume_user(request.app.state.engine, admin.admin.username)
+async def resume_live_risk(
+    request: Request, admin: CurrentAdmin, body: PasswordConfirmation | None = None,
+) -> LiveRiskStatus:
+    return await live.resume_user(
+        request.app.state.engine, request.app.state.redis, admin.admin.username,
+        body.password if body else None,
+    )
 
 
 @router.get("/live/account", tags=["live"], responses=LIVE_BLOCKED)
@@ -530,7 +563,7 @@ async def create_live_order(body: LiveOrderRequest, request: Request, admin: Cur
     adapter = live.require_adapter(await _exchange(request, admin))
     await live.admit(request.app.state.redis, admin.admin.username)
     return await live.place_order(
-        request.app.state.engine, adapter, admin.admin.username, body,
+        request.app.state.engine, adapter, admin.admin.username, body, order_id=body.client_request_id,
     )
 
 
@@ -567,10 +600,19 @@ async def halt_all_trading(request: Request, admin: CurrentAdmin) -> GlobalHaltS
 
 @router.post(
     "/ops/trading-resume", tags=["ops"],
-    responses=UNAUTHORIZED | {409: {"description": "Unresolved reconciliation breaks"}},
+    responses=UNAUTHORIZED | {
+        403: {"description": "Password confirmation required"},
+        409: {"description": "Unresolved reconciliation breaks"},
+        429: {"description": "Too many password confirmations"},
+    },
 )
-async def resume_all_trading(request: Request, admin: CurrentAdmin) -> TradingControls:
-    return await live.resume_global(request.app.state.engine, admin.admin.username)
+async def resume_all_trading(
+    request: Request, admin: CurrentAdmin, body: PasswordConfirmation | None = None,
+) -> TradingControls:
+    return await live.resume_global(
+        request.app.state.engine, request.app.state.redis, admin.admin.username,
+        body.password if body else None,
+    )
 
 
 @router.post(
