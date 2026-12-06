@@ -67,7 +67,21 @@ def signal(
             return "BUY" if stop < close <= level("entry_pct", 5) else None
         if close >= level("exit_pct", 0) or close <= stop:
             return "SELL"
+    if strategy in ("breakout", "momentum"):
+        period = params.get("period", 20)
+        if len(closes) < period + 1:
+            return None
+        return decide(strategy, params, _lookback(strategy, params, closes, len(closes) - 1), closes[-1], position_open)
     return None
+
+
+def _lookback(strategy: str, params: Mapping[str, int], closes: list[Decimal], index: int):
+    """Breakout: highest close of the `period` bars and lowest of the `exit_period` bars before `index`.
+    Momentum: the close `period` bars before `index`."""
+    period = params.get("period", 20)
+    if strategy == "momentum":
+        return closes[index - period]
+    return max(closes[index - period:index]), min(closes[index - params.get("exit_period", 10):index])
 
 
 def indicators(strategy: str, params: Mapping[str, int], closes: list[Decimal]) -> list:
@@ -104,6 +118,9 @@ def indicators(strategy: str, params: Mapping[str, int], closes: list[Decimal]) 
         period = params.get("period", 25)
         for index in range(period - 1, len(closes)):
             values[index] = _sma(closes[index + 1 - period:index + 1])
+    elif strategy in ("breakout", "momentum"):
+        for index in range(params.get("period", 20), len(closes)):
+            values[index] = _lookback(strategy, params, closes, index)
     return values
 
 
@@ -135,6 +152,18 @@ def decide(
         if not position_open:
             return "BUY" if stop < close <= level("entry_pct", 5) else None
         if close >= level("exit_pct", 0) or close <= stop:
+            return "SELL"
+    elif strategy == "breakout":
+        highest, lowest = value
+        if not position_open and close > highest:
+            return "BUY"
+        if position_open and close < lowest:
+            return "SELL"
+    elif strategy == "momentum" and value > 0:
+        # Price levels rather than a rounded percentage, so a close exactly on a level counts.
+        if not position_open and close * 100 >= value * (100 + params.get("entry_pct", 5)):
+            return "BUY"
+        if position_open and close * 100 <= value * (100 - params.get("exit_pct", 0)):
             return "SELL"
     return None
 

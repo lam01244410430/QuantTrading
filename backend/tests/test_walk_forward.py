@@ -23,6 +23,8 @@ STRATEGIES = {
     "sma_cross": {"fast": 3, "slow": 8},
     "rsi_reversion": {"period": 5, "oversold": 40, "overbought": 60},
     "ma_deviation": {"period": 6, "entry_pct": 2, "exit_pct": 0, "stop_pct": 9},
+    "breakout": {"period": 6, "exit_period": 3},
+    "momentum": {"period": 4, "entry_pct": 2, "exit_pct": 1},
 }
 COSTS = dict(
     allocation_pct=Decimal("100"), fee_rate=Decimal("0.001"),

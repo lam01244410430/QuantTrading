@@ -1,5 +1,13 @@
 # Active context
 
+**2026-12-04 — Breakout and momentum strategies.** `breakout` (close above
+the highest close of the last `period` bars; out below the lowest of the last
+`exit_period`) and `momentum` (close `entry_pct` above the close `period` bars
+ago; out once it is `exit_pct` below it) run through the shared
+`strategies.indicators`/`decide`, so coin and portfolio backtests, walk-forward
+and bots take them (migration `0024`). Not consensus members; not on mainnet.
+Next: Telegram daily PnL report and alerts.
+
 **2026-12-03 — Quant roadmap, phase Q6: research-to-bot gate.** A bot can
 record the walk-forward run whose last window chose its parameters
 (`research_run_id`, migration `0023`, ADR 020). The API refuses a run of

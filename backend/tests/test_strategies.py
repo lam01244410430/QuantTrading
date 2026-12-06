@@ -53,6 +53,31 @@ def test_ma_deviation_counts_a_close_exactly_on_a_level():
     assert signal("ma_deviation", {**params, "exit_pct": 0}, [third, third, third], True) == "SELL"
 
 
+def test_breakout_enters_above_the_highest_close_and_leaves_below_the_lowest():
+    params = {"period": 3, "exit_period": 2}
+    assert signal("breakout", params, series(10, 11, 12, 13), False) == "BUY"
+    assert signal("breakout", params, series(10, 11, 12, 13), True) is None
+    assert signal("breakout", params, series(10, 11, 12, 12), False) is None  # equal to the high is no breakout
+    assert signal("breakout", params, series(9, 12, 11, 10), True) == "SELL"
+    assert signal("breakout", params, series(9, 12, 11, 11), True) is None
+    # The exit window is shorter than the entry window: 10 is above the low of the last two closes only.
+    assert signal("breakout", params, series(9, 12, 13, 10), True) == "SELL"
+    assert signal("breakout", params, series(9, 8, 12, 10), True) is None
+    assert signal("breakout", params, series(11, 12, 13), False) is None
+
+
+def test_momentum_enters_on_a_rise_over_the_lookback_and_leaves_when_it_is_gone():
+    params = {"period": 2, "entry_pct": 5, "exit_pct": 0}
+    assert signal("momentum", params, series(100, 90, 105), False) == "BUY"  # exactly on the level
+    assert signal("momentum", params, series(100, 90, 104), False) is None
+    assert signal("momentum", params, series(100, 90, 105), True) is None
+    assert signal("momentum", params, series(100, 120, 100), True) == "SELL"
+    assert signal("momentum", params, series(100, 120, 101), True) is None
+    assert signal("momentum", {**params, "exit_pct": 10}, series(100, 120, 91), True) is None
+    assert signal("momentum", {**params, "exit_pct": 10}, series(100, 120, 90), True) == "SELL"
+    assert signal("momentum", params, series(100, 105), False) is None
+
+
 def test_consensus_counts_agreeing_strategies_and_sizes_by_tier():
     from backend.strategies import consensus_exit, consensus_tier_pct, consensus_votes
 

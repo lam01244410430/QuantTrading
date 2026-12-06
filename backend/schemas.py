@@ -241,6 +241,27 @@ class MaDeviationParams(BaseModel):
         return self
 
 
+class BreakoutParams(BaseModel):
+    """Enter above the highest close of the last `period` bars; leave below the lowest of the last `exit_period`."""
+    model_config = ConfigDict(extra="forbid")
+    period: Annotated[int, Field(ge=2, le=200)] = 20
+    exit_period: Annotated[int, Field(ge=1, le=200)] = 10
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        if self.exit_period > self.period:
+            raise ValueError("exit_period must not exceed period")
+        return self
+
+
+class MomentumParams(BaseModel):
+    """Enter once the close is `entry_pct` above the close `period` bars ago; leave once it is `exit_pct` below it."""
+    model_config = ConfigDict(extra="forbid")
+    period: Annotated[int, Field(ge=1, le=200)] = 20
+    entry_pct: Annotated[int, Field(ge=1, le=100)] = 5
+    exit_pct: Annotated[int, Field(ge=0, le=50)] = 0
+
+
 class ConsensusParams(BaseModel):
     """Entry size by agreeing strategies (share of free USDT), hard stop, and the Bitcoin one-hour drop guard."""
     model_config = ConfigDict(extra="forbid")
@@ -274,9 +295,11 @@ STRATEGY_PARAMS = {
     "sma_cross": SmaCrossParams,
     "rsi_reversion": RsiReversionParams,
     "ma_deviation": MaDeviationParams,
+    "breakout": BreakoutParams,
+    "momentum": MomentumParams,
     "consensus": ConsensusParams,
 }
-Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "consensus"]
+Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus"]
 
 
 # Real-money bots (ADR 017): constants, not configuration.
@@ -329,6 +352,16 @@ class MaDeviationBotCreate(PaperBotBase):
     params: MaDeviationParams = Field(default_factory=MaDeviationParams)
 
 
+class BreakoutBotCreate(PaperBotBase):
+    strategy: Literal["breakout"]
+    params: BreakoutParams = Field(default_factory=BreakoutParams)
+
+
+class MomentumBotCreate(PaperBotBase):
+    strategy: Literal["momentum"]
+    params: MomentumParams = Field(default_factory=MomentumParams)
+
+
 class ConsensusBotCreate(PaperBotBase):
     """`order_notional_usdt` is the ceiling of one entry; the tier decides the size below it."""
     strategy: Literal["consensus"]
@@ -336,7 +369,10 @@ class ConsensusBotCreate(PaperBotBase):
 
 
 PaperBotCreate = Annotated[
-    Union[SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, ConsensusBotCreate],
+    Union[
+        SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, BreakoutBotCreate, MomentumBotCreate,
+        ConsensusBotCreate,
+    ],
     Field(discriminator="strategy"),
 ]
 
@@ -565,7 +601,7 @@ def warmup_bars(strategy: str, params: dict) -> int:
     """Closes a strategy needs before its first decision."""
     if strategy == "sma_cross":
         return params["slow"] + 1
-    return params["period"] + 1 if strategy == "rsi_reversion" else params["period"]
+    return params["period"] if strategy == "ma_deviation" else params["period"] + 1
 
 
 def parameter_grid(strategy: str, base: dict, grid: dict[str, list[int]]) -> list[dict]:
