@@ -169,6 +169,7 @@ def decide(
 
 
 CONSENSUS_MEMBERS = ("sma_cross", "rsi_reversion", "ma_deviation")
+CONSENSUS_WARMUP = 26
 
 
 def consensus_votes(closes: list[Decimal]) -> list[str]:

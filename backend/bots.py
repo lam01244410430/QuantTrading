@@ -13,7 +13,9 @@ from .database import backtests, candles, live_orders, market_series_state, pape
 from .schemas import LIVE_BOT_ENTRY_NOTIONAL_USDT, LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
 from .sizing import ATR_PERIOD, entry_budget
 from .walk_forward import research_approval, verdict
-from .strategies import btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit
+from .strategies import (
+    CONSENSUS_WARMUP, btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit,
+)
 
 INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
              "4h": timedelta(hours=4), "1d": timedelta(days=1)}
@@ -204,6 +206,8 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     await connection.execute(update(paper_bots).where(
         paper_bots.c.id == bot_id,
     ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
+    if bot["strategy"] == "consensus" and len(rows) < CONSENSUS_WARMUP:
+        return False
     closes = [Decimal(row["close"]) for row in rows]
     if bot["strategy"] == "consensus":
         action = None

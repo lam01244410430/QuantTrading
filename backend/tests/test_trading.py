@@ -1706,6 +1706,71 @@ def test_consensus_bot_does_not_enter_while_bitcoin_is_dropping(client, headers)
     assert client.get("/paper/orders?limit=50", headers=headers).json()["orders"] == []
 
 
+def test_stopped_consensus_bot_keeps_state_after_short_post_gap_window(client, headers):
+    interval = timedelta(minutes=15)
+    now = datetime.now(timezone.utc)
+    current_open = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    latest_open = current_open - interval
+    baseline = _insert_bot_series([100] * 30, latest_open=latest_open - interval * 50)
+
+    async def snapshot_gap_state(connection):
+        rows = [dict(row) for row in (await connection.execute(
+            select(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            )
+        )).mappings()]
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "15m",
+        ))
+        return rows
+
+    original_gap_state = database(snapshot_gap_state)
+    try:
+        response = client.post("/paper/bots", headers=headers, json={
+            "name": "Stopped desk", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
+            "order_notional_usdt": "100",
+        })
+        assert response.status_code == 201, response.text
+        bot_id = response.json()["id"]
+
+        async def stop_before_gap(connection):
+            await connection.execute(update(paper_bots).where(
+                paper_bots.c.id == bot_id,
+            ).values(state={"stopped": True}, last_candle_open_ts=baseline))
+
+        database(stop_before_gap)
+        _insert_bot_series(list(range(100, 86, -1)), latest_open=latest_open)
+
+        assert not database(lambda connection: bots.decide(connection, bot_id, datetime.now(timezone.utc)))
+
+        async def bot_state(connection):
+            return (await connection.execute(select(
+                paper_bots.c.state, paper_bots.c.last_candle_open_ts,
+            ).where(paper_bots.c.id == bot_id))).mappings().one()
+
+        state = database(bot_state)
+        assert state["state"] == {"stopped": True}
+        assert state["last_candle_open_ts"] == latest_open
+        assert _intents(bot_id) == []
+    finally:
+        async def restore_gap_state(connection):
+            await connection.execute(delete(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "15m",
+            ))
+            if original_gap_state:
+                await connection.execute(insert(market_series_state), original_gap_state)
+        database(restore_gap_state)
+
+
 def _consensus_exit_candle(*, stopping):
     """The price is back at 100: above the stop, and the strategies that opened the position say SELL."""
     async def advance(connection):
