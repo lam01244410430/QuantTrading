@@ -4,7 +4,7 @@ import hmac
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
 from os import environ
 from types import SimpleNamespace
 from urllib.parse import parse_qsl, urlsplit
@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -21,7 +21,10 @@ from backend.database import (
     admins, audit_log, backtests, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
     paper_bots, paper_trade_orders, trading_controls,
 )
-from backend.schemas import ConsensusBotCreate, LiveOrderRequest, LiveRiskSettingsUpdate, PaperOrderRequest, SmaCrossBotCreate
+from backend.schemas import (
+    ConsensusBotCreate, LiveOrderRequest, LiveRiskSettingsUpdate, PaperBotCreate, PaperOrderRequest,
+    RsiReversionBotCreate, SmaCrossBotCreate,
+)
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_DATABASE_URL"), reason="requires PostgreSQL")
 USER, PASSWORD, SECRET = "owner", "correct horse", "testnet-secret"
@@ -232,7 +235,7 @@ def test_switching_to_mainnet_makes_every_user_opt_in_again(live_env, monkeypatc
     assert live_env.fake.posts == 0
 
 
-def test_mainnet_orders_are_manual_and_capped_at_20_usdt(live_env):
+def test_mainnet_manual_orders_are_capped_at_20_usdt(live_env):
     async def scenario(engine, adapter):
         await live.reconcile(engine, adapter)
         # The user's own limits are far above the fixed ceiling; the ceiling still wins.
@@ -265,6 +268,39 @@ def test_mainnet_orders_are_manual_and_capped_at_20_usdt(live_env):
     assert bot == ("rejected", "live_bots_disabled", 0, [])
     assert blocked == ["live_order_cap"] * 3 + ["live_bots_disabled"]
     assert live_env.fake.posts == 2
+
+
+def test_mainnet_place_order_accepts_live_strategy_bots_but_not_exchange_bots(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings())
+        params = {"period": 14, "oversold": 30, "overbought": 70}
+        async with engine.begin() as connection:
+            research_run_id = await _approved_research_run(
+                connection, params, strategy="rsi_reversion",
+            )
+        bot = await bots.create_bot(engine, USER, RsiReversionBotCreate(
+            name="Researched live RSI", symbol="BTCUSDT", interval="15m", strategy="rsi_reversion",
+            params=params, order_notional_usdt="10", venue="live",
+            research_run_id=research_run_id, password=PASSWORD,
+        ), redis=Redis())
+        exchange_bot_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=exchange_bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt="20",
+                status="running", position_qty=Decimal("0"), venue="exchange",
+            ))
+        accepted = await live.place_order(
+            engine, adapter, USER, market("0.05"), order_id=uuid4(), bot_id=bot.id,
+        )
+        refused = await detail(live.place_order(
+            engine, adapter, USER, market("0.05"), order_id=uuid4(), bot_id=exchange_bot_id,
+        ))
+        return accepted.mode, accepted.status, refused
+
+    assert live_env.run(scenario) == ("live", "filled", (409, "live_bots_disabled"))
+    assert live_env.fake.posts == 1
 
 
 def test_exchange_bots_cannot_be_created_in_live_mode(live_env):
@@ -459,22 +495,22 @@ def test_mainnet_consensus_bots_enter_with_10_usdt_inside_a_50_usdt_total(live_e
             await bots.execute_intents(engine, adapter=adapter)
             intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
             results.append((intent["status"], intent["detail"], position, len(orders)))
-        # The order gate refuses a larger bot entry and any other strategy, whoever calls it.
+        # The order gate refuses an oversized entry and enforces the shared cap for every live strategy.
         bot_id, _ = await _live_bot(engine, status="stopped")
         oversized = await detail(live.place_order(
             engine, adapter, USER, market("0.096"), order_id=uuid4(), bot_id=bot_id,
         ))
         other, _ = await _live_bot(engine, strategy="sma_cross", params={"fast": 5, "slow": 20}, status="stopped")
-        strategy = await detail(live.place_order(
+        capital = await detail(live.place_order(
             engine, adapter, USER, market("0.01"), order_id=uuid4(), bot_id=other,
         ))
-        return results, oversized, strategy
+        return results, oversized, capital
 
-    results, oversized, strategy = live_env.run(scenario)
+    results, oversized, capital = live_env.run(scenario)
     # 10 USDT at the 5% band edge: 0.09523 BTC, 9.52 USDT at the fill. Five entries fit under 50 USDT.
     assert results[:5] == [("placed", "exchange", Decimal("0.09523"), 1)] * 5
     assert results[5] == ("rejected", "live_bot_capital", 0, 0)
-    assert (oversized, strategy) == ((409, "live_order_cap"), (409, "live_bots_disabled"))
+    assert (oversized, capital) == ((409, "live_order_cap"), (409, "live_bot_capital"))
     assert live_env.fake.posts == 5
 
 
@@ -522,40 +558,44 @@ def test_exchange_bot_position_shrinks_to_what_the_account_holds_before_a_sale(l
     assert live_env.run(scenario) == ("placed", 0, Decimal("0.09513"))
 
 
-def test_real_money_bots_are_consensus_bots_with_the_fixed_entry(live_env, monkeypatch):
+def test_live_bot_validation_requires_fixed_entry_and_research(live_env):
     def body(**changes):
         return ConsensusBotCreate(**({
             "name": "Mainnet bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "consensus",
             "order_notional_usdt": "10", "venue": "live",
         } | changes))
 
-    for invalid in ({"order_notional_usdt": "20"}, {"order_notional_usdt": "10.5"}):
-        with pytest.raises(ValueError):
-            body(**invalid)
-    with pytest.raises(ValueError):
-        SmaCrossBotCreate(
-            name="Mainnet bot", symbol="BTCUSDT", interval="15m", strategy="sma_cross",
-            params={"fast": 5, "slow": 20}, order_notional_usdt="10", venue="live",
-        )
+    app = FastAPI()
 
-    async def scenario(engine, adapter):
-        missing_research = await detail(bots.create_bot(
-            engine, USER, body(password=PASSWORD), redis=Redis(),
-        ))
-        monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
-        refused = await detail(bots.create_bot(
-            engine, USER, body(name="Sandbox", password=PASSWORD), redis=Redis(),
-        ))
-        await live.update_risk(engine, Redis(), USER, settings())
-        bot_id, intent_id = await _live_bot(engine)
-        await bots.execute_intents(engine, adapter=adapter)
-        intent, position, orders, _ = await _bot_state(engine, bot_id, intent_id)
-        return missing_research, refused, (intent["status"], intent["detail"], position, len(orders))
+    @app.post("/paper/bots")
+    async def validate_bot(request: PaperBotCreate):
+        return request.model_dump()
 
-    assert live_env.run(scenario) == (
-        (409, "research_required"), (409, "research_required"), ("rejected", "live_bots_disabled", 0, 0),
-    )
-    assert live_env.fake.posts == 0
+    async def validation_statuses():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test",
+        ) as client:
+            base = {
+                "name": "Mainnet RSI", "symbol": "BTCUSDT", "interval": "15m", "strategy": "rsi_reversion",
+                "params": {"period": 14, "oversold": 30, "overbought": 70},
+                "order_notional_usdt": "10", "venue": "live", "password": PASSWORD,
+            }
+            responses = await asyncio.gather(*(
+                client.post("/paper/bots", json={**base, **changes})
+                for changes in (
+                    {"order_notional_usdt": "20"},
+                    {"order_notional_usdt": "10.5"},
+                    {"risk_pct": "1"},
+                )
+            ))
+            return [response.status_code for response in responses]
+
+    assert asyncio.run(validation_statuses()) == [422, 422, 422]
+
+    async def scenario(engine, _adapter):
+        return await detail(bots.create_bot(engine, USER, body(password=PASSWORD), redis=Redis()))
+
+    assert live_env.run(scenario) == (409, "research_required")
 
 
 def test_live_consensus_create_and_start_require_walk_forward_research(live_env):
@@ -583,6 +623,67 @@ def test_live_consensus_create_and_start_require_walk_forward_research(live_env)
         (409, "research_required"),
         (409, "research_required"),
     )
+
+
+def test_researched_rsi_live_bot_uses_fixed_entry_and_respects_total_cap(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings())
+        params = {"period": 14, "oversold": 30, "overbought": 70}
+        now = datetime.now(timezone.utc)
+        async with engine.begin() as connection:
+            research_run_id = await _approved_research_run(
+                connection, params, now=now, strategy="rsi_reversion",
+            )
+        created = []
+        for index in range(6):
+            bot = await bots.create_bot(engine, USER, RsiReversionBotCreate(
+                name=f"Researched live RSI {index}", symbol="BTCUSDT", interval="15m",
+                strategy="rsi_reversion", params=params, order_notional_usdt="10", venue="live",
+                research_run_id=research_run_id, password=PASSWORD,
+            ), redis=Redis())
+            created.append(bot)
+        assert all(bot.research and bot.research.approved for bot in created)
+        async with engine.begin() as connection:
+            await connection.execute(update(paper_bots).where(
+                paper_bots.c.id.in_([bot.id for bot in created[:4]]),
+            ).values(position_qty=Decimal("0.1"), state={}))
+            first_intent_id, second_intent_id = uuid4(), uuid4()
+            for intent_id, bot, created_at in (
+                (first_intent_id, created[4], now - timedelta(seconds=1)),
+                (second_intent_id, created[5], now),
+            ):
+                await connection.execute(insert(paper_bot_intents).values(
+                    id=intent_id, bot_id=bot.id, exchange="binance", market="spot", symbol="BTCUSDT",
+                    timeframe="15m", open_ts=now - timedelta(minutes=15), action="BUY", status="pending",
+                    created_at=created_at,
+                ))
+            before = await live._live_bot_capital(connection, USER)
+        await bots.execute_intents(engine, adapter=adapter)
+        first = await _bot_state(engine, created[4].id, first_intent_id)
+        second = await _bot_state(engine, created[5].id, second_intent_id)
+        async with engine.connect() as connection:
+            after = await live._live_bot_capital(connection, USER)
+            state = await connection.scalar(select(paper_bots.c.state).where(paper_bots.c.id == created[4].id))
+        quantity = first[2][0]["quantity"]
+        top_of_band = Decimal("100") * (1 + live.MAX_PRICE_DEVIATION_PCT / 100)
+        expected_quantity = (Decimal("10") / top_of_band).quantize(Decimal("0.00001"), rounding=ROUND_DOWN)
+        return (
+            before, first[0]["status"], first[0]["detail"], first[1], quantity, after, state,
+            second[0]["status"], second[0]["detail"], second[1], second[2],
+            quantity == expected_quantity, quantity * top_of_band <= Decimal("10"),
+        )
+
+    result = live_env.run(scenario)
+    before, first_status, first_detail, first_position, quantity, after, state, second_status, second_detail, \
+        second_position, second_orders, quantity_matches, worst_fill_within_entry = result
+    assert before == Decimal("40")
+    assert (first_status, first_detail) == ("placed", "exchange")
+    assert first_position == quantity == Decimal("0.09523")
+    assert after == Decimal("50") and state == {}
+    assert (second_status, second_detail, second_position, second_orders) == ("rejected", "live_bot_capital", 0, [])
+    assert quantity_matches and worst_fill_within_entry
+    assert live_env.fake.posts == 1
 
 
 def test_sandbox_selects_testnet_or_demo_and_nothing_else(monkeypatch):
@@ -1084,7 +1185,7 @@ def test_market_orders_are_sent_as_ioc_limits_inside_the_price_band(env):
     assert [(p["type"], p["timeInForce"], p["price"]) for p in seen] == [("LIMIT", "IOC", "105.00")]
 
 
-async def _approved_research_run(connection, params, *, now=None, sharpe="1.2", efficiency="0.8",
+async def _approved_research_run(connection, params, *, now=None, strategy="sma_cross", sharpe="1.2", efficiency="0.8",
                                  profitable_folds=4, fills=3, fee_rate="0.001", slippage_bps="5",
                                  created_at=None, test_end=None):
     now = now or datetime.now(timezone.utc)
@@ -1096,7 +1197,7 @@ async def _approved_research_run(connection, params, *, now=None, sharpe="1.2", 
     await connection.execute(insert(backtests).values(
         id=run_id, username=USER, status="succeeded", created_at=created_at or now,
         request={
-            "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross",
+            "symbol": "BTCUSDT", "interval": "15m", "strategy": strategy,
             "fee_rate": fee_rate, "slippage_bps": slippage_bps,
         },
         result={"walk_forward": {

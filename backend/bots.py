@@ -442,7 +442,7 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject) -
 
 
 async def _execute_exchange(engine, connection, intent, bot, now, adapter, close, reject) -> int | None:
-    """Send one intent to the exchange sandbox as a MARKET order through the live risk gate.
+    """Send one exchange intent as a MARKET order through the live risk gate.
 
     The intent ID is the order ID, so a retry after a crash or a timeout finds the first
     attempt instead of submitting twice. Returns None to leave the intent pending.
@@ -453,7 +453,7 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         # An earlier order of this bot has no known outcome yet, so its position is not known either.
         return None
     real_money = bot["venue"] == "live"
-    if real_money != (exchange.mode() == "live") or real_money and bot["strategy"] != "consensus":
+    if real_money != (exchange.mode() == "live"):
         # A sandbox bot never trades real money and a real-money bot never trades the sandbox:
         # the bot's position belongs to the other account and is left as it is.
         return await reject("live_bots_disabled")

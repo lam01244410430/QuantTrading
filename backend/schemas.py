@@ -314,7 +314,7 @@ class PaperBotBase(BaseModel):
     interval: BotInterval
     order_notional_usdt: Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
     # `exchange` sends the bot's orders to the Binance sandbox instead of the paper account;
-    # `live` sends them to Binance mainnet (consensus bots only, ADR 017).
+    # `live` sends fixed-size, research-approved bot orders to Binance mainnet (ADR 017).
     venue: Literal["paper", "exchange", "live"] = "paper"
     risk_pct: RiskPct | None = None
     # A walk-forward run of the same symbol, interval and strategy whose last window chose `params`.
@@ -331,10 +331,11 @@ class PaperBotBase(BaseModel):
         amount = Decimal(self.order_notional_usdt)
         if amount < 10 or amount > 1_000_000:
             raise ValueError("order notional must be between 10 and 1000000")
-        if self.venue == "live" and (
-            getattr(self, "strategy", None) != "consensus" or amount != LIVE_BOT_ENTRY_NOTIONAL_USDT
-        ):
-            raise ValueError("a real-money bot is a consensus bot with the fixed entry size")
+        if self.venue == "live":
+            if amount != LIVE_BOT_ENTRY_NOTIONAL_USDT:
+                raise ValueError("a real-money bot uses the fixed entry size")
+            if self.risk_pct is not None:
+                raise ValueError("risk_pct: a real-money bot uses the fixed entry size")
         return self
 
 

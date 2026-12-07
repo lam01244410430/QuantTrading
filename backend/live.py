@@ -562,14 +562,14 @@ async def place_order(
                     if price is None:
                         price = marks.get(base_asset(row["symbol"]), reference) * (1 + MAX_PRICE_DEVIATION_PCT / 100)
                     open_buys[row["symbol"]] = open_buys.get(row["symbol"], Decimal("0")) + remaining * Decimal(price)
-            # Real money: manual orders only, each priced at its worst case under the fixed ceiling.
+            # Real money: manual orders use a fixed ceiling; bot entries use their own per-entry and total caps.
             live_violation = None
             if exchange.mode() == "live":
                 worst = quantity * max(protect, reference)
                 if bot_id is None:
                     if worst > LIVE_MAX_ORDER_NOTIONAL_USDT:
                         live_violation = "live_order_cap"
-                elif bot is None or bot["venue"] != "live" or bot["strategy"] != "consensus":
+                elif bot is None or bot["venue"] != "live":
                     live_violation = "live_bots_disabled"
                 elif body.side == "BUY":
                     # A sale only lowers the money at risk, so the ceilings apply to entries.
