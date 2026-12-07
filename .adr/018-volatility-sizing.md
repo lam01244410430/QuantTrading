@@ -33,5 +33,5 @@ quantity when the fill price is the same (parity test in `test_trading.py`).
 In practice a bot's budget is a fixed notional while a backtest's follows its
 cash, so their sizes drift apart as the backtest equity changes.
 
-Mainnet (`live`) bots are consensus only with a fixed entry (ADR 017, mainnet
-consensus bots), so `risk_pct` never sizes a real-money order.
+Mainnet (`live`) bots use a fixed entry under ADR 017, so `risk_pct` is
+rejected and never sizes a real-money order.

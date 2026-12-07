@@ -2,8 +2,9 @@
 
 ## Status
 
-Accepted as code for paper and Demo Trading. Mainnet bots stay refused
-([ADR 013](013-mainnet-manual-orders.md)); enabling them is a separate decision.
+Accepted as code for paper and Demo Trading. Consensus remains refused on
+mainnet because it has no walk-forward research (ADR 020); other strategies
+with approved walk-forward research may use the live venue under ADR 017.
 
 ## Context
 

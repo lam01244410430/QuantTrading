@@ -1,4 +1,4 @@
-# ADR 017: Capped consensus bots on Binance mainnet
+# ADR 017: Capped strategy bots on Binance mainnet
 
 ## Status
 
@@ -9,11 +9,15 @@ Builds on [ADR 016](016-consensus-bot.md).
 
 ## Decision
 
-- A bot has a third venue, `live` (migration `0021`). Only a `consensus` bot
-  can be created with it, only while the backend runs in `live` mode, and only
-  with `order_notional_usdt` equal to 10. Sandbox bots (`exchange`) are still
-  refused on mainnet, and a `live` bot is refused everywhere else, so a
-  position bought in one account is never sold from the other.
+- A bot has a third venue, `live` (migration `0021`). A strategy with
+  walk-forward support may use it only while the backend runs in `live` mode
+  and only with `order_notional_usdt` equal to 10. `risk_pct` is not accepted:
+  the fixed entry size makes volatility sizing inapplicable. Sandbox bots
+  (`exchange`) are still refused on mainnet, and a `live` bot is refused
+  everywhere else, so a position bought in one account is never sold from the
+  other. The research gate in ADR 020 must approve a matching run at creation
+  and start; `consensus` is schema-allowed but cannot pass that gate because
+  it has no walk-forward run.
 - Every entry is 10 USDT (`LIVE_BOT_ENTRY_NOTIONAL_USDT`), not the 5/8/40%
   tiers: 5% of 50 USDT is below Binance's 5 USDT order minimum. The quantity
   is 10 USDT divided by the reference price at the top of the price band, so
@@ -24,9 +28,10 @@ Builds on [ADR 016](016-consensus-bot.md).
   pass it is refused with `live_bot_capital`. Both numbers are constants, not
   configuration.
 - `place_order` enforces this itself: a bot order in `live` is refused with
-  `live_bots_disabled` unless the bot is a `live` consensus bot of that user,
-  with `live_order_cap` above 10 USDT, and with `live_bot_capital` above the
-  total. Sales are not capped. Manual orders keep the 20 USDT cap.
+  `live_bots_disabled` unless the bot belongs to that user and has venue
+  `live`, with `live_order_cap` above 10 USDT, and with `live_bot_capital`
+  above the total. Sales are not capped by the bot entry or capital ceilings.
+  Manual orders keep the 20 USDT cap.
 - When the Bitcoin guard's half sale would be worth less than the symbol's
   minimum notional at the bottom of the price band, the bot sells the whole
   position instead. This applies to sandbox bots too.
@@ -48,5 +53,21 @@ Builds on [ADR 016](016-consensus-bot.md).
   (1 USDT for DOGE). A position that has lost more than half its value can
   still fall under the minimum and stay unsold.
 - With 10 USDT entries the half sale is almost always replaced by a full sale.
-- Raising either number or allowing another strategy is a code change with
-  its own review.
+- Changing either cap or allowing a strategy without walk-forward support is
+  a code change with its own review.
+
+## Amendment — 2026-12-07
+
+The original consensus-only strategy restriction is expanded: any strategy
+with walk-forward research may use the live venue under the same fixed 10 USDT
+entry, 50 USDT total capital cap, live-mode restriction, password confirmation
+and create/start research gate. This follows the 2026-12-07 research sweep,
+where `rsi_reversion` on `TRXUSDT 1d` and `momentum` on `DOGEUSDT 1d` passed
+the research gate. `consensus` remains accepted by the live schema but is
+blocked in practice with `research_required`, because it has no walk-forward
+research.
+
+Non-consensus bots do not record `state.entry_price` through `_book_entry`.
+Consequently `_live_bot_capital` counts each held position without an entry
+price as a full 10 USDT entry. This is an intentional conservative fallback;
+`_book_entry` is unchanged.

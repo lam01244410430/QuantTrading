@@ -1,5 +1,13 @@
 # Active context
 
+**2026-12-07 — Research-backed live bots.** The live venue now accepts
+walk-forward-supported strategies under ADR 017's fixed 10 USDT entry and
+50 USDT total capital cap. Create and start still require matching approved
+research and password confirmation; `consensus` is schema-allowed but remains
+blocked by `research_required`. Non-consensus positions without
+`state.entry_price` count as full 10 USDT entries. Backend tests use a fake
+exchange; production was not changed.
+
 **2026-12-07 — Sandbox dashboards.** The training page uses sortable tables
 with tick-rounded open-position prices, mark timestamps, unrealized PnL and
 actual reconciled fills. The trading screen's Open Orders, Order History,
@@ -111,8 +119,9 @@ the highest close of the last `period` bars; out below the lowest of the last
 `exit_period`) and `momentum` (close `entry_pct` above the close `period` bars
 ago; out once it is `exit_pct` below it) run through the shared
 `strategies.indicators`/`decide`, so coin and portfolio backtests, walk-forward
-and bots take them (migration `0024`). Not consensus members; not on mainnet.
-Next: Telegram daily PnL report and alerts.
+and bots take them (migration `0024`). Not consensus members; live use still
+requires approved walk-forward research (ADR 017). Next: Telegram daily PnL
+report and alerts.
 
 **2026-12-06 — Quant roadmap, phase Q6: research approval gate.** Exchange/live
 bots require a matching linked run at create and start, with a good verdict,
@@ -122,10 +131,10 @@ reason; paper bots remain unblocked by approval. Consensus has no walk-forward,
 so consensus exchange/live bots are refused with `research_required`.
 
 **2026-12-04 — Mainnet warning text.** The exchange panel's real-money warning
-names the manual 20 USDT cap and the consensus-bot limits (10 USDT per entry,
+names the manual 20 USDT cap and live-bot limits (10 USDT per entry,
 50 USDT total) instead of saying bots cannot trade.
 
-**2026-12-04 — Beginner user guide (Vietnamese).** [docs/user-guide/huong-dan-nguoi-moi.md](../docs/user-guide/huong-dan-nguoi-moi.md) walks the dashboard top to bottom (login, Trade desk, tabs, bots incl. consensus and the live 10/50 USDT caps, paper risk, exchange panel, stream health, Backtest with walk-forward and robustness, Knowledge) with annotated screenshots in `docs/user-guide/assets/`. Screens are from local Compose in paper mode; the production exchange shot is read-only with balances, orders and the key hint blurred. The real-money panel warning `exchange.warn.real` still says bots cannot trade, which ADR 017 superseded; the guide notes it. Docs only, no code change.
+**2026-12-04 — Beginner user guide (Vietnamese).** [docs/user-guide/huong-dan-nguoi-moi.md](../docs/user-guide/huong-dan-nguoi-moi.md) walks the dashboard top to bottom (login, Trade desk, tabs, bots incl. consensus and the live 10/50 USDT caps, paper risk, exchange panel, stream health, Backtest with walk-forward and robustness, Knowledge) with annotated screenshots in `docs/user-guide/assets/`. Screens are from local Compose in paper mode; the production exchange shot is read-only with balances, orders and the key hint blurred. The real-money panel warning describes live-bot research eligibility and caps. Docs only, no code change.
 
 **2026-12-03 — Quant roadmap, phase Q5: portfolio backtest.** A coin backtest
 takes an optional `portfolio` (symbols, `equal` or `inverse_volatility`
@@ -151,8 +160,9 @@ volatility-targeted sizing.
 at 5/8/40% of free USDT by how many of the three strategies agree, sells
 everything 20% below the entry (checked each minute on the 1m price), and
 sells half when Bitcoin falls 2.5% in an hour. Migration `0020` adds
-`paper_bots.state`. Paper and Demo only; mainnet bots stay disabled. The owner
-asked for mainnet bots with a 50 USDT total cap: not built yet.
+`paper_bots.state`. Paper and Demo only for this strategy; consensus remains
+blocked on live by `research_required` because it has no walk-forward run. The
+later ADR 017 amendment permits other walk-forward-supported strategies.
 
 **2026-12-03 — Quant roadmap, phase Q2: deep history.** The worker cron
 `backfill_history` pages older Binance candles into `candles` and re-requests
@@ -179,7 +189,8 @@ the average or at the stop. Coin backtests and paper bots accept it (migration
 the rule for `MarketCandleChart`, which draws the entry and stop bands, the
 trend of the average and entry/target/stop markers on closed candles. The
 markers are the rule applied to past candles, not a forecast, and the chart
-places no orders. Mainnet bots stay disabled.
+places no orders. Live use requires approved walk-forward research under
+ADR 017.
 
 **2026-12-02 — User-data stream.** The worker runs `backend/user_stream.py`
 as a background task in sandbox mode: one WebSocket API connection per
@@ -386,16 +397,17 @@ WebSocket, per-user encrypted credentials; mainnet stays out of scope.
 
 **Mainnet manual orders (2026-12-03, ADR 013).** `QT_EXCHANGE_MODE=live` now
 starts only with `QT_LIVE_TRADING=real-money`, uses `QT_BINANCE_LIVE_API_*`
-and the environment name `mainnet`. Manual orders only (`live_bots_disabled`),
-fixed 20 USDT cap (`live_order_cap`), `live_enabled` reset for everyone on a
-switch into or out of mainnet. Not deployed, not run against mainnet;
-production stays on Demo Trading.
+and the environment name `mainnet`. The original manual-order path has a fixed
+20 USDT cap (`live_order_cap`) and resets `live_enabled` for everyone on a
+switch into or out of mainnet; ADR 017 later adds capped, research-approved
+live bots.
 
-**Mainnet consensus bots (2026-12-03, ADR 017).** `paper_bots.venue = live`
-(migration `0021`): consensus only, 10 USDT per entry sized at the top of the
-price band, 50 USDT across a user's live bots (`live_bot_capital`), enforced
-in `place_order`. A guard half sale under the minimum notional sells the whole
-position. Production runs `QT_EXCHANGE_MODE=live`. Fake-exchange tests only; no
-real-money bot was created or run.
+**Mainnet live bots (2026-12-03, ADR 017; amended 2026-12-07).**
+`paper_bots.venue = live` (migration `0021`) allows strategies with approved
+walk-forward research: 10 USDT per entry sized at the top of the price band,
+50 USDT across a user's live bots (`live_bot_capital`), enforced in
+`place_order`. Non-consensus positions without an entry price count as a full
+10 USDT. A guard half sale under the minimum notional sells the whole
+position. Fake-exchange tests only; no real-money bot was created or run.
 
 Dashboard Binance backtests default slippage to 5 bps. An exchange/live bot with expired or rejected research can be restarted by linking a fresh matching walk-forward run at start.

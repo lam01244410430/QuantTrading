@@ -560,3 +560,11 @@ deployment or exchange writes.
 to the current sandbox binding and filter paper order queries before limiting.
 Training orders show actual reconciled quantity alongside requested quantity,
 and sandbox wallet prices no longer fall back to public market quotes.
+
+2026-12-07 (Devin): Expanded Binance-mainnet bot eligibility to strategies
+with walk-forward research under ADR 017's existing fixed 10 USDT entry and
+50 USDT total cap. Live bots reject `risk_pct`; consensus remains schema-
+allowed but blocked by `research_required`. The research gate at create/start
+is unchanged. Non-consensus positions without `state.entry_price` count as
+full 10 USDT entries. Backend fake-exchange tests and focused web checks cover
+the change; production was not changed.
