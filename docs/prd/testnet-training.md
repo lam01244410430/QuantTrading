@@ -37,7 +37,8 @@ The trade screen's activity tabs show sandbox and training rows for the
 selected chart symbol, while the existing exchange panel remains aggregate.
 The tabs keep training positions distinct from exchange wallet balances:
 positions can be a subset of the wallet, and unknown wallet cost basis is
-not shown as zero.
+not shown as zero. Both rows use the same fresh, selected-sandbox mark;
+if the worker has no fresh snapshot the wallet mark is unavailable.
 
 Entries rank closed 1h TA signals using bounded pair/setup weights estimated
 from the most recent 500 closed trades. Every group starts near neutral and

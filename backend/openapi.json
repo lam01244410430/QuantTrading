@@ -4939,6 +4939,17 @@
             "title": "Status",
             "type": "string"
           },
+          "symbol_mark_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol Mark Price"
+          },
           "total_unrealized_pnl": {
             "anyOf": [
               {
@@ -4976,6 +4987,7 @@
           "status",
           "updated_at",
           "universe",
+          "symbol_mark_price",
           "positions",
           "total_unrealized_pnl",
           "pending_orders",

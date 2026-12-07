@@ -5,6 +5,8 @@ with tick-rounded open-position prices, mark timestamps, unrealized PnL and
 actual reconciled fills. The trading screen's Open Orders, Order History,
 Trade History and Holdings tabs show paper and sandbox activity for the
 selected chart pair; the existing all-symbol Exchange sandbox panel stays.
+Chart-tab mirror history is restricted to the current sandbox binding; wallet
+marks and training marks both come from the worker's sandbox snapshot.
 The training universe excludes known pegged and tokenized assets from new
 entries only. Additional base assets can be configured with
 `QT_TRAINING_EXCLUDE_BASES`. No production changes in this branch.

@@ -7,12 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateTime, formatPrice, formatQty } from "@/lib/format";
 import { tStatus } from "@/lib/i18n/translate";
-import type { LiveAccount, LiveOrder, LiveStatus, MarketQuote } from "@/lib/types";
+import type { LiveAccount, LiveOrder, LiveStatus } from "@/lib/types";
 
 type Tab = "open" | "history" | "trades" | "holdings";
 type Training = {
   sandbox: "demo" | "testnet";
   positions: Position[];
+  symbol_mark_price: string | null;
   pending_orders: Order[];
   order_history: Order[];
   recent_fills: Fill[];
@@ -85,8 +86,8 @@ export function selectSandboxRows(snapshot: Snapshot | null, symbol: string) {
   };
 }
 
-export function SandboxActivity({ tab, rows, snapshot, market }: {
-  tab: Tab; rows: ReturnType<typeof selectSandboxRows>; snapshot: Snapshot; market?: MarketQuote;
+export function SandboxActivity({ tab, rows, snapshot }: {
+  tab: Tab; rows: ReturnType<typeof selectSandboxRows>; snapshot: Snapshot;
 }) {
   const { t, locale } = useI18n();
   const sideBadge = (side: "BUY" | "SELL") => <Badge variant={side === "BUY" ? "positive" : "negative"}>{t(`side.${side}`)}</Badge>;
@@ -95,10 +96,11 @@ export function SandboxActivity({ tab, rows, snapshot, market }: {
   if (tab === "holdings") {
     headers = [t("orders.asset"), t("orders.free"), t("orders.locked"), t("common.amount"),
       t("orders.avgCost"), t("orders.currentPrice"), "PnL (USDT)", "PnL (%)"];
-    const base = market?.base_asset ?? snapshot.symbol.replace(/USDT$/, "");
+    const base = snapshot.symbol.replace(/USDT$/, "");
     const balance = snapshot.account?.balances.find((item) => item.asset === base);
     cells = balance ? [{
-      key: base, values: [base, formatQty(balance.free), formatQty(balance.locked), "—", "—", formatPrice(market?.last_price), "—", "—"],
+      key: base, values: [base, formatQty(balance.free), formatQty(balance.locked), "—", "—",
+        formatPrice(snapshot.training?.symbol_mark_price), "—", "—"],
     }] : [];
     cells.push(...rows.positions.map((position) => ({
       key: position.id, values: [<>{position.symbol} <Badge>{t("orders.training")}</Badge></>, "—", "—",

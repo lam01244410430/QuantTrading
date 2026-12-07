@@ -173,7 +173,9 @@ def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_databas
                 assert trade["details"]["remaining"] == "9.9"
                 assert training.exit_trigger(trade["details"], D("12"), NOW, training.Config()) == "atr_take_profit"
                 await executor.submit(trade, "SELL", "atr_take_profit", (D("9.9"), D("12")), NOW)
-                await store.record_state(db, "testnet", "test-account", NOW, "running", ["NEWUSDT"])
+                marks = {"NEWUSDT": {"price": "12", "tick_size": "0.01",
+                                     "observed_at": datetime.now(timezone.utc).isoformat()}}
+                await store.record_state(db, "testnet", "test-account", NOW, "running", ["NEWUSDT"], marks=marks)
             rows = await store.lessons(engine, "testnet", 30, 0)
             overview = await store.overview(engine, "testnet", True, True)
             assert not overview["pending_orders"] and len(overview["order_history"]) == 2
@@ -183,6 +185,8 @@ def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_databas
                 ("SELL", "9.9", "12"), ("BUY", "10", "10"),
             ]
             assert not (await store.overview(engine, "testnet", True, True, symbol="OTHERUSDT"))["recent_fills"]
+            assert (await store.overview(engine, "testnet", True, True, symbol="NEWUSDT"))["symbol_mark_price"] == "12"
+            assert (await store.overview(engine, "testnet", True, True, symbol="OTHERUSDT"))["symbol_mark_price"] is None
             assert fake.posted == ["BUY", "SELL"] and len(rows) == 1
             assert rows[0]["details"]["fees"] == {"NEW": "0.1", "USDT": "1"}
             assert D(rows[0]["details"]["net_pnl"]) == D("17.8")

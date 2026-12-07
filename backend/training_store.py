@@ -54,13 +54,15 @@ def trade_view(row):
     }
 
 
+def current_mark_price(mark, now):
+    observed = mark.get("observed_at")
+    return mark["price"] if observed and now - datetime.fromisoformat(observed) <= timedelta(minutes=3) else None
+
+
 def position_view(row, mark, now):
     view = dict(trade_view(row), tick_size=mark.get("tick_size"), mark_at=mark.get("observed_at"),
-                current_price=None, unrealized_pnl=None, unrealized_pct=None)
-    if view["mark_at"] is None or now - datetime.fromisoformat(view["mark_at"]) > timedelta(minutes=3):
-        return view
-    view["current_price"] = mark["price"]
-    if row["state"] == "open":
+                current_price=current_mark_price(mark, now), unrealized_pnl=None, unrealized_pct=None)
+    if view["current_price"] is not None and row["state"] == "open":
         details = row["details"]
         remaining = Decimal(details["remaining"])
         quantity = Decimal(details["qty"])
@@ -99,7 +101,8 @@ async def order_activity(db, sandbox, account, symbol=None):
 
 async def overview(engine, sandbox, running, configured, *, symbol=None):
     response = dict(sandbox=sandbox, enabled=running, status="disabled", updated_at=None, universe=[],
-                    positions=[], total_unrealized_pnl=None, pending_orders=[], order_history=[], recent_fills=[],
+                    symbol_mark_price=None, positions=[], total_unrealized_pnl=None,
+                    pending_orders=[], order_history=[], recent_fills=[],
                     by_symbol={}, by_setup={}, news=None)
     if not sandbox:
         return response
@@ -119,7 +122,8 @@ async def overview(engine, sandbox, running, configured, *, symbol=None):
             pnls = [Decimal(position["unrealized_pnl"]) for position in positions
                     if position["unrealized_pnl"] is not None]
             pending, history, fills = await order_activity(db, sandbox, row["account"], symbol)
-            response.update(positions=positions, total_unrealized_pnl=str(sum(pnls)) if pnls else None,
+            response.update(symbol_mark_price=current_mark_price(row["marks"].get(symbol, {}), now) if symbol else None,
+                            positions=positions, total_unrealized_pnl=str(sum(pnls)) if pnls else None,
                             pending_orders=pending, order_history=history, recent_fills=fills,
                             by_symbol=statistics(closed, "symbol"), by_setup=statistics(closed, "setup"))
         latest = (await db.execute(select(news.c.observed_at, news.c.sentiment).where(

@@ -113,7 +113,7 @@ export function OrdersPanel({
       </TableBody></Table>}
       {showActivity && failed && <p role="alert" className="px-3 py-2 text-xs text-negative">{t("orders.sandboxUnavailable")}</p>}
       {showActivity && snapshot?.status.mode === "testnet" &&
-        <SandboxActivity tab={tab} rows={sandboxRows} snapshot={snapshot} market={market} />}
+        <SandboxActivity tab={tab} rows={sandboxRows} snapshot={snapshot} />}
       {tab === "risk" && <RiskPanel risk={risk} onRisk={onRisk} />}
       {tab === "bots" && <BotsPanel pollMs={pollMs} />}
     </CardContent>

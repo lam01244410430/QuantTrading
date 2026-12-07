@@ -61,6 +61,7 @@ class TrainingOverview(BaseModel):
     status: str
     updated_at: datetime | None
     universe: list[str]
+    symbol_mark_price: str | None
     positions: list[TrainingPosition]
     total_unrealized_pnl: str | None
     pending_orders: list[TrainingOrder]

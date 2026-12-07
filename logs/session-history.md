@@ -555,3 +555,8 @@ without disabling exits. Visually verified sortable tables at 390, 768 and
 (380), root pytest (161), Vitest (193), typecheck, production build,
 Playwright (1), Ruff and deploy-script tests passed. No production
 deployment or exchange writes.
+
+2026-12-07 (Devin): Addressed PR #62 review. Chart tabs scope mirror activity
+to the current sandbox binding and filter paper order queries before limiting.
+Training orders show actual reconciled quantity alongside requested quantity,
+and sandbox wallet prices no longer fall back to public market quotes.
