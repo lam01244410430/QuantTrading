@@ -21,7 +21,8 @@ from .database import (
 from .exchange import ExchangeError, ExchangeUnavailable
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, SYMBOLS, base_asset
 from .schemas import (
-    GlobalHaltStatus, LiveAccount, LiveCredentialsUpdate, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
+    GlobalHaltStatus, LiveAccount, LiveActivity, LiveCredentialsUpdate, LiveFill, LiveHaltStatus, LiveOrder,
+    LiveOrderList, LiveOrderRequest,
     LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, PaperBalance, ReconciliationBreak,
     ReconciliationBreakList, TradingControls,
     LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT,
@@ -718,6 +719,36 @@ async def list_orders(engine, username: str, *, limit: int = 50) -> LiveOrderLis
             .limit(limit)
         )).mappings().all()
     return LiveOrderList(orders=[_order_model(row) for row in rows])
+
+
+async def sandbox_activity(engine, username: str, symbol: str) -> LiveActivity:
+    if exchange.mode() != "testnet":
+        return LiveActivity(orders=[], fills=[])
+    owner = (live_orders.c.username == username, live_orders.c.symbol == symbol, live_orders.c.mode == "testnet")
+    async with engine.connect() as connection:
+        if (await _controls(connection))["sandbox"] != exchange.sandbox():
+            return LiveActivity(orders=[], fills=[])
+        # The legacy mirror stores the mode but not the individual sandbox.
+        # Only include orders created during the current binding.
+        bound_at = await connection.scalar(select(audit_log.c.created_at).where(
+            audit_log.c.action == "controls.sandbox",
+        ).order_by(audit_log.c.id.desc()).limit(1))
+        if bound_at is not None:
+            owner += (live_orders.c.created_at >= bound_at,)
+        active = live_orders.c.status.in_(ACTIVE)
+        selected = select(live_orders).where(*owner).order_by(live_orders.c.created_at.desc(), live_orders.c.id)
+        open_orders = (await connection.execute(selected.where(active))).mappings().all()
+        history = (await connection.execute(selected.where(~active).limit(50))).mappings().all()
+        rows = (await connection.execute(
+            select(live_fills, live_orders.c.side).join(live_orders, live_fills.c.order_id == live_orders.c.id)
+            .where(*owner).order_by(live_fills.c.traded_at.desc(), live_fills.c.trade_id.desc()).limit(50)
+        )).mappings().all()
+    return LiveActivity(
+        orders=[_order_model(row) for row in (*open_orders, *history)],
+        fills=[LiveFill(trade_id=row["trade_id"], order_id=row["order_id"], symbol=row["symbol"], side=row["side"],
+                        price=_text(row["price"]), quantity=_text(row["quantity"]), fee=_text(row["fee"]),
+                        fee_asset=row["fee_asset"], filled_at=row["traded_at"]) for row in rows],
+    )
 
 
 async def get_account(engine, adapter) -> LiveAccount:

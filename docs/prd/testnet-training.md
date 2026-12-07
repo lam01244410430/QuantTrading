@@ -15,6 +15,10 @@ In addition to the flag, optional `QT_TRAINING_` variables
 are `MAX_SYMBOLS` (40), `MIN_QUOTE_VOLUME` (100000 USDT in 24 hours),
 `MAX_MIN_NOTIONAL` (25 USDT), `RISK_PCT` (1% of marked sandbox equity per entry),
 `MAX_POSITIONS` (8), `STOP_ATR` (2), `TAKE_ATR` (3), and `MAX_HOURS` (48).
+`QT_TRAINING_EXCLUDE_BASES` accepts comma-separated additional base asset
+codes. Known stablecoins, fiat, tokenized metals and tokenized equities/ETFs
+are excluded from new entries by default; existing positions still follow
+the same exit rules regardless of the entry filter.
 A disabled or halted executor does not submit even exits. It has no resting
 protective orders: price gaps, insufficient balances, sandbox resets or outages
 can prevent timely exits. The minute worker uses protective limit IOC orders,
@@ -22,6 +26,19 @@ records client IDs before sending, and reconciles a missing result before
 allowing another order on the same position. Its state is account/sandbox
 scoped; both the global halt and the shared-key exchange halt apply. Price and
 candle data come from the selected sandbox, not the public mainnet collector.
+
+The dashboard refreshes every 30 seconds. Open positions show the last
+sandbox mark and unrealized PnL on remaining size against the proportional
+entry cost (excluding future exit fees). Marks older than three minutes
+are not used. The PnL total includes only marked positions. The worker
+records pending order terms and individual reconciled fills; old records
+without this detail are not backfilled or presented as estimated fills.
+The trade screen's activity tabs show sandbox and training rows for the
+selected chart symbol, while the existing exchange panel remains aggregate.
+The tabs keep training positions distinct from exchange wallet balances:
+positions can be a subset of the wallet, and unknown wallet cost basis is
+not shown as zero. Both rows use the same fresh, selected-sandbox mark;
+if the worker has no fresh snapshot the wallet mark is unavailable.
 
 Entries rank closed 1h TA signals using bounded pair/setup weights estimated
 from the most recent 500 closed trades. Every group starts near neutral and

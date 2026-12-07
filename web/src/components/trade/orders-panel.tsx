@@ -11,12 +11,14 @@ import { RiskPanel } from "./risk-panel";
 import { BotsPanel } from "./bots-panel";
 import { tStatus } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
+import { SandboxActivity, selectSandboxRows, useSandboxActivity } from "./sandbox-activity";
 
 type OrdersTab = "open" | "history" | "trades" | "holdings" | "bots" | "risk";
 
 export function OrdersPanel({
-  openOrders, historyOrders, account, markets, cancellingId, onCancel, risk, onRisk, pollMs,
+  symbol, openOrders, historyOrders, account, markets, cancellingId, onCancel, risk, onRisk, pollMs,
 }: {
+  symbol: string;
   openOrders: PaperTradeOrder[];
   historyOrders: PaperTradeOrder[];
   account: PaperAccount | null;
@@ -29,8 +31,16 @@ export function OrdersPanel({
 }) {
   const [tab, setTab] = React.useState<OrdersTab>("open");
   const { t, locale } = useI18n();
+  const { snapshot, failed } = useSandboxActivity(symbol, pollMs);
+  const sandboxRows = selectSandboxRows(snapshot, symbol);
+  const market = markets.find((row) => row.symbol === symbol);
+  const base = market?.base_asset ?? symbol.replace(/USDT$/, "");
+  const open = openOrders.filter((row) => row.symbol === symbol);
+  const history = historyOrders.filter((row) => row.symbol === symbol);
+  const showActivity = tab !== "risk" && tab !== "bots";
   const tabs: [OrdersTab, string][] = [
-    ["open", t("orders.tab.open", { count: openOrders.length })], ["history", t("orders.tab.history")],
+    ["open", t("orders.tab.open", { count: open.length + sandboxRows.open.length + sandboxRows.trainingOpen.length })],
+    ["history", t("orders.tab.history")],
     ["trades", t("orders.tab.trades")], ["holdings", t("orders.tab.holdings")], ["bots", t("orders.tab.bots")], ["risk", t("orders.tab.risk")],
   ];
   return <Card>
@@ -49,11 +59,14 @@ export function OrdersPanel({
       </div>
     </CardHeader>
     <CardContent className="p-0">
+      {showActivity && <h3 className="border-b border-border bg-surface-subtle px-3 py-2 text-xs font-semibold">
+        {t("exchange.label.paper")} · {symbol}
+      </h3>}
       {tab === "open" && <Table><TableHeader><TableRow>
         <TableHead>{t("orders.market")}</TableHead><TableHead>{t("common.side")}</TableHead><TableHead>{t("orders.type")}</TableHead><TableHead>{t("common.amount")}</TableHead>
         <TableHead>{t("common.price")}</TableHead><TableHead>{t("orders.stop")}</TableHead><TableHead>{t("orders.reserved")}</TableHead><TableHead />
       </TableRow></TableHeader><TableBody>
-        {openOrders.map((order) => <TableRow key={order.id}>
+        {open.map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
           <TableCell className="font-mono">
             {order.status === "partially_filled" ? `${formatQty(order.filled_quantity ?? "0")} / ` : ""}{formatQty(order.quantity)}
@@ -63,13 +76,13 @@ export function OrdersPanel({
           <TableCell className="font-mono">{order.side === "BUY" ? formatPrice(order.reserved) : formatQty(order.reserved)}</TableCell>
           <TableCell><Button type="button" size="sm" variant="outline" disabled={cancellingId === order.id} onClick={() => onCancel(order.id)}>{t("common.cancel")}</Button></TableCell>
         </TableRow>)}
-        {openOrders.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-xs text-text-muted">{t("orders.none")}</TableCell></TableRow>}
+        {open.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-xs text-text-muted">{t("orders.none")}</TableCell></TableRow>}
       </TableBody></Table>}
       {tab === "history" && <Table><TableHeader><TableRow>
         <TableHead>{t("orders.market")}</TableHead><TableHead>{t("common.side")}</TableHead><TableHead>{t("orders.type")}</TableHead><TableHead>{t("common.status")}</TableHead>
         <TableHead>{t("common.amount")}</TableHead><TableHead>{t("orders.fillPrice")}</TableHead><TableHead>{t("common.fee")}</TableHead><TableHead>{t("common.time")}</TableHead>
       </TableRow></TableHeader><TableBody>
-        {historyOrders.map((order) => <TableRow key={order.id}>
+        {history.map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell>{order.type}</TableCell>
           <TableCell>{tStatus(t, order.status)}</TableCell><TableCell className="font-mono">{formatQty(order.quantity)}</TableCell>
           <TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
@@ -79,7 +92,7 @@ export function OrdersPanel({
       {tab === "trades" && <Table><TableHeader><TableRow>
         <TableHead>{t("orders.market")}</TableHead><TableHead>{t("common.side")}</TableHead><TableHead>{t("orders.fillPrice")}</TableHead><TableHead>{t("common.amount")}</TableHead><TableHead>{t("common.fee")}</TableHead><TableHead>{t("common.time")}</TableHead>
       </TableRow></TableHeader><TableBody>
-        {historyOrders.filter((order) => order.status === "filled").map((order) => <TableRow key={order.id}>
+        {history.filter((order) => order.status === "filled").map((order) => <TableRow key={order.id}>
           <TableCell>{order.symbol}</TableCell><TableCell>{order.side}</TableCell><TableCell className="font-mono">{formatPrice(order.fill_price)}</TableCell>
           <TableCell className="font-mono">{formatQty(order.quantity)}</TableCell><TableCell className="font-mono">{formatPrice(order.fee)}</TableCell>
           <TableCell>{formatDateTime(order.filled_at, locale)}</TableCell>
@@ -88,7 +101,7 @@ export function OrdersPanel({
       {tab === "holdings" && <Table><TableHeader><TableRow>
         <TableHead>{t("orders.asset")}</TableHead><TableHead>{t("orders.free")}</TableHead><TableHead>{t("orders.locked")}</TableHead><TableHead>{t("orders.usdtValue")}</TableHead>
       </TableRow></TableHeader><TableBody>
-        {(account?.balances ?? []).map((balance) => {
+        {(account?.balances ?? []).filter((balance) => balance.asset === base).map((balance) => {
           const market = markets.find((item) => item.base_asset === balance.asset);
           const value = balance.asset === "USDT" ? Number(balance.free) + Number(balance.locked) :
             (Number(balance.free) + Number(balance.locked)) * Number(market?.last_price ?? 0);
@@ -98,6 +111,9 @@ export function OrdersPanel({
             <TableCell className="font-mono">{formatPrice(value)}</TableCell></TableRow>;
         })}
       </TableBody></Table>}
+      {showActivity && failed && <p role="alert" className="px-3 py-2 text-xs text-negative">{t("orders.sandboxUnavailable")}</p>}
+      {showActivity && snapshot?.status.mode === "testnet" &&
+        <SandboxActivity tab={tab} rows={sandboxRows} snapshot={snapshot} />}
       {tab === "risk" && <RiskPanel risk={risk} onRisk={onRisk} />}
       {tab === "bots" && <BotsPanel pollMs={pollMs} />}
     </CardContent>

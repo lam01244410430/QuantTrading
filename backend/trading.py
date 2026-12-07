@@ -582,11 +582,14 @@ async def list_orders(
     username: str,
     *,
     status: str | None = None,
+    symbol: str | None = None,
     limit: int = 50,
 ) -> PaperTradeOrderList:
     async with engine.begin() as connection:
         await _ensure_balances(connection, username, set())
         query = select(paper_trade_orders).where(paper_trade_orders.c.username == username)
+        if symbol is not None:
+            query = query.where(paper_trade_orders.c.symbol == symbol)
         if status is not None:
             # "open" lists every working order, including partially filled ones.
             query = query.where(

@@ -3,6 +3,9 @@
 - Sandbox training discovers USDT pairs from the selected Binance sandbox,
   combines hourly PTKT with RSS/Vertex sentiment, and learns bounded weights
   from reconciled round trips. It is disabled by default and refuses live mode.
+- The training dashboard refreshes every 30 seconds and displays reconciled
+  sandbox fills and recent marks. Trading tabs scope sandbox activity to the
+  chart symbol; the standalone exchange panel still shows all symbols.
 - Production deployment can apply validated host-local overrides without a
   Secrets Manager write. The Demo switch is pending deployment after merge.
 

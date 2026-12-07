@@ -281,11 +281,12 @@ export async function fetchPaperAccount(
 
 export async function listPaperOrders(
   sessionToken: string,
-  query: { status?: PaperOrderStatus; limit?: number } = {},
+  query: { status?: PaperOrderStatus; symbol?: string; limit?: number } = {},
   fetchImpl?: typeof fetch
 ): Promise<BackendResult<{ orders: PaperTradeOrder[] }>> {
   const params = new URLSearchParams();
   if (query.status) params.set("status", query.status);
+  if (query.symbol) params.set("symbol", query.symbol);
   if (query.limit) params.set("limit", String(Math.max(1, Math.min(100, Math.floor(query.limit)))));
   const qs = params.toString();
   return backendFetch(`/api/v1/paper/orders${qs ? `?${qs}` : ""}`, {

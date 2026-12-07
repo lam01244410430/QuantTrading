@@ -132,7 +132,7 @@ with no available price. Amounts are decimal strings.
 | `POST /api/v1/paper/risk/halt` | Sets halt state/time, cancels all open orders and releases reservations atomically; returns status and `cancelled_orders`. |
 | `POST /api/v1/paper/risk/resume` | Clears the halt state/time and returns risk status. |
 | `POST /api/v1/paper/orders` | Body `{symbol,side,type,quantity,limit_price?,stop_price?}`. MARKET forbids prices; LIMIT requires `limit_price`; STOP_LIMIT requires positive `stop_price` and `limit_price`. Quantity/stop price use `^[0-9]{1,10}(\.[0-9]{1,8})?$`. Notional must be ≥5 USDT or returns `422 min_notional`. Extra keys are rejected. |
-| `GET /api/v1/paper/orders?status=open&limit=50` | Returns `{orders:[...]}`; `status` may be `open`, `filled` or `cancelled`; limit is 1–100 and defaults to 50. `open` also returns `partially_filled` orders. Each order has `filled_quantity`; `fill_price` is the volume-weighted price of its fills and `fee` their sum. |
+| `GET /api/v1/paper/orders?status=open&limit=50` | Returns `{orders:[...]}`; `status` may be `open`, `filled` or `cancelled`; limit is 1–100 and defaults to 50. Optional `symbol` filters orders before the limit. `open` also returns `partially_filled` orders. Each order has `filled_quantity`; `fill_price` is the volume-weighted price of its fills and `fee` their sum. |
 | `GET /api/v1/paper/orders/{id}/fills` | Returns `{fills:[{seq,price,quantity,fee,liquidity,filled_at}]}` for an owned order, oldest first; `liquidity` is `maker` or `taker`. Unknown/not-owned is `404`. |
 | Paper execution | Orders fill against the public depth snapshot. MARKET and marketable LIMIT walk the book as taker, using at most `QT_PAPER_DEPTH_PARTICIPATION` (0.25) of each level; a MARKET order that cannot fill completely is `409 insufficient_liquidity`, and with no snapshot `503 depth_unavailable`. LIMIT remainders stay `partially_filled` and fill at the limit as maker once the opposite side trades through it. |
 | `POST /api/v1/paper/orders/{id}/cancel` | Cancels an owned open order and releases its reservation. Unknown/not-owned is `404`; a non-open order is `409` with `order_not_open`. |
@@ -180,12 +180,13 @@ only and capped at 20 USDT each (ADR 013). All routes need the admin session.
 | `GET /api/v1/live/account` | Exchange balances and USDT equity |
 | `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate; optional `client_request_id` UUID makes a manual request idempotent. Repeating the same key and order returns its existing result (except `pending_submit`, which returns 503); reusing it with a different username, symbol, side, type, quantity or limit price returns `409 idempotency_key_reused`. MARKET is sent as LIMIT IOC at the edge of the price band. After submission, active orders are cancelled immediately if a user, global, or applicable shared-key exchange halt arrived during the send. |
 | `GET /api/v1/live/orders`, `POST /api/v1/live/orders/{id}/cancel` | Mirror of exchange orders; cancel |
+| `GET /api/v1/live/activity?symbol=BTCUSDT` | Read-only sandbox mirror activity for the caller and the selected symbol: active and recent terminal orders since the most recent sandbox binding, and their actual recorded fills. Empty in paper/live mode or while the mirror is bound to another environment. |
 | `GET /api/v1/live/reconciliation`, `POST .../{id}/resolve` | Breaks found by reconciliation |
 | `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders and prevents paper LIMIT/STOP_LIMIT matching. Resume takes `{password}` and requires confirmation; it also lifts `exchange_halt`. |
 
 The dashboard reaches these only through the Next.js BFF: `/api/live/status`,
 `/api/live/account`, `/api/live/risk` (`GET`/`PUT`), `/api/live/risk/halt|resume`,
-`/api/live/orders` (`GET`/`POST`), `/api/live/orders/{id}/cancel`,
+`/api/live/orders` (`GET`/`POST`), `/api/live/orders/{id}/cancel`, `/api/live/activity`,
 `/api/live/reconciliation`, `/api/live/reconciliation/{id}/resolve` and
 `/api/ops/trading-halt|resume`. Each needs the session cookie; state changes
 also need a same-origin request. The BFF validates order, risk and password-confirmation bodies with

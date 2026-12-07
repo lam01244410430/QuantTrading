@@ -47,6 +47,28 @@ def test_symbols_weights_and_news_fallback():
     assert training.sentiment_filter(snapshot, "NEWUSDT", NOW + timedelta(hours=3))[0] == D(".5")
 
 
+def test_universe_excludes_pegged_and_tokenized_assets_without_a_suffix_heuristic(monkeypatch):
+    monkeypatch.setenv("QT_TRAINING_EXCLUDE_BASES", " custom , ABC ")
+    bases = ["USDC", "FDUSD", "USD1", "RLUSD", "U", "TUSD", "DAI", "EUR",
+             "XAUT", "PAXG", "NVDAB", "CRCLB", "SOXLB", "CUSTOM", "ABC", "JUP", "ARB"]
+    symbols = {base + "USDT": (base, FILTERS) for base in bases}
+    quotes = {symbol: (D("1"), D("500000")) for symbol in symbols}
+    assert training.universe(symbols, quotes, training.Config.from_env()) == ["ARBUSDT", "JUPUSDT"]
+
+
+def test_position_mark_prices_only_remaining_cost_and_expires():
+    row = {"id": uuid4(), "symbol": "NEWUSDT", "setup": "breakout", "state": "open",
+           "created_at": NOW, "closed_at": None, "details": {"qty": "10", "remaining": "4", "cost": "102"}}
+    mark = {"price": "12", "tick_size": "0.01", "observed_at": NOW.isoformat()}
+    view = store.position_view(row, mark, NOW)
+    assert view["current_price"] == "12"
+    assert D(view["unrealized_pnl"]) == D("7.2")
+    assert D(view["unrealized_pct"]) == D("7.2") / D("40.8") * 100
+    stale = store.position_view(row, mark, NOW + timedelta(minutes=4))
+    assert stale["current_price"] is stale["unrealized_pnl"] is None
+    assert stale["tick_size"] == "0.01"
+
+
 class FakeGemini:
     def __init__(self, reply):
         self.reply = reply
@@ -142,13 +164,29 @@ def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_databas
                 order = (await db.execute(select(store.orders))).mappings().one()
                 trade = (await db.execute(select(store.trades))).mappings().one()
                 assert trade["state"] == "opening" and order["state"] == "pending"
+                pending, history, fills = await store.order_activity(db, "testnet", "test-account", "NEWUSDT")
+                assert len(pending) == 1 and pending[0]["quantity"] == "10" and pending[0]["price"] == "10"
+                assert pending[0]["filled_quantity"] is None
+                assert not history and not fills
                 await executor.settle(trade, order, NOW)
                 trade = (await db.execute(select(store.trades))).mappings().one()
                 assert trade["details"]["remaining"] == "9.9"
                 assert training.exit_trigger(trade["details"], D("12"), NOW, training.Config()) == "atr_take_profit"
                 await executor.submit(trade, "SELL", "atr_take_profit", (D("9.9"), D("12")), NOW)
-                await store.record_state(db, "testnet", "test-account", NOW, "running", ["NEWUSDT"])
+                marks = {"NEWUSDT": {"price": "12", "tick_size": "0.01",
+                                     "observed_at": datetime.now(timezone.utc).isoformat()}}
+                await store.record_state(db, "testnet", "test-account", NOW, "running", ["NEWUSDT"], marks=marks)
             rows = await store.lessons(engine, "testnet", 30, 0)
+            overview = await store.overview(engine, "testnet", True, True)
+            assert not overview["pending_orders"] and len(overview["order_history"]) == 2
+            quantities = {order["side"]: (order["filled_quantity"], order["quantity"]) for order in overview["order_history"]}
+            assert quantities == {"BUY": ("10", "10"), "SELL": ("9.9", "9.9")}
+            assert [(fill["side"], fill["quantity"], fill["price"]) for fill in overview["recent_fills"]] == [
+                ("SELL", "9.9", "12"), ("BUY", "10", "10"),
+            ]
+            assert not (await store.overview(engine, "testnet", True, True, symbol="OTHERUSDT"))["recent_fills"]
+            assert (await store.overview(engine, "testnet", True, True, symbol="NEWUSDT"))["symbol_mark_price"] == "12"
+            assert (await store.overview(engine, "testnet", True, True, symbol="OTHERUSDT"))["symbol_mark_price"] is None
             assert fake.posted == ["BUY", "SELL"] and len(rows) == 1
             assert rows[0]["details"]["fees"] == {"NEW": "0.1", "USDT": "1"}
             assert D(rows[0]["details"]["net_pnl"]) == D("17.8")
@@ -191,12 +229,14 @@ def test_training_position_uses_bid_for_dust_and_sell_limit(replay_database, qty
 
         try:
             async with engine.connect() as db:
-                executor = training.Engine(db, fake, "testnet", "test-account", training.Config(max_positions=1))
+                config = training.Config(max_positions=1, excluded_bases=frozenset({"NEW"}))
+                executor = training.Engine(db, fake, "testnet", "test-account", config)
                 executor.entries = entries
                 executor.submit = submit
                 await db.execute(store.trades.insert().values(**open_position(qty)))
                 await db.commit()
                 await executor.tick(NOW + timedelta(days=3))
+                assert await db.scalar(select(store.state.c.universe)) == []
             rows = await store.lessons(engine, "testnet", 30, 0)
             assert submitted == ([("SELL", (D("1"), D("5")))] if expected == "sold" else [])
             if expected == "dust":

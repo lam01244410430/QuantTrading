@@ -509,6 +509,24 @@ def test_limit_order_fills_partially_then_completes_and_cancel_releases_the_rest
     assert current["BTC"][0] == "1.00000000"
 
 
+def test_order_symbol_filter_runs_before_limit(client, headers):
+    now = datetime.now(timezone.utc)
+    older, newer = uuid4(), uuid4()
+
+    async def seed(connection):
+        for id_, symbol, created_at in ((older, "BTCUSDT", now - timedelta(minutes=1)), (newer, "ETHUSDT", now)):
+            await connection.execute(insert(paper_trade_orders).values(
+                id=id_, username=auth.admin_username(), symbol=symbol, side="BUY", type="LIMIT",
+                quantity=Decimal("1"), limit_price=Decimal("10"), status="cancelled", created_at=created_at,
+            ))
+
+    database(seed)
+    for query, expected in (("limit=1", newer), ("limit=1&symbol=BTCUSDT", older)):
+        response = client.get(f"/paper/orders?{query}", headers=headers)
+        assert response.status_code == 200, response.text
+        assert [row["id"] for row in response.json()["orders"]] == [str(expected)]
+
+
 def test_cancel_non_open_order_returns_conflict(client, headers):
     insert_btc_bars(price="100")
     order = client.post("/paper/orders", headers=headers, json={

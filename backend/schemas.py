@@ -973,6 +973,23 @@ class LiveOrderList(BaseModel):
     orders: list[LiveOrder]
 
 
+class LiveFill(BaseModel):
+    trade_id: int
+    order_id: UUID
+    symbol: PaperSymbol
+    side: PaperSide
+    price: Price
+    quantity: Price
+    fee: Price
+    fee_asset: str
+    filled_at: datetime
+
+
+class LiveActivity(BaseModel):
+    orders: list[LiveOrder]
+    fills: list[LiveFill]
+
+
 class LiveAccount(BaseModel):
     mode: ExchangeMode
     balances: list[PaperBalance]
