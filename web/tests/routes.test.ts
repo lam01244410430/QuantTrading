@@ -98,8 +98,9 @@ describe("BFF route handlers security, auth, and contract parity", () => {
     const request = new Request("https://app.example.com/api/paper/bots", {
       method: "POST", headers: SAME_ORIGIN_HEADERS,
       body: JSON.stringify({
-        name: "Live bot", symbol: "BTCUSDT", interval: "15m", strategy: "consensus",
-        params: {}, order_notional_usdt: "10", venue: "live", password: "confirm",
+        name: "Live bot", symbol: "BTCUSDT", interval: "15m", strategy: "rsi_reversion",
+        params: { period: 14, oversold: 30, overbought: 70 }, order_notional_usdt: "10", venue: "live",
+        research_run_id: "e1f7a32e-124a-4de8-9bf0-3aee7f96ff11", password: "confirm",
       }),
     });
     expect((await createPaperBotPost(request)).status).toBe(201);

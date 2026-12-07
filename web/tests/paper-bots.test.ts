@@ -34,14 +34,31 @@ describe("paper bot request contract", () => {
     expect(validatePaperBot({ ...valid, venue: "live" }).valid).toBe(false);
     expect(validatePaperBot({ ...valid, venue: "other" }).valid).toBe(false);
   });
-  it("accepts a real-money venue only for a consensus bot with a 10 USDT entry", () => {
-    const desk = { ...valid, strategy: "consensus", params: {}, order_notional_usdt: "10", venue: "live" };
-    expect(validatePaperBot(desk).valid).toBe(false);
-    const live = validatePaperBot({ ...desk, password: "pw" });
-    expect(live.valid && live.request).toMatchObject({ venue: "live", password: "pw" });
-    expect(validatePaperBot({ ...desk, order_notional_usdt: "20" }).valid).toBe(false);
-    expect(validatePaperBot({ ...valid, order_notional_usdt: "10", venue: "live" }).valid).toBe(false);
-    expect(validatePaperBot({ ...desk, password: "" }).valid).toBe(false);
+  it("accepts fixed-size live bots for every strategy and rejects other sizes or risk_pct", () => {
+    const strategies = [
+      { ...valid, strategy: "sma_cross", params: { fast: 7, slow: 25 } },
+      { ...valid, strategy: "rsi_reversion", params: { period: 14, oversold: 30, overbought: 70 } },
+      { ...valid, strategy: "ma_deviation", params: { period: 25, entry_pct: 5, exit_pct: 0, stop_pct: 10 } },
+      { ...valid, strategy: "breakout", params: { period: 20, exit_period: 10 } },
+      { ...valid, strategy: "momentum", params: { period: 20, entry_pct: 5, exit_pct: 2 } },
+      { ...valid, strategy: "consensus", params: {} },
+    ];
+    for (const strategy of strategies) {
+      const live = validatePaperBot({
+        ...strategy, order_notional_usdt: "10", venue: "live", password: "pw",
+      });
+      expect(live.valid && live.request).toMatchObject({ venue: "live", password: "pw" });
+      expect(validatePaperBot({ ...strategy, order_notional_usdt: "20", venue: "live", password: "pw" }).valid)
+        .toBe(false);
+    }
+    expect(validatePaperBot({ ...valid, order_notional_usdt: "10.5", venue: "live", password: "pw" }).valid)
+      .toBe(false);
+    expect(validatePaperBot({
+      ...valid, order_notional_usdt: "10", venue: "live", password: "pw", risk_pct: "1",
+    }).valid).toBe(false);
+    expect(validatePaperBot({
+      ...valid, order_notional_usdt: "10", venue: "live", password: "",
+    }).valid).toBe(false);
   });
   it("requires a minimum bot order size of 10 USDT", () => {
     expect(validatePaperBot({ ...valid, order_notional_usdt: "10" }).valid).toBe(true);

@@ -121,20 +121,21 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     : isTrendStrategy(strategy)
     ? Object.fromEntries(TREND_STRATEGIES[strategy].map((field) => [field.name, Number(trendValue(field.name))]))
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
-  const realMoney = venue === "live" && strategy === "consensus";
+  const realMoney = venue === "live";
   const entry = realMoney ? String(LIVE_BOT_ENTRY_NOTIONAL_USDT) : notional;
   const candidates = strategy === "consensus" ? [] : runs.filter((run) => run.status === "succeeded" && run.request.walk_forward
-    && run.request.symbol === symbol && run.request.interval === interval && run.request.strategy === strategy);
+    && run.request.symbol === symbol && run.request.interval === interval && run.request.strategy === strategy
+    && (!realMoney || !run.request.risk_pct));
   const picked = research && candidates.some((run) => run.id === research.id) ? research : null;
   const linked = picked !== null && Number(picked.riskPct || 0) === Number(riskPct.trim() || 0)
     && Object.keys(params).length === Object.keys(picked.params).length
     && Object.entries(params).every(([key, value]) => picked.params[key] === value);
-  const createVenue = venue === "live" && strategy !== "consensus" ? "paper" : venue;
+  const createVenue = venue;
   const requiresResearch = createVenue === "exchange" || createVenue === "live";
   const missingResearch = requiresResearch && !linked;
   const createValidation = validatePaperBot({
     name, symbol, interval, strategy, params, order_notional_usdt: entry, venue: createVenue,
-    ...(riskPct.trim() && strategy !== "consensus" ? { risk_pct: riskPct.trim() } : {}),
+    ...(riskPct.trim() && strategy !== "consensus" && !realMoney ? { risk_pct: riskPct.trim() } : {}),
     ...(linked ? { research_run_id: picked.id } : {}),
     ...(realMoney && botPassword ? { password: botPassword } : {}),
   });
@@ -198,11 +199,11 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           <Input inputMode="numeric" value={overbought} onChange={(e) => setOverbought(e.target.value)} />
         </label>
       </>}
-      <label className="space-y-1 text-xs text-text-muted">{t(strategy === "consensus" ? "bots.maxEntry" : "bots.orderSize")}
+      <label className="space-y-1 text-xs text-text-muted">{t(realMoney || strategy === "consensus" ? "bots.maxEntry" : "bots.orderSize")}
         <Input inputMode="decimal" value={entry} disabled={realMoney} onChange={(e) => setNotional(e.target.value)} />
         <span className="block text-[10px] text-text-muted">{t("bots.minimum")}</span>
       </label>
-      {strategy === "consensus" ? null : <label className="space-y-1 text-xs text-text-muted">{t("sizing.riskPct")}
+      {strategy === "consensus" || realMoney ? null : <label className="space-y-1 text-xs text-text-muted">{t("sizing.riskPct")}
         <Input inputMode="decimal" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} placeholder={t("sizing.off")} data-testid="bot-risk-pct" />
         {riskPct.trim() && !validRiskPct(riskPct.trim())
           ? <span className="block text-[10px] text-[var(--negative)]" role="alert">{t("srv.riskRange")}</span>
@@ -222,7 +223,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       <label className="space-y-1 text-xs text-text-muted">{t("bots.venue")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={venue} onChange={(e) => setVenue(e.target.value)}>
         <option value="paper">{t("bots.venuePaper")}</option><option value="exchange">{t("bots.venueExchange")}</option>
-        {strategy === "consensus" && <option value="live">{t("bots.venueLive")}</option>}
+        <option value="live">{t("bots.venueLive")}</option>
         </select>
         {realMoney && <span className="block text-[10px] text-negative">{t("bots.liveWarning", { entry: LIVE_BOT_ENTRY_NOTIONAL_USDT, total: LIVE_BOT_CAPITAL_USDT })}</span>}
         {missingResearch && <span className="block text-[10px] text-[var(--warning)]" role="alert">
@@ -254,7 +255,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         const startResearchRunId = startResearchRuns[bot.id] ?? "";
         const startResearchCandidates = runs.filter((run) => run.status === "succeeded" && run.request.walk_forward
           && run.request.symbol === bot.symbol && run.request.interval === bot.interval
-          && run.request.strategy === bot.strategy);
+          && run.request.strategy === bot.strategy
+          && (bot.venue !== "live" || !run.request.risk_pct));
         const startBody = {
           ...(bot.venue === "live" ? { password: botPassword } : {}),
           ...(needsResearch && startResearchRunId ? { research_run_id: startResearchRunId } : {}),
