@@ -458,12 +458,14 @@ async def list_paper_orders(
     request: Request,
     admin: CurrentAdmin,
     status: PaperOrderStatus | None = None,
+    symbol: PaperSymbol | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> PaperTradeOrderList:
     return await trading.list_orders(
         request.app.state.engine,
         admin.admin.username,
         status=status,
+        symbol=symbol,
         limit=limit,
     )
 

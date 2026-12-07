@@ -6,7 +6,7 @@ import {
   SESSION_COOKIE_NAME,
 } from "@/lib/backend";
 import { isSecureRequest, verifySameOrigin } from "@/lib/csrf";
-import { validatePaperOrder } from "@/lib/paper-contract";
+import { PAPER_SYMBOLS, validatePaperOrder } from "@/lib/paper-contract";
 import type { PaperOrderStatus } from "@/lib/types";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
@@ -40,10 +40,12 @@ export async function GET(request: Request) {
   }
   const url = new URL(request.url);
   const rawStatus = url.searchParams.get("status");
+  const symbol = url.searchParams.get("symbol");
   const rawLimit = url.searchParams.get("limit");
   const limit = rawLimit === null ? 50 : Number(rawLimit);
   if (
     (rawStatus !== null && !ORDER_STATUSES.has(rawStatus)) ||
+    (symbol !== null && !PAPER_SYMBOLS.some((allowed) => allowed === symbol)) ||
     !Number.isInteger(limit) ||
     limit < 1 ||
     limit > 100
@@ -55,6 +57,7 @@ export async function GET(request: Request) {
   }
   const result = await listPaperOrders(token, {
     status: rawStatus as PaperOrderStatus | undefined,
+    symbol: symbol ?? undefined,
     limit,
   });
   if (result.status === 401) return unauthorizedResponse(request);

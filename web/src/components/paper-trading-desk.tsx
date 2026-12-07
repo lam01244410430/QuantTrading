@@ -75,8 +75,8 @@ export function PaperTradingDesk() {
       ] = await Promise.all([
         fetch("/api/markets", { ...NO_STORE, signal }),
         fetch("/api/paper/account", { ...NO_STORE, signal }),
-        fetch("/api/paper/orders?status=open&limit=100", { ...NO_STORE, signal }),
-        fetch("/api/paper/orders?limit=50", { ...NO_STORE, signal }),
+        fetch(`/api/paper/orders?status=open&limit=100&symbol=${encodeURIComponent(symbol)}`, { ...NO_STORE, signal }),
+        fetch(`/api/paper/orders?limit=50&symbol=${encodeURIComponent(symbol)}`, { ...NO_STORE, signal }),
         fetch(`/api/candles?${query.toString()}`, { ...NO_STORE, signal }),
         fetch("/api/paper/risk", { ...NO_STORE, signal }),
       ]);

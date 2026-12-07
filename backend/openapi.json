@@ -7717,6 +7717,34 @@
           },
           {
             "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "BTCUSDT",
+                    "ETHUSDT",
+                    "BNBUSDT",
+                    "SOLUSDT",
+                    "XRPUSDT",
+                    "DOGEUSDT",
+                    "ADAUSDT",
+                    "TRXUSDT",
+                    "LINKUSDT",
+                    "AVAXUSDT"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
