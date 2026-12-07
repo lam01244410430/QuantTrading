@@ -127,7 +127,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     && run.request.symbol === symbol && run.request.interval === interval && run.request.strategy === strategy
     && (!realMoney || !run.request.risk_pct));
   const picked = research && candidates.some((run) => run.id === research.id) ? research : null;
-  const linked = picked !== null && Number(picked.riskPct || 0) === Number(riskPct.trim() || 0)
+  const linked = picked !== null && Number(picked.riskPct || 0) === Number(realMoney ? 0 : riskPct.trim() || 0)
     && Object.keys(params).length === Object.keys(picked.params).length
     && Object.entries(params).every(([key, value]) => picked.params[key] === value);
   const createVenue = venue;
