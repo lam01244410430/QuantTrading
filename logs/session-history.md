@@ -568,3 +568,4 @@ allowed but blocked by `research_required`. The research gate at create/start
 is unchanged. Non-consensus positions without `state.entry_price` count as
 full 10 USDT entries. Backend fake-exchange tests and focused web checks cover
 the change; production was not changed.
+Review follow-up: Exchange/live non-consensus exits retry across zero/partial/rejected fills; sub-minimum SELL dust is booked as zero for every strategy, while paper behavior is unchanged.

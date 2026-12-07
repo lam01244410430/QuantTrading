@@ -428,7 +428,7 @@ async def _book_entry(connection, bot, intent, position: Decimal, price, now) ->
         await _set_state(connection, bot, now, stopping=True)
 
 
-async def _settle_exchange(connection, intent, bot, order, now, close, reject) -> int | None:
+async def _settle_exchange(connection, intent, bot, order, now, close, reject, filters=None) -> int | None:
     """Book the outcome of the exchange order sent for an intent; None while it is unknown."""
     if order["status"] in ("pending_submit", "unknown"):
         return None
@@ -436,6 +436,13 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject) -
     if filled <= 0:
         return await reject((order["reject_reason"] or f"order_{order['status']}")[:64])
     position = position + filled if action == "BUY" else max(Decimal("0"), position - filled)
+    if action == "SELL" and filters is not None and position > 0:
+        remainder = position
+        if filters.step_size:
+            remainder = (position / filters.step_size).to_integral_value(rounding=ROUND_DOWN) * filters.step_size
+        average_price = Decimal(order["quote_quantity"]) / filled
+        if remainder < filters.min_quantity or remainder * average_price < filters.min_notional:
+            position = Decimal("0")
     await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
         position_qty=position, updated_at=now,
     ))
@@ -541,7 +548,9 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         if error.status_code >= 500 and error.detail != "exchange_credentials_missing":
             return None
         return await reject(str(error.detail)[:64])
-    return await _settle_exchange(connection, intent, bot, order.model_dump(), now, close, reject)
+    return await _settle_exchange(
+        connection, intent, bot, order.model_dump(), now, close, reject, filters=filters,
+    )
 
 
 async def _latest_open(connection, symbol, interval):

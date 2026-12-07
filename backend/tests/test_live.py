@@ -557,6 +557,22 @@ def test_mainnet_bot_sells_everything_when_half_is_under_the_exchange_minimum(li
     ], (409, "bot_position_open"))
 
 
+def test_consensus_live_sell_closes_sub_lot_dust(live_env):
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings())
+        live_env.fake.balances["BTC"] = ["0.1", "0"]
+        bot = await _live_bot(engine, "SELL", "0.1", "stop_loss")
+        live_env.fake.next_market_fill = Decimal("0.099995")
+        assert await bots.execute_intents(engine, adapter=adapter) == 1
+        intent, position, orders, _ = await _bot_state(engine, *bot)
+        async with engine.connect() as connection:
+            state = await connection.scalar(select(paper_bots.c.state).where(paper_bots.c.id == bot[0]))
+        return intent["status"], position, state, orders[0]["filled_quantity"]
+
+    assert live_env.run(scenario) == ("placed", Decimal("0"), {"stopped": True}, Decimal("0.099995"))
+
+
 def test_exchange_bot_position_shrinks_to_what_the_account_holds_before_a_sale(live_env):
     async def scenario(engine, adapter):
         await live.reconcile(engine, adapter)

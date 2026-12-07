@@ -6,7 +6,10 @@ walk-forward-supported strategies under ADR 017's fixed 10 USDT entry and
 research and password confirmation; `consensus` is schema-allowed but remains
 blocked by `research_required`. Non-consensus positions without
 `state.entry_price` count as full 10 USDT entries. Backend tests use a fake
-exchange; production was not changed.
+exchange; production was not changed. Exchange/live non-consensus SELL signals
+now persist as exit intent until the bot is flat, retrying after rejected,
+expired or partial fills; filled-sale dust below exchange lot/notional
+minimums is booked flat, including consensus, while paper behavior is unchanged.
 
 **2026-12-07 — Sandbox dashboards.** The training page uses sortable tables
 with tick-rounded open-position prices, mark timestamps, unrealized PnL and

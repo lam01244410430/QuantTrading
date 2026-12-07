@@ -44,6 +44,10 @@ Builds on [ADR 016](016-consensus-bot.md).
 - A server-verified bot SELL no larger than its booked position bypasses only
   `max_order_notional_usdt`. Every other user risk limit, `live_enabled`, kill
   switch, rate limit, idempotent intent ID and reconciliation still applies.
+- Exchange/live non-consensus SELL signals persist as exit retries until the
+  booked position is flat; paper bots remain signal-driven. After a filled
+  SELL, any stepped-down remainder below the exchange's minimum quantity or
+  minimum notional is booked as zero for every strategy, including consensus.
 
 ## Consequences
 
