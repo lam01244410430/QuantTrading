@@ -1314,6 +1314,28 @@ def test_sandbox_activity_limited_to_the_owner_and_chart_symbol(env):
     env.run(scenario)
 
 
+def test_sandbox_activity_does_not_relabel_orders_or_fills_from_previous_sandbox(env, monkeypatch):
+    async def scenario(engine, adapter):
+        monkeypatch.setenv("QT_BINANCE_SANDBOX", "testnet")
+        await live.update_risk(engine, Redis(), USER, settings())
+        old = await live.place_order(engine, adapter, USER, limit())
+        await live.cancel_order(engine, adapter, USER, old.id)
+        async with engine.begin() as connection:
+            await connection.execute(insert(live_fills).values(
+                symbol="BTCUSDT", trade_id=42, order_id=old.id, price=99, quantity=Decimal(".04"),
+                fee=Decimal(".001"), fee_asset="BTC", liquidity="maker", traded_at=live._now(),
+            ))
+        assert (await live.sandbox_activity(engine, USER, "BTCUSDT")).fills
+        monkeypatch.setenv("QT_BINANCE_SANDBOX", "demo")
+        assert await live._bind_sandbox(engine)
+        new = await live.place_order(engine, adapter, USER, limit())
+        selected = await live.sandbox_activity(engine, USER, "BTCUSDT")
+        assert [order.id for order in selected.orders] == [new.id]
+        assert selected.fills == []
+
+    env.run(scenario)
+
+
 def test_open_orders_and_unresolved_breaks_are_listed_first(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())

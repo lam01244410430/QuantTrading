@@ -728,6 +728,13 @@ async def sandbox_activity(engine, username: str, symbol: str) -> LiveActivity:
     async with engine.connect() as connection:
         if (await _controls(connection))["sandbox"] != exchange.sandbox():
             return LiveActivity(orders=[], fills=[])
+        # The legacy mirror stores the mode but not the individual sandbox.
+        # Only include orders created during the current binding.
+        bound_at = await connection.scalar(select(audit_log.c.created_at).where(
+            audit_log.c.action == "controls.sandbox",
+        ).order_by(audit_log.c.id.desc()).limit(1))
+        if bound_at is not None:
+            owner += (live_orders.c.created_at >= bound_at,)
         active = live_orders.c.status.in_(ACTIVE)
         selected = select(live_orders).where(*owner).order_by(live_orders.c.created_at.desc(), live_orders.c.id)
         open_orders = (await connection.execute(selected.where(active))).mappings().all()
