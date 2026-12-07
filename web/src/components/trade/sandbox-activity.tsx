@@ -129,7 +129,8 @@ export function SandboxActivity({ tab, rows, snapshot, market }: {
       ...(tab === "open" ? rows.trainingOpen : rows.trainingHistory).map((order) => ({
         key: `training-${order.id}`, time: order.created_at,
         values: [<>{order.symbol} <Badge>{t("orders.training")}</Badge></>, sideBadge(order.side), "IOC",
-          t(`orders.training.${order.state}`), formatQty(order.quantity), formatPrice(order.price), formatDateTime(order.created_at, locale)],
+          t(`orders.training.${order.state}`), `${formatQty(order.filled_quantity)} / ${formatQty(order.quantity)}`,
+          formatPrice(order.price), formatDateTime(order.created_at, locale)],
       })),
     ];
   }

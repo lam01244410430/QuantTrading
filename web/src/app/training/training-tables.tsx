@@ -13,7 +13,7 @@ export type Position = {
   details: { entry_time?: string; entry_price?: string; remaining?: string; stop?: string; take?: string };
 };
 export type Order = { id: string; symbol: string; side: "BUY" | "SELL"; quantity: string | null; price: string | null;
-  created_at: string; state: "pending" | "settled" | "unfilled" };
+  filled_quantity: string | null; created_at: string; state: "pending" | "settled" | "unfilled" };
 export type Fill = { order_id: string; symbol: string; side: "BUY" | "SELL"; quantity: string; price: string; filled_at: string };
 
 export function formatAmount(value?: string | null, digits = 8, signed = false, fixed = false) {

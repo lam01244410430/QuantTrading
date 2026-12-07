@@ -4789,6 +4789,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "filled_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filled Quantity"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -4844,6 +4855,7 @@
           "side",
           "created_at",
           "quantity",
+          "filled_quantity",
           "price",
           "state"
         ],

@@ -36,6 +36,7 @@ class TrainingOrder(BaseModel):
     side: Literal["BUY", "SELL"]
     created_at: datetime
     quantity: str | None
+    filled_quantity: str | None
     price: str | None
     state: Literal["pending", "settled", "unfilled"]
 

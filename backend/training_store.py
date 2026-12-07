@@ -78,8 +78,12 @@ async def order_activity(db, sandbox, account, symbol=None):
     pending = (await db.execute(scoped.where(orders.c.state == "pending")
                                 .order_by(orders.c.created_at.desc(), orders.c.id))).mappings()
     def view(row):
+        details = row["details"]
+        filled = "0" if row["state"] == "unfilled" else None
+        if details.get("fills"):
+            filled = str(sum(Decimal(fill["quantity"]) for fill in details["fills"]))
         return {**{key: row[key] for key in ("id", "symbol", "side", "created_at", "state")},
-                **{key: row["details"].get(key) for key in ("quantity", "price")}}
+                "quantity": details.get("quantity"), "price": details.get("price"), "filled_quantity": filled}
 
     pending_orders = [view(row) for row in pending]
     history = (await db.execute(scoped.where(orders.c.state != "pending")

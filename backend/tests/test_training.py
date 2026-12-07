@@ -166,6 +166,7 @@ def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_databas
                 assert trade["state"] == "opening" and order["state"] == "pending"
                 pending, history, fills = await store.order_activity(db, "testnet", "test-account", "NEWUSDT")
                 assert len(pending) == 1 and pending[0]["quantity"] == "10" and pending[0]["price"] == "10"
+                assert pending[0]["filled_quantity"] is None
                 assert not history and not fills
                 await executor.settle(trade, order, NOW)
                 trade = (await db.execute(select(store.trades))).mappings().one()
@@ -176,6 +177,8 @@ def test_timeout_reconciliation_journals_a_closed_round_trip_once(replay_databas
             rows = await store.lessons(engine, "testnet", 30, 0)
             overview = await store.overview(engine, "testnet", True, True)
             assert not overview["pending_orders"] and len(overview["order_history"]) == 2
+            quantities = {order["side"]: (order["filled_quantity"], order["quantity"]) for order in overview["order_history"]}
+            assert quantities == {"BUY": ("10", "10"), "SELL": ("9.9", "9.9")}
             assert [(fill["side"], fill["quantity"], fill["price"]) for fill in overview["recent_fills"]] == [
                 ("SELL", "9.9", "12"), ("BUY", "10", "10"),
             ]
