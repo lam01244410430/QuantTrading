@@ -180,12 +180,13 @@ only and capped at 20 USDT each (ADR 013). All routes need the admin session.
 | `GET /api/v1/live/account` | Exchange balances and USDT equity |
 | `POST /api/v1/live/orders` | MARKET or LIMIT order through the risk gate; optional `client_request_id` UUID makes a manual request idempotent. Repeating the same key and order returns its existing result (except `pending_submit`, which returns 503); reusing it with a different username, symbol, side, type, quantity or limit price returns `409 idempotency_key_reused`. MARKET is sent as LIMIT IOC at the edge of the price band. After submission, active orders are cancelled immediately if a user, global, or applicable shared-key exchange halt arrived during the send. |
 | `GET /api/v1/live/orders`, `POST /api/v1/live/orders/{id}/cancel` | Mirror of exchange orders; cancel |
+| `GET /api/v1/live/activity?symbol=BTCUSDT` | Read-only sandbox mirror activity for the caller and the selected symbol: active and recent terminal orders and actual recorded fills. Empty in paper/live mode or while the mirror is bound to another environment. |
 | `GET /api/v1/live/reconciliation`, `POST .../{id}/resolve` | Breaks found by reconciliation |
 | `POST /api/v1/ops/trading-halt`, `/trading-resume` | Global kill switch; also refuses paper orders and prevents paper LIMIT/STOP_LIMIT matching. Resume takes `{password}` and requires confirmation; it also lifts `exchange_halt`. |
 
 The dashboard reaches these only through the Next.js BFF: `/api/live/status`,
 `/api/live/account`, `/api/live/risk` (`GET`/`PUT`), `/api/live/risk/halt|resume`,
-`/api/live/orders` (`GET`/`POST`), `/api/live/orders/{id}/cancel`,
+`/api/live/orders` (`GET`/`POST`), `/api/live/orders/{id}/cancel`, `/api/live/activity`,
 `/api/live/reconciliation`, `/api/live/reconciliation/{id}/resolve` and
 `/api/ops/trading-halt|resume`. Each needs the session cookie; state changes
 also need a same-origin request. The BFF validates order, risk and password-confirmation bodies with

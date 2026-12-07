@@ -326,6 +326,7 @@ export function PaperTradingDesk() {
       </div>
 
       <OrdersPanel
+        symbol={symbol}
         openOrders={openOrders}
         historyOrders={historyOrders}
         account={account}

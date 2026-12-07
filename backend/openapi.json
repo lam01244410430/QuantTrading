@@ -1551,6 +1551,30 @@
         "title": "LiveAccount",
         "type": "object"
       },
+      "LiveActivity": {
+        "properties": {
+          "fills": {
+            "items": {
+              "$ref": "#/components/schemas/LiveFill"
+            },
+            "title": "Fills",
+            "type": "array"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/LiveOrder"
+            },
+            "title": "Orders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "orders",
+          "fills"
+        ],
+        "title": "LiveActivity",
+        "type": "object"
+      },
       "LiveCredentialsUpdate": {
         "additionalProperties": false,
         "description": "Write-only: the key and secret are never returned.",
@@ -1586,6 +1610,80 @@
           "password"
         ],
         "title": "LiveCredentialsUpdate",
+        "type": "object"
+      },
+      "LiveFill": {
+        "properties": {
+          "fee": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Fee",
+            "type": "string"
+          },
+          "fee_asset": {
+            "title": "Fee Asset",
+            "type": "string"
+          },
+          "filled_at": {
+            "format": "date-time",
+            "title": "Filled At",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "price": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "trade_id": {
+            "title": "Trade Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trade_id",
+          "order_id",
+          "symbol",
+          "side",
+          "price",
+          "quantity",
+          "fee",
+          "fee_asset",
+          "filled_at"
+        ],
+        "title": "LiveFill",
         "type": "object"
       },
       "LiveHaltStatus": {
@@ -4604,6 +4702,50 @@
         "title": "TradingControls",
         "type": "object"
       },
+      "TrainingFill": {
+        "properties": {
+          "filled_at": {
+            "format": "date-time",
+            "title": "Filled At",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "symbol",
+          "side",
+          "quantity",
+          "price",
+          "filled_at"
+        ],
+        "title": "TrainingFill",
+        "type": "object"
+      },
       "TrainingLessons": {
         "properties": {
           "lessons": {
@@ -4640,6 +4782,74 @@
         "title": "TrainingNews",
         "type": "object"
       },
+      "TrainingOrder": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "side": {
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "settled",
+              "unfilled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "side",
+          "created_at",
+          "quantity",
+          "price",
+          "state"
+        ],
+        "title": "TrainingOrder",
+        "type": "object"
+      },
       "TrainingOverview": {
         "properties": {
           "by_setup": {
@@ -4670,11 +4880,32 @@
               }
             ]
           },
+          "order_history": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingOrder"
+            },
+            "title": "Order History",
+            "type": "array"
+          },
+          "pending_orders": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingOrder"
+            },
+            "title": "Pending Orders",
+            "type": "array"
+          },
           "positions": {
             "items": {
-              "$ref": "#/components/schemas/TrainingTrade"
+              "$ref": "#/components/schemas/TrainingPosition"
             },
             "title": "Positions",
+            "type": "array"
+          },
+          "recent_fills": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingFill"
+            },
+            "title": "Recent Fills",
             "type": "array"
           },
           "sandbox": {
@@ -4695,6 +4926,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "total_unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Unrealized Pnl"
           },
           "universe": {
             "items": {
@@ -4723,11 +4965,135 @@
           "updated_at",
           "universe",
           "positions",
+          "total_unrealized_pnl",
+          "pending_orders",
+          "order_history",
+          "recent_fills",
           "by_symbol",
           "by_setup",
           "news"
         ],
         "title": "TrainingOverview",
+        "type": "object"
+      },
+      "TrainingPosition": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Price"
+          },
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mark_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark At"
+          },
+          "setup": {
+            "title": "Setup",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "opening",
+              "open",
+              "closed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "tick_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tick Size"
+          },
+          "unrealized_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pct"
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pnl"
+          }
+        },
+        "required": [
+          "id",
+          "symbol",
+          "setup",
+          "state",
+          "created_at",
+          "closed_at",
+          "details",
+          "tick_size",
+          "mark_at",
+          "current_price",
+          "unrealized_pnl",
+          "unrealized_pct"
+        ],
+        "title": "TrainingPosition",
         "type": "object"
       },
       "TrainingStats": {
@@ -5962,6 +6328,57 @@
           }
         ],
         "summary": "Live Account",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/api/v1/live/activity": {
+      "get": {
+        "operationId": "live_activity_api_v1_live_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{2,32}$",
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveActivity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Live Activity",
         "tags": [
           "live"
         ]
@@ -7747,6 +8164,25 @@
     "/api/v1/training/status": {
       "get": {
         "operationId": "training_status_api_v1_training_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "symbol",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z0-9]{2,32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7760,6 +8196,16 @@
           },
           "401": {
             "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [

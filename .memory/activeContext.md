@@ -1,5 +1,14 @@
 # Active context
 
+**2026-12-07 — Sandbox dashboards.** The training page uses sortable tables
+with tick-rounded open-position prices, mark timestamps, unrealized PnL and
+actual reconciled fills. The trading screen's Open Orders, Order History,
+Trade History and Holdings tabs show paper and sandbox activity for the
+selected chart pair; the existing all-symbol Exchange sandbox panel stays.
+The training universe excludes known pegged and tokenized assets from new
+entries only. Additional base assets can be configured with
+`QT_TRAINING_EXCLUDE_BASES`. No production changes in this branch.
+
 **2026-12-06 — Sandbox training.** Added opt-in sandbox training jobs and
 `/training` dashboard; see `docs/prd/testnet-training.md`. The shared
 production sandbox key authenticated against Demo Trading, not Spot Testnet.

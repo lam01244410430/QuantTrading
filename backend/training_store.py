@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -19,8 +20,8 @@ def recent(sandbox, account):
     ).limit(500)
 
 
-async def record_state(db, sandbox, account, now, status, universe):
-    values = dict(account=account, updated_at=now, status=status, universe=universe)
+async def record_state(db, sandbox, account, now, status, universe, *, marks=None):
+    values = dict(account=account, updated_at=now, status=status, universe=universe, marks=marks or {})
     await db.execute(insert(state).values(sandbox=sandbox, **values).on_conflict_do_update(
         index_elements=[state.c.sandbox], set_=values,
     ))
@@ -53,9 +54,49 @@ def trade_view(row):
     }
 
 
-async def overview(engine, sandbox, running, configured):
+def position_view(row, mark, now):
+    view = dict(trade_view(row), tick_size=mark.get("tick_size"), mark_at=mark.get("observed_at"),
+                current_price=None, unrealized_pnl=None, unrealized_pct=None)
+    if view["mark_at"] is None or now - datetime.fromisoformat(view["mark_at"]) > timedelta(minutes=3):
+        return view
+    view["current_price"] = mark["price"]
+    if row["state"] == "open":
+        details = row["details"]
+        remaining = Decimal(details["remaining"])
+        quantity = Decimal(details["qty"])
+        basis = Decimal(details["cost"]) * remaining / quantity if quantity else Decimal(0)
+        if basis > 0:
+            pnl = remaining * Decimal(mark["price"]) - basis
+            view.update(unrealized_pnl=str(pnl), unrealized_pct=str(pnl / basis * 100))
+    return view
+
+
+async def order_activity(db, sandbox, account, symbol=None):
+    scoped = select(orders, trades.c.symbol).join(trades, orders.c.trade_id == trades.c.id).where(*scope(sandbox, account))
+    if symbol:
+        scoped = scoped.where(trades.c.symbol == symbol)
+    pending = (await db.execute(scoped.where(orders.c.state == "pending")
+                                .order_by(orders.c.created_at.desc(), orders.c.id))).mappings()
+    def view(row):
+        return {**{key: row[key] for key in ("id", "symbol", "side", "created_at", "state")},
+                **{key: row["details"].get(key) for key in ("quantity", "price")}}
+
+    pending_orders = [view(row) for row in pending]
+    history = (await db.execute(scoped.where(orders.c.state != "pending")
+                                 .order_by(orders.c.created_at.desc(), orders.c.id).limit(30))).mappings()
+    filled_at = orders.c.details["filled_at"].astext
+    filled = (await db.execute(scoped.where(orders.c.state == "settled", filled_at.is_not(None))
+                               .order_by(filled_at.desc(), orders.c.id).limit(30))).mappings()
+    fills = [dict(execution, order_id=row["id"], symbol=row["symbol"], side=row["side"])
+             for row in filled for execution in row["details"]["fills"]]
+    fills.sort(key=lambda fill: fill["filled_at"], reverse=True)
+    return pending_orders, [view(row) for row in history], fills[:30]
+
+
+async def overview(engine, sandbox, running, configured, *, symbol=None):
     response = dict(sandbox=sandbox, enabled=running, status="disabled", updated_at=None, universe=[],
-                    positions=[], by_symbol={}, by_setup={}, news=None)
+                    positions=[], total_unrealized_pnl=None, pending_orders=[], order_history=[], recent_fills=[],
+                    by_symbol={}, by_setup={}, news=None)
     if not sandbox:
         return response
     async with engine.connect() as db:
@@ -69,7 +110,13 @@ async def overview(engine, sandbox, running, configured):
                 *scope(sandbox, row["account"]), trades.c.state.in_(("open", "opening")),
             ).order_by(trades.c.created_at.desc()))).mappings().all()
             closed = (await db.execute(recent(sandbox, row["account"]))).mappings().all()
-            response.update(positions=[trade_view(item) for item in active],
+            now = datetime.now(timezone.utc)
+            positions = [position_view(item, row["marks"].get(item["symbol"], {}), now) for item in active]
+            pnls = [Decimal(position["unrealized_pnl"]) for position in positions
+                    if position["unrealized_pnl"] is not None]
+            pending, history, fills = await order_activity(db, sandbox, row["account"], symbol)
+            response.update(positions=positions, total_unrealized_pnl=str(sum(pnls)) if pnls else None,
+                            pending_orders=pending, order_history=history, recent_fills=fills,
                             by_symbol=statistics(closed, "symbol"), by_setup=statistics(closed, "setup"))
         latest = (await db.execute(select(news.c.observed_at, news.c.sentiment).where(
             news.c.sandbox == sandbox,

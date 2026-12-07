@@ -23,6 +23,13 @@ UNKNOWN_WINDOW = timedelta(seconds=90)
 NEWS_MAX_AGE = timedelta(hours=2)
 HOUR = timedelta(hours=1)
 BAND = Decimal(".003")
+EXCLUDED_BASES = frozenset("""
+    AEUR AUD BIDR BKRW BUSD CAD CHF DAI EURI EUR EURC EURT FDUSD GBP GUSD IDRT JPY
+    PAX PYUSD RLUSD SUSD TUSD TRY U USDC USDD USDE USDG USDP USDS USDT USD1
+    USDTB UST USTC VAI XUSD ZUSD BFUSD XAUT PAXG
+    AAPLB AMDB AMZNB COINB CRCLB GLDB GOOGLB IBB MSTRB METAB MSFTB NVDAB
+    QQQB SLVB SOXLB SPYB TSLAB VTIB
+""".split())
 
 
 @dataclass(frozen=True)
@@ -35,6 +42,7 @@ class Config:
     stop_atr: Decimal = Decimal("2")
     take_atr: Decimal = Decimal("3")
     max_hours: int = 48
+    excluded_bases: frozenset[str] = EXCLUDED_BASES
 
     @classmethod
     def from_env(cls):
@@ -53,6 +61,10 @@ class Config:
             stop_atr=value("STOP_ATR", Decimal("2"), Decimal(".1"), 20),
             take_atr=value("TAKE_ATR", Decimal("3"), Decimal(".1"), 20),
             max_hours=value("MAX_HOURS", 48, 1, 720),
+            excluded_bases=EXCLUDED_BASES | frozenset(
+                asset.strip().upper() for asset in environ.get("QT_TRAINING_EXCLUDE_BASES", "").split(",")
+                if asset.strip()
+            ),
         )
 
 
@@ -70,7 +82,8 @@ def account_key(sandbox, uid, api_key):
 
 def ticker_index(payload, now):
     return {
-        row["symbol"]: (Decimal(row["lastPrice"]), Decimal(row["quoteVolume"]))
+        row["symbol"]: (Decimal(row["lastPrice"]), Decimal(row["quoteVolume"]),
+                        datetime.fromtimestamp(row["closeTime"] / 1000, timezone.utc))
         for row in payload
         if now.timestamp() * 1000 - 120000 <= row.get("closeTime", 0) <= now.timestamp() * 1000 + 10000
         and Decimal(row["lastPrice"]) > 0
@@ -79,8 +92,8 @@ def ticker_index(payload, now):
 
 def universe(symbols, quotes, config):
     return sorted(
-        (s for s, (_, f) in symbols.items() if s in quotes and quotes[s][1] >= config.min_volume
-         and 0 < f.min_notional <= config.max_min_notional),
+        (s for s, (base, f) in symbols.items() if base not in config.excluded_bases and s in quotes
+         and quotes[s][1] >= config.min_volume and 0 < f.min_notional <= config.max_min_notional),
         key=lambda symbol: (-quotes[symbol][1], symbol),
     )[:config.max_symbols]
 
@@ -176,7 +189,13 @@ async def _fills(adapter, symbol, base, remote):
                 rate = Decimal(candles[0][1])
             fee_quote += fee * rate
     at = datetime.fromtimestamp(max(int(row["time"]) for row in rows) / 1000, timezone.utc)
-    return qty, quote, fee_quote, fees, at
+    executions = [
+        {"quantity": row["qty"], "price": row["price"], "filled_at": datetime.fromtimestamp(
+            int(row["time"]) / 1000, timezone.utc,
+        ).isoformat(timespec="milliseconds")}
+        for row in rows
+    ]
+    return qty, quote, fee_quote, fees, at, executions
 
 
 class Engine:
@@ -219,7 +238,7 @@ class Engine:
         fills = await _fills(adapter, symbol, base, remote)
         if fills is None:
             return
-        qty, quote, fee_quote, fees, at = fills
+        qty, quote, fee_quote, fees, at, executions = fills
         details["fees"] = {asset: str(Decimal(details["fees"].get(asset, "0")) + fee) for asset, fee in fees.items()} | {
             asset: fee for asset, fee in details["fees"].items() if asset not in fees
         }
@@ -248,19 +267,23 @@ class Engine:
             await db.execute(update(store.trades).where(store.trades.c.id == trade["id"]).values(
                 state="open", details=details,
             ))
-        await db.execute(update(store.orders).where(store.orders.c.id == order["id"]).values(state="settled"))
+        await db.execute(update(store.orders).where(store.orders.c.id == order["id"]).values(
+            state="settled", details={**order.get("details", {}), "fills": executions,
+                                      "filled_at": at.isoformat(timespec="milliseconds")},
+        ))
         await db.commit()
 
     async def submit(self, trade, side, reason, terms, now, *, new=False):
         if await self.halted():
             return False
-        order = dict(id=uuid4(), trade_id=trade["id"], side=side, reason=reason, state="pending", created_at=now)
+        quantity, price = terms
+        order = dict(id=uuid4(), trade_id=trade["id"], side=side, reason=reason, state="pending", created_at=now,
+                     details={"quantity": str(quantity), "price": str(price)})
         if new:
             trade = dict(trade, state="opening", sandbox=self.sandbox, account=self.account, created_at=now)
             await self.db.execute(insert(store.trades).values(**trade))
         await self.db.execute(insert(store.orders).values(**order))
         await self.db.commit()
-        quantity, price = terms
         try:
             remote = await self.adapter.place_order(
                 symbol=trade["symbol"], side=side, quantity=quantity, price=price,
@@ -276,12 +299,12 @@ class Engine:
         db, adapter = self.db, self.adapter
         recent_filter = store.scope(self.sandbox, self.account)
         pending = (await db.execute(
-            select(store.orders, store.trades.c.symbol, store.trades.c.details)
+            select(store.orders, store.trades.c.symbol, store.trades.c.details.label("trade_details"))
             .join(store.trades, store.orders.c.trade_id == store.trades.c.id)
             .where(*recent_filter, store.orders.c.state == "pending")
         )).mappings().all()
         for order in pending:
-            trade = {"id": order["trade_id"], "symbol": order["symbol"], "details": order["details"]}
+            trade = {"id": order["trade_id"], "symbol": order["symbol"], "details": order["trade_details"]}
             try:
                 await self.settle(trade, order, now)
             except (exchange.ExchangeError, exchange.ExchangeUnavailable):
@@ -336,7 +359,13 @@ class Engine:
         if slots > 0 and (not previous or previous["account"] != self.account
                           or previous["status"] != "running" or previous["updated_at"] < hour_start):
             await self.entries(now, slots, active, candidates, symbols, prices, balances, equity)
-        await store.record_state(db, self.sandbox, self.account, now, "running", candidates)
+        marks = {
+            symbol: {"price": str(prices[symbol][0]), "tick_size": format(symbols[symbol][1].tick_size, "f"),
+                     "observed_at": prices[symbol][2].isoformat()}
+            for symbol in set(candidates) | {row["symbol"] for row in active}
+            if symbol in symbols and symbol in prices
+        }
+        await store.record_state(db, self.sandbox, self.account, now, "running", candidates, marks=marks)
 
     async def entries(self, now, slots, active, candidates, symbols, prices, balances, equity):
         db = self.db

@@ -1295,6 +1295,25 @@ def test_rate_limit_returns_retry_after():
     assert (error.status_code, error.detail, error.headers) == (429, "order_rate_limited", {"Retry-After": "60"})
 
 
+def test_sandbox_activity_limited_to_the_owner_and_chart_symbol(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        resting = await live.place_order(engine, adapter, USER, limit())
+        async with engine.begin() as connection:
+            await connection.execute(insert(live_fills).values(
+                symbol="BTCUSDT", trade_id=42, order_id=resting.id, price=99, quantity=Decimal(".04"),
+                fee=Decimal(".001"), fee_asset="BTC", liquidity="maker", traded_at=live._now(),
+            ))
+        selected = await live.sandbox_activity(engine, USER, "BTCUSDT")
+        assert [order.id for order in selected.orders] == [resting.id]
+        assert [(fill.trade_id, fill.side, fill.fee_asset) for fill in selected.fills] == [(42, "BUY", "BTC")]
+        for user, symbol in ((USER, "ETHUSDT"), ("other", "BTCUSDT")):
+            result = await live.sandbox_activity(engine, user, symbol)
+            assert result.orders == result.fills == []
+
+    env.run(scenario)
+
+
 def test_open_orders_and_unresolved_breaks_are_listed_first(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())

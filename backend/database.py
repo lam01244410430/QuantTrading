@@ -461,6 +461,7 @@ training_orders = Table(
     Column("reason", String(32), nullable=False),
     Column("state", String(12), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("details", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     CheckConstraint("side IN ('BUY', 'SELL')", name="ck_training_order_side"),
     CheckConstraint("state IN ('pending', 'settled', 'unfilled')", name="ck_training_order_state"),
 )
@@ -472,6 +473,7 @@ training_state = Table(
     Column("status", String(32), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     Column("universe", JSONB, nullable=False),
+    Column("marks", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
 )
 training_news = Table(
     "training_news", metadata,

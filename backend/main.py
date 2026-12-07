@@ -30,7 +30,7 @@ from .schemas import (
     PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
-    GlobalHaltStatus, LiveAccount, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
+    GlobalHaltStatus, LiveAccount, LiveActivity, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
     LiveCredentialsUpdate, LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
     TradingControls, PasswordConfirmation, PaperBotStatusRequest,
 )
@@ -580,6 +580,13 @@ async def list_live_orders(
     return await live.list_orders(request.app.state.engine, admin.admin.username, limit=limit)
 
 
+@router.get("/live/activity", tags=["live"], responses=UNAUTHORIZED)
+async def live_activity(
+    request: Request, admin: CurrentAdmin, symbol: Annotated[str, Query(pattern=r"^[A-Z0-9]{2,32}$")],
+) -> LiveActivity:
+    return await live.sandbox_activity(request.app.state.engine, admin.admin.username, symbol)
+
+
 @router.post("/live/orders/{id}/cancel", tags=["live"], responses=LIVE_BLOCKED | NOT_FOUND)
 async def cancel_live_order(id: UUID, request: Request, admin: CurrentAdmin) -> LiveOrder:
     adapter = live.require_adapter(await _exchange(request, admin))
@@ -659,10 +666,12 @@ async def get_backtest(id: UUID, request: Request, admin: CurrentAdmin) -> Backt
 
 
 @router.get("/training/status", tags=["training"], responses=UNAUTHORIZED)
-async def training_status(request: Request, _admin: CurrentAdmin) -> TrainingOverview:
+async def training_status(
+    request: Request, _admin: CurrentAdmin, symbol: Annotated[str | None, Query(pattern=r"^[A-Z0-9]{2,32}$")] = None,
+) -> TrainingOverview:
     sandbox = training.current_sandbox()
     return TrainingOverview(**await training_store.overview(
-        request.app.state.engine, sandbox, training.enabled(), bool(sandbox and exchange.credentials()),
+        request.app.state.engine, sandbox, training.enabled(), bool(sandbox and exchange.credentials()), symbol=symbol,
     ))
 
 

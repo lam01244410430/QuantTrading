@@ -542,3 +542,16 @@ environment renderer after the production instance role was denied
 without changing IAM or the secret. Tests cover precedence, removal, shared
 validation, file permissions, and preserving the last rendered env on error.
 The production override and deployment are explicitly deferred until merge.
+
+2026-12-07 (Devin): Replaced the training position list with sortable,
+tick-rounded tables, a position-range indicator, remaining-size unrealized
+PnL and 30-second refresh. The worker records timestamped sandbox marks,
+submitted order terms and reconciled fills. The trading tabs scope paper
+and sandbox rows to the chart symbol; the standalone Exchange sandbox
+panel stays aggregate and the existing order book is unchanged. The
+training entry universe now excludes configured pegged/tokenized assets
+without disabling exits. Visually verified sortable tables at 390, 768 and
+1440 px and chart-symbol switching with local fixtures. Compose backend
+(380), root pytest (161), Vitest (193), typecheck, production build,
+Playwright (1), Ruff and deploy-script tests passed. No production
+deployment or exchange writes.
