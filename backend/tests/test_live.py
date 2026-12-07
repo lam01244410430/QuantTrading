@@ -16,10 +16,10 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import auth, bots, exchange, live, trading, user_stream
+from backend import auth, bots, exchange, live, market as market_data, trading, user_stream
 from backend.database import (
-    admins, audit_log, backtests, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
-    paper_bots, paper_trade_orders, trading_controls,
+    admins, audit_log, backtests, candles, live_equity_snapshots, live_fills, live_orders, live_risk_settings,
+    paper_balances, paper_bot_intents, paper_bots, paper_trade_orders, trading_controls,
 )
 from backend.schemas import (
     ConsensusBotCreate, LiveOrderRequest, LiveRiskSettingsUpdate, PaperBotCreate, PaperOrderRequest,
@@ -45,6 +45,7 @@ class FakeBinance:
         self.fail_next_post = self.down = False
         self.uid = 1 if key == "key" else 2
         self.fill_market = True
+        self.next_market_fill = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path, query = request.url.path, request.url.query.decode()
@@ -75,11 +76,23 @@ class FakeBinance:
                 "executedQty": "0", "cummulativeQuoteQty": "0",
             }
             if params["timeInForce"] == "IOC" and self.fill_market:
-                order |= {"status": "FILLED", "executedQty": params["quantity"], "cummulativeQuoteQty": "10"}
-                self.trades.append({
-                    "id": 7000 + self.posts, "orderId": order["orderId"], "price": "100", "qty": params["quantity"],
-                    "commission": "0.01", "commissionAsset": "USDT", "isMaker": False, "time": 1_700_000_000_000,
-                })
+                requested = Decimal(params["quantity"])
+                forced_fill = self.next_market_fill
+                filled = requested if forced_fill is None else min(requested, forced_fill)
+                self.next_market_fill = None
+                order |= {
+                    "status": "FILLED" if filled == requested else "EXPIRED",
+                    "executedQty": format(filled, "f"),
+                    "cummulativeQuoteQty": format(
+                        Decimal("10") if forced_fill is None else filled * Decimal("100"), "f",
+                    ),
+                }
+                if filled > 0:
+                    self.trades.append({
+                        "id": 7000 + self.posts, "orderId": order["orderId"], "price": "100",
+                        "qty": format(filled, "f"), "commission": "0.01", "commissionAsset": "USDT",
+                        "isMaker": False, "time": 1_700_000_000_000,
+                    })
             self.orders[order["clientOrderId"]] = order
             if self.fail_next_post:
                 self.fail_next_post = False
@@ -1208,7 +1221,7 @@ async def _approved_research_run(connection, params, *, now=None, strategy="sma_
     return run_id
 
 
-def _exchange_bot(action="BUY", position="0"):
+def _exchange_bot(action="BUY", position="0", *, state=None):
     async def create(engine):
         bot_id, intent_id, now = uuid4(), uuid4(), datetime.now(timezone.utc)
         async with engine.begin() as connection:
@@ -1216,7 +1229,7 @@ def _exchange_bot(action="BUY", position="0"):
             await connection.execute(insert(paper_bots).values(
                 id=bot_id, username=USER, name="Sandbox bot", symbol="BTCUSDT", interval="15m",
                 strategy="sma_cross", params={"fast": 5, "slow": 20}, order_notional_usdt=Decimal("20"),
-                status="running", position_qty=Decimal(position), venue="exchange",
+                status="running", position_qty=Decimal(position), venue="exchange", state=state or {},
                 research_run_id=research_run_id,
             ))
             await connection.execute(insert(paper_bot_intents).values(
@@ -1238,6 +1251,32 @@ async def _bot_state(engine, bot_id, intent_id):
         )).mappings().all()
         paper = await connection.scalar(select(func.count()).select_from(paper_trade_orders))
     return intent, Decimal(position), orders, paper
+
+
+async def _seed_bot_candles(connection, closes, latest_open):
+    interval = timedelta(minutes=15)
+    first_open = latest_open - interval * (len(closes) - 1)
+    rows = []
+    for index, close in enumerate(closes):
+        price = Decimal(str(close))
+        rows.append({
+            "exchange": market_data.EXCHANGE, "market": market_data.MARKET, "symbol": "BTCUSDT", "timeframe": "15m",
+            "open_ts": first_open + interval * index, "open": price, "high": price, "low": price, "close": price,
+            "volume": Decimal("1"), "is_closed": True, "signal": 0,
+        })
+    await connection.execute(insert(candles), rows)
+
+
+async def _bot_snapshot(engine, bot_id):
+    async with engine.connect() as connection:
+        bot = (await connection.execute(
+            select(paper_bots.c.position_qty, paper_bots.c.state).where(paper_bots.c.id == bot_id)
+        )).mappings().one()
+        intents = (await connection.execute(
+            select(paper_bot_intents).where(paper_bot_intents.c.bot_id == bot_id)
+            .order_by(paper_bot_intents.c.open_ts)
+        )).mappings().all()
+    return Decimal(bot["position_qty"]), bot["state"], intents
 
 
 def test_exchange_bot_intent_places_one_sandbox_order_through_the_risk_gate(env):
@@ -1348,10 +1387,13 @@ def test_exchange_bot_keeps_its_position_while_the_holdings_are_reserved(env):
         assert (intent["status"], intent["detail"], position) == ("rejected", "insufficient_balance", Decimal("0.2"))
 
         env.fake.balances["BTC"] = ["0", "0"]
-        bot_id, intent_id = await _exchange_bot("SELL", "0.2")(engine)
+        bot_id, intent_id = await _exchange_bot("SELL", "0.2", state={"exiting": True})(engine)
         assert await bots.execute_intents(engine, adapter=adapter) == 0
         intent, position, *_ = await _bot_state(engine, bot_id, intent_id)
+        async with engine.connect() as connection:
+            state = await connection.scalar(select(paper_bots.c.state).where(paper_bots.c.id == bot_id))
         assert (intent["status"], intent["detail"], position) == ("rejected", "filter_lot_size", 0)
+        assert not state.get("exiting")
 
     env.run(scenario)
     assert env.fake.posts == 0
@@ -1381,6 +1423,90 @@ def test_exchange_bot_sells_what_the_exchange_account_holds(env):
         assert [(o["side"], Decimal(o["quantity"])) for o in orders] == [("SELL", Decimal("0.15"))]
 
     env.run(scenario)
+
+
+@pytest.mark.parametrize("first_fill", [Decimal("0"), Decimal("0.05")])
+def test_exchange_sma_exit_retries_without_a_new_crossover_and_reenters(env, first_fill):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["0.2", "0"]
+        bot_id = uuid4()
+        params = {"fast": 2, "slow": 3}
+        latest_open = datetime.now(timezone.utc).replace(second=0, microsecond=0) - timedelta(minutes=30)
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Retry SMA exit", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params=params, order_notional_usdt=Decimal("20"), status="running",
+                position_qty=Decimal("0.2"), venue="exchange",
+            ))
+            await _seed_bot_candles(connection, [1, 4, 4, 1], latest_open)
+            assert await bots.decide(connection, bot_id, latest_open + timedelta(minutes=15))
+        _, _, intents = await _bot_snapshot(engine, bot_id)
+        first_intent_id = intents[-1]["id"]
+        assert intents[-1]["action"] == "SELL"
+
+        env.fake.next_market_fill = first_fill
+        await bots.execute_intents(engine, now=latest_open + timedelta(minutes=15), adapter=adapter)
+        first, _, *_ = await _bot_state(engine, bot_id, first_intent_id)
+        position, state, _ = await _bot_snapshot(engine, bot_id)
+        assert first["status"] == ("rejected" if first_fill == 0 else "placed")
+        assert position == Decimal("0.2") - first_fill
+        assert state.get("exiting") is True
+
+        env.fake.balances["BTC"] = [format(position, "f"), "0"]
+        retry_open = latest_open + timedelta(minutes=15)
+        async with engine.begin() as connection:
+            await _seed_bot_candles(connection, [1], retry_open)
+            assert await bots.decide(connection, bot_id, retry_open + timedelta(minutes=15))
+        position, _, intents = await _bot_snapshot(engine, bot_id)
+        assert intents[-1]["action"] == "SELL"
+        retry_intent_id = intents[-1]["id"]
+        assert await bots.execute_intents(
+            engine, now=retry_open + timedelta(minutes=15), adapter=adapter,
+        ) == 1
+        retry, position, *_ = await _bot_state(engine, bot_id, retry_intent_id)
+        position, state, _ = await _bot_snapshot(engine, bot_id)
+        assert (retry["status"], position) == ("placed", Decimal("0"))
+        assert not state.get("exiting")
+
+        next_open = retry_open + timedelta(minutes=15)
+        async with engine.begin() as connection:
+            await _seed_bot_candles(connection, [1], next_open)
+            assert not await bots.decide(connection, bot_id, next_open + timedelta(minutes=15))
+        next_open += timedelta(minutes=15)
+        async with engine.begin() as connection:
+            await _seed_bot_candles(connection, [2], next_open)
+            assert await bots.decide(connection, bot_id, next_open + timedelta(minutes=15))
+        position, state, intents = await _bot_snapshot(engine, bot_id)
+        return [intent["action"] for intent in intents], position, state
+
+    actions, position, state = env.run(scenario)
+    assert actions == ["SELL", "SELL", "BUY"]
+    assert position == 0 and not state.get("exiting")
+
+
+def test_paper_sma_position_does_not_retry_an_exit_without_a_signal(env):
+    async def scenario(engine, _adapter):
+        bot_id = uuid4()
+        params = {"fast": 2, "slow": 3}
+        latest_open = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Paper SMA exit", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params=params, order_notional_usdt=Decimal("20"), status="running",
+                position_qty=Decimal("0.2"), venue="paper", state={"exiting": True},
+            ))
+            await connection.execute(insert(paper_balances).values(
+                username=USER, asset="BTC", free=Decimal("0.2"), locked=Decimal("0"),
+            ))
+            await _seed_bot_candles(connection, [1, 4, 4, 1, 1], latest_open)
+            decided = await bots.decide(connection, bot_id, latest_open + timedelta(minutes=15))
+        position, state, intents = await _bot_snapshot(engine, bot_id)
+        return decided, position, state, intents
+
+    decided, position, state, intents = env.run(scenario)
+    assert not decided and position == Decimal("0.2")
+    assert state.get("exiting") is True and intents == []
 
 
 def test_rate_limit_returns_retry_after():

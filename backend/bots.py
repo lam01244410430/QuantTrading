@@ -225,6 +225,12 @@ async def decide(connection, bot_id, now: datetime) -> bool:
             await _set_state(connection, bot, now, voters=voters)
     else:
         action = signal(bot["strategy"], bot["params"], closes, position > 0)
+        if bot["venue"] != "paper":
+            if action is None and position > 0 and bot["state"].get("exiting") \
+                    and not await _exit_behind_pending(connection, bot_id):
+                action = "SELL"
+            if action == "SELL":
+                await _set_state(connection, bot, now, exiting=True)
     if action is None:
         return False
     created = await connection.scalar(insert(paper_bot_intents).values(
@@ -436,6 +442,8 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject) -
     if bot["strategy"] == "consensus":
         price = Decimal(order["quote_quantity"]) / filled or await trading._required_price(connection, bot["symbol"], now)
         await _book_entry(connection, bot, intent, position, price, now)
+    elif bot["venue"] != "paper" and position <= 0:
+        await _set_state(connection, bot, now, exiting=None)
     await _event(connection, bot["id"], intent["open_ts"], action, detail=intent["detail"] or "exchange", now=now)
     await close("placed", "exchange")
     return 1
@@ -517,6 +525,8 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
                 ).values(position_qty=Decimal("0"), updated_at=now))
                 if bot["strategy"] == "consensus":
                     await _book_entry(connection, bot, intent, Decimal("0"), None, now)
+                elif bot["venue"] != "paper":
+                    await _set_state(connection, bot, now, exiting=None)
                 return await reject("filter_lot_size")
             # The holdings are reserved by another open order; the position stays.
             return await reject("insufficient_balance")
