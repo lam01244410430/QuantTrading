@@ -6,9 +6,10 @@ PR and updates this file, an ADR where an architectural choice changes,
 beside [roadmap-live](roadmap-live.md), which covers market streams,
 execution fidelity and exchange orders.
 
-No phase here places real orders. Mainnet stays manual-only
-([ADR 013](../.adr/013-mainnet-manual-orders.md)); bots stay on paper or a
-sandbox.
+These research and backtest phases do not themselves place orders. The
+separate mainnet path supports manual orders and walk-forward-researched bots
+under the fixed caps and approval gate in ADR 017; using it remains an
+explicitly opt-in real-money action.
 
 ## Baseline (main at `ee984b2`)
 
@@ -82,5 +83,6 @@ on ≤ 1000 bars gives intervals too wide to be useful.
 - UI: a walk-forward run picker in the Bots form that fills the parameters,
   requires a linked run for exchange/live venue, and shows approval state and
   reason on each bot card.
-- `consensus`, and so every mainnet bot, cannot link research and is refused
-  on exchange/live venue with `research_required`.
+- `consensus` cannot link research and remains refused on exchange/live venue
+  with `research_required`; walk-forward-supported strategies may use live
+  under ADR 017's fixed entry and capital caps.

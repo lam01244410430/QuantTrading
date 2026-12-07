@@ -71,11 +71,13 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
     (password !== undefined && (typeof password !== "string" || !password || password.length > 1024)) ||
     (body.venue === "live" && typeof password !== "string")
   ) return { valid: false, error: "Invalid password confirmation" };
-  // A real-money bot is a consensus bot with the fixed entry size (ADR 017).
-  if (body.venue === "live" && (body.strategy !== "consensus" || Number(amount) !== LIVE_BOT_ENTRY_NOTIONAL_USDT)) {
+  // Real-money bots use the fixed entry size; research approval determines strategy eligibility (ADR 017).
+  if (body.venue === "live" && Number(amount) !== LIVE_BOT_ENTRY_NOTIONAL_USDT) {
     return { valid: false, error: "Invalid venue" };
   }
-  if (body.risk_pct !== undefined && (!validRiskPct(body.risk_pct) || body.strategy === "consensus")) {
+  if (body.risk_pct !== undefined && (
+    !validRiskPct(body.risk_pct) || body.strategy === "consensus" || body.venue === "live"
+  )) {
     return { valid: false, error: "Invalid volatility sizing" };
   }
   if (body.research_run_id !== undefined && (

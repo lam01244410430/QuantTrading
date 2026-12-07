@@ -38,11 +38,11 @@
 - [x] Backup restore drill from S3 into a throwaway container (2026-12-03).
 - [x] Phase 4 dashboard: BFF routes and `ExchangePanel` for sandbox orders, risk, kill switches and breaks. Verified against Binance Demo Trading from production.
 - [x] Phase 4: opt-in exchange sandbox bots (`paper_bots.venue = exchange`, migration `0016`); fake-exchange tests only.
-- [x] Mainnet consensus bots (`venue = live`, migration `0021`, ADR 017): 10 USDT entries, 50 USDT total; fake-exchange tests only, not deployed.
+- [x] Mainnet live bots (`venue = live`, migration `0021`, amended ADR 017): walk-forward-supported strategies use 10 USDT entries and a 50 USDT total cap; consensus remains gated by `research_required`. Fake-exchange tests only.
 - [x] Phase 4 user-data stream: the worker mirrors `executionReport` events from the sandbox WebSocket API. Tested against a fake socket only.
 - [x] Phase 4: encrypted per-user sandbox credentials (`exchange_credentials`, migration `0017`, `QT_CREDENTIALS_KEY`); verified on Demo Trading from production.
 - [x] Phase 4: credential review fixes (migration `0018`, `account_id`): same-account key rotation with open orders, key change blocked by exchange bots, `credentials_changed` guard, `exchange_halt` scoped to the shared account.
-- [x] Mainnet code path (ADR 013): `QT_EXCHANGE_MODE=live` + `QT_LIVE_TRADING=real-money`, manual orders only, 20 USDT cap. Fake-exchange tests only; not deployed.
+- [x] Mainnet code path (ADR 013): `QT_EXCHANGE_MODE=live` + `QT_LIVE_TRADING=real-money`, manual orders with a 20 USDT cap; later extended with capped, research-approved live bots by ADR 017. Fake-exchange tests only.
 - [x] `ma_deviation` strategy (migration `0019`) for coin backtests and paper bots, and the same rule drawn on the Trade chart (entry/stop bands, trend, entry/target/stop markers). Chart not yet checked in a browser.
 - [x] Quant roadmap Q1: grid search with walk-forward validation for coin backtests (ADR 014) and its dashboard report.
 - [x] Quant roadmap Q2: paged history backfill with hole repair and date-range coin backtests (ADR 015).
@@ -56,13 +56,14 @@
 - [x] Live order safety: submission-time halt cancellation, global-halt paper matcher guard, manual idempotency keys, and password confirmation for risk increases/resumes/live-bot create/start. Fake-adapter tests only; production untouched.
 - [x] Add CI gates for core pytest, Ruff, web, Compose backend tests, and Chromium exchange-panel e2e; isolate worker cron mutations and make Compose backtest tests await queued worker jobs with isolated candles. Local checks: root pytest, Ruff, web tests/typecheck/build, three Compose runs (338 passed each), and one browser E2E passed. PR #56 follow-up: disposable CI login limit is 120; candle cleanup covers setup/login failures; three Compose files (66 passed) and Ruff pass.
 - [x] `consensus` bot and backtest (ADR 016, migration `0020`): tiered entry size, hard stop, Bitcoin drop guard.
-- [ ] Mainnet bots with a 50 USDT total cap (owner request); needs an ADR replacing the manual-only rule of ADR 013.
+- [x] Expand live bots to walk-forward-supported strategies under the existing 10/50 USDT caps and research/password gate; amend ADR 017, update the API/UI and verify with fake-exchange tests.
 - [ ] Enabling mainnet on production, and each real-money order, needs separate owner approval.
 - [ ] Deploy and verify hosted service and backup/restore on the owner-approved target.
 
-Mainnet bots and billing remain outside scope.
+Production mainnet enablement and actual orders remain owner-controlled; billing remains outside scope.
 
 - [x] Reject non-SYNTH backtests with missing selected-range or aligned portfolio candles; prevent research approval on gapped history and limit bot signals to the newest contiguous candle segment. Added EN/VI/ZH errors, seeded strategy parity tests, and nonpositive in-sample walk-forward verdict handling. Compose tests passed after fixing a missing test import; the bot gap test also passed after state cleanup was added. Ruff and web tests/typecheck/build passed, with no parity mismatches.
 - [x] PR #57 review follow-up: share consensus warmup between bots and backtests, preserve stopped state when a post-gap window is too short, and include run history in bot-list approval. Ruff and focused Compose regressions passed.
 - [x] PR #57 follow-up: keep the consensus warmup skip limited to flat entry/stopped-clear decisions so open positions can exit on available voters after a gap. Compose regressions and Ruff passed.
 - [x] PR #58 review follow-up: forward `QT_API_DOCS` through Compose; regenerate the universal hash lock with Windows `colorama` and PyYAML 6.0.3. Compose tests, audits, platform resolution checks, root pytest and Ruff passed.
+- [x] PR #63 review follow-up: retry non-paper non-consensus exits until flat, clear exit state on flat positions, and book sub-lot/under-minimum-notional SELL dust as zero for every strategy. Fake-exchange regressions cover zero/partial fills, later re-entry, paper isolation and consensus dust; production was not changed.

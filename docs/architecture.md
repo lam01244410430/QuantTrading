@@ -150,11 +150,14 @@ next; Phase 4 needs separate owner approval.
   else the key from the environment. Reconciliation, kill switches, bots and
   the user-data stream work per exchange account; repeated failures of a
   user's own key halt that user only.
-- **Mainnet (opt-in, not deployed).** `QT_EXCHANGE_MODE=live` with
+- **Mainnet (opt-in).** `QT_EXCHANGE_MODE=live` with
   `QT_LIVE_TRADING=real-money` and its own key variables reaches Binance
-  mainnet: manual orders only, a fixed 20 USDT cap per order, no bots, per
-  [ADR 013](../.adr/013-mainnet-manual-orders.md).
-- **Later (owner approval required): mainnet bots and a higher cap.**
+  mainnet. Manual orders keep a fixed 20 USDT cap per order; walk-forward-
+  researched live bots use a fixed 10 USDT entry and 50 USDT total cap under
+  ADR 017/020. Enabling or using this path remains a separate owner-approved
+  real-money action.
+- **Higher caps or strategies without walk-forward support require separate
+  owner approval and code review.**
 
 ## Production gates and hosting (not provisioned)
 

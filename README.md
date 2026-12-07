@@ -102,11 +102,12 @@ set `PLAYWRIGHT_BASE_URL` if the dashboard is not on `http://127.0.0.1:3000`.
 
 ## Roadmap
 
-The [quant roadmap](docs/roadmap-quant.md) plans the research workflow (walk-forward validation is in). The [live roadmap](docs/roadmap-live.md) plans the next PRs: persistent
-Binance market streams, depth-aware paper matching with backtest parity,
-stream-driven paper bots, and (only after separate owner approval) testnet and
-then live trading behind risk guardrails. Phases 1–3 are implemented. Phase 4
-is implemented for the Binance Spot **testnet** only and is off by default.
+The [quant roadmap](docs/roadmap-quant.md) plans the research workflow (walk-forward validation is in). The [live roadmap](docs/roadmap-live.md) plans persistent
+Binance market streams, depth-aware paper matching with backtest parity and
+stream-driven paper bots. Testnet and mainnet execution remain separate,
+opt-in paths behind owner approval and risk guardrails. Phases 1–3 are
+implemented. Phase 4 is implemented for the Binance Spot **testnet** only and
+is off by default.
 
 **Testnet orders.** With `QT_EXCHANGE_MODE=testnet` and
 `QT_BINANCE_TESTNET_API_KEY`/`QT_BINANCE_TESTNET_API_SECRET` set, the backend
@@ -114,9 +115,11 @@ can send orders to the Binance Spot testnet, which uses test funds with no
 real value. Set `QT_BINANCE_SANDBOX=demo` when the keys come from Binance Demo
 Trading (`demo-api.binance.com`, also test funds). `QT_EXCHANGE_MODE=live` places **real-money** orders on Binance mainnet and
 is refused at startup unless `QT_LIVE_TRADING=real-money` and the
-`QT_BINANCE_LIVE_API_*` keys are set; it allows manual orders only, at most
-20 USDT each (ADR 013). Keep exchange keys in the environment only and never
-commit them. Not trading or investment advice.
+`QT_BINANCE_LIVE_API_*` keys are set. Manual orders are capped at 20 USDT
+each; live bots require an approved matching walk-forward run, password
+confirmation, a fixed 10 USDT entry and a 50 USDT total cap (ADR 017/020).
+Keep exchange keys in the environment only and never commit them. Not trading
+or investment advice.
 
 ## Local synthetic dashboard backend
 

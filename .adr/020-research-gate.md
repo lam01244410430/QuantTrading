@@ -29,9 +29,9 @@ migration `0023`).
   research. Recency is rechecked at start, so an old link cannot keep a bot
   eligible indefinitely.
 - `consensus` has no walk-forward, so it refuses `research_run_id`. Mainnet
-  bots are consensus only (ADR 017); consequently consensus exchange/live bots
-  are refused with `research_required` until a compatible research workflow
-  exists.
+  bots may use strategies with walk-forward support under amended ADR 017;
+  consensus exchange/live bots remain refused with `research_required` until
+  a compatible research workflow exists.
 
 ## Consequences
 
