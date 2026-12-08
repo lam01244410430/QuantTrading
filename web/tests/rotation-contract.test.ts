@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import { validateBacktestRequest } from "@/lib/contract";
+import { rotationForm, rotationForSymbol, rotationRequest, rotationWalkForwardForm } from "@/components/rotation";
+
+const base = {
+  symbol: "BTCUSDT",
+  interval: "1d",
+  rotation: {
+    symbols: ["BTCUSDT", "ETHUSDT", "BNBUSDT"],
+    feature: "momentum",
+    period: 20,
+  },
+};
+
+describe("rotation backtest contract", () => {
+  it("builds the requested default rotation and keeps the run symbol first", () => {
+    const form = rotationForm(null, "BTCUSDT");
+    expect(form.symbols).toEqual(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT"]);
+    expect(rotationRequest(form, "BTCUSDT")).toMatchObject({
+      feature: "momentum",
+      period: 20,
+      direction: "high",
+      top_k: 2,
+      rebalance_bars: 7,
+      weighting: "equal",
+      absolute_filter: false,
+    });
+    expect(rotationForSymbol(form, "ETHUSDT").symbols[0]).toBe("ETHUSDT");
+    expect(rotationWalkForwardForm().grid).toEqual({
+      period: "10, 20, 50",
+      top_k: "1, 2",
+      rebalance_bars: "3, 7, 14",
+    });
+  });
+
+  it("applies the rotation defaults without adding forbidden strategy fields", () => {
+    const result = validateBacktestRequest(base);
+    expect(result.valid).toBe(true);
+    expect(result.request).toMatchObject({
+      symbol: "BTCUSDT",
+      interval: "1d",
+      rotation: {
+        symbols: ["BTCUSDT", "ETHUSDT", "BNBUSDT"],
+        feature: "momentum",
+        period: 20,
+        direction: "high",
+        top_k: 2,
+        rebalance_bars: 7,
+        weighting: "equal",
+        absolute_filter: false,
+        regime_sma: null,
+      },
+    });
+    expect(result.request).not.toHaveProperty("strategy");
+    expect(result.request).not.toHaveProperty("params");
+    expect(result.request).not.toHaveProperty("portfolio");
+    expect(result.request).not.toHaveProperty("risk_pct");
+  });
+
+  it("validates rotation symbol, feature, period, ranking, weights and filters", () => {
+    for (const rotation of [
+      { ...base.rotation, symbols: ["ETHUSDT", "BTCUSDT"] },
+      { ...base.rotation, symbols: ["BTCUSDT"] },
+      { ...base.rotation, symbols: ["BTCUSDT", "BTCUSDT"] },
+      { ...base.rotation, symbols: ["BTCUSDT", "SYNTH"] },
+      { ...base.rotation, feature: "unknown" },
+      { ...base.rotation, period: 0 },
+      { ...base.rotation, feature: "rsi", period: 101 },
+      { ...base.rotation, direction: "middle" },
+      { ...base.rotation, top_k: 4 },
+      { ...base.rotation, rebalance_bars: 501 },
+      { ...base.rotation, weighting: "risk_parity" },
+      { ...base.rotation, feature: "volatility", absolute_filter: true },
+      { ...base.rotation, regime_sma: 1 },
+      { ...base.rotation, regime_sma: 10, symbols: ["ETHUSDT", "BNBUSDT"] },
+      { ...base.rotation, extra: true },
+    ]) {
+      expect(validateBacktestRequest({ ...base, rotation }).valid).toBe(false);
+    }
+    expect(validateBacktestRequest({ ...base, symbol: "ETHUSDT" }).valid).toBe(false);
+    expect(validateBacktestRequest({ ...base, symbol: "SYNTH" }).valid).toBe(false);
+  });
+
+  it("rejects explicitly combined fields and unknown request keys", () => {
+    for (const field of ["strategy", "params", "portfolio", "risk_pct"]) {
+      expect(validateBacktestRequest({ ...base, [field]: {} }).valid).toBe(false);
+    }
+    expect(validateBacktestRequest({ ...base, extra: true }).valid).toBe(false);
+  });
+
+  it("allows explicit null strategy fields", () => {
+    expect(validateBacktestRequest({
+      ...base,
+      strategy: null,
+      params: null,
+      portfolio: null,
+      risk_pct: null,
+    }).valid).toBe(true);
+  });
+
+  it("validates rotation walk-forward keys, values, combinations, history and budget", () => {
+    const fiveCoins = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT"];
+    const valid = validateBacktestRequest({
+      ...base,
+      rotation: { ...base.rotation, symbols: fiveCoins },
+      walk_forward: {
+        train_bars: 300,
+        test_bars: 100,
+        grid: { rebalance_bars: [3, 7], period: [10, 20] },
+      },
+    });
+    expect(valid.valid).toBe(true);
+
+    const invalidWalks = [
+      { grid: { fast: [5] } },
+      { grid: { period: [501] } },
+      { grid: { top_k: [6] } },
+      { grid: { rebalance_bars: [0] } },
+      {
+        train_bars: 50,
+        test_bars: 10,
+        grid: { period: [1, 2, 3, 4], top_k: [1, 2, 3, 4, 5, 6] },
+      },
+      { train_bars: 900, test_bars: 101, grid: { period: [20] } },
+      { grid: { period: [20] }, extra: true },
+    ];
+    for (const walk_forward of invalidWalks) {
+      expect(validateBacktestRequest({ ...base, walk_forward }).valid).toBe(false);
+    }
+    expect(validateBacktestRequest({
+      ...base,
+      rotation: { ...base.rotation, symbols: fiveCoins },
+      walk_forward: { grid: { period: [1, 2, 3, 4, 5], top_k: [1, 2, 3, 4, 5] } },
+    }).valid).toBe(false);
+    expect(validateBacktestRequest({
+      ...base,
+      rotation: { ...base.rotation, symbols: ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"] },
+      walk_forward: {
+        train_bars: 50,
+        test_bars: 10,
+        grid: { period: [1, 2, 3, 4], top_k: [1, 2, 3, 4, 5, 6] },
+      },
+    }).valid).toBe(false);
+  });
+
+  it("allows the BTC regime when BTC is among the selected coins", () => {
+    const result = validateBacktestRequest({
+      ...base,
+      rotation: { ...base.rotation, regime_sma: 50 },
+    });
+    expect(result.valid).toBe(true);
+    expect(result.request?.rotation?.regime_sma).toBe(50);
+  });
+});

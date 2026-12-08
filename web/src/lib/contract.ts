@@ -3,10 +3,13 @@ import { MA_DEVIATION_DEFAULTS, validMaDeviation } from "./ma-deviation";
 import { isTrendStrategy, trendDefaults, validTrend } from "./trend-strategies";
 import type {
   BacktestRequest,
+  BacktestCoinSymbol,
   BacktestStrategy,
   ContractIssue,
   PortfolioRequest,
   Interval,
+  RotationRequest,
+  StudyFeatureName,
   WalkForwardRequest,
 } from "./types";
 
@@ -57,6 +60,7 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "risk_pct",
   "walk_forward",
   "portfolio",
+  "rotation",
   "start_time",
   "end_time",
 ]);
@@ -90,6 +94,9 @@ export function validateBacktestRequest(
   const rawSymbol =
     record.symbol === undefined ? DEFAULT_BACKTEST_REQUEST.symbol : record.symbol;
   if (rawSymbol !== "SYNTH") {
+    if (record.rotation !== undefined && record.rotation !== null) {
+      return validateRotationBacktestRequest(record, rawSymbol, issues);
+    }
     return validateCoinBacktestRequest(record, rawSymbol, issues);
   }
 
@@ -131,6 +138,9 @@ export function validateBacktestRequest(
   }
   if (record.portfolio !== undefined && record.portfolio !== null) {
     issues.push(issue("portfolio", "SYNTH does not accept a portfolio."));
+  }
+  if (record.rotation !== undefined && record.rotation !== null) {
+    issues.push(issue("rotation", "SYNTH does not accept rotation."));
   }
   if (record.params !== undefined && record.params !== null) {
     issues.push(issue("params", "SYNTH does not accept strategy parameters."));
@@ -243,6 +253,218 @@ const MAX_TIME = 253402300799;
 
 function issue(column: string, message: string): ContractIssue {
   return { code: "E102_BAD_PARAMETER", row: 0, column, message };
+}
+
+const FEATURE_PERIODS: Record<StudyFeatureName, [number, number]> = {
+  momentum: [1, 500],
+  volatility: [2, 500],
+  vol_adj_momentum: [2, 500],
+  ma_gap: [2, 500],
+  rsi: [2, 100],
+  range_position: [2, 500],
+  volume_ratio: [2, 500],
+  atr_share: [2, 100],
+};
+const SIGNED_FEATURES: ReadonlySet<StudyFeatureName> = new Set([
+  "momentum", "vol_adj_momentum", "ma_gap",
+]);
+const ROTATION_FEATURES: ReadonlySet<string> = new Set(Object.keys(FEATURE_PERIODS));
+
+function validateRotationBacktestRequest(
+  record: Record<string, unknown>,
+  rawSymbol: unknown,
+  issues: ContractIssue[],
+): { valid: boolean; request?: BacktestRequest; issues: ContractIssue[] } {
+  const symbol = typeof rawSymbol === "string" ? rawSymbol : "";
+  const interval = record.interval === undefined ? "1d" : record.interval;
+  if (!COIN_SYMBOLS.has(symbol)) issues.push(issue("symbol", "Select a supported Binance Spot pair."));
+  if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
+    issues.push(issue("interval", "Select a supported candle interval."));
+  }
+  for (const key of ["strategy", "params", "portfolio", "risk_pct"]) {
+    if (record[key] !== null && record[key] !== undefined) {
+      issues.push(issue("rotation", "Rotation cannot be combined with this field."));
+    }
+  }
+  const slippage = record.slippage_bps === undefined ? "0" : record.slippage_bps;
+  if (typeof slippage !== "string" || !SLIPPAGE_RE.test(slippage) || Number(slippage) > 1000) {
+    issues.push(issue("slippage_bps", "Must be between 0 and 1000 bps with at most 2 decimals."));
+  }
+  const positionSize = record.position_size === undefined
+    ? DEFAULT_BACKTEST_REQUEST.position_size
+    : record.position_size;
+  if (typeof positionSize !== "string") issues.push(issue("position_size", "Position size must be text."));
+  const base = validateBacktestRequest({
+    symbol: "SYNTH",
+    starting_capital: record.starting_capital ?? DEFAULT_BACKTEST_REQUEST.starting_capital,
+    position_size: DEFAULT_BACKTEST_REQUEST.position_size,
+    fee_rate: record.fee_rate ?? DEFAULT_BACKTEST_REQUEST.fee_rate,
+    allocation_pct: record.allocation_pct ?? DEFAULT_BACKTEST_REQUEST.allocation_pct,
+  });
+  if (!base.valid || !base.request) issues.push(...base.issues);
+
+  let history = 1000;
+  const start = record.start_time ?? null;
+  const end = record.end_time ?? null;
+  const ranged = start !== null || end !== null;
+  if (ranged) {
+    const seconds = INTERVAL_SECONDS[interval as string];
+    if (!wholeNumber(start, 0, MAX_TIME) || !wholeNumber(end, 0, MAX_TIME)) {
+      issues.push(issue("date_range", "Choose both a start and an end date."));
+    } else if (seconds) {
+      history = Math.ceil(end / seconds) - Math.ceil(start / seconds);
+      if (history < 2) issues.push(issue("date_range", "The end date must be after the start date."));
+      else if (history > RANGE_MAX_BARS) {
+        issues.push(issue("date_range", "The date range holds more than 10000 bars; shorten it or use a longer interval."));
+      }
+    }
+  }
+
+  const rotationResult = validateRotation(record.rotation);
+  if (!rotationResult.value) {
+    issues.push(rotationResult.error ?? issue("rotation", "Invalid rotation settings."));
+  } else if (symbol !== rotationResult.value.symbols[0]) {
+    issues.push(issue("rotation.symbols", "The first rotation coin must match the run symbol."));
+  }
+  const rotation = rotationResult.value;
+  const searching = record.walk_forward !== undefined && record.walk_forward !== null;
+  const walkForward = searching && rotation
+    ? validateRotationWalkForward(record.walk_forward, rotation, history, ranged, issues)
+    : null;
+  if (base.valid && base.request && issues.length === 0 && rotation) {
+    return {
+      valid: true,
+      request: {
+        starting_capital: base.request.starting_capital,
+        position_size: positionSize as string,
+        fee_rate: base.request.fee_rate,
+        allocation_pct: base.request.allocation_pct,
+        symbol: symbol as BacktestCoinSymbol,
+        interval: interval as Interval,
+        slippage_bps: slippage as string,
+        rotation,
+        ...(walkForward ? { walk_forward: walkForward } : {}),
+        ...(ranged ? { start_time: start as number, end_time: end as number } : {}),
+      },
+      issues: [],
+    };
+  }
+  return { valid: false, issues };
+}
+
+function validateRotation(input: unknown): { value?: RotationRequest; error?: ContractIssue } {
+  const fail = (column: string, message: string) => ({ error: issue(`rotation.${column}`, message) });
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail("request", "Rotation settings must be an object.");
+  }
+  const {
+    symbols, feature, period, direction = "high", top_k = 2, rebalance_bars = 7,
+    weighting = "equal", absolute_filter = false, regime_sma = null, ...extra
+  } = input as Record<string, unknown>;
+  if (Object.keys(extra).length > 0) return fail("request", "Rotation settings contain an unexpected field.");
+  if (
+    !Array.isArray(symbols) || symbols.length < 2 || symbols.length > 10 ||
+    symbols.some((value) => typeof value !== "string" || !COIN_SYMBOLS.has(value)) ||
+    new Set(symbols).size !== symbols.length
+  ) {
+    return fail("symbols", "Choose 2 to 10 different supported coins.");
+  }
+  if (typeof feature !== "string" || !ROTATION_FEATURES.has(feature)) {
+    return fail("feature", "Choose a supported rotation feature.");
+  }
+  const featureName = feature as StudyFeatureName;
+  const [minimum, maximum] = FEATURE_PERIODS[featureName];
+  if (!wholeNumber(period, minimum, maximum)) {
+    return fail("period", `Feature period must be from ${minimum} through ${maximum}.`);
+  }
+  if (direction !== "high" && direction !== "low") return fail("direction", "Choose high or low direction.");
+  if (!wholeNumber(top_k, 1, symbols.length)) return fail("top_k", "Top k must fit the selected coins.");
+  if (!wholeNumber(rebalance_bars, 1, 500)) {
+    return fail("rebalance_bars", "Rebalance bars must be from 1 through 500.");
+  }
+  if (weighting !== "equal" && weighting !== "inverse_volatility") {
+    return fail("weighting", "Choose equal or inverse-volatility weighting.");
+  }
+  if (typeof absolute_filter !== "boolean") return fail("absolute_filter", "Choose whether to use the absolute filter.");
+  if (absolute_filter && !SIGNED_FEATURES.has(featureName)) {
+    return fail("absolute_filter", "The absolute filter requires a signed feature.");
+  }
+  if (regime_sma !== null && !wholeNumber(regime_sma, 2, 500)) {
+    return fail("regime_sma", "BTC regime SMA must be from 2 through 500 bars.");
+  }
+  if (regime_sma !== null && !symbols.includes("BTCUSDT")) {
+    return fail("regime_sma", "BTCUSDT is required for the regime filter.");
+  }
+  return {
+    value: {
+      symbols: symbols as BacktestCoinSymbol[],
+      feature: featureName,
+      period,
+      direction,
+      top_k,
+      rebalance_bars,
+      weighting,
+      absolute_filter,
+      regime_sma,
+    },
+  };
+}
+
+function validateRotationWalkForward(
+  input: unknown,
+  rotation: RotationRequest,
+  history: number,
+  ranged: boolean,
+  issues: ContractIssue[],
+): WalkForwardRequest | null {
+  const fail = (message: string) => {
+    issues.push(issue("walk_forward", message));
+    return null;
+  };
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail("Walk-forward settings must be an object.");
+  }
+  const { train_bars = 300, test_bars = 100, objective = "sharpe", grid, ...extra } =
+    input as Record<string, unknown>;
+  if (Object.keys(extra).length > 0) return fail("Walk-forward settings contain an unexpected field.");
+  if (!wholeNumber(train_bars, 50, 900)) return fail("Train bars must be a whole number from 50 to 900.");
+  if (!wholeNumber(test_bars, 10, 500)) return fail("Test bars must be a whole number from 10 to 500.");
+  if (objective !== "sharpe" && objective !== "return") return fail("Choose a walk-forward objective.");
+  if (!grid || typeof grid !== "object" || Array.isArray(grid)) {
+    return fail("Add at least one rotation grid field.");
+  }
+  const entries = Object.entries(grid as Record<string, unknown>);
+  if (entries.length < 1 || entries.length > 4) return fail("Use one to four rotation grid fields.");
+  const limits: Record<string, [number, number]> = {
+    period: FEATURE_PERIODS[rotation.feature],
+    top_k: [1, rotation.symbols.length],
+    rebalance_bars: [1, 500],
+  };
+  const valuesByName: number[][] = [];
+  for (const [name, values] of entries.sort(([left], [right]) => left.localeCompare(right))) {
+    const bounds = limits[name];
+    if (!bounds) return fail("Rotation grids accept period, top_k and rebalance_bars only.");
+    if (!Array.isArray(values) || values.length < 1 || values.length > 20) {
+      return fail("Each rotation grid field needs 1 to 20 whole numbers.");
+    }
+    const unique = [...new Set(values)];
+    if (!unique.every((value) => wholeNumber(value, bounds[0], bounds[1]))) {
+      return fail(`Rotation grid values for ${name} are outside the allowed range.`);
+    }
+    valuesByName.push(unique);
+  }
+  const combinations = valuesByName.reduce((count, values) => count * values.length, 1);
+  if (combinations > 24) return fail("Rotation walk-forward allows at most 24 combinations.");
+  if (train_bars + test_bars > history) {
+    return fail(ranged
+      ? "Train and test bars together must fit in the date range."
+      : "Train and test bars together must be at most 1000.");
+  }
+  const folds = Math.floor((history - train_bars) / test_bars);
+  if (combinations * folds * train_bars * rotation.symbols.length > 1_000_000) {
+    return fail("Rotation walk-forward exceeds the 1,000,000 simulation budget.");
+  }
+  return { train_bars, test_bars, objective, grid: grid as Record<string, number[]> };
 }
 
 function validateCoinBacktestRequest(
