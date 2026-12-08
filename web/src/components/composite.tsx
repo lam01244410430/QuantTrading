@@ -137,7 +137,7 @@ export function CompositeScoreFields({
       <div className="space-y-2">
         {form.components.map((component, index) => (
           <div key={index} className="space-y-1 rounded border border-[var(--border)] p-2">
-            <div className="grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)] gap-2">
+            <div className="space-y-2">
               <label className="min-w-0 space-y-1 text-meta text-[var(--text-muted)]">
                 {t("composite.feature")}
                 <select
@@ -151,27 +151,29 @@ export function CompositeScoreFields({
                   ))}
                 </select>
               </label>
-              <label className="space-y-1 text-meta text-[var(--text-muted)]">
-                {t("common.period")}
-                <Input
-                  value={component.period}
-                  onChange={(event) => updateComponent(index, { period: event.target.value })}
-                  inputMode="numeric"
-                  aria-label={t("common.period")}
-                />
-              </label>
-              <label className="min-w-0 space-y-1 text-meta text-[var(--text-muted)]">
-                {t("rotation.direction")}
-                <select
-                  value={component.direction}
-                  onChange={(event) => updateComponent(index, { direction: event.target.value as CompositeComponent["direction"] })}
-                  className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-sm"
-                  aria-label={t("rotation.direction")}
-                >
-                  <option value="high">{t("rotation.direction.high")}</option>
-                  <option value="low">{t("rotation.direction.low")}</option>
-                </select>
-              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1 text-meta text-[var(--text-muted)]">
+                  {t("common.period")}
+                  <Input
+                    value={component.period}
+                    onChange={(event) => updateComponent(index, { period: event.target.value })}
+                    inputMode="numeric"
+                    aria-label={t("common.period")}
+                  />
+                </label>
+                <label className="min-w-0 space-y-1 text-meta text-[var(--text-muted)]">
+                  {t("rotation.direction")}
+                  <select
+                    value={component.direction}
+                    onChange={(event) => updateComponent(index, { direction: event.target.value as CompositeComponent["direction"] })}
+                    className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-sm"
+                    aria-label={t("rotation.direction")}
+                  >
+                    <option value="high">{t("rotation.direction.high")}</option>
+                    <option value="low">{t("rotation.direction.low")}</option>
+                  </select>
+                </label>
+              </div>
             </div>
             <div className="flex items-center justify-between gap-2">
               <FieldError message={componentError(index)} />
