@@ -94,6 +94,22 @@ def test_rolling_zscores_matches_python_reference_with_gaps_and_constant_runs():
                 assert abs(actual_value - expected_value) <= 1e-12
 
 
+def _assert_sharpe_strings_have_four_decimal_places(report):
+    values = [
+        report.in_sample_sharpe,
+        report.out_of_sample_sharpe,
+        report.sharpe_variance,
+    ]
+    values.extend(
+        segment.sharpe
+        for fold in report.folds
+        for segment in (fold.in_sample, fold.out_of_sample)
+    )
+    for value in values:
+        if value is not None:
+            assert len(value.partition(".")[2]) <= 4
+
+
 def single(**overrides):
     return BacktestRequest(
         symbol="BTCUSDT",
@@ -417,6 +433,41 @@ def test_planted_predictive_component_wins_ic_and_walk_forward_is_positive_and_d
     assert float(first.composite.weights[0]) > float(first.composite.weights[1])
     assert Decimal(first.summary.net_pnl) > 0
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
+
+
+def test_composite_walk_forward_sharpe_strings_have_at_most_four_decimals():
+    bars = predictive_bars(450)
+    composite = CompositeStrategy(
+        score={
+            "components": [
+                {"feature": "momentum", "period": 1},
+                {"feature": "volume_ratio", "period": 2},
+            ],
+            "weighting": "ic",
+            "ic_horizon": 1,
+        },
+        zscore_bars=10,
+        entry="0",
+        exit="-3",
+    )
+    search = WalkForwardRequest(
+        train_bars=100,
+        test_bars=50,
+        objective="return",
+        grid={"zscore_bars": [10]},
+    )
+    result = walk_forward_composite(
+        bars,
+        composite=composite,
+        search=search,
+        interval="1d",
+        allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0"),
+        starting_capital=Decimal("10000"),
+        source_label="test:1d",
+    )
+    assert result.walk_forward.out_of_sample_sharpe is not None
+    _assert_sharpe_strings_have_four_decimal_places(result.walk_forward)
 
 
 def test_nonpositive_ic_weights_prevent_entries_and_close_on_an_undefined_score():

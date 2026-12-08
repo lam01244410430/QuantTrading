@@ -11,6 +11,7 @@
   suite passed (102, 1 skipped), including a 99,500-unit logistic walk-forward
   benchmark in 5.356s; web typecheck, 16 focused logistic/i18n tests and the
   production build passed. UI is visually unverified.
+- Composite and rotation walk-forward Sharpe fields now use four-place half-even formatting; 84 focused tests passed (1 skipped).
 - A3 review follow-up limits walk-forward scoring and IC scans to training
   windows and caches targets, signed features and time-series IC ranks; it also
   zeroes ICs at or below 1e-12, rejects explicit null composite defaults, and

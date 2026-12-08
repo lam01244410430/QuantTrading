@@ -9,7 +9,7 @@ from quanttrading.engine import ACCOUNTING
 
 from . import features
 from .alpha_study import _cross_section_records, _forward_returns, _spearman, _standardize_ranks
-from .coin_backtest import _text, _timestamp, simulate_coin
+from .coin_backtest import _timestamp, simulate_coin
 from .metrics import BARS_PER_YEAR
 from .schemas import (
     BacktestResult, CompositeComponent, CompositeFoldReport, CompositeReport,
@@ -17,7 +17,7 @@ from .schemas import (
     WalkForwardRequest,
 )
 from .sizing import ATR_PERIOD
-from .walk_forward import _efficiency, _segment, fold_starts
+from .walk_forward import _efficiency, _segment, _text as _walk_forward_text, fold_starts
 
 _REPORT_QUANTUM = Decimal("0.0001")
 _IC_EPSILON = 1e-12
@@ -548,16 +548,18 @@ def walk_forward_composite(
             combinations=len(grid),
             folds=walk_folds,
             in_sample_sharpe=(
-                _text(in_sample_sharpe) if in_sample_sharpe is not None else None
+                _walk_forward_text(in_sample_sharpe) if in_sample_sharpe is not None else None
             ),
             out_of_sample_sharpe=(
-                _text(out_of_sample_sharpe) if out_of_sample_sharpe is not None else None
+                _walk_forward_text(out_of_sample_sharpe) if out_of_sample_sharpe is not None else None
             ),
             efficiency=_efficiency(in_sample_sharpe, out_of_sample_sharpe),
             profitable_folds=sum(
                 Decimal(fold.out_of_sample.return_pct) > 0 for fold in walk_folds
             ),
-            sharpe_variance=_text(sum(variances, Decimal("0")) / len(variances)),
+            sharpe_variance=_walk_forward_text(
+                sum(variances, Decimal("0")) / len(variances),
+            ),
         )
         composite_report = build_report(
             score, "time_series", chosen[-1][5], composite_folds,
