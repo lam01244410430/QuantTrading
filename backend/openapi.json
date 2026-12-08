@@ -247,6 +247,16 @@
             "title": "Interval",
             "type": "string"
           },
+          "logistic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LogisticStrategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "params": {
             "anyOf": [
               {
@@ -430,6 +440,16 @@
             "title": "Interval",
             "type": "string"
           },
+          "logistic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LogisticStrategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "params": {
             "anyOf": [
               {
@@ -593,6 +613,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/HistoryCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logistic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LogisticReport"
               },
               {
                 "type": "null"
@@ -2754,6 +2784,252 @@
           "user"
         ],
         "title": "LoginResponse",
+        "type": "object"
+      },
+      "LogisticFeature": {
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "enum": [
+              "momentum",
+              "volatility",
+              "vol_adj_momentum",
+              "ma_gap",
+              "rsi",
+              "range_position",
+              "volume_ratio",
+              "atr_share"
+            ],
+            "title": "Feature",
+            "type": "string"
+          },
+          "period": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Period",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "feature",
+          "period"
+        ],
+        "title": "LogisticFeature",
+        "type": "object"
+      },
+      "LogisticFoldReport": {
+        "properties": {
+          "coefficients": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coefficients"
+          },
+          "intercept": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intercept"
+          },
+          "positive_rate": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positive Rate"
+          },
+          "test_accuracy": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Accuracy"
+          },
+          "test_log_loss": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Log Loss"
+          },
+          "test_samples": {
+            "title": "Test Samples",
+            "type": "integer"
+          },
+          "test_start": {
+            "description": "UTC Unix seconds",
+            "title": "Test Start",
+            "type": "integer"
+          },
+          "train_samples": {
+            "title": "Train Samples",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "test_start",
+          "train_samples",
+          "positive_rate",
+          "intercept",
+          "coefficients",
+          "test_samples",
+          "test_accuracy",
+          "test_log_loss"
+        ],
+        "title": "LogisticFoldReport",
+        "type": "object"
+      },
+      "LogisticReport": {
+        "properties": {
+          "baseline_log_loss": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Log Loss"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/LogisticFeature"
+            },
+            "title": "Features",
+            "type": "array"
+          },
+          "folds": {
+            "items": {
+              "$ref": "#/components/schemas/LogisticFoldReport"
+            },
+            "title": "Folds",
+            "type": "array"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "l2": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "L2",
+            "type": "string"
+          },
+          "test_accuracy": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Accuracy"
+          },
+          "test_log_loss": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Log Loss"
+          },
+          "test_samples": {
+            "title": "Test Samples",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "features",
+          "horizon",
+          "l2",
+          "folds",
+          "test_samples",
+          "test_accuracy",
+          "test_log_loss",
+          "baseline_log_loss"
+        ],
+        "title": "LogisticReport",
+        "type": "object"
+      },
+      "LogisticStrategy": {
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "default": "0.55",
+            "pattern": "^-?[0-9](?:\\.[0-9]{1,2})?$",
+            "title": "Entry",
+            "type": "string"
+          },
+          "exit": {
+            "default": "0.50",
+            "pattern": "^-?[0-9](?:\\.[0-9]{1,2})?$",
+            "title": "Exit",
+            "type": "string"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/LogisticFeature"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Features",
+            "type": "array"
+          },
+          "horizon": {
+            "default": 5,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "l2": {
+            "default": "0.1",
+            "pattern": "^[0-9]+(?:\\.[0-9]{1,4})?$",
+            "title": "L2",
+            "type": "string"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "title": "LogisticStrategy",
         "type": "object"
       },
       "MaDeviationBotCreate": {

@@ -16,6 +16,7 @@ from . import alpha_study, credentials, exchange, history, live, market, robustn
 from .coin_backtest import simulate_coin
 from .composite import simulate_composite, walk_forward_composite
 from .database import candles, create_engine
+from .logistic import walk_forward_logistic
 from .portfolio import align, simulate_portfolio
 from .metrics import BARS_PER_YEAR, compute_metrics
 from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
@@ -129,7 +130,10 @@ async def run_backtest(ctx, run_id: str) -> None:
                     max(component.period for component in request.composite.score.components)
                     + request.composite.zscore_bars - 1
                 ) if request.composite else (
-                    params["slow"] if request.strategy == "sma_cross"
+                    max(feature.period for feature in request.logistic.features)
+                    + max(request.walk_forward.grid["zscore_bars"]) - 1
+                    if request.logistic and request.walk_forward
+                    else params["slow"] if request.strategy == "sma_cross"
                     else params["period"] + 1 if request.strategy in ("rsi_reversion", "breakout", "momentum")
                     else CONSENSUS_WARMUP if request.strategy == "consensus"
                     else params["period"]
@@ -192,6 +196,22 @@ async def run_backtest(ctx, run_id: str) -> None:
                             simulate_composite,
                             composite=request.composite,
                         )
+                    )
+                    result = await asyncio.to_thread(
+                        simulate,
+                        rows,
+                        allocation_pct=Decimal(request.allocation_pct),
+                        fee_rate=Decimal(request.fee_rate),
+                        starting_capital=Decimal(request.starting_capital),
+                        source_label=f"binance-spot:{request.symbol}:{request.interval}",
+                        slippage_bps=Decimal(request.slippage_bps),
+                    )
+                elif request.logistic:
+                    simulate = partial(
+                        walk_forward_logistic,
+                        logistic=request.logistic,
+                        search=search,
+                        interval=request.interval,
                     )
                     result = await asyncio.to_thread(
                         simulate,

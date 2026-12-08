@@ -72,11 +72,13 @@ export function WalkForwardFields({
   onChange,
   strategy,
   parameterLabels,
+  forceEnabled = false,
 }: {
   form: WalkForwardForm;
   onChange: (form: WalkForwardForm) => void;
   strategy?: string;
   parameterLabels?: Partial<Record<string, MessageKey>>;
+  forceEnabled?: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -84,12 +86,14 @@ export function WalkForwardFields({
       <label className="flex items-center gap-2 text-meta font-medium text-[var(--text-muted)]">
         <input
           type="checkbox"
-          checked={form.enabled}
+          checked={forceEnabled || form.enabled}
+          disabled={forceEnabled}
           onChange={(event) => onChange({ ...form, enabled: event.target.checked })}
         />
         {t("wf.enable")}
+        {forceEnabled ? <span className="text-[var(--text-muted)]">{t("logistic.walkForwardRequired")}</span> : null}
       </label>
-      {form.enabled ? (
+      {form.enabled || forceEnabled ? (
         <>
           <div className="grid grid-cols-3 gap-2">
             <label className="space-y-1 text-meta text-[var(--text-muted)]">

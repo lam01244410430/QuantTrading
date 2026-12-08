@@ -732,3 +732,18 @@ working-memory updates. `summary.json`, CSV output and golden files were not
 changed. Verification: `python -m pytest tests -q` passed (163 tests),
 `ruff check quanttrading tests` passed with Ruff 0.8.6, and `make demo` rendered
 `/home/ubuntu/pilot_check/out/report.html`; `git diff --check` passed.
+
+## 2026-12-08 — Devin
+
+A4 logistic model implemented per ADR 025. The focused backend suite passed:
+102 passed, 1 skipped. Its 10,000-bar, six-feature, 99,500-unit logistic
+walk-forward benchmark completed in 5.356 seconds. Web typecheck, the focused
+logistic/i18n contract suites (16 tests), and the production build passed.
+The backtest job timeout is 20 seconds (`runs.JOB_TIMEOUT`); the UI was not
+visually verified. The unit-test import required a local test-only
+`QT_REDIS_URL=redis://localhost:6379/0`; no Compose containers were touched.
+
+A4 review follow-up routed `WalkForwardReport` Sharpe fields through the
+four-place half-even formatter while retaining six-place logistic diagnostics.
+`backend/tests/test_logistic.py` passed: 28 tests.
+A4 review follow-up: vectorized composite rolling z-scores and removed the unused logistic strategy z-score field; logistic z-score windows now come only from the walk-forward grid.

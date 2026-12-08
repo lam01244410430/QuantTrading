@@ -1,5 +1,16 @@
 # Progress
 
+- Vectorized composite rolling z-scores with NumPy while preserving undefined-window, constant-window, and sample-standard-deviation semantics; removed the ignored logistic strategy z-score field so its window comes only from the walk-forward grid.
+- A4 review follow-up formats logistic walk-forward report Sharpe values with
+  the shared four-place half-even formatter while preserving six-place
+  LogisticReport diagnostics; `test_logistic.py` passed (28 tests).
+- Alpha roadmap A4 logistic model is implemented per ADR 025: request and
+  result schemas, purged/embargoed Newton fitting, walk-forward worker path,
+  bot research-link refusal, localized form/report, and strict client
+  validation. OpenAPI and roadmap/API docs are updated. The focused backend
+  suite passed (102, 1 skipped), including a 99,500-unit logistic walk-forward
+  benchmark in 5.356s; web typecheck, 16 focused logistic/i18n tests and the
+  production build passed. UI is visually unverified.
 - Composite and rotation walk-forward Sharpe fields now use four-place half-even formatting; 84 focused tests passed (1 skipped).
 - A3 review follow-up limits walk-forward scoring and IC scans to training
   windows and caches targets, signed features and time-series IC ranks; it also

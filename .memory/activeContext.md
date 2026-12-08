@@ -1,5 +1,17 @@
 # Active context
 
+**2026-12-08 — Alpha roadmap A4 logistic model.** Implemented the strict
+walk-forward-only logistic request, purged/embargoed NumPy Newton fitting,
+per-fold and pooled diagnostics, worker dispatch and bot research-link refusal.
+Added the localized Backtests form/report and strict client contract, and
+updated OpenAPI plus the Alpha/API documentation. The focused backend suite
+passed (102, 1 skipped), including the 10,000-bar, six-feature, 99,500-unit
+logistic walk-forward benchmark in 5.356s. Web typecheck and 16 focused
+logistic/i18n tests passed, and the production build passed. The UI is
+visually unverified. The A4 review follow-up formats top-level logistic
+walk-forward Sharpe values with the shared four-place half-even formatter;
+LogisticReport diagnostics remain at six places.
+
 **2026-12-08 — A3 review follow-up.** Walk-forward composite scoring now
 evaluates only training/test ranges, retains no per-candidate full-history
 scores, reuses forward-return targets and signed cross-sectional features, and
