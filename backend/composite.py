@@ -8,7 +8,7 @@ from quanttrading.engine import ACCOUNTING
 
 from . import features
 from .alpha_study import _cross_section_records, _forward_returns, _spearman, _standardize_ranks
-from .coin_backtest import _text, _timestamp, simulate_coin
+from .coin_backtest import _timestamp, simulate_coin
 from .metrics import BARS_PER_YEAR
 from .schemas import (
     BacktestResult, CompositeComponent, CompositeFoldReport, CompositeReport,
