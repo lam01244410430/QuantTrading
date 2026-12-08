@@ -757,3 +757,21 @@ requested A1–A4 research paths. Plain backtests, SYNTH and bots remain
 unchanged. Regenerated OpenAPI, updated API/database/roadmap docs and localized
 feature selectors, and added non-price regression and worker integration tests.
 Open interest remains out of scope.
+
+## 2026-12-08 — Devin
+
+Added the Vietnamese thesis-oriented project documentation set, linked it from
+the root README and beginner guide, and corrected stale live-bot guidance:
+five walk-forward-supported strategies can use exchange/live only with
+matching approved research; consensus is refused. Updated `.memory/` alongside
+the docs. Review fixes translate the Mermaid labels, place Firecrawl/Vertex AI
+outside the EC2 host, clarify REST/cron defaults and stream bot processing, and
+show paper bots outside the research gate. Verification: a local
+link/anchor and Mermaid check passed relative paths and GitHub-style anchors in
+14 Markdown files and parsed all five Mermaid blocks with `@mermaid-js/mermaid-cli`; `rg -n 'TODO|XXX'
+docs/tai-lieu-du-an` found no markers. An initial checker pass found ASCII
+transliterated anchors; these were changed to the Unicode GitHub slugs before
+the successful run. The documented SMA/BTCUSDT result is cited from
+`docs/roadmap-alpha.md`; its raw dataset/report is not checked in for
+independent reproduction. No application tests, build or CI were run for this
+documentation-only change.
