@@ -1,5 +1,18 @@
 # Active context
 
+**2026-12-08 — Alpha roadmap A2 rotation.** Implemented ADR 023's candle-only
+cross-sectional rotation engine, bounded walk-forward search, backtest worker
+integration, result reports and bot research-link refusal. Added the localized
+Backtests form/report and strict BFF contract, regenerated OpenAPI, and updated
+API/roadmap docs. The review fix confirms explicit nulls are valid for
+exclusive strategy fields; backend and BFF reject only non-null values,
+preserving normal request serialization. A round-trip schema test covers
+worker revalidation. Backend coverage passed across 86
+tests plus the targeted worker integration retry; web typecheck/build passed
+and 204 tests passed. Plain 10-symbol × 10,000-bar R=1 benchmark: 1.996s;
+largest tested walk-forward budget (996,000): 5.126s. UI is visually
+unverified. No CI checks are in scope for this handoff.
+
 **2026-12-08 — Alpha A1 follow-up.** Hardened study t-statistics against
 near-zero subsample variance, made volatility exactly zero for constant-return
 windows, and made volume-ratio null for zero-volume windows. Cross-sectional

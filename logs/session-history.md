@@ -626,3 +626,38 @@ isolated Compose test attempt used a BFF subnet overlapping an existing Docker
 network; it was rerun successfully with a dedicated subnet/project, without
 stopping or restarting another stack or dev server. The UI was not visually
 verified. PR CI was not monitored after push, per the scope of this follow-up.
+
+## 2026-12-08 — Devin
+
+Implemented Alpha roadmap A2 per ADR 023: strict rotation requests, aligned
+candle-only simulation with next-open fills and Decimal accounting, bounded
+walk-forward search, worker/API reports, and a rotation research-link refusal
+at bot admission. Added EN/VI/ZH request and report UI, contract validation,
+schema/API tests, and the requested docs and OpenAPI updates. A Compose
+API/worker regression caught null strategy fields being persisted and rejected
+on worker revalidation; the initial storage workaround was later replaced by
+value-based validation that accepts explicit nulls (see review follow-up).
+
+Backend coverage passed across 86 tests and a targeted worker integration
+retry; web typecheck/build passed and 204 tests passed across 35 files. The
+10-symbol × 10,000-bar plain R=1 benchmark completed in 1.996 seconds. The
+largest tested walk-forward workload used 10 symbols, 24 combinations, 83
+folds and 50 train bars (996,000 budget units) and completed in 5.126 seconds.
+The rotation card/UI was not visually verified. Rotation report number
+encoding follows the existing decimal-string convention for `average_holdings`
+and a symbol-to-count map for `held_rebalances`; ADR 023 specifies the values
+but not their JSON encodings. No live, exchange, collector or production path
+was touched.
+
+## 2026-12-08 — Devin
+
+A2 review follow-up: explicit `null` values are valid for `strategy`, `params`,
+`portfolio` and `risk_pct` on rotation requests; non-null values remain
+forbidden. Backend validation now checks values rather than field presence,
+request serialization uses the existing `model_dump(mode="json")` behavior,
+and the web contract mirrors this rule. Added backend round-trip and web
+contract regressions and clarified the API contract docs.
+
+The isolated Compose run passed 14 tests, including the rotation worker API
+case; web typecheck passed and the focused rotation contract suite passed
+(7 tests). No CI checks were run after the changes.

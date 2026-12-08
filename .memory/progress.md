@@ -1,5 +1,17 @@
 # Progress
 
+- A2 review follow-up allows explicit nulls for the exclusive rotation request
+  fields while still rejecting non-null values, with a backend serialization
+  round-trip and a matching web contract test. The isolated backend run passed
+  14 tests; web typecheck and the focused rotation contract suite passed (7).
+- Alpha roadmap A2 cross-sectional rotation is implemented per ADR 023:
+  candle-only ranking, equal/inverse-volatility weights, regime and absolute
+  filters, next-open fills, bounded walk-forward, strict request contract, and
+  localized form/report. Backend coverage passed across 86 tests plus the
+  targeted worker integration retry; web typecheck/build and 204 tests passed.
+  Benchmarks: 10 symbols × 10,000 bars at R=1 in 1.996s, and a 996,000-unit
+  walk-forward budget in 5.126s. OpenAPI and API/roadmap docs are updated; the
+  UI is visually unverified.
 - Alpha roadmap Phase A1 now has a candle-only queued signal study with eight
   OHLCV features, time-series/cross-sectional statistics, in/out-of-sample
   evidence, BH correction, and a localized dashboard. The backend suite passed
