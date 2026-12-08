@@ -121,6 +121,7 @@ describe("rotation backtest contract", () => {
         test_bars: 10,
         grid: { period: [1, 2, 3, 4], top_k: [1, 2, 3, 4, 5, 6] },
       },
+      { train_bars: 50, test_bars: 10, grid: { period: [26] } },
       { train_bars: 900, test_bars: 101, grid: { period: [20] } },
       { grid: { period: [20] }, extra: true },
     ];

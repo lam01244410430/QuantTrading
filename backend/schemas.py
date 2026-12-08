@@ -18,6 +18,8 @@ from pydantic import (
 
 from quanttrading.validation import Rejected, parameters
 
+from .sizing import ATR_PERIOD
+
 Interval = Literal["15m", "1d"]
 BacktestInterval = Literal["15m", "1h", "4h", "1d"]
 MarketInterval = Literal["1m", "15m", "1h", "4h", "1d", "1w"]
@@ -805,6 +807,13 @@ class BacktestRequest(BaseModel):
                     combinations = rotation_parameter_grid(rotation, search.grid)
                 except ValueError as exc:
                     raise ValueError(str(exc)) from exc
+                longest_indicator = max(
+                    max(candidate["period"] for candidate in combinations),
+                    rotation.regime_sma or 0,
+                    ATR_PERIOD + 1 if rotation.weighting == "inverse_volatility" else 0,
+                )
+                if search.train_bars < 2 * longest_indicator:
+                    raise ValueError("train bars must be at least twice the longest indicator period")
                 folds = (history - search.train_bars) // search.test_bars
                 budget = len(combinations) * folds * search.train_bars * len(rotation.symbols)
                 if budget > 1_000_000:

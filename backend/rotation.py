@@ -527,6 +527,12 @@ def walk_forward_rotation(
     grid = rotation_parameter_grid(rotation, search.grid)
     periods = {candidate["period"] for candidate in grid}
     prepared = _prepare(series, rotation, periods)
+    first_test = starts[0] + search.train_bars
+    if any(
+        first_anchor is None or first_anchor >= first_test
+        for first_anchor in (_first_anchor(prepared, rotation, period) for period in periods)
+    ):
+        raise ValueError("insufficient_data")
     bars_per_year = BARS_PER_YEAR[interval]
     chosen = []
     variances = []
@@ -570,8 +576,6 @@ def walk_forward_rotation(
                 sum(((value - mean) ** 2 for value in tried), Decimal("0")) / (len(tried) - 1)
                 if len(tried) > 1 else Decimal("0")
             )
-
-        first_test = starts[0] + search.train_bars
 
         def fold_for_decision(index: int) -> int:
             return min((index - first_test) // search.test_bars, len(starts) - 1)

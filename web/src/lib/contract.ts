@@ -265,6 +265,7 @@ const FEATURE_PERIODS: Record<StudyFeatureName, [number, number]> = {
   volume_ratio: [2, 500],
   atr_share: [2, 100],
 };
+const ATR_PERIOD = 14;
 const SIGNED_FEATURES: ReadonlySet<StudyFeatureName> = new Set([
   "momentum", "vol_adj_momentum", "ma_gap",
 ]);
@@ -441,6 +442,7 @@ function validateRotationWalkForward(
     rebalance_bars: [1, 500],
   };
   const valuesByName: number[][] = [];
+  let longestIndicator = rotation.period;
   for (const [name, values] of entries.sort(([left], [right]) => left.localeCompare(right))) {
     const bounds = limits[name];
     if (!bounds) return fail("Rotation grids accept period, top_k and rebalance_bars only.");
@@ -451,10 +453,19 @@ function validateRotationWalkForward(
     if (!unique.every((value) => wholeNumber(value, bounds[0], bounds[1]))) {
       return fail(`Rotation grid values for ${name} are outside the allowed range.`);
     }
+    if (name === "period") longestIndicator = Math.max(longestIndicator, ...(unique as number[]));
     valuesByName.push(unique);
   }
   const combinations = valuesByName.reduce((count, values) => count * values.length, 1);
   if (combinations > 24) return fail("Rotation walk-forward allows at most 24 combinations.");
+  longestIndicator = Math.max(
+    longestIndicator,
+    rotation.regime_sma ?? 0,
+    rotation.weighting === "inverse_volatility" ? ATR_PERIOD + 1 : 0,
+  );
+  if (train_bars < 2 * longestIndicator) {
+    return fail("train bars must be at least twice the longest indicator period");
+  }
   if (train_bars + test_bars > history) {
     return fail(ranged
       ? "Train and test bars together must fit in the date range."

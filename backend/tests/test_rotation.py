@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.rotation import rotation_anchor, simulate_rotation, walk_forward_rotation
-from backend.schemas import BacktestRequest, RotationRequest, rotation_parameter_grid
+from backend.schemas import BacktestRequest, RotationRequest, WalkForwardRequest, rotation_parameter_grid
 from backend.sizing import atr_share
 
 START = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -320,6 +320,25 @@ def test_walk_forward_training_is_causal_and_ties_choose_first_grid_point():
         assert mutated[fold_index].params == fold.params
 
 
+def test_walk_forward_rejects_periods_without_train_feature_history():
+    series = {symbol: bars(growing(0.01, count=80)) for symbol in SYMBOLS}
+    rotation = request(period=70)
+    search = WalkForwardRequest(
+        train_bars=60,
+        test_bars=20,
+        objective="return",
+        grid={"period": [70]},
+    )
+    with pytest.raises(ValueError, match="insufficient_data"):
+        walk_forward_rotation(
+            series,
+            rotation=rotation,
+            search=search,
+            interval="1d",
+            **{key: value for key, value in COSTS.items() if key != "interval"},
+        )
+
+
 def test_rotation_is_deterministic_and_feature_cache_covers_grid_periods():
     series = {symbol: bars(growing(0.01 * (index + 1))) for index, symbol in enumerate(SYMBOLS)}
     rotation = request()
@@ -388,6 +407,16 @@ def test_rotation_allows_explicit_null_fields_and_round_trips():
 
 def test_rotation_walk_forward_rejects_invalid_grid_and_budget():
     rotation = request()
+    with pytest.raises(ValidationError, match="train bars must be at least twice the longest indicator period"):
+        BacktestRequest(
+            symbol="BTCUSDT",
+            rotation=request(period=20),
+            walk_forward={
+                "train_bars": 50,
+                "test_bars": 10,
+                "grid": {"period": [26]},
+            },
+        )
     for grid in (
         {"fast": [2]},
         {"period": [0]},
