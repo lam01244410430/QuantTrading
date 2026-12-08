@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateBacktestRequest } from "@/lib/contract";
 import { rotationForm, rotationForSymbol, rotationRequest, rotationWalkForwardForm } from "@/components/rotation";
+import { tError, translator } from "@/lib/i18n/translate";
 
 const base = {
   symbol: "BTCUSDT",
@@ -142,6 +143,26 @@ describe("rotation backtest contract", () => {
         grid: { period: [1, 2, 3, 4], top_k: [1, 2, 3, 4, 5, 6] },
       },
     }).valid).toBe(false);
+  });
+
+  it("translates rotation walk-forward combination errors in Vietnamese and Chinese", () => {
+    const coins = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT"];
+    const result = validateBacktestRequest({
+      ...base,
+      rotation: { ...base.rotation, symbols: coins },
+      walk_forward: {
+        train_bars: 300,
+        test_bars: 100,
+        grid: { period: [10, 20, 30, 40, 50], top_k: [1, 2, 3, 4, 5] },
+      },
+    });
+    const issue = result.issues.find((entry) =>
+      entry.message === "Rotation walk-forward allows at most 24 combinations.",
+    );
+    expect(result.valid).toBe(false);
+    expect(issue).toBeDefined();
+    expect(tError(translator("vi"), issue!.message)).toBe("Tìm kiếm luân phiên chỉ cho phép tối đa 24 tổ hợp.");
+    expect(tError(translator("zh"), issue!.message)).toBe("轮动滚动前推搜索最多允许 24 种组合。");
   });
 
   it("allows the BTC regime when BTC is among the selected coins", () => {

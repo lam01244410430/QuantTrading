@@ -169,7 +169,7 @@ export function RotationFields({
         <FieldError value={error("symbols")} />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <label className="space-y-1 text-meta text-[var(--text-muted)]">
+        <label className="col-span-2 min-w-0 space-y-1 text-meta text-[var(--text-muted)]">
           {t("rotation.feature")}
           <select
             value={form.feature}
@@ -177,7 +177,7 @@ export function RotationFields({
               const feature = event.target.value as StudyFeatureName;
               update({ feature, absoluteFilter: SIGNED_FEATURES.has(feature) && form.absoluteFilter });
             }}
-            className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+            className="h-9 w-full min-w-0 rounded border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
           >
             {ROTATION_FEATURES.map((feature) => (
               <option key={feature} value={feature}>{t(`rotation.feature.${feature}` as MessageKey)}</option>

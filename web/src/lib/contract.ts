@@ -431,9 +431,7 @@ function validateRotationWalkForward(
   if (!wholeNumber(train_bars, 50, 900)) return fail("Train bars must be a whole number from 50 to 900.");
   if (!wholeNumber(test_bars, 10, 500)) return fail("Test bars must be a whole number from 10 to 500.");
   if (objective !== "sharpe" && objective !== "return") return fail("Choose a walk-forward objective.");
-  if (!grid || typeof grid !== "object" || Array.isArray(grid)) {
-    return fail("Add at least one rotation grid field.");
-  }
+  if (!grid || typeof grid !== "object" || Array.isArray(grid)) return fail("Add at least one rotation grid field.");
   const entries = Object.entries(grid as Record<string, unknown>);
   if (entries.length < 1 || entries.length > 4) return fail("Use one to four rotation grid fields.");
   const limits: Record<string, [number, number]> = {
@@ -451,7 +449,7 @@ function validateRotationWalkForward(
     }
     const unique = [...new Set(values)];
     if (!unique.every((value) => wholeNumber(value, bounds[0], bounds[1]))) {
-      return fail(`Rotation grid values for ${name} are outside the allowed range.`);
+      return fail("Rotation grid values are outside the allowed range.");
     }
     if (name === "period") longestIndicator = Math.max(longestIndicator, ...(unique as number[]));
     valuesByName.push(unique);
