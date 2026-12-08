@@ -303,7 +303,10 @@ STRATEGY_PARAMS = {
     "momentum": MomentumParams,
     "consensus": ConsensusParams,
 }
-Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus", "composite"]
+Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus"]
+BotStrategy = Literal[
+    "sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus", "composite",
+]
 
 
 # Real-money bots (ADR 017): constants, not configuration.
@@ -419,7 +422,7 @@ class PaperBot(BaseModel):
     name: str
     symbol: PaperSymbol
     interval: BotInterval
-    strategy: Strategy
+    strategy: BotStrategy
     params: dict[str, int]
     order_notional_usdt: Price
     status: Literal["running", "stopped"]

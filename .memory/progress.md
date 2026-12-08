@@ -1,5 +1,8 @@
 # Progress
 
+- A6a review fixes now require composite bot restarts to relink only to research
+  with the identical frozen signal, and limit BacktestRequest strategies to
+  backtest-supported values while retaining composite in bot responses.
 - Alpha A6a composite paper bots are implemented per ADR 027: migration 0031,
   paper-only request and frozen `signal_spec`, matching composite walk-forward
   admission, shared A3 scoring, causal funding attachment and localized

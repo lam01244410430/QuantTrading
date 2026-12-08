@@ -11,7 +11,9 @@ precision and can differ from full-precision backtest weights near thresholds.
 The `qtq2` test stack was rebuilt to migration 0031; all 93 targeted gated
 tests passed across the full run and a migration-test rerun, including the
 one-bar parity test. The separate `quanttrading` containers were untouched.
-The UI is visually unverified.
+The UI is visually unverified. Review fixes also preserve the frozen signal
+when relinking a composite bot and keep composite out of backtest strategy
+validation while retaining it for bot responses.
 
 **2026-12-08 — Vietnamese project documentation.** On branch
 `devin/1796752525-project-docs-vi`, added the beginner-to-thesis documentation
