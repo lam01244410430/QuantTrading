@@ -1,0 +1,53 @@
+# Roadmap: alpha research
+
+**Status:** planned. Each phase lands as its own PR and updates this file, an
+ADR where an architectural choice changes, `.memory/` and
+`logs/session-history.md` in the same PR. It follows
+[roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
+sizing, portfolio, research gate), which made results trustworthy; this
+roadmap is about finding results worth trusting.
+
+No phase here places real-money orders or changes which strategies the
+mainnet path accepts. New strategies reach paper bots first; adding one to the
+exchange/live venue is a separate, explicit owner decision.
+
+## Baseline (main at `bac8d66`)
+
+| Area | Code | Current behaviour | Gap |
+| --- | --- | --- | --- |
+| Signals | `backend/strategies.py` | Five single-coin rules on closes only: `sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`, `momentum`, plus `consensus` of the first three. | Every signal is a classic technical rule; none was chosen because it was measured to predict returns. |
+| Inputs | `candles` | OHLCV per symbol and interval. Strategies read closes only. | Volume, ranges and other coins are unused; no non-price data. |
+| Research | `walk_forward.py`, `robustness.py` | Tests whether a given rule's parameters hold out of sample. | No tool measures a signal's predictive power by itself (information coefficient, decay, quantile spread) before it becomes a rule. |
+| Cross-section | `portfolio.py` | Several coins each follow their own signal on shared cash. | Coins are never compared with each other, so cross-sectional effects (relative momentum) cannot be traded. |
+| Combination | — | One rule per bot. | No way to combine weak signals into one score. |
+
+Evidence for the gap: SMA cross on BTCUSDT 1d, 2021–2026, out-of-sample
+Sharpe 0.33 with a 5–95% interval of −0.37 to 1.10 and a 39.8% deflated-Sharpe
+probability after six trials (production, Q3 check).
+
+## Phases
+
+| Phase | Theme | Deliverable | Exit criteria |
+| --- | --- | --- | --- |
+| A1 | Signal research lab | A feature library on OHLCV (momentum, reversal, volatility, volume, MA gap, RSI, range position) and a study run that measures each feature's information coefficient against forward returns: time-series and cross-sectional IC, t-stat on non-overlapping samples, IC decay over horizons, quantile spread, in-sample vs out-of-sample, false-discovery correction across all tests. | Features at bar t use only bars ≤ t and targets start at the next open (tests); fixed input gives identical output; a shuffled-target control finds nothing after correction. |
+| A2 | Cross-sectional rotation | A portfolio strategy that ranks coins by a feature every R bars and holds the top k (long only, equal or inverse-volatility weight), with an absolute filter (feature > 0) and a Bitcoin trend regime filter; walk-forward over lookback, k and R. | With k = all coins and no filter it reproduces a periodically rebalanced equal-weight portfolio; ranks use only bars ≤ t. |
+| A3 | Multi-factor score | A composite score: features z-scored, weighted by their train-window IC (sign-constrained), frozen for the test window inside walk-forward. Usable as the A2 ranking feature and as a single-coin threshold strategy. | Weights depend only on train bars (test); one-feature composite equals that feature. |
+| A4 | Machine-learning signal | A regularised logistic model on A1 features predicting the sign of the forward return, trained in purged walk-forward folds with an embargo of the horizon; probability threshold to trade. A3 is its benchmark. | Deterministic with a fixed seed; purge and embargo covered by a test; every tried configuration counts in the deflated Sharpe. |
+| A5 | Non-price data | Binance public data beyond spot prices: taker buy volume from klines, USD-M funding rate history, and open interest where history exists, as A1 features. | Each value is available to a bar only after its publication time (test); backfill is resumable and gap-checked like Q2. |
+| A6 | Alpha to paper bots and decay | Paper bots for A2/A3 signals behind the Q6 research gate, and monitoring that compares a bot's live results and its signal's rolling IC with the research run, flagging decay. | Paper bot and backtest make the same decisions on the same bars (parity test); no exchange/live venue for these strategies without a separate owner decision. |
+
+Order: A1 → A2 → A3 → A4 → A5 → A6. A1 comes first because every later phase
+needs a way to tell a predictive signal from noise; A3 comes before A4 so the
+model has a linear benchmark to beat; A5 adds data only once the lab can judge
+whether it helps.
+
+## Phase A1 — Signal research lab (planned)
+
+- `backend/features.py`: named, parameterised features computed in one pass
+  per series, Decimal-free (float) because they rank rather than account.
+- `backend/alpha_study.py`: forward returns from the next bar's open, IC per
+  symbol and per bar, non-overlapping t-stats, decay, quantile spread,
+  in-sample/out-of-sample split and Benjamini–Hochberg q-values.
+- API: `study` on `POST /backtests` instead of a strategy, so studies share
+  the run queue, history checks and run list.
+- UI: a study form and a report card ranking features by out-of-sample IC.
