@@ -35,8 +35,16 @@ candles = Table(
     Column("low", Numeric, nullable=False),
     Column("close", Numeric, nullable=False),
     Column("volume", Numeric, nullable=False),
+    Column("taker_buy_volume", Numeric),
     Column("is_closed", Boolean, nullable=False),
     Column("signal", SmallInteger, nullable=False),
+)
+funding_rates = Table(
+    "funding_rates",
+    metadata,
+    Column("symbol", String(16), primary_key=True),
+    Column("funding_time", DateTime(timezone=True), primary_key=True),
+    Column("rate", Numeric, nullable=False),
 )
 backtests = Table(
     "backtest_runs",

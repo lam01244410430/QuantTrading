@@ -11,15 +11,16 @@ import httpx
 from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
+from sqlalchemy import select
 
 from . import alpha_study, credentials, exchange, history, live, market, robustness, runs, studies
 from .coin_backtest import simulate_coin
 from .composite import simulate_composite, walk_forward_composite
-from .database import candles, create_engine
+from .database import candles, create_engine, funding_rates
 from .logistic import walk_forward_logistic
 from .portfolio import align, simulate_portfolio
 from .metrics import BARS_PER_YEAR, compute_metrics
-from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
+from .schemas import INTERVAL_SECONDS, RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
@@ -74,6 +75,55 @@ def coverage_of(rows, interval: str) -> HistoryCoverage | None:
         first_time=int(first.timestamp()), last_time=int(last.timestamp()),
         bars=len(rows), missing_bars=(last - first) // history.STEPS[interval] + 1 - len(rows),
     )
+
+
+async def attach_funding(connection, symbol, interval, rows) -> list[dict]:
+    """Attach each bar's newly available funding prints without looking ahead."""
+    result = await connection.execute(
+        select(funding_rates.c.funding_time, funding_rates.c.rate)
+        .where(funding_rates.c.symbol == symbol)
+        .order_by(funding_rates.c.funding_time)
+    )
+    prints = [
+        (int(row.funding_time.timestamp() * 1000), float(row.rate))
+        for row in result
+    ]
+    first_ms = prints[0][0] if prints else None
+    step_ms = INTERVAL_SECONDS[interval] * 1000
+    attached = []
+    cursor = 0
+    previous_close_ms = None
+    for bar in rows:
+        close_ms = int(bar["open_ts"].timestamp() * 1000) + step_ms - 1
+        bucket = []
+        while cursor < len(prints) and prints[cursor][0] <= close_ms:
+            timestamp, rate = prints[cursor]
+            if previous_close_ms is not None and timestamp > previous_close_ms:
+                bucket.append((timestamp, rate))
+            cursor += 1
+        attached.append({
+            **bar,
+            "close_ms": close_ms,
+            "funding": bucket,
+            "funding_first_ms": first_ms,
+        })
+        previous_close_ms = close_ms
+    return attached
+
+
+def _needs_funding(request: BacktestRequest) -> bool:
+    if request.rotation:
+        if request.rotation.feature == "composite":
+            return any(
+                component.feature == "funding_rate"
+                for component in request.rotation.composite.components
+            )
+        return request.rotation.feature == "funding_rate"
+    if request.composite:
+        return any(component.feature == "funding_rate" for component in request.composite.score.components)
+    if request.logistic:
+        return any(feature.feature == "funding_rate" for feature in request.logistic.features)
+    return False
 
 
 async def load_symbol_bars(connection, symbol, interval, start_time=None, end_time=None):
@@ -168,6 +218,18 @@ async def run_backtest(ctx, run_id: str) -> None:
                 if len(rows) < minimum:
                     await runs.finish_run(engine, rid, error="insufficient_data")
                     return
+                if _needs_funding(request):
+                    async with engine.connect() as connection:
+                        if request.rotation:
+                            for symbol, symbol_rows in series.items():
+                                series[symbol] = await attach_funding(
+                                    connection, symbol, request.interval, symbol_rows,
+                                )
+                            rows = series[request.symbol]
+                        else:
+                            rows = await attach_funding(
+                                connection, request.symbol, request.interval, rows,
+                            )
                 if request.rotation:
                     simulate = (
                         partial(
@@ -297,6 +359,12 @@ async def run_study(ctx, study_id: str) -> None:
             if not series or len(series[request.symbols[0]]) < 200:
                 await studies.finish_study(engine, sid, error="insufficient_data")
                 return
+            if any(feature.name == "funding_rate" for feature in request.features):
+                async with engine.connect() as connection:
+                    series = {
+                        symbol: await attach_funding(connection, symbol, request.interval, symbol_rows)
+                        for symbol, symbol_rows in series.items()
+                    }
             result = await asyncio.to_thread(alpha_study.study, series, request)
     except TimeoutError:
         await studies.finish_study(engine, sid, error="job_timeout")

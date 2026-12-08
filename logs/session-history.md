@@ -747,3 +747,13 @@ A4 review follow-up routed `WalkForwardReport` Sharpe fields through the
 four-place half-even formatter while retaining six-place logistic diagnostics.
 `backend/tests/test_logistic.py` passed: 28 tests.
 A4 review follow-up: vectorized composite rolling z-scores and removed the unused logistic strategy z-score field; logistic z-score windows now come only from the walk-forward grid.
+
+## 2026-12-08 — Alpha roadmap A5 non-price data
+
+Implemented the accepted ADR 026: persisted and repaired taker-buy volume,
+backfilled USD-M funding prints with resumable pagination and one-time gap
+retries, and exposed causal `taker_buy_ratio` / `funding_rate` features in
+requested A1–A4 research paths. Plain backtests, SYNTH and bots remain
+unchanged. Regenerated OpenAPI, updated API/database/roadmap docs and localized
+feature selectors, and added non-price regression and worker integration tests.
+Open interest remains out of scope.

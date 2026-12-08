@@ -291,7 +291,9 @@ export type StudyFeatureName =
   | "rsi"
   | "range_position"
   | "volume_ratio"
-  | "atr_share";
+  | "atr_share"
+  | "taker_buy_ratio"
+  | "funding_rate";
 
 export interface StudyFeature {
   name: StudyFeatureName;

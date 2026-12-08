@@ -46,6 +46,20 @@ describe("composite backtest contract", () => {
     expect(compositeWalkForwardForm().grid).toEqual({ zscore_bars: "10, 25, 50, 100" });
   });
 
+  it("accepts taker-buy and funding components at both period bounds", () => {
+    for (const feature of ["taker_buy_ratio", "funding_rate"] as const) {
+      for (const period of [1, 500]) {
+        expect(validateBacktestRequest({
+          ...base,
+          composite: {
+            ...composite,
+            score: { ...score, components: [{ feature, period }] },
+          },
+        }).valid).toBe(true);
+      }
+    }
+  });
+
   it("rejects explicit null defaults for capital, fee, and allocation", () => {
     for (const field of ["starting_capital", "fee_rate", "allocation_pct"]) {
       expect(validateBacktestRequest({ ...base, composite, [field]: null }).valid).toBe(false);

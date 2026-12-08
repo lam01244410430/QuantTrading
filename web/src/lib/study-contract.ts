@@ -16,6 +16,8 @@ const PERIODS: Record<StudyFeatureName, readonly [number, number]> = {
   range_position: [2, 500],
   volume_ratio: [2, 500],
   atr_share: [2, 100],
+  taker_buy_ratio: [1, 500],
+  funding_rate: [1, 500],
 };
 const FEATURES = new Set<string>(Object.keys(PERIODS));
 const INTERVALS = new Set<string>(Object.keys(INTERVAL_SECONDS));

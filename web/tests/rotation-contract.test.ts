@@ -82,6 +82,17 @@ describe("rotation backtest contract", () => {
     expect(validateBacktestRequest({ ...base, symbol: "SYNTH" }).valid).toBe(false);
   });
 
+  it("accepts non-price features at both period bounds", () => {
+    for (const feature of ["taker_buy_ratio", "funding_rate"]) {
+      for (const period of [1, 500]) {
+        expect(validateBacktestRequest({
+          ...base,
+          rotation: { ...base.rotation, feature, period },
+        }).valid).toBe(true);
+      }
+    }
+  });
+
   it("rejects explicitly combined fields and unknown request keys", () => {
     for (const field of ["strategy", "params", "portfolio", "risk_pct"]) {
       expect(validateBacktestRequest({ ...base, [field]: {} }).valid).toBe(false);

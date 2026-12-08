@@ -14,6 +14,8 @@ FEATURES = {
     "range_position": (2, 500),
     "volume_ratio": (2, 500),
     "atr_share": (2, 100),
+    "taker_buy_ratio": (1, 500),
+    "funding_rate": (1, 500),
 }
 
 
@@ -35,6 +37,95 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
                 "rsi_reversion", {"period": period}, [Decimal(str(bar["close"])) for bar in bars],
             )
         ]
+
+    if name == "taker_buy_ratio":
+        taker_values = []
+        volume_values = []
+        missing = []
+        for bar in bars:
+            taker, volume = bar.get("taker_buy_volume"), bar["volume"]
+            if bar.get("symbol") == "SYNTH" or bar.get("market") == "synthetic" or taker is None:
+                taker_values.append(0.0)
+                volume_values.append(0.0)
+                missing.append(True)
+                continue
+            try:
+                taker_value, volume_value = float(taker), float(volume)
+            except (OverflowError, TypeError, ValueError):
+                taker_value, volume_value = 0.0, 0.0
+                missing.append(True)
+            else:
+                missing.append(
+                    not math.isfinite(taker_value)
+                    or not math.isfinite(volume_value)
+                    or taker_value < 0
+                    or volume_value < 0
+                    or taker_value > volume_value
+                )
+            taker_values.append(taker_value)
+            volume_values.append(volume_value)
+        taker_sum = volume_sum = 0.0
+        missing_count = 0
+        for index, (taker, volume) in enumerate(zip(taker_values, volume_values, strict=True)):
+            taker_sum += taker
+            volume_sum += volume
+            missing_count += missing[index]
+            if index >= period:
+                taker_sum -= taker_values[index - period]
+                volume_sum -= volume_values[index - period]
+                missing_count -= missing[index - period]
+            if index >= period - 1 and missing_count == 0 and volume_sum != 0:
+                values[index] = taker_sum / volume_sum
+        return values
+
+    if name == "funding_rate":
+        buckets = []
+        invalid = []
+        for bar in bars:
+            bucket = bar.get("funding")
+            unavailable = (
+                "funding" not in bar
+                or not isinstance(bucket, (list, tuple))
+                or "close_ms" not in bar
+                or "funding_first_ms" not in bar
+                or bar.get("symbol") == "SYNTH"
+                or bar.get("market") == "synthetic"
+            )
+            rates = []
+            if not unavailable:
+                for item in bucket:
+                    try:
+                        rate = float(item[1])
+                    except (IndexError, TypeError, ValueError):
+                        unavailable = True
+                        break
+                    if not math.isfinite(rate):
+                        unavailable = True
+                        break
+                    rates.append(rate)
+            buckets.append(rates)
+            invalid.append(unavailable)
+        running_sum = 0.0
+        running_count = 0
+        missing_count = 0
+        for index, rates in enumerate(buckets):
+            if index >= period:
+                old_rates = buckets[index - period]
+                running_sum -= math.fsum(old_rates)
+                running_count -= len(old_rates)
+            running_sum += math.fsum(rates)
+            running_count += len(rates)
+            if index >= period:
+                missing_count -= invalid[index - period]
+            missing_count += invalid[index]
+            if index < period or missing_count or not running_count:
+                continue
+            start_ms = bars[index - period].get("close_ms")
+            first_ms = bars[index].get("funding_first_ms")
+            if start_ms is None or first_ms is None or start_ms < first_ms:
+                continue
+            values[index] = running_sum / running_count
+        return values
 
     if name == "momentum":
         for index in range(period, count):

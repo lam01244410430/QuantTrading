@@ -1143,7 +1143,9 @@
               "rsi",
               "range_position",
               "volume_ratio",
-              "atr_share"
+              "atr_share",
+              "taker_buy_ratio",
+              "funding_rate"
             ],
             "title": "Feature",
             "type": "string"
@@ -2798,7 +2800,9 @@
               "rsi",
               "range_position",
               "volume_ratio",
-              "atr_share"
+              "atr_share",
+              "taker_buy_ratio",
+              "funding_rate"
             ],
             "title": "Feature",
             "type": "string"
@@ -4814,7 +4818,9 @@
                   "rsi",
                   "range_position",
                   "volume_ratio",
-                  "atr_share"
+                  "atr_share",
+                  "taker_buy_ratio",
+                  "funding_rate"
                 ],
                 "type": "string"
               },
@@ -4919,7 +4925,9 @@
                   "rsi",
                   "range_position",
                   "volume_ratio",
-                  "atr_share"
+                  "atr_share",
+                  "taker_buy_ratio",
+                  "funding_rate"
                 ],
                 "type": "string"
               },
@@ -5046,7 +5054,9 @@
                   "rsi",
                   "range_position",
                   "volume_ratio",
-                  "atr_share"
+                  "atr_share",
+                  "taker_buy_ratio",
+                  "funding_rate"
                 ],
                 "type": "string"
               },
@@ -5829,7 +5839,9 @@
               "rsi",
               "range_position",
               "volume_ratio",
-              "atr_share"
+              "atr_share",
+              "taker_buy_ratio",
+              "funding_rate"
             ],
             "title": "Name",
             "type": "string"
@@ -6015,7 +6027,9 @@
               "rsi",
               "range_position",
               "volume_ratio",
-              "atr_share"
+              "atr_share",
+              "taker_buy_ratio",
+              "funding_rate"
             ],
             "title": "Feature",
             "type": "string"
