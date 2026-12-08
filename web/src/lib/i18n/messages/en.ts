@@ -246,7 +246,6 @@ export const en = {
   "logistic.validation.featurePeriod": "logistic: feature period is outside the feature range",
   "logistic.validation.featureUnique": "logistic: feature and period pairs must be distinct",
   "logistic.validation.horizon": "Logistic horizon must be from 1 through 100.",
-  "logistic.validation.zscoreBars": "Logistic z-score bars must be from 10 through 500.",
   "logistic.validation.l2Format": "Logistic L2 must be a decimal with at most 4 places.",
   "logistic.validation.l2Range": "logistic: l2 must be between 0.0001 and 100",
   "logistic.validation.entryFormat": "Logistic entry must be a decimal with at most 2 places.",

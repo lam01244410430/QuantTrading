@@ -47,7 +47,6 @@ def make_strategy(**overrides):
     values = {
         "features": [{"feature": "momentum", "period": 1}],
         "horizon": 1,
-        "zscore_bars": 10,
         "l2": "0.1",
         "entry": "0.55",
         "exit": "0.50",
@@ -271,7 +270,6 @@ def test_planted_signal_has_largest_positive_coefficient_and_beats_baseline():
             {"feature": "momentum", "period": 2},
         ],
         horizon=1,
-        zscore_bars=20,
         l2="0.1",
         entry="0.55",
         exit="0.50",
@@ -331,8 +329,8 @@ def test_logistic_strategy_schema_rules_and_explicit_nulls():
         for feature in list(STUDY_FEATURE_PERIODS)[:6]
     ]
     assert len(make_strategy(features=six).features) == 6
-    assert make_strategy(horizon=1, zscore_bars=10, l2="0.0001", entry="0.50", exit="0.01")
-    assert make_strategy(horizon=100, zscore_bars=500, l2="100", entry="0.99", exit="0.99")
+    assert make_strategy(horizon=1, l2="0.0001", entry="0.50", exit="0.01")
+    assert make_strategy(horizon=100, l2="100", entry="0.99", exit="0.99")
 
     invalid = [
         {"features": []},
@@ -345,8 +343,6 @@ def test_logistic_strategy_schema_rules_and_explicit_nulls():
         {"features": [{"feature": "momentum", "period": 501}]},
         {"horizon": 0},
         {"horizon": 101},
-        {"zscore_bars": 9},
-        {"zscore_bars": 501},
         {"l2": "0.0000"},
         {"l2": "100.0001"},
         {"l2": "0.00001"},
@@ -363,7 +359,7 @@ def test_logistic_strategy_schema_rules_and_explicit_nulls():
         with pytest.raises(ValidationError):
             make_strategy(**values)
 
-    for field in ("features", "horizon", "zscore_bars", "l2", "entry", "exit"):
+    for field in ("features", "horizon", "l2", "entry", "exit"):
         with pytest.raises(ValidationError):
             LogisticStrategy.model_validate({
                 "features": [{"feature": "momentum", "period": 1}],
@@ -374,7 +370,11 @@ def test_logistic_strategy_schema_rules_and_explicit_nulls():
 
 
 def test_logistic_request_validation_covers_restrictions_grid_train_and_budget():
-    assert make_request().logistic.zscore_bars == 10
+    with pytest.raises(ValidationError):
+        make_request(logistic={
+            "features": [{"feature": "momentum", "period": 1}],
+            "zscore_bars": 10,
+        })
     assert make_search(train=900, test=10, grid=[500]).grid["zscore_bars"] == [500]
     with pytest.raises(ValidationError, match="logistic: train bars must cover"):
         make_request(walk_forward={
@@ -410,7 +410,6 @@ def test_logistic_request_validation_covers_restrictions_grid_train_and_budget()
     long_strategy = make_strategy(
         features=[{"feature": "momentum", "period": 50}],
         horizon=30,
-        zscore_bars=100,
     )
     with pytest.raises(ValidationError, match="logistic: train bars must cover"):
         make_request(
@@ -522,7 +521,6 @@ def test_logistic_walk_forward_budget_benchmark_under_eight_seconds():
             )
         ],
         horizon=5,
-        zscore_bars=10,
         l2="0.1",
     )
     search = make_search(train=50, test=10, grid=[10, 11])

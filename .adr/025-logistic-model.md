@@ -20,7 +20,6 @@ A3 on the same features is its benchmark. Single coin, long only, spot only.
 | --- | --- |
 | `features` | 1–6 entries `{feature, period}`: an A1 feature and a period in its A1 range; pairs distinct. No direction: the model learns the sign. |
 | `horizon` | 1–100, default 5. Label horizon h. |
-| `zscore_bars` | 10–500, default 100. Rolling z-score window L, ADR 024's time-series z (sample std, all L values defined, zero deviation gives 0). |
 | `l2` | Decimal string, 0.0001 … 100, at most 4 decimal places, default `"0.1"`. Penalty λ. |
 | `entry` | Decimal string, 0.50 … 0.99 (2 places), default `"0.55"`. |
 | `exit` | Decimal string, 0.01 … 0.99 (2 places), default `"0.50"`; `exit ≤ entry`. |
@@ -28,7 +27,9 @@ A3 on the same features is its benchmark. Single coin, long only, spot only.
 - `walk_forward` is required: a model needs a train window.
 - `strategy`, `params`, `portfolio`, `rotation`, `risk_pct` and `composite`
   must be absent. SYNTH is not supported.
-- `walk_forward.grid` keys may only be `zscore_bars` (values 10–500).
+- Z-score windows come only from `walk_forward.grid.zscore_bars` (values 10–500),
+  using ADR 024's time-series z (sample std, all L values defined, zero
+  deviation gives 0).
   λ is fixed per request; trying several λ means several runs.
 - Train length: `longest = max(periods) + max(zscore_bars grid) − 1`;
   `train_bars ≥ 2 × longest + 2 × horizon + 2`.

@@ -735,7 +735,6 @@ class LogisticStrategy(BaseModel):
 
     features: Annotated[list[LogisticFeature], Field(min_length=1, max_length=6)]
     horizon: Annotated[StrictInt, Field(ge=1, le=100)] = 5
-    zscore_bars: Annotated[StrictInt, Field(ge=10, le=500)] = 100
     l2: Annotated[str, Field(pattern=r"^[0-9]+(?:\.[0-9]{1,4})?$")] = "0.1"
     entry: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")] = "0.55"
     exit: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")] = "0.50"

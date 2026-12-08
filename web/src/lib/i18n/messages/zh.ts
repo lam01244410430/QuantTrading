@@ -248,7 +248,6 @@ export const zh: Record<MessageKey, string> = {
   "logistic.validation.featurePeriod": "逻辑回归特征周期超出允许范围。",
   "logistic.validation.featureUnique": "逻辑回归特征和周期组合必须唯一。",
   "logistic.validation.horizon": "逻辑回归预测周期必须为 1 至 100 根 K 线。",
-  "logistic.validation.zscoreBars": "逻辑回归 Z 分数窗口必须为 10 至 500 根 K 线。",
   "logistic.validation.l2Format": "L2 必须是最多保留 4 位小数的数值。",
   "logistic.validation.l2Range": "L2 必须介于 0.0001 和 100 之间。",
   "logistic.validation.entryFormat": "入场概率必须是最多保留 2 位小数的数值。",

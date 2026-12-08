@@ -62,7 +62,6 @@ export interface LogisticFeature {
 export interface LogisticStrategy {
   features: LogisticFeature[];
   horizon: number;
-  zscore_bars: number;
   l2: string;
   entry: string;
   exit: string;

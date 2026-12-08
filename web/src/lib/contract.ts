@@ -416,7 +416,7 @@ function validateLogisticStrategy(
   }
   const record = input as Record<string, unknown>;
   if (Object.keys(record).some((key) =>
-    !["features", "horizon", "zscore_bars", "l2", "entry", "exit"].includes(key)
+    !["features", "horizon", "l2", "entry", "exit"].includes(key)
   )) {
     issues.push(issue("logistic", "Logistic strategy contains an unexpected field."));
   }
@@ -460,10 +460,6 @@ function validateLogisticStrategy(
   if (!wholeNumber(horizon, 1, 100)) {
     issues.push(issue("logistic.horizon", "Logistic horizon must be from 1 through 100."));
   }
-  const zscoreBars = record.zscore_bars === undefined ? 100 : record.zscore_bars;
-  if (!wholeNumber(zscoreBars, 10, 500)) {
-    issues.push(issue("logistic.zscore_bars", "Logistic z-score bars must be from 10 through 500."));
-  }
   const l2 = record.l2 === undefined ? "0.1" : record.l2;
   if (typeof l2 !== "string" || !LOGISTIC_L2_RE.test(l2)) {
     issues.push(issue("logistic.l2", "Logistic L2 must be a decimal with at most 4 places."));
@@ -493,7 +489,6 @@ function validateLogisticStrategy(
   return {
     features: normalized,
     horizon: horizon as number,
-    zscore_bars: zscoreBars as number,
     l2: l2 as string,
     entry: entry as string,
     exit: exit as string,

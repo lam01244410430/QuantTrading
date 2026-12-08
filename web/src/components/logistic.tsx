@@ -29,7 +29,6 @@ export interface LogisticFeatureForm {
 export interface LogisticStrategyForm {
   features: LogisticFeatureForm[];
   horizon: string;
-  zscoreBars: string;
   l2: string;
   entry: string;
   exit: string;
@@ -44,7 +43,6 @@ export function logisticStrategyForm(strategy?: LogisticStrategy | null): Logist
       period: String(feature.period),
     })) ?? [{ ...DEFAULT_FEATURE }],
     horizon: String(strategy?.horizon ?? 5),
-    zscoreBars: String(strategy?.zscore_bars ?? 100),
     l2: strategy?.l2 ?? "0.1",
     entry: strategy?.entry ?? "0.55",
     exit: strategy?.exit ?? "0.50",
@@ -58,7 +56,6 @@ export function logisticStrategyRequest(form: LogisticStrategyForm): LogisticStr
       period: Number(feature.period),
     })),
     horizon: Number(form.horizon),
-    zscore_bars: Number(form.zscoreBars),
     l2: form.l2.trim(),
     entry: form.entry.trim(),
     exit: form.exit.trim(),
@@ -163,11 +160,6 @@ export function LogisticFields({
           {t("logistic.horizon")}
           <Input value={form.horizon} onChange={(event) => update({ horizon: event.target.value })} inputMode="numeric" />
           <FieldError message={fieldError(issues, "logistic.horizon", t)} />
-        </label>
-        <label className="space-y-1 text-meta text-[var(--text-muted)]">
-          {t("logistic.zscoreBars")}
-          <Input value={form.zscoreBars} onChange={(event) => update({ zscoreBars: event.target.value })} inputMode="numeric" />
-          <FieldError message={fieldError(issues, "logistic.zscore_bars", t)} />
         </label>
         <label className="space-y-1 text-meta text-[var(--text-muted)]">
           {t("logistic.l2")}

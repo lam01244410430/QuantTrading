@@ -248,7 +248,6 @@ export const vi: Record<MessageKey, string> = {
   "logistic.validation.featurePeriod": "Chu kỳ đặc trưng logistic nằm ngoài phạm vi cho phép.",
   "logistic.validation.featureUnique": "Cặp đặc trưng và chu kỳ logistic phải là duy nhất.",
   "logistic.validation.horizon": "Khoảng dự báo logistic phải từ 1 đến 100 nến.",
-  "logistic.validation.zscoreBars": "Cửa sổ Z-score logistic phải từ 10 đến 500 nến.",
   "logistic.validation.l2Format": "L2 phải là số thập phân có tối đa 4 chữ số.",
   "logistic.validation.l2Range": "L2 phải nằm trong khoảng 0,0001 đến 100.",
   "logistic.validation.entryFormat": "Xác suất vào lệnh phải có tối đa 2 chữ số thập phân.",

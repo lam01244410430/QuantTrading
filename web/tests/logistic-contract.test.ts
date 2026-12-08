@@ -11,7 +11,6 @@ const base = { symbol: "BTCUSDT", interval: "1d" };
 const strategy: LogisticStrategy = {
   features: [{ feature: "momentum", period: 10 }],
   horizon: 5,
-  zscore_bars: 10,
   l2: "0.1",
   entry: "0.55",
   exit: "0.50",
@@ -42,7 +41,6 @@ describe("logistic backtest contract", () => {
       ...strategy,
       features: [{ feature: "rsi" as const, period: 2 }],
       horizon: 1,
-      zscore_bars: 10,
       l2: "0.0001",
       entry: "0.50",
       exit: "0.01",
@@ -54,7 +52,6 @@ describe("logistic backtest contract", () => {
         ...boundary,
         features: [{ feature: "rsi" as const, period: 100 }],
         horizon: 100,
-        zscore_bars: 10,
         l2: "100",
         entry: "0.99",
         exit: "0.99",
@@ -80,8 +77,7 @@ describe("logistic backtest contract", () => {
       { ...strategy, extra: true },
       { ...strategy, horizon: 0 },
       { ...strategy, horizon: 101 },
-      { ...strategy, zscore_bars: 9 },
-      { ...strategy, zscore_bars: 501 },
+      { ...strategy, zscore_bars: 10 },
       { ...strategy, l2: "0.00001" },
       { ...strategy, l2: "0" },
       { ...strategy, l2: "100.0001" },
@@ -182,7 +178,7 @@ describe("logistic backtest contract", () => {
         [field]: null,
       }).valid).toBe(false);
     }
-    for (const field of ["features", "horizon", "zscore_bars", "l2", "entry", "exit"]) {
+    for (const field of ["features", "horizon", "l2", "entry", "exit"]) {
       expect(validateBacktestRequest({
         ...base,
         logistic: { ...strategy, [field]: null },
