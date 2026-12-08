@@ -15,7 +15,7 @@ from arq import create_pool
 from sqlalchemy import delete, insert, select, text, update
 
 from backend import auth, runs
-from backend.database import admins, backtests, create_engine, sessions
+from backend.database import admins, backtests, candles, create_engine, sessions
 from backend.schemas import BacktestRequest
 from backend.synthetic import FIXTURE
 
@@ -225,6 +225,120 @@ def test_failed_simulation_persists_error(client, headers, test_runs):
     test_runs.append(UUID(rid))
     data = terminal_result(client, headers, rid)
     assert (data["status"], data["error"], data["result"]) == ("failed", "E101_INSUFFICIENT_CASH", None)
+
+
+@requires_compose
+def test_rotation_worker_returns_reports_and_rejects_gapped_alignment(client, headers, test_runs):
+    base = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    symbols = ("BTCUSDT", "ETHUSDT")
+    count = 80
+    rows = []
+    for symbol, rate in (("BTCUSDT", 0.02), ("ETHUSDT", 0.01)):
+        close = 100.0
+        for index in range(count):
+            next_close = round(close * (1 + rate), 4)
+            rows.append({
+                "exchange": "binance",
+                "market": "spot",
+                "symbol": symbol,
+                "timeframe": "1d",
+                "open_ts": base + timedelta(days=index),
+                "open": close,
+                "high": max(close, next_close) + 1,
+                "low": min(close, next_close) - 1,
+                "close": next_close,
+                "volume": 10,
+                "is_closed": True,
+                "signal": 0,
+            })
+            close = next_close
+    stamps = [base + timedelta(days=index) for index in range(count)]
+    original = []
+    seeded = False
+
+    async def seed():
+        nonlocal seeded
+        engine = create_engine()
+        try:
+            async with engine.begin() as connection:
+                original.extend(dict(row) for row in (
+                    await connection.execute(select(candles).where(
+                        candles.c.symbol.in_(symbols),
+                        candles.c.timeframe == "1d",
+                        candles.c.open_ts.in_(stamps),
+                    ))
+                ).mappings())
+                await connection.execute(delete(candles).where(
+                    candles.c.symbol.in_(symbols),
+                    candles.c.timeframe == "1d",
+                    candles.c.open_ts.in_(stamps),
+                ))
+                await connection.execute(insert(candles), rows)
+            seeded = True
+        finally:
+            await engine.dispose()
+
+    async def remove_one_bar():
+        engine = create_engine()
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(delete(candles).where(
+                    candles.c.symbol == "ETHUSDT",
+                    candles.c.timeframe == "1d",
+                    candles.c.open_ts == base + timedelta(days=30),
+                ))
+        finally:
+            await engine.dispose()
+
+    async def restore():
+        engine = create_engine()
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(delete(candles).where(
+                    candles.c.symbol.in_(symbols),
+                    candles.c.timeframe == "1d",
+                    candles.c.open_ts.in_(stamps),
+                ))
+                if original:
+                    await connection.execute(insert(candles), original)
+        finally:
+            await engine.dispose()
+
+    try:
+        asyncio.run(seed())
+        payload = {
+            "symbol": "BTCUSDT",
+            "interval": "1d",
+            "start_time": int(base.timestamp()),
+            "end_time": int((base + timedelta(days=count)).timestamp()),
+            "rotation": {
+                "symbols": list(symbols),
+                "feature": "momentum",
+                "period": 2,
+                "top_k": 1,
+                "rebalance_bars": 5,
+            },
+        }
+        response = client.post("/backtests", headers=headers, json=payload)
+        assert response.status_code == 202, response.text
+        run_id = response.json()["id"]
+        test_runs.append(UUID(run_id))
+        result = terminal_result(client, headers, run_id)
+        assert result["status"] == "succeeded", result["error"]
+        assert result["result"]["rotation"]["feature"] == "momentum"
+        assert [row["symbol"] for row in result["result"]["portfolio"]["symbols"]] == list(symbols)
+        assert result["result"]["robustness"] is not None
+
+        asyncio.run(remove_one_bar())
+        gapped = client.post("/backtests", headers=headers, json=payload)
+        assert gapped.status_code == 202, gapped.text
+        gap_id = gapped.json()["id"]
+        test_runs.append(UUID(gap_id))
+        failed = terminal_result(client, headers, gap_id)
+        assert (failed["status"], failed["error"]) == ("failed", "data_gap")
+    finally:
+        if seeded:
+            asyncio.run(restore())
 
 
 @requires_compose

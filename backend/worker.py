@@ -21,6 +21,7 @@ from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCov
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
+from .rotation import simulate_rotation, walk_forward_rotation
 
 logger = logging.getLogger(__name__)
 
@@ -123,14 +124,25 @@ async def run_backtest(ctx, run_id: str) -> None:
                 async with engine.connect() as connection:
                     rows, coverage = await load_bars(connection, request)
                 params = request.params or {}
-                warmup = (
+                warmup = 0 if request.rotation else (
                     params["slow"] if request.strategy == "sma_cross"
                     else params["period"] + 1 if request.strategy in ("rsi_reversion", "breakout", "momentum")
                     else CONSENSUS_WARMUP if request.strategy == "consensus"
                     else params["period"]
                 )
                 search = request.walk_forward
-                if request.portfolio:
+                series = None
+                if request.rotation:
+                    series = {request.symbol: rows}
+                    async with engine.connect() as connection:
+                        for symbol in request.rotation.symbols[1:]:
+                            series[symbol], _ = await load_symbol_bars(
+                                connection, symbol, request.interval, request.start_time, request.end_time,
+                            )
+                    series = align(series)
+                    rows = series[request.symbol]
+                    coverage = coverage_of(rows, request.interval)
+                elif request.portfolio:
                     series = {request.symbol: rows}
                     async with engine.connect() as connection:
                         for symbol in request.portfolio.symbols[1:]:
@@ -144,39 +156,57 @@ async def run_backtest(ctx, run_id: str) -> None:
                 if coverage is not None and coverage.missing_bars > 0:
                     await runs.finish_run(engine, rid, error="data_gap")
                     return
-                if len(rows) < (search.train_bars + search.test_bars if search else warmup + 2):
+                minimum = search.train_bars + search.test_bars if search else warmup + 2
+                if len(rows) < minimum:
                     await runs.finish_run(engine, rid, error="insufficient_data")
                     return
-                simulate = (
-                    partial(walk_forward, search=search, interval=request.interval) if search
-                    else partial(
-                        lambda _rows, source_label, **options: simulate_portfolio(series, **options),
-                        interval=request.interval, weighting=request.portfolio.weighting,
-                        rebalance_bars=request.portfolio.rebalance_bars,
-                    ) if request.portfolio
-                    else simulate_coin
-                )
-                if request.strategy == "consensus" and history.STEPS[request.interval] <= timedelta(hours=1):
-                    # The Bitcoin drop guard is a one-hour rule, so it applies to bars of an hour or less.
-                    async with engine.connect() as connection:
-                        guard_closes = {row.open_ts: row.close for row in await connection.execute(
-                            closed_series("BTCUSDT", request.interval).with_only_columns(
-                                candles.c.open_ts, candles.c.close,
-                            ).where(candles.c.open_ts >= rows[0]["open_ts"] - timedelta(hours=1))
-                        )}
-                    simulate = partial(simulate, guard_closes=guard_closes, guard_window=timedelta(hours=1))
-                result = await asyncio.to_thread(
-                    simulate,
-                    rows,
-                    strategy=request.strategy,
-                    params=params,
-                    allocation_pct=Decimal(request.allocation_pct),
-                    risk_pct=Decimal(request.risk_pct) if request.risk_pct else None,
-                    fee_rate=Decimal(request.fee_rate),
-                    starting_capital=Decimal(request.starting_capital),
-                    source_label=f"binance-spot:{request.symbol}:{request.interval}",
-                    slippage_bps=Decimal(request.slippage_bps),
-                )
+                if request.rotation:
+                    simulate = (
+                        partial(
+                            walk_forward_rotation, rotation=request.rotation, search=search,
+                            interval=request.interval,
+                        )
+                        if search else partial(simulate_rotation, rotation=request.rotation, interval=request.interval)
+                    )
+                    result = await asyncio.to_thread(
+                        simulate,
+                        series,
+                        allocation_pct=Decimal(request.allocation_pct),
+                        fee_rate=Decimal(request.fee_rate),
+                        starting_capital=Decimal(request.starting_capital),
+                        slippage_bps=Decimal(request.slippage_bps),
+                    )
+                else:
+                    simulate = (
+                        partial(walk_forward, search=search, interval=request.interval) if search
+                        else partial(
+                            lambda _rows, source_label, **options: simulate_portfolio(series, **options),
+                            interval=request.interval, weighting=request.portfolio.weighting,
+                            rebalance_bars=request.portfolio.rebalance_bars,
+                        ) if request.portfolio
+                        else simulate_coin
+                    )
+                    if request.strategy == "consensus" and history.STEPS[request.interval] <= timedelta(hours=1):
+                        # The Bitcoin drop guard is a one-hour rule, so it applies to bars of an hour or less.
+                        async with engine.connect() as connection:
+                            guard_closes = {row.open_ts: row.close for row in await connection.execute(
+                                closed_series("BTCUSDT", request.interval).with_only_columns(
+                                    candles.c.open_ts, candles.c.close,
+                                ).where(candles.c.open_ts >= rows[0]["open_ts"] - timedelta(hours=1))
+                            )}
+                        simulate = partial(simulate, guard_closes=guard_closes, guard_window=timedelta(hours=1))
+                    result = await asyncio.to_thread(
+                        simulate,
+                        rows,
+                        strategy=request.strategy,
+                        params=params,
+                        allocation_pct=Decimal(request.allocation_pct),
+                        risk_pct=Decimal(request.risk_pct) if request.risk_pct else None,
+                        fee_rate=Decimal(request.fee_rate),
+                        starting_capital=Decimal(request.starting_capital),
+                        source_label=f"binance-spot:{request.symbol}:{request.interval}",
+                        slippage_bps=Decimal(request.slippage_bps),
+                    )
                 report = result.walk_forward
                 found = await asyncio.to_thread(
                     robustness.analyse,
@@ -189,6 +219,10 @@ async def run_backtest(ctx, run_id: str) -> None:
                 result = result.model_copy(update={"history": coverage, "robustness": found})
     except Rejected as exc:
         await runs.finish_run(engine, rid, error=exc.issues[0].code)
+    except ValueError as exc:
+        if str(exc) != "insufficient_data":
+            raise
+        await runs.finish_run(engine, rid, error="insufficient_data")
     except TimeoutError:
         await runs.finish_run(engine, rid, error="job_timeout")
     else:

@@ -1,5 +1,6 @@
 from datetime import datetime
 from itertools import product
+from math import prod
 from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal, Union
 from uuid import UUID
@@ -9,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StrictBool,
     StrictInt,
     field_validator,
     model_validator,
@@ -600,6 +602,23 @@ WALK_FORWARD_BUDGET = 250_000
 RANGE_MAX_BARS = 10_000
 INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
+StudyInterval = Literal["15m", "1h", "4h", "1d"]
+StudyFeatureName = Literal[
+    "momentum", "volatility", "vol_adj_momentum", "ma_gap",
+    "rsi", "range_position", "volume_ratio", "atr_share",
+]
+STUDY_FEATURE_PERIODS = {
+    "momentum": (1, 500),
+    "volatility": (2, 500),
+    "vol_adj_momentum": (2, 500),
+    "ma_gap": (2, 500),
+    "rsi": (2, 100),
+    "range_position": (2, 500),
+    "volume_ratio": (2, 500),
+    "atr_share": (2, 100),
+}
+SIGNED_STUDY_FEATURES = {"momentum", "vol_adj_momentum", "ma_gap"}
+
 
 def warmup_bars(strategy: str, params: dict) -> int:
     """Closes a strategy needs before its first decision."""
@@ -645,6 +664,63 @@ class PortfolioRequest(BaseModel):
     rebalance_bars: Annotated[int, Field(ge=1, le=RANGE_MAX_BARS)] | None = None
 
 
+class RotationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    symbols: Annotated[list[PaperSymbol], Field(min_length=2, max_length=10)]
+    feature: StudyFeatureName
+    period: Annotated[StrictInt, Field(ge=1, le=500)]
+    direction: Literal["high", "low"] = "high"
+    top_k: Annotated[StrictInt, Field(ge=1, le=10)] = 2
+    rebalance_bars: Annotated[StrictInt, Field(ge=1, le=500)] = 7
+    weighting: Literal["equal", "inverse_volatility"] = "equal"
+    absolute_filter: StrictBool = False
+    regime_sma: Annotated[StrictInt, Field(ge=2, le=500)] | None = None
+
+    @model_validator(mode="after")
+    def validate_rotation(self) -> "RotationRequest":
+        if len(set(self.symbols)) != len(self.symbols):
+            raise ValueError("rotation symbols must be distinct")
+        minimum, maximum = STUDY_FEATURE_PERIODS[self.feature]
+        if not minimum <= self.period <= maximum:
+            raise ValueError(f"rotation period must be between {minimum} and {maximum}")
+        if self.top_k > len(self.symbols):
+            raise ValueError("rotation top_k cannot exceed the number of symbols")
+        if self.absolute_filter and self.feature not in SIGNED_STUDY_FEATURES:
+            raise ValueError("absolute_filter requires a signed feature")
+        if self.regime_sma is not None and "BTCUSDT" not in self.symbols:
+            raise ValueError("regime_sma requires BTCUSDT in the rotation symbols")
+        return self
+
+
+def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]]) -> list[dict[str, int]]:
+    """Sorted rotation parameter combinations, with unsearched values fixed to the request."""
+    names = sorted(grid)
+    allowed = {"period", "top_k", "rebalance_bars"}
+    unknown = sorted(set(names) - allowed)
+    if unknown:
+        raise ValueError(f"unknown rotation grid parameters: {', '.join(unknown)}")
+    for name in names:
+        values = grid[name]
+        if name == "period":
+            minimum, maximum = STUDY_FEATURE_PERIODS[rotation.feature]
+        elif name == "top_k":
+            minimum, maximum = 1, len(rotation.symbols)
+        else:
+            minimum, maximum = 1, 500
+        if any(not minimum <= value <= maximum for value in values):
+            raise ValueError(f"rotation grid values for {name} must be between {minimum} and {maximum}")
+    ordered_values = [sorted(set(grid[name])) for name in names]
+    if prod(len(values) for values in ordered_values) > 24:
+        raise ValueError("rotation walk-forward grid may have at most 24 combinations")
+    base = {
+        "period": rotation.period,
+        "top_k": rotation.top_k,
+        "rebalance_bars": rotation.rebalance_bars,
+    }
+    return [base | dict(zip(names, values, strict=True)) for values in product(*ordered_values)]
+
+
 class BacktestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -660,6 +736,7 @@ class BacktestRequest(BaseModel):
     walk_forward: WalkForwardRequest | None = None
     risk_pct: RiskPct | None = None
     portfolio: PortfolioRequest | None = None
+    rotation: RotationRequest | None = None
     start_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds")] | None = None
     end_time: Annotated[int, Field(ge=0, le=253402300799, description="UTC Unix seconds, exclusive")] | None = None
 
@@ -694,6 +771,44 @@ class BacktestRequest(BaseModel):
                 raise ValueError("risk_pct: SYNTH does not accept volatility sizing")
             if self.portfolio is not None:
                 raise ValueError("portfolio: SYNTH does not accept a portfolio")
+            if self.rotation is not None:
+                raise ValueError("rotation: SYNTH does not accept rotation")
+            return self
+        if self.rotation is not None:
+            forbidden = {
+                key for key in ("strategy", "params", "portfolio", "risk_pct")
+                if getattr(self, key) is not None
+            }
+            if forbidden:
+                raise ValueError(f"rotation cannot be combined with {', '.join(sorted(forbidden))}")
+            rotation = self.rotation
+            if rotation.symbols[0] != self.symbol:
+                raise ValueError("rotation: the first symbol must be the run's symbol")
+            history = WALK_FORWARD_MAX_BARS
+            if self.start_time is not None or self.end_time is not None:
+                if self.start_time is None or self.end_time is None:
+                    raise ValueError("a date range needs both a start and an end")
+                step = INTERVAL_SECONDS[self.interval]
+                history = -(-self.end_time // step) - -(-self.start_time // step)
+                if history < 2:
+                    raise ValueError("date range must cover at least two bars")
+                if history > RANGE_MAX_BARS:
+                    raise ValueError(f"date range must cover at most {RANGE_MAX_BARS} bars")
+            search = self.walk_forward
+            if search is not None:
+                if search.train_bars + search.test_bars > history:
+                    raise ValueError(
+                        f"train and test bars together must be at most {history}"
+                        if self.start_time is None else "train and test bars together must fit in the date range"
+                    )
+                try:
+                    combinations = rotation_parameter_grid(rotation, search.grid)
+                except ValueError as exc:
+                    raise ValueError(str(exc)) from exc
+                folds = (history - search.train_bars) // search.test_bars
+                budget = len(combinations) * folds * search.train_bars * len(rotation.symbols)
+                if budget > 1_000_000:
+                    raise ValueError("rotation walk-forward search exceeds the 1,000,000 simulation budget")
             return self
         check_risk_pct(self.risk_pct, self.strategy)
         if self.portfolio is not None:
@@ -886,21 +1001,6 @@ class HistoryCoverage(BaseModel):
     missing_bars: int
 
 
-StudyInterval = Literal["15m", "1h", "4h", "1d"]
-StudyFeatureName = Literal[
-    "momentum", "volatility", "vol_adj_momentum", "ma_gap",
-    "rsi", "range_position", "volume_ratio", "atr_share",
-]
-STUDY_FEATURE_PERIODS = {
-    "momentum": (1, 500),
-    "volatility": (2, 500),
-    "vol_adj_momentum": (2, 500),
-    "ma_gap": (2, 500),
-    "rsi": (2, 100),
-    "range_position": (2, 500),
-    "volume_ratio": (2, 500),
-    "atr_share": (2, 100),
-}
 STUDY_BUDGET = 3_200_000
 
 
@@ -1020,6 +1120,19 @@ class PortfolioReport(BaseModel):
     correlation: list[list[SignedDecimal | None]]
 
 
+class RotationReport(BaseModel):
+    feature: StudyFeatureName
+    period: int
+    direction: Literal["high", "low"]
+    top_k: int
+    absolute_filter: bool
+    regime_sma: int | None
+    average_holdings: SignedDecimal
+    cash_rebalances: int
+    held_rebalances: dict[str, int]
+    last_selection: list[str]
+
+
 class BacktestResult(BaseModel):
     summary: BacktestSummary
     equity_curve: list[EquityPoint]
@@ -1029,6 +1142,7 @@ class BacktestResult(BaseModel):
     history: HistoryCoverage | None = None
     robustness: Robustness | None = None
     portfolio: PortfolioReport | None = None
+    rotation: RotationReport | None = None
 
 
 class BacktestDetail(BacktestRun):
