@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-08 — A2 review follow-ups.** Rotation rebalances reuse pre-trade
+drift, walk-forward decisions use the test window containing the decision bar,
+and periods without train feature history fail early. Reports now distinguish
+rebalance fills from decision bars while accepting older results without the
+optional decision count. Rotation walk-forward validation uses searched
+periods, and the UI localizes validation, decision and direction-aware filter
+labels. The focused backend suite passed (16), web typecheck passed and the
+rotation contract suite passed (10); OpenAPI was regenerated and diff checking
+passed. The PR #66 CI loop remains paused, and the UI is visually unverified.
+
 **2026-12-08 — Alpha roadmap A2 rotation.** Implemented ADR 023's candle-only
 cross-sectional rotation engine, bounded walk-forward search, backtest worker
 integration, result reports and bot research-link refusal. Added the localized

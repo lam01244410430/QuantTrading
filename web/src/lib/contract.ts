@@ -440,7 +440,7 @@ function validateRotationWalkForward(
     rebalance_bars: [1, 500],
   };
   const valuesByName: number[][] = [];
-  let longestIndicator = rotation.period;
+  let longestIndicator = entries.some(([name]) => name === "period") ? 0 : rotation.period;
   for (const [name, values] of entries.sort(([left], [right]) => left.localeCompare(right))) {
     const bounds = limits[name];
     if (!bounds) return fail("Rotation grids accept period, top_k and rebalance_bars only.");
@@ -451,7 +451,7 @@ function validateRotationWalkForward(
     if (!unique.every((value) => wholeNumber(value, bounds[0], bounds[1]))) {
       return fail("Rotation grid values are outside the allowed range.");
     }
-    if (name === "period") longestIndicator = Math.max(longestIndicator, ...(unique as number[]));
+    if (name === "period") longestIndicator = Math.max(...(unique as number[]));
     valuesByName.push(unique);
   }
   const combinations = valuesByName.reduce((count, values) => count * values.length, 1);

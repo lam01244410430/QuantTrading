@@ -661,3 +661,19 @@ contract regressions and clarified the API contract docs.
 The isolated Compose run passed 14 tests, including the rotation worker API
 case; web typecheck passed and the focused rotation contract suite passed
 (7 tests). No CI checks were run after the changes.
+
+## 2026-12-08 — Devin
+
+A2 review follow-up prevents selected coins from being bought back after
+same-rebalance sells, assigns walk-forward decisions to the test window
+containing the decision bar, and rejects unusable training feature history.
+Rotation reporting now separates rebalance fills from scheduled decisions,
+with an optional decision count for old saved results. The rotation run label
+and absolute-filter labels are localized, walk-forward validation errors are
+translated, and the feature selector spans the full field grid. Updated ADR
+023, API docs and OpenAPI. The focused backend suite passed (16 tests), web
+typecheck passed, the rotation contract suite passed (10 tests), OpenAPI
+contains the optional nullable `decisions` field, and `git diff --check`
+passed. The first backend run lacked SQLAlchemy in the local virtualenv; after
+installing `backend/requirements.txt`, the focused suite passed. The PR #66 CI
+loop remains paused; the UI has not been visually checked.

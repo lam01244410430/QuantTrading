@@ -5,7 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from backend.rotation import rotation_anchor, simulate_rotation, walk_forward_rotation
-from backend.schemas import BacktestRequest, RotationRequest, WalkForwardRequest, rotation_parameter_grid
+from backend.schemas import BacktestRequest, RotationReport, RotationRequest, WalkForwardRequest, rotation_parameter_grid
 from backend.sizing import atr_share
 
 START = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -18,6 +18,23 @@ COSTS = {
     "slippage_bps": Decimal("0"),
 }
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT"]
+
+
+def test_rotation_report_defaults_missing_decisions_for_older_results():
+    report = RotationReport.model_validate({
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 1,
+        "absolute_filter": False,
+        "regime_sma": None,
+        "average_holdings": "1.0000",
+        "cash_rebalances": 0,
+        "held_rebalances": {"BTCUSDT": 1},
+        "last_selection": ["BTCUSDT"],
+    })
+
+    assert report.decisions is None
 
 
 def bars(closes, spread=1):
@@ -288,7 +305,8 @@ def test_walk_forward_training_is_causal_and_ties_choose_first_grid_point():
     starts = [fold.test_start for fold in report.folds]
     first_test = int((starts[0] - int(START.timestamp())) // 86400)
     expected_rebalances = len(flat["BTCUSDT"]) - first_test - 1
-    assert result.portfolio.rebalances == expected_rebalances
+    assert result.rotation.decisions == expected_rebalances
+    assert result.portfolio.rebalances == sum(fill.kind == "rebalance" for fill in result.fills)
     assert result.fills[0].signal_time == starts[0]
     assert all(
         following.test_start == previous.test_end + 86400

@@ -68,6 +68,8 @@ bars ≤ t only.
   - A fill that opens or closes a position has kind `signal`; any other fill
     is `rebalance`. Round trips therefore count from entry to exit.
 - **Output.** A normal `BacktestResult` with contract `coin-rotation/v1`.
+  `portfolio.rebalances` counts rebalance fills, as in portfolios;
+  `rotation.decisions` counts rebalance bars.
   - The equity curve's `close` is the equal-weight buy-and-hold index, as in
     portfolios.
   - `portfolio` carries `weighting`, `rebalance_bars`, rebalance-bar count,

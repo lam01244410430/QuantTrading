@@ -416,7 +416,7 @@ def _result(
     report = PortfolioReport(
         weighting=rotation.weighting,
         rebalance_bars=rotation.rebalance_bars,
-        rebalances=simulation.rebalances,
+        rebalances=sum(fill.kind == "rebalance" for fill in simulation.fills),
         symbols=[
             PortfolioSymbol(
                 symbol=symbol,
@@ -444,6 +444,7 @@ def _result(
         top_k=rotation.top_k,
         absolute_filter=rotation.absolute_filter,
         regime_sma=rotation.regime_sma,
+        decisions=simulation.rebalances,
         average_holdings=_rounded(
             Decimal(simulation.selected_count) / simulation.rebalances
             if simulation.rebalances else Decimal("0")

@@ -145,6 +145,25 @@ describe("rotation backtest contract", () => {
     }).valid).toBe(false);
   });
 
+  it("uses grid periods instead of the base period for walk-forward warm-up", () => {
+    const result = validateBacktestRequest({
+      ...base,
+      rotation: {
+        ...base.rotation,
+        period: 100,
+        regime_sma: null,
+        weighting: "equal",
+      },
+      walk_forward: {
+        train_bars: 50,
+        test_bars: 10,
+        grid: { period: [10, 20] },
+      },
+    });
+
+    expect(result.valid).toBe(true);
+  });
+
   it("translates rotation walk-forward combination errors in Vietnamese and Chinese", () => {
     const coins = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT"];
     const result = validateBacktestRequest({
@@ -163,6 +182,17 @@ describe("rotation backtest contract", () => {
     expect(issue).toBeDefined();
     expect(tError(translator("vi"), issue!.message)).toBe("Tìm kiếm luân phiên chỉ cho phép tối đa 24 tổ hợp.");
     expect(tError(translator("zh"), issue!.message)).toBe("轮动滚动前推搜索最多允许 24 种组合。");
+  });
+
+  it("prefixes rotation run labels with the translated strategy name", () => {
+    const t = translator("en");
+    expect(t("rotation.runLabel", {
+      rotation: t("rotation.option"),
+      feature: "Momentum",
+      period: 20,
+      topK: 2,
+      rebalanceBars: 7,
+    })).toBe("Rotation · Momentum 20 · top 2 / 7");
   });
 
   it("allows the BTC regime when BTC is among the selected coins", () => {

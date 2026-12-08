@@ -859,6 +859,7 @@ export function DashboardClient({
                               {run.request.symbol} · {run.request.interval} · {
                                 run.request.rotation
                                   ? t("rotation.runLabel", {
+                                      rotation: t("rotation.option"),
                                       feature: t(`rotation.feature.${run.request.rotation.feature}` as MessageKey),
                                       period: run.request.rotation.period,
                                       topK: run.request.rotation.top_k,

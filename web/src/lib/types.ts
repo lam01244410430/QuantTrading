@@ -51,6 +51,7 @@ export interface RotationReport {
   top_k: number;
   absolute_filter: boolean;
   regime_sma: number | null;
+  decisions?: number | null;
   average_holdings: string;
   cash_rebalances: number;
   held_rebalances: Record<string, number>;

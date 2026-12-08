@@ -242,7 +242,7 @@ export function RotationFields({
           className="mt-0.5"
         />
         <span>
-          {t("rotation.absoluteFilter")}
+          {t(form.direction === "high" ? "rotation.absoluteFilter" : "rotation.absoluteFilterLow")}
           <FieldError value={error("absolute_filter")} />
         </span>
       </label>
@@ -277,8 +277,12 @@ export function RotationCard({
     [t("rotation.topK"), String(report.top_k)],
     [t("rotation.rebalanceBars"), String(request.rebalance_bars)],
     [t("rotation.weighting"), t(`rotation.weighting.${request.weighting === "equal" ? "equal" : "inverseVolatility"}` as MessageKey)],
-    [t("rotation.absoluteFilter"), report.absolute_filter ? t("rotation.on") : t("rotation.off")],
+    [
+      t(report.direction === "high" ? "rotation.absoluteFilter" : "rotation.absoluteFilterLow"),
+      report.absolute_filter ? t("rotation.on") : t("rotation.off"),
+    ],
     [t("rotation.regimeSma"), report.regime_sma === null ? t("rotation.off") : String(report.regime_sma)],
+    [t("rotation.decisions"), report.decisions == null ? "—" : String(report.decisions)],
     [t("rotation.averageHoldings"), report.average_holdings],
     [t("rotation.cashRebalances"), String(report.cash_rebalances)],
   ];

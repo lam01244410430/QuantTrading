@@ -4065,6 +4065,17 @@
             "title": "Cash Rebalances",
             "type": "integer"
           },
+          "decisions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions"
+          },
           "direction": {
             "enum": [
               "high",

@@ -1136,6 +1136,7 @@ class RotationReport(BaseModel):
     top_k: int
     absolute_filter: bool
     regime_sma: int | None
+    decisions: int | None = None
     average_holdings: SignedDecimal
     cash_rebalances: int
     held_rebalances: dict[str, int]

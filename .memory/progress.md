@@ -1,5 +1,13 @@
 # Progress
 
+- A2 review follow-ups fix same-rebalance rotation buybacks, walk-forward
+  decision boundaries and missing feature history. Reports distinguish
+  rebalance fills from scheduled decision bars and accept older reports without
+  the optional count. Web validation mirrors searched-period warm-up and the
+  localized rotation form/report labels reflect direction. The focused backend
+  suite passed (16), web typecheck and rotation contract tests passed (10),
+  and OpenAPI and diff checks passed. PR #66 CI remains paused; UI is visually
+  unverified.
 - A2 review follow-up allows explicit nulls for the exclusive rotation request
   fields while still rejecting non-null values, with a backend serialization
   round-trip and a matching web contract test. The isolated backend run passed
