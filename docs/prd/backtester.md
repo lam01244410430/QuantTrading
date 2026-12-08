@@ -20,6 +20,10 @@ exchange orders. The canonical CLI and `quanttrading/` engine remain unchanged.
   `data_gap` instead of simulating across them. This includes date-range and
   aligned portfolio gaps. The default no-range single-coin load uses its
   newest contiguous stretch; SYNTH behavior is unchanged.
-- On success, produce `fills.csv`, `equity.csv` and `summary.json`; `--html` adds a standalone report. A rejected run produces diagnostics rather than partial simulation outputs (see [exit and I/O behavior](../usage.md#exit-statuses-and-errors)).
+- On success, produce `fills.csv`, `equity.csv` and `summary.json`; `--html` adds
+  a standalone report with an Assumptions section covering slippage, fee
+  rounding, next-open fills and no forced liquidation (with an unrealized-
+  position label when applicable). A rejected run produces diagnostics rather
+  than partial simulation outputs (see [exit and I/O behavior](../usage.md#exit-statuses-and-errors)).
 
 **Implementation and checks:** `quanttrading/`, `fixtures/fixture_v1_basic.csv`, and `tests/` (including deterministic expected outputs and offline scope). The dashboard worker reuses the engine, but the CLI does not depend on the dashboard.
