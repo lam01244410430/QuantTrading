@@ -54,3 +54,12 @@ whether it helps.
   `backtest_runs`. Definitions in [ADR 022](../.adr/022-alpha-study.md).
 - UI: a "Signal research" view with a study form, a study list and a report
   table ranking features by verdict and out-of-sample IC.
+
+## Phase A2 — Cross-sectional rotation (planned)
+
+- `backend/rotation.py`: `simulate_rotation` and its walk-forward, on aligned
+  series with A1 features; definitions in [ADR 023](../.adr/023-rotation.md).
+- API: `rotation` on `POST /backtests` instead of a strategy, so rotation
+  runs share the run list, history checks, costs and robustness.
+- UI: "Rotation" in the Backtests strategy list with its own fields and a
+  rotation card next to the portfolio card.
