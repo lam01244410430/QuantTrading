@@ -110,6 +110,21 @@ def test_taker_buy_ratio_uses_complete_windows_and_rejects_missing_or_zero_volum
     assert compute("taker_buy_ratio", 1, [_feature_bar()]) == [None]
 
 
+@pytest.mark.parametrize("period", [2, 3])
+def test_taker_zero_volume_windows_are_not_distorted_by_float_residue(period):
+    volumes = [0.2, 0.7, 0.1, 0.0, 0.0, 0.0]
+    old_float_sum = 0.0
+    for index, volume in enumerate(volumes):
+        old_float_sum += volume
+        if index >= period:
+            old_float_sum -= volumes[index - period]
+    assert volumes[-period:] == [0.0] * period
+    assert old_float_sum != 0.0
+
+    bars = [_feature_bar(volume, volume) for volume in volumes]
+    assert compute("taker_buy_ratio", period, bars)[-1] is None
+
+
 def test_funding_rate_means_use_daily_and_intraday_close_windows():
     day_closes = [DAY_MS * index - 1 for index in (1, 2, 3)]
     daily = [
@@ -167,8 +182,12 @@ def test_funding_attachment_respects_close_boundaries_and_has_no_lookahead():
     ]
 
     attached = _attached(opens, prints)
-    assert attached[1]["funding"] == [(closes[1], 0.0001)]
-    assert attached[2]["funding"] == [(closes[1] + 1, 0.1), (closes[2], 0.0003)]
+    assert attached[1]["funding"] == [(closes[1], Decimal("0.0001"))]
+    assert attached[2]["funding"] == [
+        (closes[1] + 1, Decimal("0.1")),
+        (closes[2], Decimal("0.0003")),
+    ]
+    assert isinstance(attached[1]["funding"][0][1], Decimal)
     values = compute("funding_rate", 1, attached)
     assert values[1] == pytest.approx(0.0001)
     assert values[2] == pytest.approx((0.1 + 0.0003) / 2)
@@ -197,6 +216,44 @@ def test_funding_attachment_respects_close_boundaries_and_has_no_lookahead():
         1,
         [_funding_bar(closes[1], [(closes[1], 0.1)], closes[0], symbol="SYNTH", market_name="synthetic")],
     ) == [None]
+
+
+def test_funding_rate_identical_windows_have_identical_decimal_means():
+    closes = [900_000 * (index + 1) - 1 for index in range(6)]
+    rates_by_bar = [
+        [],
+        [],
+        [],
+        ["0.0001", "0.0003", "0.00007"],
+        ["0.0001", "0.0003"],
+        ["0.00007"],
+    ]
+    bars = [
+        _funding_bar(
+            close_ms,
+            [(close_ms, Decimal(rate)) for rate in rates],
+            closes[0],
+        )
+        for close_ms, rates in zip(closes, rates_by_bar, strict=True)
+    ]
+
+    values = compute("funding_rate", 2, bars)
+    assert values[3] == values[5]
+
+    old_running_sum = 0.0
+    old_running_count = 0
+    old_means = []
+    float_rates_by_bar = [[float(rate) for rate in rates] for rates in rates_by_bar]
+    for index, rates in enumerate(float_rates_by_bar):
+        if index >= 2:
+            outgoing = float_rates_by_bar[index - 2]
+            old_running_sum -= math.fsum(outgoing)
+            old_running_count -= len(outgoing)
+        old_running_sum += math.fsum(rates)
+        old_running_count += len(rates)
+        if index >= 2 and old_running_count:
+            old_means.append(old_running_sum / old_running_count)
+    assert old_means[0] != old_means[-1]
 
 
 def test_non_price_feature_periods_include_both_bounds():

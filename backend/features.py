@@ -1,7 +1,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from collections import deque
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from .strategies import indicators
 
@@ -45,26 +45,29 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
         for bar in bars:
             taker, volume = bar.get("taker_buy_volume"), bar["volume"]
             if bar.get("symbol") == "SYNTH" or bar.get("market") == "synthetic" or taker is None:
-                taker_values.append(0.0)
-                volume_values.append(0.0)
+                taker_values.append(Decimal(0))
+                volume_values.append(Decimal(0))
                 missing.append(True)
                 continue
             try:
-                taker_value, volume_value = float(taker), float(volume)
-            except (OverflowError, TypeError, ValueError):
-                taker_value, volume_value = 0.0, 0.0
-                missing.append(True)
+                taker_value, volume_value = Decimal(str(taker)), Decimal(str(volume))
+            except (InvalidOperation, OverflowError, TypeError, ValueError):
+                taker_value, volume_value = Decimal(0), Decimal(0)
+                is_missing = True
             else:
-                missing.append(
-                    not math.isfinite(taker_value)
-                    or not math.isfinite(volume_value)
+                is_missing = (
+                    not taker_value.is_finite()
+                    or not volume_value.is_finite()
                     or taker_value < 0
                     or volume_value < 0
                     or taker_value > volume_value
                 )
+                if is_missing:
+                    taker_value, volume_value = Decimal(0), Decimal(0)
+            missing.append(is_missing)
             taker_values.append(taker_value)
             volume_values.append(volume_value)
-        taker_sum = volume_sum = 0.0
+        taker_sum = volume_sum = Decimal(0)
         missing_count = 0
         for index, (taker, volume) in enumerate(zip(taker_values, volume_values, strict=True)):
             taker_sum += taker
@@ -75,7 +78,7 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
                 volume_sum -= volume_values[index - period]
                 missing_count -= missing[index - period]
             if index >= period - 1 and missing_count == 0 and volume_sum != 0:
-                values[index] = taker_sum / volume_sum
+                values[index] = float(taker_sum / volume_sum)
         return values
 
     if name == "funding_rate":
@@ -95,25 +98,25 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
             if not unavailable:
                 for item in bucket:
                     try:
-                        rate = float(item[1])
-                    except (IndexError, TypeError, ValueError):
+                        rate = Decimal(str(item[1]))
+                    except (IndexError, InvalidOperation, TypeError, ValueError):
                         unavailable = True
                         break
-                    if not math.isfinite(rate):
+                    if not rate.is_finite():
                         unavailable = True
                         break
                     rates.append(rate)
             buckets.append(rates)
             invalid.append(unavailable)
-        running_sum = 0.0
+        running_sum = Decimal(0)
         running_count = 0
         missing_count = 0
         for index, rates in enumerate(buckets):
             if index >= period:
                 old_rates = buckets[index - period]
-                running_sum -= math.fsum(old_rates)
+                running_sum -= sum(old_rates, Decimal(0))
                 running_count -= len(old_rates)
-            running_sum += math.fsum(rates)
+            running_sum += sum(rates, Decimal(0))
             running_count += len(rates)
             if index >= period:
                 missing_count -= invalid[index - period]
@@ -124,7 +127,7 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
             first_ms = bars[index].get("funding_first_ms")
             if start_ms is None or first_ms is None or start_ms < first_ms:
                 continue
-            values[index] = running_sum / running_count
+            values[index] = float(running_sum / running_count)
         return values
 
     if name == "momentum":

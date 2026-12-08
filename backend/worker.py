@@ -85,7 +85,7 @@ async def attach_funding(connection, symbol, interval, rows) -> list[dict]:
         .order_by(funding_rates.c.funding_time)
     )
     prints = [
-        (int(row.funding_time.timestamp() * 1000), float(row.rate))
+        (int(row.funding_time.timestamp() * 1000), row.rate)
         for row in result
     ]
     first_ms = prints[0][0] if prints else None
