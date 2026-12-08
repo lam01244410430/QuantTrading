@@ -1,5 +1,14 @@
 # Progress
 
+- Alpha roadmap A3 is implemented per ADR 024: strict composite schemas and
+  contracts, causal scores and fold-frozen IC weights, single-coin and rotation
+  simulation, worker/report integration, bot-link refusal, and localized
+  EN/VI/ZH forms and cards. Backend tests passed (92, 1 skipped), the isolated
+  Compose integration passed (1), web typecheck/build passed, and 16 focused
+  contract tests passed. Benchmarks: rotation 10×10,000×6 at R=1 in 4.039s;
+  single-coin 20-value grid, 10 folds, 900 train bars (180,000 budget units) in
+  6.294s. OpenAPI and API/roadmap docs are updated; the UI is visually
+  unverified.
 - A2 review follow-ups fix same-rebalance rotation buybacks, walk-forward
   decision boundaries and missing feature history. Reports distinguish
   rebalance fills from scheduled decision bars and accept older reports without

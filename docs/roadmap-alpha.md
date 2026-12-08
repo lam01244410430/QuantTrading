@@ -1,6 +1,6 @@
 # Roadmap: alpha research
 
-**Status:** A2 implemented. Each phase lands as its own PR and updates this file, an
+**Status:** A3 implemented. Each phase lands as its own PR and updates this file, an
 ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
@@ -65,3 +65,18 @@ whether it helps.
   search. Rotation research links are refused by bot admission.
 - UI: "Rotation" in the Backtests strategy list, localized rotation fields and
   walk-forward grids, plus a rotation report beside the portfolio report.
+
+## Phase A3 — Multi-factor composite score (implemented)
+
+- `backend/composite.py`: direction-aware component z-scores, equal or
+  sign-constrained information-coefficient weights, single-coin threshold
+  simulation, and fold-frozen walk-forward scoring. IC uses only training
+  pairs; weights are fixed for each test fold.
+- `backend/rotation.py` and the backtest worker: composite scores can rank
+  aligned symbols in rotation or drive a single-coin strategy. The score
+  remains a backtest/research input; bot research links for composite runs are
+  refused.
+- UI: shared component editor, localized single-coin and rotation forms,
+  composite weight/fold reports, and strict client-side request validation.
+- Definitions and output encodings are in
+  [ADR 024](../.adr/024-composite-score.md).

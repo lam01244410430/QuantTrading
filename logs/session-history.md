@@ -677,3 +677,22 @@ contains the optional nullable `decisions` field, and `git diff --check`
 passed. The first backend run lacked SQLAlchemy in the local virtualenv; after
 installing `backend/requirements.txt`, the focused suite passed. The PR #66 CI
 loop remains paused; the UI has not been visually checked.
+
+## 2026-12-08 — Devin
+
+Implemented Alpha roadmap A3 per ADR 024: strict single-coin and rotation
+composite schemas, causal cross-sectional/time-series scores, fold-frozen IC
+weights and reports, single-coin and rotation worker paths, and bot research
+link refusal. Added the shared 1–6 component editor, walk-forward grids and
+reports, EN/VI/ZH translations, strict BFF contracts and tests, and updated
+OpenAPI plus the A3 roadmap/API docs.
+
+Verification passed: the focused backend suite had 92 passed and 1 skipped;
+the isolated Compose API/worker test passed (1); web typecheck, 16 focused
+contract tests and production build passed. The 10-symbol × 10,000-bar ×
+6-component rotation benchmark at R=1 completed in 4.039 seconds. The largest
+single-coin grid used 20 values, 10 folds and 900 train bars (180,000 budget
+units) and completed in 6.294 seconds. Compose used its own project and subnet
+with a local test-only Redis password; that stack was removed afterward. The
+UI was not visually verified. No orders, exchange credentials or production
+access were used.

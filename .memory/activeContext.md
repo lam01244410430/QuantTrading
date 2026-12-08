@@ -1,5 +1,16 @@
 # Active context
 
+**2026-12-08 — Alpha roadmap A3 composite score.** Implemented ADR 024's
+single-coin and cross-sectional composite scoring, fold-local IC weighting,
+walk-forward reporting, worker integration, and bot research-link refusal.
+Added the EN/VI/ZH forms, strict BFF contracts, component and fold report UI,
+OpenAPI, and roadmap/API docs. The focused backend suite passed (92, 1 skipped),
+the isolated Compose worker/API integration passed (1), web typecheck and 16
+contract tests passed, and the production build passed. Benchmarks: rotation
+composite on 10 symbols × 10,000 bars × 6 components at R=1 in 4.039s; largest
+single-coin grid (20 values, 10 folds, 900 train bars; 180,000 budget units) in
+6.294s. The UI is visually unverified; no live/order/production path was used.
+
 **2026-12-08 — A2 review follow-ups.** Rotation rebalances reuse pre-trade
 drift, walk-forward decisions use the test window containing the decision bar,
 and periods without train feature history fail early. Reports now distinguish
