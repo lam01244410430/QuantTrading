@@ -48,6 +48,14 @@ import {
 } from "@/components/walk-forward";
 import { RobustnessCard } from "@/components/robustness";
 import { PortfolioCard, PortfolioFields, portfolioForm, portfolioRequest } from "@/components/portfolio";
+import {
+  RotationCard,
+  RotationFields,
+  rotationForm,
+  rotationForSymbol,
+  rotationRequest,
+  rotationWalkForwardForm,
+} from "@/components/rotation";
 import { coverageText, DateRangeFields, dateRangeForm, dateRangeRequest } from "@/components/backtest-range";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
 import { KnowledgePanel } from "@/components/knowledge-panel";
@@ -63,7 +71,7 @@ import {
 } from "@/lib/format";
 import { runCandleQuery } from "@/lib/run-candles";
 import { LanguageSwitcher } from "@/components/language-switcher";
-import { tStatus, type Translate } from "@/lib/i18n/translate";
+import { tStatus, type MessageKey, type Translate } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
 import { tError } from "@/lib/i18n/translate";
 
@@ -122,6 +130,9 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 function readableBacktestError(error: string | null | undefined, t: Translate) {
   if (error === "insufficient_data") return t("backtest.err.insufficientData");
   if (error === "data_gap") return t("backtest.err.dataGap");
+  if (error === "job_timeout") return t("backtest.err.jobTimeout");
+  if (error === "job_expired") return t("backtest.err.jobExpired");
+  if (error === "queue_unavailable") return t("backtest.err.queueUnavailable");
   return error ?? t("backtest.err.failed");
 }
 
@@ -143,6 +154,11 @@ export function DashboardClient({
   const [strategy, setStrategy] = React.useState<BacktestStrategy>(
     initialDetail?.request.strategy ?? "sma_cross"
   );
+  const [rotationEnabled, setRotationEnabled] = React.useState(Boolean(initialDetail?.request.rotation));
+  const [rotation, setRotation] = React.useState(() => rotationForm(
+    initialDetail?.request,
+    initialDetail?.request.symbol === "SYNTH" ? "BTCUSDT" : initialDetail?.request.symbol,
+  ));
   const initialParams = initialDetail?.request.params ?? {};
   const [fast, setFast] = React.useState(String(initialParams.fast ?? 7));
   const [slow, setSlow] = React.useState(String(initialParams.slow ?? 25));
@@ -164,7 +180,9 @@ export function DashboardClient({
   );
   const [range, setRange] = React.useState(() => dateRangeForm(initialDetail?.request));
   const [walk, setWalk] = React.useState(() =>
-    walkForwardForm(initialDetail?.request.strategy ?? "sma_cross", initialDetail?.request.walk_forward)
+    initialDetail?.request.rotation
+      ? rotationWalkForwardForm(initialDetail.request.walk_forward)
+      : walkForwardForm(initialDetail?.request.strategy ?? "sma_cross", initialDetail?.request.walk_forward)
   );
   const [startingCapital, setStartingCapital] = React.useState(
     initialDetail?.request.starting_capital ?? DEFAULT_BACKTEST_REQUEST.starting_capital
@@ -341,26 +359,32 @@ export function DashboardClient({
       fee_rate: feeRate.trim(),
       ...(symbol !== "SYNTH" ? { slippage_bps: slippageBps.trim() } : {}),
       ...(symbol === "SYNTH" ? {} : {
-        strategy,
-        params: strategy === "sma_cross"
-          ? { fast: Number(fast), slow: Number(slow) }
-          : strategy === "consensus"
-          ? {}
-          : strategy === "ma_deviation"
-          ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
-          : isTrendStrategy(strategy)
-          ? Object.fromEntries(TREND_STRATEGIES[strategy].map((field) => [field.name, Number(trendValue(field.name))]))
-          : {
-              period: Number(period),
-              oversold: Number(oversold),
-              overbought: Number(overbought),
-            },
-        allocation_pct: allocationPct.trim(),
-        ...(riskPct.trim() && strategy !== "consensus" ? { risk_pct: riskPct.trim() } : {}),
-        ...(walk.enabled && strategy !== "consensus" ? { walk_forward: walkForwardRequest(walk) } : {}),
-        ...(strategy !== "consensus"
-          ? portfolioRequest(riskPct.trim() ? { ...portfolio, rebalanceBars: "" } : portfolio, symbol)
-          : {}),
+        ...(rotationEnabled ? {
+          allocation_pct: allocationPct.trim(),
+          rotation: rotationRequest(rotation, symbol),
+          ...(walk.enabled ? { walk_forward: walkForwardRequest(walk) } : {}),
+        } : {
+          strategy,
+          params: strategy === "sma_cross"
+            ? { fast: Number(fast), slow: Number(slow) }
+            : strategy === "consensus"
+            ? {}
+            : strategy === "ma_deviation"
+            ? { period: Number(maPeriod), entry_pct: Number(entryPct), exit_pct: Number(exitPct), stop_pct: Number(stopPct) }
+            : isTrendStrategy(strategy)
+            ? Object.fromEntries(TREND_STRATEGIES[strategy].map((field) => [field.name, Number(trendValue(field.name))]))
+            : {
+                period: Number(period),
+                oversold: Number(oversold),
+                overbought: Number(overbought),
+              },
+          allocation_pct: allocationPct.trim(),
+          ...(riskPct.trim() && strategy !== "consensus" ? { risk_pct: riskPct.trim() } : {}),
+          ...(walk.enabled && strategy !== "consensus" ? { walk_forward: walkForwardRequest(walk) } : {}),
+          ...(strategy !== "consensus"
+            ? portfolioRequest(riskPct.trim() ? { ...portfolio, rebalanceBars: "" } : portfolio, symbol)
+            : {}),
+        }),
         ...(range.enabled ? dateRangeRequest(range) : {}),
       }),
     });
@@ -447,6 +471,8 @@ export function DashboardClient({
       setSymbol(detail.request.symbol);
       setInterval(detail.request.interval);
       setStrategy(detail.request.strategy ?? "sma_cross");
+      setRotationEnabled(Boolean(detail.request.rotation));
+      setRotation(rotationForm(detail.request, detail.request.symbol));
       setFast(String(detail.request.params?.fast ?? 7));
       setSlow(String(detail.request.params?.slow ?? 25));
       if (detail.request.strategy === "ma_deviation") {
@@ -462,7 +488,9 @@ export function DashboardClient({
       setAllocationPct(detail.request.allocation_pct ?? "100");
       setRiskPct(detail.request.risk_pct ?? "");
       setPortfolio(portfolioForm(detail.request));
-      setWalk(walkForwardForm(detail.request.strategy ?? "sma_cross", detail.request.walk_forward));
+      setWalk(detail.request.rotation
+        ? rotationWalkForwardForm(detail.request.walk_forward)
+        : walkForwardForm(detail.request.strategy ?? "sma_cross", detail.request.walk_forward));
       setRange(dateRangeForm(detail.request));
       setStartingCapital(detail.request.starting_capital);
       setPositionSize(detail.request.position_size);
@@ -499,6 +527,9 @@ export function DashboardClient({
     setSlippageBps("0");
     setInterval(DEFAULT_BACKTEST_REQUEST.interval);
     setStrategy("sma_cross");
+    setRotationEnabled(false);
+    setRotation(rotationForm(null, "BTCUSDT"));
+    setWalk(walkForwardForm("sma_cross"));
     setFast("7"); setSlow("25"); setPeriod("14");
     setMaPeriod("25"); setEntryPct("5"); setExitPct("0"); setStopPct("10");
     setOversold("30"); setOverbought("70"); setAllocationPct("100"); setRiskPct("");
@@ -582,6 +613,8 @@ export function DashboardClient({
                   <select value={symbol} onChange={(e) => {
                     const next = e.target.value as BacktestRequest["symbol"];
                     setSymbol(next);
+                    if (next === "SYNTH") setRotationEnabled(false);
+                    else setRotation((current) => rotationForSymbol(current, next));
                     if (next === "SYNTH") setSlippageBps("0");
                     else if (symbol === "SYNTH") setSlippageBps("5");
                     if (next === "SYNTH" && interval !== "1d" && interval !== "15m") setInterval("1d");
@@ -609,22 +642,36 @@ export function DashboardClient({
                         {iv === "1d" ? "1d (fixture)" : "15m (synth)"}
                       </button>
                     ))}
-                  </div> : <select value={interval} onChange={(e) => setInterval(e.target.value as Interval)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm">
+                </div> : <select value={interval} onChange={(e) => setInterval(e.target.value as Interval)} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm">
                     {(["15m","1h","4h","1d"] as const).map((iv) => <option key={iv}>{iv}</option>)}
                   </select>}
                 </div>
                 {symbol !== "SYNTH" ? <>
                   <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("common.strategy")}
-                    <select value={strategy} onChange={(e) => {
-                      const next = e.target.value as BacktestStrategy;
-                      setStrategy(next);
-                      setTrend({});
-                      setWalk((current) => ({ ...walkForwardForm(next), enabled: current.enabled }));
+                    <select value={rotationEnabled ? "rotation" : strategy} onChange={(e) => {
+                      if (e.target.value === "rotation") {
+                        setRotationEnabled(true);
+                        setWalk((current) => ({ ...rotationWalkForwardForm(), enabled: current.enabled }));
+                      } else {
+                        const next = e.target.value as BacktestStrategy;
+                        setRotationEnabled(false);
+                        setStrategy(next);
+                        setTrend({});
+                        setWalk((current) => ({ ...walkForwardForm(next), enabled: current.enabled }));
+                      }
                     }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
                       <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="breakout">{t("strategy.breakout")}</option><option value="momentum">{t("strategy.momentum")}</option><option value="consensus">{t("strategy.consensus")}</option>
+                      <option value="rotation">{t("rotation.option")}</option>
                     </select>
                   </label>
-                  {strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
+                  {rotationEnabled ? (
+                    <RotationFields
+                      form={rotation}
+                      onChange={setRotation}
+                      symbol={symbol}
+                      issues={fieldIssues}
+                    />
+                  ) : strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.fastSma")}<Input value={fast} onChange={(e) => setFast(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.slowSma")}<Input value={slow} onChange={(e) => setSlow(e.target.value)} inputMode="numeric" /></label>
                   </div> : strategy === "consensus" ? null : strategy === "ma_deviation" ? <div className="grid grid-cols-2 gap-2">
@@ -639,16 +686,30 @@ export function DashboardClient({
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.oversold")}<Input value={oversold} onChange={(e) => setOversold(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.overbought")}<Input value={overbought} onChange={(e) => setOverbought(e.target.value)} inputMode="numeric" /></label>
                   </div>}
-                  {strategy === "consensus" ? null : <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
+                  {rotationEnabled || strategy !== "consensus" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
                     <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
-                  </label>}
-                  {strategy === "consensus" ? null : <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("sizing.riskPct")}
+                  </label> : null}
+                  {!rotationEnabled && strategy !== "consensus" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("sizing.riskPct")}
                     <Input value={riskPct} onChange={(e) => setRiskPct(e.target.value)} inputMode="decimal" placeholder={t("sizing.off")} data-testid="backtest-risk-pct" />
                     <span className="block text-[10px] normal-case tracking-normal">{t("sizing.hint")}</span>
-                  </label>}
+                  </label> : null}
                   <DateRangeFields form={range} onChange={setRange} symbol={symbol} interval={interval} />
-                  {strategy === "consensus" ? null : <PortfolioFields form={portfolio} onChange={setPortfolio} symbol={symbol} sized={Boolean(riskPct.trim())} />}
-                  {strategy === "consensus" ? null : <WalkForwardFields form={walk} onChange={setWalk} strategy={strategy} />}
+                  {!rotationEnabled && strategy !== "consensus"
+                    ? <PortfolioFields form={portfolio} onChange={setPortfolio} symbol={symbol} sized={Boolean(riskPct.trim())} />
+                    : null}
+                  {rotationEnabled
+                    ? <WalkForwardFields
+                        form={walk}
+                        onChange={setWalk}
+                        parameterLabels={{
+                          period: "common.period",
+                          top_k: "rotation.topK",
+                          rebalance_bars: "rotation.rebalanceBars",
+                        }}
+                      />
+                    : strategy !== "consensus"
+                    ? <WalkForwardFields form={walk} onChange={setWalk} strategy={strategy} />
+                    : null}
                 </> : null}
 
                 <div className="space-y-1.5">
@@ -727,7 +788,9 @@ export function DashboardClient({
                     {fieldIssues.map((issue, idx) => (
                       <div key={`${issue.column}-${idx}`}>
                         <span className="font-mono font-semibold">{issue.column}</span>:{" "}
-                        {tError(t, issue.message)}
+                        {issue.column === "rotation" || issue.column.startsWith("rotation.")
+                          ? t(`rotation.validation.${issue.column.split(".")[1] ?? "request"}` as MessageKey)
+                          : tError(t, issue.message)}
                       </div>
                     ))}
                   </div>
@@ -793,7 +856,17 @@ export function DashboardClient({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-mono text-meta font-medium text-[var(--text)]">
-                              {run.request.symbol} · {run.request.interval} · {run.request.strategy ?? "SYNTH"} ·{" "}
+                              {run.request.symbol} · {run.request.interval} · {
+                                run.request.rotation
+                                  ? t("rotation.runLabel", {
+                                      rotation: t("rotation.option"),
+                                      feature: t(`rotation.feature.${run.request.rotation.feature}` as MessageKey),
+                                      period: run.request.rotation.period,
+                                      topK: run.request.rotation.top_k,
+                                      rebalanceBars: run.request.rotation.rebalance_bars,
+                                    })
+                                  : run.request.strategy ?? "SYNTH"
+                              } ·{" "}
                               {run.request.starting_capital}
                             </span>
                             <Badge variant={statusBadgeVariant(run.status)}>
@@ -955,6 +1028,9 @@ export function DashboardClient({
               <PortfolioCard report={activeRun.result.portfolio} />
               <p className="text-meta text-[var(--text-muted)]">{t("pf.chartNote", { symbol: activeSymbol })}</p>
             </>
+          ) : null}
+          {activeRun?.status === "succeeded" && activeRun.result?.rotation && activeRun.request.rotation ? (
+            <RotationCard report={activeRun.result.rotation} request={activeRun.request.rotation} />
           ) : null}
           <TradingCharts
             candles={activeRun?.status === "succeeded" ? candles : []}

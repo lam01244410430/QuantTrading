@@ -1,6 +1,6 @@
 # Roadmap: alpha research
 
-**Status:** Phase A1 is implemented. Each phase lands as its own PR and updates this file, an
+**Status:** A2 implemented. Each phase lands as its own PR and updates this file, an
 ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
@@ -54,3 +54,14 @@ whether it helps.
   `backtest_runs`. Definitions in [ADR 022](../.adr/022-alpha-study.md).
 - UI: a "Signal research" view with a study form, a study list and a report
   table ranking features by verdict and out-of-sample IC.
+
+## Phase A2 — Cross-sectional rotation (implemented)
+
+- `backend/rotation.py`: `simulate_rotation` and walk-forward on aligned series
+  with A1 features, using next-open fills and the ADR's selection, weighting
+  and rebalance rules; definitions in [ADR 023](../.adr/023-rotation.md).
+- API and worker: strict `rotation` requests on `POST /backtests`, aligned
+  history checks, portfolio and rotation reports, and bounded walk-forward
+  search. Rotation research links are refused by bot admission.
+- UI: "Rotation" in the Backtests strategy list, localized rotation fields and
+  walk-forward grids, plus a rotation report beside the portfolio report.

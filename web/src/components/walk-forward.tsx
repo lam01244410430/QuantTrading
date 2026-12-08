@@ -29,6 +29,11 @@ const PARAMETER_LABELS: Record<string, MessageKey> = {
   exit_pct: "common.exitPct",
   stop_pct: "common.stopPct",
 };
+const RESULT_PARAMETER_LABELS: Record<string, MessageKey> = {
+  period: "common.period",
+  top_k: "rotation.topK",
+  rebalance_bars: "rotation.rebalanceBars",
+};
 
 export type WalkForwardForm = {
   enabled: boolean;
@@ -66,10 +71,12 @@ export function WalkForwardFields({
   form,
   onChange,
   strategy,
+  parameterLabels,
 }: {
   form: WalkForwardForm;
   onChange: (form: WalkForwardForm) => void;
   strategy?: string;
+  parameterLabels?: Partial<Record<string, MessageKey>>;
 }) {
   const { t } = useI18n();
   return (
@@ -100,14 +107,19 @@ export function WalkForwardFields({
                 onChange={(event) => onChange({ ...form, objective: event.target.value as WalkForwardForm["objective"] })}
                 className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-2 text-sm text-[var(--text)]"
               >
-                <option value="sharpe">Sharpe</option>
+                <option value="sharpe">{t("wf.objectiveSharpe")}</option>
                 <option value="return">{t("wf.objectiveReturn")}</option>
               </select>
             </label>
           </div>
           {Object.entries(form.grid).map(([name, value]) => (
             <label key={name} className="block space-y-1 text-meta text-[var(--text-muted)]">
-              {t(TREND_STRATEGIES[strategy ?? ""]?.find((field) => field.name === name)?.label ?? PARAMETER_LABELS[name])}
+              {t(
+                parameterLabels?.[name] ??
+                TREND_STRATEGIES[strategy ?? ""]?.find((field) => field.name === name)?.label ??
+                PARAMETER_LABELS[name] ??
+                "common.period"
+              )}
               <Input
                 value={value}
                 onChange={(event) => onChange({ ...form, grid: { ...form.grid, [name]: event.target.value } })}
@@ -192,7 +204,9 @@ export function WalkForwardCard({ report }: { report: WalkForwardReport }) {
                     {formatDateTime(fold.test_start * 1000, locale)} → {formatDateTime(fold.test_end * 1000, locale)}
                   </TableCell>
                   <TableCell className="font-mono text-meta">
-                    {Object.entries(fold.params).map(([name, value]) => `${name}=${value}`).join(" ")}
+                    {Object.entries(fold.params)
+                      .map(([name, value]) => `${RESULT_PARAMETER_LABELS[name] ? t(RESULT_PARAMETER_LABELS[name]) : name}=${value}`)
+                      .join(" ")}
                   </TableCell>
                   <TableCell className="text-right font-mono">{fold.in_sample.return_pct}</TableCell>
                   <TableCell className="text-right font-mono">{fold.in_sample.sharpe ?? "—"}</TableCell>

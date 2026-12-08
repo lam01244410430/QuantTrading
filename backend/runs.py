@@ -30,7 +30,8 @@ async def create_run(
 ) -> BacktestRun:
     async with engine.begin() as connection:
         result = await connection.execute(insert(backtests).values(
-            id=run_id, username=username, status="queued", request=request.model_dump(mode="json"),
+            id=run_id, username=username, status="queued",
+            request=request.model_dump(mode="json"),
         ).returning(backtests.c.created_at))
         run = BacktestRun(id=run_id, request=request, status="queued", created_at=result.scalar_one())
     return run

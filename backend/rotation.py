@@ -1,0 +1,643 @@
+"""Cross-sectional long-only rotation on aligned public candles (ADR 023)."""
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_EVEN, localcontext
+from hashlib import sha256
+
+from quanttrading import metrics as pure
+from quanttrading.engine import ACCOUNTING
+from quanttrading.execution import FeeModel, SlippageModel, bar_fill, totals
+
+from .coin_backtest import _DISCLAIMER, _QUANTITY_QUANTUM, _text, _timestamp, canonical_csv_bytes
+from .features import compute
+from .metrics import BARS_PER_YEAR, compute_metrics
+from .portfolio import correlations
+from .robustness import trade_returns
+from .schemas import (
+    BacktestResult, BacktestSummary, EquityPoint, PortfolioReport, PortfolioSymbol, RotationReport,
+    RotationRequest, SimulatedFill, WalkForwardFold, WalkForwardReport, WalkForwardRequest,
+    rotation_parameter_grid,
+)
+from .sizing import ATR_PERIOD, atr_share
+from .walk_forward import _efficiency, _segment, fold_starts
+
+_REPORT_QUANTUM = Decimal("0.0001")
+_SIGNED_FEATURES = {"momentum", "vol_adj_momentum", "ma_gap"}
+
+
+@dataclass
+class _Prepared:
+    symbols: list[str]
+    series: dict[str, Sequence[Mapping]]
+    closes: dict[str, list[Decimal]]
+    features: dict[tuple[str, int], list[float | None]]
+    atr_shares: dict[str, list[Decimal | None]]
+    regime_smas: list[Decimal | None]
+
+
+@dataclass
+class _Simulation:
+    curve: list[EquityPoint]
+    equities: list[Decimal]
+    fills: list[SimulatedFill]
+    fill_count: int
+    total_fees: Decimal
+    max_drawdown: Decimal
+    max_peak_time: int | None
+    max_trough_time: int | None
+    net: dict[str, Decimal]
+    positions: dict[str, Decimal]
+    weight_sums: dict[str, Decimal]
+    rebalances: int
+    cash_rebalances: int
+    held_rebalances: dict[str, int]
+    last_selection: list[str]
+    selected_count: int
+
+
+def _rounded(value: Decimal) -> str:
+    return format(value.quantize(_REPORT_QUANTUM, rounding=ROUND_HALF_EVEN), "f")
+
+
+def _rotation_request(rotation: RotationRequest | Mapping) -> RotationRequest:
+    return rotation if isinstance(rotation, RotationRequest) else RotationRequest.model_validate(rotation)
+
+
+def _prepare(
+    series: Mapping[str, Sequence[Mapping]],
+    rotation: RotationRequest,
+    periods: set[int],
+) -> _Prepared:
+    symbols = list(rotation.symbols)
+    if set(series) != set(symbols):
+        raise ValueError("rotation series must match the request symbols")
+    ordered = {symbol: series[symbol] for symbol in symbols}
+    lengths = {len(bars) for bars in ordered.values()}
+    if len(lengths) != 1 or not lengths or next(iter(lengths)) < 2:
+        raise ValueError("insufficient_data")
+    length = next(iter(lengths))
+    clock = ordered[symbols[0]]
+    if any(
+        bars[index]["open_ts"] != clock[index]["open_ts"]
+        for bars in ordered.values()
+        for index in range(length)
+    ):
+        raise ValueError("rotation series must be aligned")
+
+    closes = {
+        symbol: [Decimal(bar["close"]) for bar in bars]
+        for symbol, bars in ordered.items()
+    }
+    features = {
+        (symbol, period): compute(rotation.feature, period, bars)
+        for symbol, bars in ordered.items()
+        for period in periods
+    }
+    atr_shares = {
+        symbol: [
+            atr_share(bars[max(0, index - ATR_PERIOD):index + 1])
+            for index in range(length)
+        ]
+        for symbol, bars in ordered.items()
+    } if rotation.weighting == "inverse_volatility" else {}
+
+    regime_smas: list[Decimal | None] = [None] * length
+    if rotation.regime_sma is not None:
+        btc = closes["BTCUSDT"]
+        running = Decimal("0")
+        for index, close in enumerate(btc):
+            running += close
+            if index >= rotation.regime_sma:
+                running -= btc[index - rotation.regime_sma]
+            if index >= rotation.regime_sma - 1:
+                regime_smas[index] = running / rotation.regime_sma
+    return _Prepared(symbols, ordered, closes, features, atr_shares, regime_smas)
+
+
+def _first_anchor(prepared: _Prepared, rotation: RotationRequest, period: int) -> int | None:
+    for index in range(len(prepared.closes[prepared.symbols[0]])):
+        if any(prepared.features[symbol, period][index] is None for symbol in prepared.symbols):
+            continue
+        if rotation.regime_sma is not None and prepared.regime_smas[index] is None:
+            continue
+        if rotation.weighting == "inverse_volatility" and any(
+            prepared.atr_shares[symbol][index] is None for symbol in prepared.symbols
+        ):
+            continue
+        return index
+    return None
+
+
+def rotation_anchor(series, rotation: RotationRequest | Mapping) -> int | None:
+    """Return the first bar where all inputs needed by a plain rotation are defined."""
+    rotation = _rotation_request(rotation)
+    prepared = _prepare(series, rotation, {rotation.period})
+    return _first_anchor(prepared, rotation, rotation.period)
+
+
+def _select(
+    prepared: _Prepared,
+    rotation: RotationRequest,
+    params: Mapping[str, int],
+    index: int,
+) -> tuple[list[str], dict[str, Decimal]]:
+    if rotation.regime_sma is not None:
+        average = prepared.regime_smas[index]
+        if average is None or prepared.closes["BTCUSDT"][index] < average:
+            return [], {}
+    values = prepared.features
+    atrs = prepared.atr_shares
+    candidates = []
+    for symbol in prepared.symbols:
+        value = values[symbol, params["period"]][index]
+        if value is None:
+            continue
+        if rotation.weighting == "inverse_volatility":
+            share = atrs[symbol][index]
+            if share is None or share <= 0:
+                continue
+        if rotation.absolute_filter:
+            if rotation.direction == "high" and value <= 0:
+                continue
+            if rotation.direction == "low" and value >= 0:
+                continue
+        candidates.append((symbol, value))
+    candidates.sort(key=lambda item: item[1], reverse=rotation.direction == "high")
+    selected = [symbol for symbol, _ in candidates[:params["top_k"]]]
+    if rotation.weighting == "equal":
+        weights = {symbol: Decimal("1") / params["top_k"] for symbol in selected}
+    elif selected:
+        inverse = {symbol: Decimal("1") / atrs[symbol][index] for symbol in selected}
+        total = sum(inverse.values(), Decimal("0"))
+        share = Decimal(len(selected)) / params["top_k"]
+        weights = {symbol: share * value / total for symbol, value in inverse.items()}
+    else:
+        weights = {}
+    return selected, weights
+
+
+def _simulate_core(
+    prepared: _Prepared,
+    rotation: RotationRequest,
+    *,
+    allocation_pct: Decimal,
+    fee_rate: Decimal,
+    starting_capital: Decimal,
+    slippage_bps: Decimal,
+    start: int,
+    end: int,
+    anchor: int | Callable[[int], int],
+    params_at: Callable[[int], Mapping[str, int]] | None,
+    detailed: bool,
+) -> _Simulation:
+    symbols = prepared.symbols
+    clock = prepared.series[symbols[0]]
+    if end - start < 2 or start < 0 or end > len(clock):
+        raise ValueError("insufficient_data")
+
+    with localcontext(ACCOUNTING):
+        capital = Decimal(starting_capital)
+        allocation = Decimal(allocation_pct) / Decimal("100")
+        fee_rate = Decimal(fee_rate)
+        slippage_bps = Decimal(slippage_bps)
+        slippage = SlippageModel("fixed_bps", slippage_bps) if slippage_bps else SlippageModel()
+        fees = FeeModel(fee_rate, fee_rate)
+        positions = {symbol: Decimal("0") for symbol in symbols}
+        cash = capital
+        total_fees = Decimal("0")
+        curve: list[EquityPoint] = []
+        equities: list[Decimal] = []
+        fills: list[SimulatedFill] = []
+        fill_count = 0
+        peak = capital
+        peak_time = _timestamp(clock[start]["open_ts"])
+        max_drawdown = Decimal("0")
+        max_peak_time = max_trough_time = None
+        net = {symbol: Decimal("0") for symbol in symbols}
+        weight_sums = {symbol: Decimal("0") for symbol in symbols}
+        rebalances = cash_rebalances = selected_count = 0
+        held_rebalances = {symbol: 0 for symbol in symbols}
+        last_selection: list[str] = []
+        firsts = {symbol: prepared.closes[symbol][start] for symbol in symbols}
+
+        def invested(index: int) -> Decimal:
+            return sum(
+                (positions[symbol] * prepared.closes[symbol][index] for symbol in symbols),
+                Decimal("0"),
+            )
+
+        def record_equity(index: int) -> None:
+            nonlocal peak, peak_time, max_drawdown, max_peak_time, max_trough_time
+            held = invested(index)
+            equity = cash + held
+            rounded_equity = Decimal(_text(equity))
+            time = _timestamp(clock[index]["open_ts"])
+            if equity > peak:
+                peak = equity
+                peak_time = time
+            drawdown = peak - equity
+            if drawdown > max_drawdown:
+                max_drawdown = drawdown
+                max_peak_time = peak_time
+                max_trough_time = time
+            equities.append(rounded_equity)
+            if detailed:
+                close = sum(
+                    (prepared.closes[symbol][index] / firsts[symbol] for symbol in symbols),
+                    Decimal("0"),
+                ) / len(symbols)
+                units = held / close
+                curve.append(EquityPoint(
+                    time=time,
+                    cash=_text(cash),
+                    position_units=_text(units),
+                    close=_text(close),
+                    equity=_text(equity),
+                    peak=_text(peak),
+                    drawdown=_text(drawdown),
+                ))
+                if equity > 0:
+                    for symbol in symbols:
+                        weight_sums[symbol] += (
+                            positions[symbol] * prepared.closes[symbol][index] / equity
+                        )
+
+        def fill_price(symbol: str, side: str, index: int) -> Decimal:
+            price = Decimal(prepared.series[symbol][index + 1]["open"])
+            if price <= 0:
+                raise ValueError("invalid candle price")
+            return slippage.price(side, price)
+
+        def quantity_for(budget: Decimal, price: Decimal) -> Decimal:
+            return (
+                budget / (Decimal("1") + fee_rate) / price
+            ).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN)
+
+        def trade(symbol: str, side: str, quantity: Decimal, price: Decimal, index: int) -> None:
+            nonlocal cash, total_fees, fill_count
+            previous = positions[symbol]
+            _, notional, fee = totals(bar_fill(side, quantity, price), fees)
+            if side == "BUY":
+                cash -= notional + fee
+                positions[symbol] += quantity
+                if detailed:
+                    net[symbol] -= notional + fee
+                kind = "signal" if previous == 0 else "rebalance"
+            else:
+                cash += notional - fee
+                positions[symbol] = max(Decimal("0"), previous - quantity)
+                if detailed:
+                    net[symbol] += notional - fee
+                kind = "signal" if quantity >= previous else "rebalance"
+            total_fees += fee
+            fill_count += 1
+            if detailed:
+                fills.append(SimulatedFill(
+                    id=fill_count,
+                    signal_time=_timestamp(clock[index]["open_ts"]),
+                    fill_time=_timestamp(clock[index + 1]["open_ts"]),
+                    side=side,
+                    units=_text(quantity),
+                    price=_text(price),
+                    notional=_text(notional),
+                    fee=_text(fee),
+                    cash_after=_text(cash),
+                    symbol=symbol,
+                    kind=kind,
+                ))
+
+        record_equity(start)
+        for index in range(start, end - 1):
+            params = params_at(index) if params_at is not None else {
+                "period": rotation.period,
+                "top_k": rotation.top_k,
+                "rebalance_bars": rotation.rebalance_bars,
+            }
+            base = anchor(index) if callable(anchor) else anchor
+            if index < base or (index - base) % params["rebalance_bars"]:
+                record_equity(index + 1)
+                continue
+
+            selected, weights = _select(prepared, rotation, params, index)
+            rebalances += 1
+            if not selected:
+                cash_rebalances += 1
+            selected_count += len(selected)
+            last_selection = selected
+            for symbol in selected:
+                held_rebalances[symbol] += 1
+
+            equity = cash + invested(index)
+            targets = {
+                symbol: equity * weights[symbol] * allocation
+                for symbol in selected
+            }
+            drift = {
+                symbol: targets[symbol] - positions[symbol] * prepared.closes[symbol][index]
+                for symbol in selected
+            }
+            for symbol in symbols:
+                position = positions[symbol]
+                if position <= 0:
+                    continue
+                if symbol not in targets:
+                    trade(symbol, "SELL", position, fill_price(symbol, "SELL", index), index)
+                elif drift[symbol] < 0:
+                    price = fill_price(symbol, "SELL", index)
+                    quantity = min(
+                        position,
+                        (-drift[symbol] / price).quantize(
+                            _QUANTITY_QUANTUM, rounding=ROUND_DOWN,
+                        ),
+                    )
+                    if quantity > 0:
+                        trade(symbol, "SELL", quantity, price, index)
+            for symbol in selected:
+                price = fill_price(symbol, "BUY", index)
+                gap = drift[symbol]
+                if gap > 0 and cash > 0:
+                    quantity = quantity_for(min(cash, gap), price)
+                    if quantity > 0:
+                        trade(symbol, "BUY", quantity, price, index)
+            record_equity(index + 1)
+
+    return _Simulation(
+        curve, equities, fills, fill_count, total_fees, max_drawdown, max_peak_time, max_trough_time,
+        net, positions, weight_sums, rebalances, cash_rebalances, held_rebalances, last_selection,
+        selected_count,
+    )
+
+
+def _result(
+    prepared: _Prepared,
+    rotation: RotationRequest,
+    simulation: _Simulation,
+    *,
+    start: int,
+    end: int,
+    interval: str,
+    starting_capital: Decimal,
+    slippage_bps: Decimal,
+) -> BacktestResult:
+    symbols = prepared.symbols
+    final_equity = Decimal(simulation.curve[-1].equity)
+    total_fees = simulation.total_fees
+    summary = BacktestSummary(
+        contract_id="coin-rotation/v1",
+        disclaimer=_DISCLAIMER,
+        bars=end - start,
+        fills=simulation.fill_count,
+        final_equity=_text(final_equity),
+        final_position_units=simulation.curve[-1].position_units,
+        gross_pnl=_text(final_equity - starting_capital + total_fees),
+        net_pnl=_text(final_equity - starting_capital),
+        total_fees=_text(total_fees),
+        max_drawdown=_text(simulation.max_drawdown),
+        max_drawdown_peak_time=simulation.max_peak_time,
+        max_drawdown_trough_time=simulation.max_trough_time,
+        input_file=f"binance-spot:{'+'.join(symbols)}:{interval}",
+        input_sha256=sha256(
+            b"".join(canonical_csv_bytes(prepared.series[symbol]) for symbol in symbols)
+        ).hexdigest(),
+        execution_model=(
+            "next_open" + (f"+fixed_bps:{_text(slippage_bps.normalize())}" if slippage_bps else "")
+        ),
+    )
+    metrics = compute_metrics(simulation.curve, simulation.fills, interval, starting_capital)
+    returns = trade_returns(simulation.fills)
+    metrics = metrics.model_copy(update={
+        "round_trips": len(returns),
+        "win_rate": (
+            _rounded(Decimal(sum(value > 0 for value in returns)) / len(returns) * 100)
+            if returns else None
+        ),
+    })
+    firsts = {symbol: prepared.closes[symbol][start] for symbol in symbols}
+    report = PortfolioReport(
+        weighting=rotation.weighting,
+        rebalance_bars=rotation.rebalance_bars,
+        rebalances=sum(fill.kind == "rebalance" for fill in simulation.fills),
+        symbols=[
+            PortfolioSymbol(
+                symbol=symbol,
+                fills=sum(fill.symbol == symbol for fill in simulation.fills),
+                net_pnl=_text(
+                    simulation.net[symbol] + simulation.positions[symbol] * prepared.closes[symbol][end - 1]
+                ),
+                average_weight_pct=_rounded(
+                    simulation.weight_sums[symbol] / len(simulation.curve) * 100,
+                ),
+                buy_hold_return_pct=_rounded(
+                    (prepared.closes[symbol][end - 1] / firsts[symbol] - 1) * 100,
+                ),
+            )
+            for symbol in symbols
+        ],
+        correlation=correlations(
+            {symbol: prepared.series[symbol][:end] for symbol in symbols}, start,
+        ),
+    )
+    rotation_report = RotationReport(
+        feature=rotation.feature,
+        period=rotation.period,
+        direction=rotation.direction,
+        top_k=rotation.top_k,
+        absolute_filter=rotation.absolute_filter,
+        regime_sma=rotation.regime_sma,
+        decisions=simulation.rebalances,
+        average_holdings=_rounded(
+            Decimal(simulation.selected_count) / simulation.rebalances
+            if simulation.rebalances else Decimal("0")
+        ),
+        cash_rebalances=simulation.cash_rebalances,
+        held_rebalances=simulation.held_rebalances,
+        last_selection=simulation.last_selection,
+    )
+    return BacktestResult(
+        summary=summary,
+        equity_curve=simulation.curve,
+        fills=simulation.fills,
+        metrics=metrics,
+        portfolio=report,
+        rotation=rotation_report,
+    )
+
+
+def simulate_rotation(
+    series,
+    *,
+    rotation,
+    allocation_pct,
+    fee_rate,
+    starting_capital,
+    interval,
+    slippage_bps,
+    start=0,
+    anchor=None,
+    params_at=None,
+) -> BacktestResult:
+    rotation = _rotation_request(rotation)
+    periods = {rotation.period}
+    if params_at is not None:
+        length = len(next(iter(series.values()))) if series else 0
+        for index in range(start, length - 1):
+            params = params_at(index)
+            if "period" in params:
+                periods.add(params["period"])
+    prepared = _prepare(series, rotation, periods)
+    with localcontext(ACCOUNTING):
+        if anchor is None:
+            anchor = _first_anchor(prepared, rotation, rotation.period)
+            if anchor is None:
+                raise ValueError("insufficient_data")
+        if not callable(anchor) and (anchor < 0 or anchor > len(prepared.closes[prepared.symbols[0]]) - 2):
+            raise ValueError("insufficient_data")
+        simulation = _simulate_core(
+            prepared,
+            rotation,
+            allocation_pct=Decimal(allocation_pct),
+            fee_rate=Decimal(fee_rate),
+            starting_capital=Decimal(starting_capital),
+            slippage_bps=Decimal(slippage_bps),
+            start=start,
+            end=len(prepared.closes[prepared.symbols[0]]),
+            anchor=anchor,
+            params_at=params_at,
+            detailed=True,
+        )
+        return _result(
+            prepared, rotation, simulation, start=start,
+            end=len(prepared.closes[prepared.symbols[0]]), interval=interval,
+            starting_capital=Decimal(starting_capital), slippage_bps=Decimal(slippage_bps),
+        )
+
+
+def walk_forward_rotation(
+    series,
+    *,
+    rotation,
+    search: WalkForwardRequest,
+    interval: str,
+    **costs,
+) -> BacktestResult:
+    rotation = _rotation_request(rotation)
+    length = len(next(iter(series.values()))) if series else 0
+    starts = fold_starts(length, search.train_bars, search.test_bars)
+    if not starts:
+        raise ValueError("insufficient_data")
+    grid = rotation_parameter_grid(rotation, search.grid)
+    periods = {candidate["period"] for candidate in grid}
+    prepared = _prepare(series, rotation, periods)
+    first_test = starts[0] + search.train_bars
+    if any(
+        first_anchor is None or first_anchor >= first_test
+        for first_anchor in (_first_anchor(prepared, rotation, period) for period in periods)
+    ):
+        raise ValueError("insufficient_data")
+    bars_per_year = BARS_PER_YEAR[interval]
+    chosen = []
+    variances = []
+    with localcontext(ACCOUNTING):
+        for start in starts:
+            end = start + search.train_bars
+            best = None
+            tried = []
+            for candidate in grid:
+                simulation = _simulate_core(
+                    prepared,
+                    rotation,
+                    allocation_pct=Decimal(costs["allocation_pct"]),
+                    fee_rate=Decimal(costs["fee_rate"]),
+                    starting_capital=Decimal(costs["starting_capital"]),
+                    slippage_bps=Decimal(costs["slippage_bps"]),
+                    start=start,
+                    end=end,
+                    anchor=start,
+                    params_at=lambda _index, values=candidate: values,
+                    detailed=False,
+                )
+                curve = simulation.equities
+                gain = curve[-1] / curve[0]
+                sharpe = pure.sharpe(curve, bars_per_year)
+                score = (
+                    (gain, Decimal("0")) if search.objective == "return"
+                    else (sharpe or Decimal("0"), gain)
+                )
+                tried.append(sharpe or Decimal("0"))
+                if best is None or score > best[0]:
+                    best = (
+                        score,
+                        candidate,
+                        _segment(curve, simulation.fill_count, bars_per_year),
+                        sharpe,
+                    )
+            chosen.append(best)
+            mean = sum(tried, Decimal("0")) / len(tried)
+            variances.append(
+                sum(((value - mean) ** 2 for value in tried), Decimal("0")) / (len(tried) - 1)
+                if len(tried) > 1 else Decimal("0")
+            )
+
+        def fold_for_decision(index: int) -> int:
+            return min((index - first_test) // search.test_bars, len(starts) - 1)
+
+        def params_at(index: int) -> Mapping[str, int]:
+            return chosen[fold_for_decision(index)][1]
+
+        def anchor_at(index: int) -> int:
+            return starts[fold_for_decision(index)] + search.train_bars
+
+        simulation = _simulate_core(
+            prepared,
+            rotation,
+            allocation_pct=Decimal(costs["allocation_pct"]),
+            fee_rate=Decimal(costs["fee_rate"]),
+            starting_capital=Decimal(costs["starting_capital"]),
+            slippage_bps=Decimal(costs["slippage_bps"]),
+            start=first_test,
+            end=length,
+            anchor=anchor_at,
+            params_at=params_at,
+            detailed=True,
+        )
+        curve = simulation.equities
+        times = [point.time for point in simulation.curve]
+        folds = []
+        for number, (start, (_, candidate, in_sample, _)) in enumerate(zip(starts, chosen, strict=True)):
+            low = number * search.test_bars
+            high = low + search.test_bars - 1
+            folds.append(WalkForwardFold(
+                train_start=_timestamp(prepared.series[prepared.symbols[0]][start]["open_ts"]),
+                test_start=times[low],
+                test_end=times[high],
+                params=candidate,
+                in_sample=in_sample,
+                out_of_sample=_segment(
+                    curve[max(low - 1, 0):high + 1],
+                    sum(times[low] <= fill.fill_time <= times[high] for fill in simulation.fills),
+                    bars_per_year,
+                ),
+            ))
+        fitted = [sharpe for _, _, _, sharpe in chosen if sharpe is not None]
+        in_sample_sharpe = sum(fitted, Decimal("0")) / len(fitted) if fitted else None
+        out_of_sample_sharpe = pure.sharpe(curve, bars_per_year)
+        report = WalkForwardReport(
+            train_bars=search.train_bars,
+            test_bars=search.test_bars,
+            objective=search.objective,
+            combinations=len(grid),
+            folds=folds,
+            in_sample_sharpe=_text(in_sample_sharpe) if in_sample_sharpe is not None else None,
+            out_of_sample_sharpe=(
+                _text(out_of_sample_sharpe) if out_of_sample_sharpe is not None else None
+            ),
+            efficiency=_efficiency(in_sample_sharpe, out_of_sample_sharpe),
+            profitable_folds=sum(Decimal(fold.out_of_sample.return_pct) > 0 for fold in folds),
+            sharpe_variance=_text(sum(variances, Decimal("0")) / len(variances)),
+        )
+        result = _result(
+            prepared, rotation, simulation, start=first_test, end=length, interval=interval,
+            starting_capital=Decimal(costs["starting_capital"]),
+            slippage_bps=Decimal(costs["slippage_bps"]),
+        )
+        return result.model_copy(update={"walk_forward": report})

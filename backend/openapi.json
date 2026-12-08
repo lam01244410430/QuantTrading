@@ -276,6 +276,16 @@
             ],
             "title": "Risk Pct"
           },
+          "rotation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "slippage_bps": {
             "default": "0",
             "pattern": "^[0-9]{1,4}(?:\\.[0-9]{1,2})?$",
@@ -410,6 +420,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Robustness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationReport"
               },
               {
                 "type": "null"
@@ -4028,6 +4048,206 @@
           "deflated_sharpe"
         ],
         "title": "Robustness",
+        "type": "object"
+      },
+      "RotationReport": {
+        "properties": {
+          "absolute_filter": {
+            "title": "Absolute Filter",
+            "type": "boolean"
+          },
+          "average_holdings": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Average Holdings",
+            "type": "string"
+          },
+          "cash_rebalances": {
+            "title": "Cash Rebalances",
+            "type": "integer"
+          },
+          "decisions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions"
+          },
+          "direction": {
+            "enum": [
+              "high",
+              "low"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "feature": {
+            "enum": [
+              "momentum",
+              "volatility",
+              "vol_adj_momentum",
+              "ma_gap",
+              "rsi",
+              "range_position",
+              "volume_ratio",
+              "atr_share"
+            ],
+            "title": "Feature",
+            "type": "string"
+          },
+          "held_rebalances": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Held Rebalances",
+            "type": "object"
+          },
+          "last_selection": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Last Selection",
+            "type": "array"
+          },
+          "period": {
+            "title": "Period",
+            "type": "integer"
+          },
+          "regime_sma": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Sma"
+          },
+          "top_k": {
+            "title": "Top K",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "feature",
+          "period",
+          "direction",
+          "top_k",
+          "absolute_filter",
+          "regime_sma",
+          "average_holdings",
+          "cash_rebalances",
+          "held_rebalances",
+          "last_selection"
+        ],
+        "title": "RotationReport",
+        "type": "object"
+      },
+      "RotationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "absolute_filter": {
+            "default": false,
+            "title": "Absolute Filter",
+            "type": "boolean"
+          },
+          "direction": {
+            "default": "high",
+            "enum": [
+              "high",
+              "low"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "feature": {
+            "enum": [
+              "momentum",
+              "volatility",
+              "vol_adj_momentum",
+              "ma_gap",
+              "rsi",
+              "range_position",
+              "volume_ratio",
+              "atr_share"
+            ],
+            "title": "Feature",
+            "type": "string"
+          },
+          "period": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Period",
+            "type": "integer"
+          },
+          "rebalance_bars": {
+            "default": 7,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Rebalance Bars",
+            "type": "integer"
+          },
+          "regime_sma": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime Sma"
+          },
+          "symbols": {
+            "items": {
+              "enum": [
+                "BTCUSDT",
+                "ETHUSDT",
+                "BNBUSDT",
+                "SOLUSDT",
+                "XRPUSDT",
+                "DOGEUSDT",
+                "ADAUSDT",
+                "TRXUSDT",
+                "LINKUSDT",
+                "AVAXUSDT"
+              ],
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 2,
+            "title": "Symbols",
+            "type": "array"
+          },
+          "top_k": {
+            "default": 2,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "type": "integer"
+          },
+          "weighting": {
+            "default": "equal",
+            "enum": [
+              "equal",
+              "inverse_volatility"
+            ],
+            "title": "Weighting",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbols",
+          "feature",
+          "period"
+        ],
+        "title": "RotationRequest",
         "type": "object"
       },
       "RsiReversionBotCreate": {

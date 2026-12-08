@@ -1,5 +1,28 @@
 # Active context
 
+**2026-12-08 — A2 review follow-ups.** Rotation rebalances reuse pre-trade
+drift, walk-forward decisions use the test window containing the decision bar,
+and periods without train feature history fail early. Reports now distinguish
+rebalance fills from decision bars while accepting older results without the
+optional decision count. Rotation walk-forward validation uses searched
+periods, and the UI localizes validation, decision and direction-aware filter
+labels. The focused backend suite passed (16), web typecheck passed and the
+rotation contract suite passed (10); OpenAPI was regenerated and diff checking
+passed. The PR #66 CI loop remains paused, and the UI is visually unverified.
+
+**2026-12-08 — Alpha roadmap A2 rotation.** Implemented ADR 023's candle-only
+cross-sectional rotation engine, bounded walk-forward search, backtest worker
+integration, result reports and bot research-link refusal. Added the localized
+Backtests form/report and strict BFF contract, regenerated OpenAPI, and updated
+API/roadmap docs. The review fix confirms explicit nulls are valid for
+exclusive strategy fields; backend and BFF reject only non-null values,
+preserving normal request serialization. A round-trip schema test covers
+worker revalidation. Backend coverage passed across 86
+tests plus the targeted worker integration retry; web typecheck/build passed
+and 204 tests passed. Plain 10-symbol × 10,000-bar R=1 benchmark: 1.996s;
+largest tested walk-forward budget (996,000): 5.126s. UI is visually
+unverified. No CI checks are in scope for this handoff.
+
 **2026-12-08 — Alpha A1 follow-up.** Hardened study t-statistics against
 near-zero subsample variance, made volatility exactly zero for constant-return
 windows, and made volume-ratio null for zero-volume windows. Cross-sectional

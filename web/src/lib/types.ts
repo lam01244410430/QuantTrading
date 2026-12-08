@@ -3,6 +3,7 @@ export type MarketInterval = "1m" | "15m" | "1h" | "4h" | "1d" | "1w";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed";
 export type BacktestSymbol = "SYNTH" | "BTCUSDT" | "ETHUSDT" | "BNBUSDT" | "SOLUSDT" | "XRPUSDT" | "DOGEUSDT" | "ADAUSDT" | "TRXUSDT" | "LINKUSDT" | "AVAXUSDT";
 export type BacktestStrategy = "sma_cross" | "rsi_reversion" | "ma_deviation" | "breakout" | "momentum" | "consensus";
+export type BacktestCoinSymbol = Exclude<BacktestSymbol, "SYNTH">;
 
 export interface BacktestRequest {
   symbol: BacktestSymbol;
@@ -18,6 +19,7 @@ export interface BacktestRequest {
   risk_pct?: string | null;
   walk_forward?: WalkForwardRequest | null;
   portfolio?: PortfolioRequest | null;
+  rotation?: RotationRequest | null;
   /** UTC Unix seconds; `end_time` is exclusive. Both or neither. */
   start_time?: number | null;
   end_time?: number | null;
@@ -28,6 +30,32 @@ export interface PortfolioRequest {
   symbols: string[];
   weighting: "equal" | "inverse_volatility";
   rebalance_bars?: number | null;
+}
+
+export interface RotationRequest {
+  symbols: BacktestCoinSymbol[];
+  feature: StudyFeatureName;
+  period: number;
+  direction: "high" | "low";
+  top_k: number;
+  rebalance_bars: number;
+  weighting: "equal" | "inverse_volatility";
+  absolute_filter: boolean;
+  regime_sma?: number | null;
+}
+
+export interface RotationReport {
+  feature: StudyFeatureName;
+  period: number;
+  direction: "high" | "low";
+  top_k: number;
+  absolute_filter: boolean;
+  regime_sma: number | null;
+  decisions?: number | null;
+  average_holdings: string;
+  cash_rebalances: number;
+  held_rebalances: Record<string, number>;
+  last_selection: string[];
 }
 
 export interface PortfolioReport {
@@ -139,6 +167,7 @@ export interface BacktestResult {
   history?: HistoryCoverage | null;
   robustness?: Robustness | null;
   portfolio?: PortfolioReport | null;
+  rotation?: RotationReport | null;
 }
 
 /** Resampling statistics of a coin run; intervals are 5th to 95th percentile. */
