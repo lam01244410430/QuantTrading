@@ -109,12 +109,19 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
     if name == "volume_ratio":
         volumes = [float(bar["volume"]) for bar in bars]
         running = 0.0
+        nonzero_count = 0
         for index, volume in enumerate(volumes):
             if index >= period:
-                mean = running / period
-                if mean:
-                    values[index] = volume / mean
-                running -= volumes[index - period]
+                if nonzero_count:
+                    mean = running / period
+                    if mean:
+                        values[index] = volume / mean
+                outgoing = volumes[index - period]
+                if outgoing:
+                    nonzero_count -= 1
+                running -= outgoing
+            if volume:
+                nonzero_count += 1
             running += volume
         return values
 

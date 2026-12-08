@@ -96,3 +96,11 @@ def test_flat_price_returns_have_exactly_zero_volatility():
 
     assert volatility[5:] == [0.0, 0.0]
     assert vol_adj_momentum[5:] == [None, None]
+
+
+def test_volume_ratio_is_null_after_rolling_window_becomes_zero():
+    source = bars((10, 11, 12, 13, 14, 15, 16))
+    for bar, volume in zip(source, (0.1, 0.2, 0.3, 0, 0, 0, 1)):
+        bar["volume"] = volume
+
+    assert compute("volume_ratio", 3, source)[6] is None
