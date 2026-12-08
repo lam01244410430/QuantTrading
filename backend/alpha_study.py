@@ -192,6 +192,8 @@ def _statistics(records: Sequence[tuple[int, float]], horizon: int, segment_star
         mean = math.fsum(subsample) / len(subsample)
         variance = math.fsum((value - mean) ** 2 for value in subsample) / (len(subsample) - 1)
         deviation = math.sqrt(variance)
+        if deviation <= 1e-12 * max(1.0, abs(mean)):
+            deviation = 0.0
         if deviation:
             t_stat = mean / (deviation / math.sqrt(len(subsample)))
             p_value = student_t_p_value(t_stat, len(subsample) - 1)

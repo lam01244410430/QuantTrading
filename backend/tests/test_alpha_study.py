@@ -101,6 +101,13 @@ def test_non_overlapping_sample_uses_horizon_stride_from_segment_start():
     assert float(actual["t_stat"]) == pytest.approx(expected, abs=0.00005)
 
 
+def test_constant_records_have_null_t_statistic_and_p_value():
+    actual = _statistics([(index, 0.5) for index in range(3)], horizon=1, segment_start=0)
+
+    assert actual["t_stat"] is None
+    assert actual["p_value"] is None
+
+
 def test_benjamini_hochberg_known_example():
     assert benjamini_hochberg([0.01, 0.04, 0.03, 0.5]) == pytest.approx(
         [0.04, 0.053333, 0.053333, 0.5], abs=1e-6,
