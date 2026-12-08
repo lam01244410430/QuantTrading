@@ -591,3 +591,18 @@ timing out across 12 concurrency batches could take about 120 seconds plus
 the 5-second scheduling offset. No latency metrics were available to establish
 routine stale skips, so the stale rule was not changed. Production was not
 touched; the UI was not visually verified.
+
+## 2026-12-08 — Devin
+
+Implemented roadmap Alpha Phase A1 per ADR 022: candle-only OHLCV features,
+forward-return study statistics, persistent owner-scoped study jobs and API,
+and the Signal Research dashboard in English, Vietnamese and Chinese. Added
+feature/statistical/request tests, Compose API/worker tests, and the web
+contract test. Updated the API/database contracts and A1 roadmap status.
+The focused backend suite passed (66 tests), web typecheck/build passed, all
+198 web tests passed, and the 10-symbol × 10,000-bar × 8-feature × 4-horizon
+benchmark completed in 8.791 seconds. OpenAPI was regenerated. The time-series
+spread uses inclusive in-sample cutoff comparisons because ADR 022 does not
+specify how ties are split; this is the remaining statistical ambiguity. The
+UI was not visually verified. Focused commits and push remain pending. No
+production or collector systems were touched.

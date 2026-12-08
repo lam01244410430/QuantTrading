@@ -1,6 +1,6 @@
 # Roadmap: alpha research
 
-**Status:** planned. Each phase lands as its own PR and updates this file, an
+**Status:** Phase A1 is implemented. Each phase lands as its own PR and updates this file, an
 ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
@@ -41,7 +41,7 @@ needs a way to tell a predictive signal from noise; A3 comes before A4 so the
 model has a linear benchmark to beat; A5 adds data only once the lab can judge
 whether it helps.
 
-## Phase A1 — Signal research lab (planned)
+## Phase A1 — Signal research lab (implemented)
 
 - `backend/features.py`: named, parameterised features computed in one pass
   per series, Decimal-free (float) because they rank rather than account.
