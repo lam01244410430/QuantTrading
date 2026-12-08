@@ -113,7 +113,12 @@ For a fold whose train window is bars `[a, b)`:
 - `weights`: the weights in use. These are the fixed weights for `equal`, and
   the last fold's for `ic`.
 - `folds`: for walk-forward runs, one entry per fold:
-  `{test_start, ics: [str | null], weights: [str]}`; otherwise null.
+  `{test_start, ics: [str | null], weights: [str]}`; otherwise null. Both
+  arrays always have one entry per component, in component order. `ics` is
+  all null for `equal` weighting (nothing is estimated) and holds null where an
+  IC is undefined. A fold with no positive IC has `weights` all `"0"`.
+- Top-level `weights` also has one entry per component; when the last fold
+  has no positive IC it is all `"0"`.
 
 Q3 robustness counts the grid combinations as trials.
 
