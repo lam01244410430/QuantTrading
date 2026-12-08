@@ -17,6 +17,7 @@ import type {
   BacktestRequest,
   BacktestDetail,
   BacktestStrategy,
+  BacktestStrategyOption,
   BacktestRun,
   Candle,
   ContractIssue,
@@ -56,6 +57,13 @@ import {
   compositeWalkForwardForm,
 } from "@/components/composite";
 import {
+  LogisticCard,
+  LogisticFields,
+  logisticStrategyForm,
+  logisticStrategyRequest,
+  logisticWalkForwardForm,
+} from "@/components/logistic";
+import {
   RotationCard,
   RotationFields,
   rotationForm,
@@ -94,7 +102,6 @@ const POLL_INITIAL_DELAY_MS = 400;
 const POLL_MAX_DELAY_MS = 2000;
 const POLL_MAX_ATTEMPTS = 15;
 const POLL_MAX_ELAPSED_MS = 20_000;
-type BacktestStrategyOption = BacktestStrategy | "composite";
 
 function formatSigned(value: string): string {
   if (!value) return value;
@@ -160,9 +167,14 @@ export function DashboardClient({
     initialDetail?.request.interval ?? DEFAULT_BACKTEST_REQUEST.interval
   );
   const [strategy, setStrategy] = React.useState<BacktestStrategyOption>(
-    initialDetail?.request.composite ? "composite" : initialDetail?.request.strategy ?? "sma_cross"
+    initialDetail?.request.logistic
+      ? "logistic"
+      : initialDetail?.request.composite
+      ? "composite"
+      : initialDetail?.request.strategy ?? "sma_cross"
   );
   const [composite, setComposite] = React.useState(() => compositeStrategyForm(initialDetail?.request.composite));
+  const [logistic, setLogistic] = React.useState(() => logisticStrategyForm(initialDetail?.request.logistic));
   const [rotationEnabled, setRotationEnabled] = React.useState(Boolean(initialDetail?.request.rotation));
   const [rotation, setRotation] = React.useState(() => rotationForm(
     initialDetail?.request,
@@ -179,7 +191,7 @@ export function DashboardClient({
   const [trend, setTrend] = React.useState<Record<string, string>>(() => isTrendStrategy(initialDetail?.request.strategy)
     ? Object.fromEntries(Object.entries(initialParams).map(([name, value]) => [name, String(value)])) : {});
   const trendValue = (name: string) =>
-    trend[name] ?? String(trendDefaults(strategy === "composite" ? "sma_cross" : strategy)[name]);
+    trend[name] ?? String(trendDefaults(strategy === "composite" || strategy === "logistic" ? "sma_cross" : strategy)[name]);
   const [period, setPeriod] = React.useState(String(initialDetail?.request.strategy === "rsi_reversion" ? initialParams.period ?? 14 : 14));
   const [oversold, setOversold] = React.useState(String(initialParams.oversold ?? 30));
   const [overbought, setOverbought] = React.useState(String(initialParams.overbought ?? 70));
@@ -192,6 +204,8 @@ export function DashboardClient({
   const [walk, setWalk] = React.useState<WalkForwardForm>(() =>
     initialDetail?.request.rotation
       ? rotationWalkForwardForm(initialDetail.request.walk_forward, initialDetail.request.rotation.feature)
+      : initialDetail?.request.logistic
+      ? logisticWalkForwardForm(initialDetail.request.walk_forward)
       : initialDetail?.request.composite
       ? compositeWalkForwardForm(initialDetail.request.walk_forward)
       : walkForwardForm(initialDetail?.request.strategy ?? "sma_cross", initialDetail?.request.walk_forward)
@@ -375,6 +389,10 @@ export function DashboardClient({
           allocation_pct: allocationPct.trim(),
           rotation: rotationRequest(rotation, symbol),
           ...(walk.enabled ? { walk_forward: walkForwardRequest(walk) } : {}),
+        } : strategy === "logistic" ? {
+          allocation_pct: allocationPct.trim(),
+          logistic: logisticStrategyRequest(logistic),
+          walk_forward: walkForwardRequest({ ...walk, enabled: true }),
         } : strategy === "composite" ? {
           allocation_pct: allocationPct.trim(),
           composite: compositeStrategyRequest(composite),
@@ -486,8 +504,11 @@ export function DashboardClient({
       setActiveRun(detail);
       setSymbol(detail.request.symbol);
       setInterval(detail.request.interval);
-      setStrategy(detail.request.composite ? "composite" : detail.request.strategy ?? "sma_cross");
+      setStrategy(detail.request.logistic
+        ? "logistic"
+        : detail.request.composite ? "composite" : detail.request.strategy ?? "sma_cross");
       setComposite(compositeStrategyForm(detail.request.composite));
+      setLogistic(logisticStrategyForm(detail.request.logistic));
       setRotationEnabled(Boolean(detail.request.rotation));
       setRotation(rotationForm(detail.request, detail.request.symbol));
       setFast(String(detail.request.params?.fast ?? 7));
@@ -507,6 +528,8 @@ export function DashboardClient({
       setPortfolio(portfolioForm(detail.request));
       setWalk(detail.request.rotation
         ? rotationWalkForwardForm(detail.request.walk_forward, detail.request.rotation.feature)
+        : detail.request.logistic
+        ? logisticWalkForwardForm(detail.request.walk_forward)
         : detail.request.composite
         ? compositeWalkForwardForm(detail.request.walk_forward)
         : walkForwardForm(detail.request.strategy ?? "sma_cross", detail.request.walk_forward));
@@ -547,6 +570,7 @@ export function DashboardClient({
     setInterval(DEFAULT_BACKTEST_REQUEST.interval);
     setStrategy("sma_cross");
     setComposite(compositeStrategyForm());
+    setLogistic(logisticStrategyForm());
     setRotationEnabled(false);
     setRotation(rotationForm(null, "BTCUSDT"));
     setWalk(walkForwardForm("sma_cross"));
@@ -679,6 +703,10 @@ export function DashboardClient({
                         setRotationEnabled(false);
                         setStrategy("composite");
                         setWalk((current) => ({ ...compositeWalkForwardForm(), enabled: current.enabled }));
+                      } else if (e.target.value === "logistic") {
+                        setRotationEnabled(false);
+                        setStrategy("logistic");
+                        setWalk(logisticWalkForwardForm());
                       } else {
                         const next = e.target.value as BacktestStrategy;
                         setRotationEnabled(false);
@@ -689,6 +717,7 @@ export function DashboardClient({
                     }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
                       <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="breakout">{t("strategy.breakout")}</option><option value="momentum">{t("strategy.momentum")}</option><option value="consensus">{t("strategy.consensus")}</option>
                       <option value="composite">{t("composite.strategyOption")}</option>
+                      <option value="logistic">{t("logistic.strategyOption")}</option>
                       <option value="rotation">{t("rotation.option")}</option>
                     </select>
                   </label>
@@ -715,6 +744,8 @@ export function DashboardClient({
                       issues={fieldIssues}
                       walkForwardEnabled={walk.enabled}
                     />
+                  ) : strategy === "logistic" ? (
+                    <LogisticFields form={logistic} onChange={setLogistic} issues={fieldIssues} />
                   ) : strategy === "composite" ? (
                     <div className="space-y-3">
                       <CompositeScoreFields
@@ -766,12 +797,12 @@ export function DashboardClient({
                   {rotationEnabled || strategy !== "consensus" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
                     <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
                   </label> : null}
-                  {!rotationEnabled && strategy !== "consensus" && strategy !== "composite" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("sizing.riskPct")}
+                  {!rotationEnabled && strategy !== "consensus" && strategy !== "composite" && strategy !== "logistic" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("sizing.riskPct")}
                     <Input value={riskPct} onChange={(e) => setRiskPct(e.target.value)} inputMode="decimal" placeholder={t("sizing.off")} data-testid="backtest-risk-pct" />
                     <span className="block text-[10px] normal-case tracking-normal">{t("sizing.hint")}</span>
                   </label> : null}
                   <DateRangeFields form={range} onChange={setRange} symbol={symbol} interval={interval} />
-                  {!rotationEnabled && strategy !== "consensus" && strategy !== "composite"
+                  {!rotationEnabled && strategy !== "consensus" && strategy !== "composite" && strategy !== "logistic"
                     ? <PortfolioFields form={portfolio} onChange={setPortfolio} symbol={symbol} sized={Boolean(riskPct.trim())} />
                     : null}
                   {rotationEnabled
@@ -825,6 +856,14 @@ export function DashboardClient({
                         }}
                         strategy="composite"
                         parameterLabels={{ zscore_bars: "composite.zscoreBars" }}
+                      />
+                    : strategy === "logistic"
+                    ? <WalkForwardFields
+                        form={walk}
+                        onChange={(next) => setWalk({ ...next, enabled: true })}
+                        strategy="logistic"
+                        parameterLabels={{ zscore_bars: "logistic.zscoreBars" }}
+                        forceEnabled
                       />
                     : strategy !== "consensus"
                     ? <WalkForwardFields form={walk} onChange={setWalk} strategy={strategy} />
@@ -994,6 +1033,11 @@ export function DashboardClient({
                                         topK: run.request.rotation.top_k,
                                         rebalanceBars: run.request.rotation.rebalance_bars,
                                       })
+                                  : run.request.logistic
+                                  ? t("logistic.runLabel", {
+                                      logistic: t("logistic.strategyOption"),
+                                      count: run.request.logistic.features.length,
+                                    })
                                   : run.request.composite
                                   ? t("composite.runLabel", {
                                       composite: t("composite.strategyOption"),
@@ -1157,6 +1201,9 @@ export function DashboardClient({
           ) : null}
           {activeRun?.status === "succeeded" && activeRun.result?.composite ? (
             <CompositeCard report={activeRun.result.composite} />
+          ) : null}
+          {activeRun?.status === "succeeded" && activeRun.result?.logistic ? (
+            <LogisticCard report={activeRun.result.logistic} />
           ) : null}
           {activeRun?.status === "succeeded" && activeRun.result?.robustness ? (
             <RobustnessCard report={activeRun.result.robustness} />

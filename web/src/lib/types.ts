@@ -3,6 +3,7 @@ export type MarketInterval = "1m" | "15m" | "1h" | "4h" | "1d" | "1w";
 export type RunStatus = "queued" | "running" | "succeeded" | "failed";
 export type BacktestSymbol = "SYNTH" | "BTCUSDT" | "ETHUSDT" | "BNBUSDT" | "SOLUSDT" | "XRPUSDT" | "DOGEUSDT" | "ADAUSDT" | "TRXUSDT" | "LINKUSDT" | "AVAXUSDT";
 export type BacktestStrategy = "sma_cross" | "rsi_reversion" | "ma_deviation" | "breakout" | "momentum" | "consensus";
+export type BacktestStrategyOption = BacktestStrategy | "composite" | "logistic";
 export type BacktestCoinSymbol = Exclude<BacktestSymbol, "SYNTH">;
 
 export interface BacktestRequest {
@@ -15,6 +16,7 @@ export interface BacktestRequest {
   strategy?: BacktestStrategy | null;
   params?: Record<string, number> | null;
   composite?: CompositeStrategy | null;
+  logistic?: LogisticStrategy | null;
   allocation_pct?: string;
   /** Percent of an entry's budget one average bar move (ATR) may cost; omitted for fixed sizing. */
   risk_pct?: string | null;
@@ -48,6 +50,20 @@ export interface CompositeScore {
 export interface CompositeStrategy {
   score: CompositeScore;
   zscore_bars: number;
+  entry: string;
+  exit: string;
+}
+
+export interface LogisticFeature {
+  feature: StudyFeatureName;
+  period: number;
+}
+
+export interface LogisticStrategy {
+  features: LogisticFeature[];
+  horizon: number;
+  zscore_bars: number;
+  l2: string;
   entry: string;
   exit: string;
 }
@@ -152,6 +168,28 @@ export interface CompositeReport {
   folds?: CompositeFoldReport[] | null;
 }
 
+export interface LogisticFoldReport {
+  test_start: number;
+  train_samples: number;
+  positive_rate: string | null;
+  intercept: string | null;
+  coefficients: string[] | null;
+  test_samples: number;
+  test_accuracy: string | null;
+  test_log_loss: string | null;
+}
+
+export interface LogisticReport {
+  features: LogisticFeature[];
+  horizon: number;
+  l2: string;
+  folds: LogisticFoldReport[];
+  test_samples: number;
+  test_accuracy: string | null;
+  test_log_loss: string | null;
+  baseline_log_loss: string | null;
+}
+
 export interface BacktestSummary {
   bars: number;
   contract_id: string;
@@ -205,6 +243,7 @@ export interface BacktestResult {
   portfolio?: PortfolioReport | null;
   rotation?: RotationReport | null;
   composite?: CompositeReport | null;
+  logistic?: LogisticReport | null;
 }
 
 /** Resampling statistics of a coin run; intervals are 5th to 95th percentile. */

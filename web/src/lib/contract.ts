@@ -9,6 +9,8 @@ import type {
   CompositeScore,
   CompositeStrategy,
   ContractIssue,
+  LogisticFeature,
+  LogisticStrategy,
   PortfolioRequest,
   Interval,
   RotationRequest,
@@ -60,6 +62,7 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "strategy",
   "params",
   "composite",
+  "logistic",
   "allocation_pct",
   "risk_pct",
   "walk_forward",
@@ -98,6 +101,9 @@ export function validateBacktestRequest(
   const rawSymbol =
     record.symbol === undefined ? DEFAULT_BACKTEST_REQUEST.symbol : record.symbol;
   if (rawSymbol !== "SYNTH") {
+    if (record.logistic !== undefined && record.logistic !== null) {
+      return validateLogisticBacktestRequest(record, rawSymbol, issues);
+    }
     if (record.rotation !== undefined && record.rotation !== null) {
       return validateRotationBacktestRequest(record, rawSymbol, issues);
     }
@@ -151,6 +157,9 @@ export function validateBacktestRequest(
   }
   if (record.composite !== undefined && record.composite !== null) {
     issues.push(issue("composite", "SYNTH does not accept composite scores."));
+  }
+  if (record.logistic !== undefined && record.logistic !== null) {
+    issues.push(issue("logistic", "logistic: SYNTH does not accept logistic models"));
   }
   if (record.params !== undefined && record.params !== null) {
     issues.push(issue("params", "SYNTH does not accept strategy parameters."));
@@ -281,6 +290,8 @@ const SIGNED_FEATURES: ReadonlySet<StudyFeatureName> = new Set([
 ]);
 const ROTATION_FEATURES: ReadonlySet<string> = new Set([...Object.keys(FEATURE_PERIODS), "composite"]);
 const COMPOSITE_DECIMAL_RE = /^-?[0-9](?:\.[0-9]{1,2})?$/;
+const LOGISTIC_L2_RE = /^[0-9]+(?:\.[0-9]{1,4})?$/;
+const LOGISTIC_DECIMAL_RE = /^-?[0-9](?:\.[0-9]{1,2})?$/;
 
 function validateCompositeScore(
   input: unknown,
@@ -391,6 +402,244 @@ function validateCompositeStrategy(
     zscore_bars: zscoreBars as number,
     entry: entry as string,
     exit: exit as string,
+  };
+}
+
+function validateLogisticStrategy(
+  input: unknown,
+  issues: ContractIssue[],
+): LogisticStrategy | null {
+  const initialCount = issues.length;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    issues.push(issue("logistic", "Logistic strategy must be an object."));
+    return null;
+  }
+  const record = input as Record<string, unknown>;
+  if (Object.keys(record).some((key) =>
+    !["features", "horizon", "zscore_bars", "l2", "entry", "exit"].includes(key)
+  )) {
+    issues.push(issue("logistic", "Logistic strategy contains an unexpected field."));
+  }
+  const { features } = record;
+  if (!Array.isArray(features) || features.length < 1 || features.length > 6) {
+    issues.push(issue("logistic.features", "Logistic model needs 1 to 6 features."));
+  }
+  const normalized: LogisticFeature[] = [];
+  if (Array.isArray(features)) {
+    features.forEach((value, index) => {
+      const column = `logistic.features.${index}`;
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        issues.push(issue(column, "Logistic feature must be an object."));
+        return;
+      }
+      const feature = value as Record<string, unknown>;
+      if (Object.keys(feature).some((key) => !["feature", "period"].includes(key))) {
+        issues.push(issue(column, "Logistic feature contains an unexpected field."));
+      }
+      if (typeof feature.feature !== "string" || !Object.hasOwn(FEATURE_PERIODS, feature.feature)) {
+        issues.push(issue(column, "Choose a supported logistic feature."));
+        return;
+      }
+      const featureName = feature.feature as StudyFeatureName;
+      const [minimum, maximum] = FEATURE_PERIODS[featureName];
+      if (!wholeNumber(feature.period, minimum, maximum)) {
+        issues.push(issue(column, "logistic: feature period is outside the feature range"));
+        return;
+      }
+      normalized.push({ feature: featureName, period: feature.period });
+    });
+  }
+  if (normalized.length === (Array.isArray(features) ? features.length : -1)) {
+    const pairs = normalized.map((feature) => `${feature.feature}:${feature.period}`);
+    if (new Set(pairs).size !== pairs.length) {
+      issues.push(issue("logistic.features", "logistic: feature and period pairs must be distinct"));
+    }
+  }
+
+  const horizon = record.horizon === undefined ? 5 : record.horizon;
+  if (!wholeNumber(horizon, 1, 100)) {
+    issues.push(issue("logistic.horizon", "Logistic horizon must be from 1 through 100."));
+  }
+  const zscoreBars = record.zscore_bars === undefined ? 100 : record.zscore_bars;
+  if (!wholeNumber(zscoreBars, 10, 500)) {
+    issues.push(issue("logistic.zscore_bars", "Logistic z-score bars must be from 10 through 500."));
+  }
+  const l2 = record.l2 === undefined ? "0.1" : record.l2;
+  if (typeof l2 !== "string" || !LOGISTIC_L2_RE.test(l2)) {
+    issues.push(issue("logistic.l2", "Logistic L2 must be a decimal with at most 4 places."));
+  } else if (Number(l2) < 0.0001 || Number(l2) > 100) {
+    issues.push(issue("logistic.l2", "logistic: l2 must be between 0.0001 and 100"));
+  }
+  const entry = record.entry === undefined ? "0.55" : record.entry;
+  if (typeof entry !== "string" || !LOGISTIC_DECIMAL_RE.test(entry)) {
+    issues.push(issue("logistic.entry", "Logistic entry must be a decimal with at most 2 places."));
+  } else if (Number(entry) < 0.5 || Number(entry) > 0.99) {
+    issues.push(issue("logistic.entry", "logistic: entry must be between 0.50 and 0.99"));
+  }
+  const exit = record.exit === undefined ? "0.50" : record.exit;
+  if (typeof exit !== "string" || !LOGISTIC_DECIMAL_RE.test(exit)) {
+    issues.push(issue("logistic.exit", "Logistic exit must be a decimal with at most 2 places."));
+  } else if (Number(exit) < 0.01 || Number(exit) > 0.99) {
+    issues.push(issue("logistic.exit", "logistic: exit must be between 0.01 and 0.99"));
+  }
+  if (
+    typeof entry === "string" && LOGISTIC_DECIMAL_RE.test(entry) &&
+    typeof exit === "string" && LOGISTIC_DECIMAL_RE.test(exit) &&
+    Number(exit) > Number(entry)
+  ) {
+    issues.push(issue("logistic.exit", "logistic: exit must be less than or equal to entry"));
+  }
+  if (issues.length !== initialCount || !Array.isArray(features)) return null;
+  return {
+    features: normalized,
+    horizon: horizon as number,
+    zscore_bars: zscoreBars as number,
+    l2: l2 as string,
+    entry: entry as string,
+    exit: exit as string,
+  };
+}
+
+function validateLogisticBacktestRequest(
+  record: Record<string, unknown>,
+  rawSymbol: unknown,
+  issues: ContractIssue[],
+): { valid: boolean; request?: BacktestRequest; issues: ContractIssue[] } {
+  const symbol = typeof rawSymbol === "string" ? rawSymbol : "";
+  const interval = record.interval === undefined ? "1d" : record.interval;
+  if (!COIN_SYMBOLS.has(symbol)) issues.push(issue("symbol", "Select a supported Binance Spot pair."));
+  if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
+    issues.push(issue("interval", "Select a supported candle interval."));
+  }
+  for (const key of ["strategy", "params", "portfolio", "rotation", "risk_pct", "composite"]) {
+    if (record[key] !== null && record[key] !== undefined) {
+      issues.push(issue("logistic", "logistic: cannot be combined with other strategy fields"));
+    }
+  }
+  const slippage = record.slippage_bps === undefined ? "0" : record.slippage_bps;
+  if (typeof slippage !== "string" || !SLIPPAGE_RE.test(slippage) || Number(slippage) > 1000) {
+    issues.push(issue("slippage_bps", "Must be between 0 and 1000 bps with at most 2 decimals."));
+  }
+  const positionSize = record.position_size === undefined
+    ? DEFAULT_BACKTEST_REQUEST.position_size
+    : record.position_size;
+  if (typeof positionSize !== "string") issues.push(issue("position_size", "Position size must be text."));
+  const base = validateBacktestRequest({
+    symbol: "SYNTH",
+    starting_capital: record.starting_capital === undefined
+      ? DEFAULT_BACKTEST_REQUEST.starting_capital
+      : record.starting_capital,
+    position_size: DEFAULT_BACKTEST_REQUEST.position_size,
+    fee_rate: record.fee_rate === undefined
+      ? DEFAULT_BACKTEST_REQUEST.fee_rate
+      : record.fee_rate,
+    allocation_pct: record.allocation_pct === undefined
+      ? DEFAULT_BACKTEST_REQUEST.allocation_pct
+      : record.allocation_pct,
+  });
+  if (!base.valid || !base.request) issues.push(...base.issues);
+
+  const logistic = validateLogisticStrategy(record.logistic, issues);
+  let history = 1000;
+  const start = record.start_time ?? null;
+  const end = record.end_time ?? null;
+  const ranged = start !== null || end !== null;
+  if (ranged) {
+    const seconds = INTERVAL_SECONDS[interval as string];
+    if (!wholeNumber(start, 0, MAX_TIME) || !wholeNumber(end, 0, MAX_TIME)) {
+      issues.push(issue("date_range", "Choose both a start and an end date."));
+    } else if (seconds) {
+      history = Math.ceil(end / seconds) - Math.ceil(start / seconds);
+      if (history < 2) issues.push(issue("date_range", "The end date must be after the start date."));
+      else if (history > RANGE_MAX_BARS) {
+        issues.push(issue("date_range", "The date range holds more than 10000 bars; shorten it or use a longer interval."));
+      }
+    }
+  }
+
+  const searching = record.walk_forward !== undefined && record.walk_forward !== null;
+  if (!searching) {
+    issues.push(issue("walk_forward", "logistic: walk-forward is required"));
+  }
+  const walkForward = searching && logistic
+    ? validateLogisticWalkForward(record.walk_forward, logistic, history, ranged, issues)
+    : null;
+  if (base.valid && base.request && issues.length === 0 && logistic && walkForward) {
+    return {
+      valid: true,
+      request: {
+        starting_capital: base.request.starting_capital,
+        position_size: positionSize as string,
+        fee_rate: base.request.fee_rate,
+        allocation_pct: base.request.allocation_pct,
+        symbol: symbol as BacktestCoinSymbol,
+        interval: interval as Interval,
+        slippage_bps: slippage as string,
+        logistic,
+        walk_forward: walkForward,
+        ...(ranged ? { start_time: start as number, end_time: end as number } : {}),
+      },
+      issues: [],
+    };
+  }
+  return { valid: false, issues };
+}
+
+function validateLogisticWalkForward(
+  input: unknown,
+  logistic: LogisticStrategy,
+  history: number,
+  ranged: boolean,
+  issues: ContractIssue[],
+): WalkForwardRequest | null {
+  const fail = (message: string) => {
+    issues.push(issue("walk_forward", message));
+    return null;
+  };
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail("Walk-forward settings must be an object.");
+  }
+  const { train_bars = 300, test_bars = 100, objective = "sharpe", grid, ...extra } =
+    input as Record<string, unknown>;
+  if (Object.keys(extra).length > 0) return fail("Walk-forward settings contain an unexpected field.");
+  if (!wholeNumber(train_bars, 50, 900)) return fail("Train bars must be a whole number from 50 to 900.");
+  if (!wholeNumber(test_bars, 10, 500)) return fail("Test bars must be a whole number from 10 to 500.");
+  if (objective !== "sharpe" && objective !== "return") return fail("Choose a walk-forward objective.");
+  if (!grid || typeof grid !== "object" || Array.isArray(grid)) return fail("Add a logistic grid field.");
+  const entries = Object.entries(grid as Record<string, unknown>);
+  if (entries.some(([name]) => name !== "zscore_bars")) {
+    return fail("logistic: walk-forward grid accepts zscore_bars only");
+  }
+  if (entries.length !== 1) return fail("Use exactly one logistic grid field.");
+  const rawValues = (grid as Record<string, unknown>).zscore_bars;
+  if (!Array.isArray(rawValues) || rawValues.length < 1 || rawValues.length > 20) {
+    return fail("Logistic zscore_bars grid needs 1 to 20 whole numbers.");
+  }
+  const candidates = [...new Set(rawValues)];
+  if (!candidates.every((value) => wholeNumber(value, 10, 500))) {
+    return fail("logistic: zscore_bars grid values must be between 10 and 500");
+  }
+  if (train_bars + test_bars > history) {
+    return fail(ranged
+      ? "Train and test bars together must fit in the date range."
+      : "Train and test bars together must be at most 1000.");
+  }
+  const longest = Math.max(...logistic.features.map((feature) => feature.period))
+    + Math.max(...(candidates as number[])) - 1;
+  if (train_bars < 2 * longest + 2 * logistic.horizon + 2) {
+    return fail(
+      "logistic: train bars must cover twice the longest feature and z-score warm-up plus the horizon purge and embargo",
+    );
+  }
+  const folds = Math.floor((history - train_bars) / test_bars);
+  if ((candidates as number[]).length * folds * train_bars > 125_000) {
+    return fail("logistic: walk-forward search exceeds the 125,000 simulation budget");
+  }
+  return {
+    train_bars,
+    test_bars,
+    objective,
+    grid: { zscore_bars: candidates as number[] },
   };
 }
 
