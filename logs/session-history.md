@@ -677,7 +677,6 @@ contains the optional nullable `decisions` field, and `git diff --check`
 passed. The first backend run lacked SQLAlchemy in the local virtualenv; after
 installing `backend/requirements.txt`, the focused suite passed. The PR #66 CI
 loop remains paused; the UI has not been visually checked.
-
 ## 2026-12-08 — Devin
 
 Implemented Alpha roadmap A3 per ADR 024: strict single-coin and rotation
@@ -721,3 +720,14 @@ The 10-symbol rotation benchmark took 8.179 seconds. Web typecheck and the
 focused composite contract suite (7 tests) passed. Backtest jobs time out
 after 20 seconds; ARQ worker timeout is 25 seconds. No CI was run because the
 PR #68 loop is paused. The UI was not visually verified.
+
+## 2026-12-08 — Devin
+
+Updated the offline backtester's standalone HTML report to disclose slippage
+and its zero-slippage optimism caveat, fee rounding, next-open fills, no forced
+liquidation, and any unrealized final position. Added regression coverage for
+default and configured slippage and an open final position, plus the PRD and
+working-memory updates. `summary.json`, CSV output and golden files were not
+changed. Verification: `python -m pytest tests -q` passed (163 tests),
+`ruff check quanttrading tests` passed with Ruff 0.8.6, and `make demo` rendered
+`/home/ubuntu/pilot_check/out/report.html`; `git diff --check` passed.
