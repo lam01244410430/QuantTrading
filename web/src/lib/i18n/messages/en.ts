@@ -210,7 +210,7 @@ export const en = {
   "composite.validation.trainWarmup": "Train bars must be at least twice the composite warm-up.",
   "composite.validation.icTrain": "Train bars must also cover the IC horizon and boundary bars.",
   "composite.validation.rotationIcTrain": "IC training needs the horizon and boundary bars.",
-  "composite.validation.budget": "Composite walk-forward exceeds the 250,000 simulation budget.",
+  "composite.validation.budget": "Composite walk-forward exceeds the 125,000 simulation budget.",
   "rotation.validation.walkForwardWarmup": "train bars must be at least twice the longest indicator period",
   "rotation.reportTitle": "Rotation report",
   "rotation.decisions": "Decisions",

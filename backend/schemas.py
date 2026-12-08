@@ -601,6 +601,7 @@ class PaperTradeOrderList(BaseModel):
 
 WALK_FORWARD_MAX_BARS = 1000
 WALK_FORWARD_BUDGET = 250_000
+COMPOSITE_WALK_FORWARD_BUDGET = 125_000
 RANGE_MAX_BARS = 10_000
 INTERVAL_SECONDS = {"15m": 900, "1h": 3600, "4h": 14400, "1d": 86400}
 
@@ -893,8 +894,8 @@ class BacktestRequest(BaseModel):
                 ):
                     raise ValueError("composite: train bars must include the IC horizon and boundary bars")
                 folds = (history - search.train_bars) // search.test_bars
-                if len(candidates) * folds * search.train_bars > WALK_FORWARD_BUDGET:
-                    raise ValueError("composite: walk-forward search exceeds the 250,000 simulation budget")
+                if len(candidates) * folds * search.train_bars > COMPOSITE_WALK_FORWARD_BUDGET:
+                    raise ValueError("composite: walk-forward search exceeds the 125,000 simulation budget")
             return self
         if self.rotation is not None:
             forbidden = {

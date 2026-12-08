@@ -1,12 +1,17 @@
 # Progress
 
 - A3 review follow-up limits walk-forward scoring and IC scans to training
-  windows and caches targets/signed feature values; it also zeroes ICs at or
-  below 1e-12, rejects explicit null composite defaults in the web contract,
-  and gives feature selects a full-width row. Backend tests passed (37);
-  single-coin and 10-symbol rotation IC benchmarks completed in 16.179s and
-  8.078s respectively. Web typecheck, 7 focused contract tests and build
-  passed. PR #68 CI remains paused; UI is visually unverified.
+  windows and caches targets, signed features and time-series IC ranks; it also
+  zeroes ICs at or below 1e-12, rejects explicit null composite defaults, and
+  gives feature selects a full-width row. The single-coin composite budget is
+  125,000 units. Backend composite/rotation/alpha-study tests passed (66); the
+  2-candidate composite benchmark completed in 4.235s (previous 5-candidate
+  baseline: 16.179s), while ordinary SMA's largest 250,000-unit grid took
+  11.714s. The profiled composite run took 28.430s; cumulative hotspots were
+  simulate_coin (17.965s), canonical_csv_bytes (6.900s), compute_metrics
+  (4.907s), time-series IC estimation (3.910s), and z-score calculation
+  (3.811s). Rotation benchmark: 8.179s. Web typecheck and 7 focused contract
+  tests passed. PR #68 CI remains paused; UI is visually unverified.
 - Alpha roadmap A3 is implemented per ADR 024: strict composite schemas and
   contracts, causal scores and fold-frozen IC weights, single-coin and rotation
   simulation, worker/report integration, bot-link refusal, and localized

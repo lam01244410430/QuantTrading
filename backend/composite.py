@@ -7,7 +7,7 @@ from quanttrading import metrics as pure
 from quanttrading.engine import ACCOUNTING
 
 from . import features
-from .alpha_study import _cross_section_records, _forward_returns, _spearman
+from .alpha_study import _cross_section_records, _forward_returns, _spearman, _standardize_ranks
 from .coin_backtest import _text, _timestamp, simulate_coin
 from .metrics import BARS_PER_YEAR
 from .schemas import (
@@ -254,19 +254,26 @@ def estimate_time_series_ics(
     if pair_end <= start:
         raise ValueError("insufficient_data")
     ics = []
+    right_ranks_by_indices = {}
     for offset, component in enumerate(components):
         direction = 1 if component.direction == "high" else -1
-        pairs = [
-            (direction * zscores[offset][index], targets[index])
+        indices = [
+            index
             for index in range(start, pair_end)
             if zscores[offset][index] is not None and targets[index] is not None
         ]
-        if not pairs:
+        if not indices:
             raise ValueError("insufficient_data")
-        ics.append(_spearman(
-            [value for value, _ in pairs],
-            [target for _, target in pairs if target is not None],
-        ))
+        values = [direction * zscores[offset][index] for index in indices]
+        target_values = [targets[index] for index in indices]
+        key = tuple(indices)
+        if key not in right_ranks_by_indices:
+            right_ranks_by_indices[key] = _standardize_ranks(target_values)
+        right_ranks = right_ranks_by_indices[key]
+        ics.append(
+            None if right_ranks is None
+            else _spearman(values, target_values, right_ranks=right_ranks)
+        )
     return ics
 
 

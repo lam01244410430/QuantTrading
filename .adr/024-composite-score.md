@@ -54,7 +54,9 @@ For a fold whose train window is bars `[a, b)`:
   `w_i = max(IC_i, 0) / Σ_j max(IC_j, 0)`. If the sum is 0 the fold has no
   weights and no score: rotation selects nothing in that test window, and the
   single-coin strategy opens nothing and closes an open position at its first
-  decision in that window.
+  decision in that window, where fold membership is by fill bar as in ADR 014:
+  a decision at the close before the test window's first bar already uses that
+  window's weights.
 - Weights depend only on bars before `b`. They are estimated once per fold
   (per grid candidate when the grid changes `zscore_bars`), used for that
   fold's training simulations and frozen for its test window.
@@ -102,8 +104,8 @@ For a fold whose train window is bars `[a, b)`:
   with `ic` also `train_bars ≥ 2 × longest + ic_horizon + 1`.
 - At runtime a fold whose train window yields no IC pair for some component
   fails the run with `insufficient_data`.
-- Walk-forward limits: rotation keeps ADR 023's budget; the single coin keeps
-  the coin walk-forward limits.
+- Walk-forward limits: rotation keeps ADR 023's budget; single-coin composite
+  searches are limited to 125,000 simulation units.
 
 ### Output
 

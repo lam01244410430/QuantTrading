@@ -623,8 +623,8 @@ function validateCompositeWalkForward(
     return fail("composite: train bars must include the IC horizon and boundary bars");
   }
   const folds = Math.floor((history - train_bars) / test_bars);
-  if ((candidates as number[]).length * folds * train_bars > 250_000) {
-    return fail("composite: walk-forward search exceeds the 250,000 simulation budget");
+  if ((candidates as number[]).length * folds * train_bars > 125_000) {
+    return fail("composite: walk-forward search exceeds the 125,000 simulation budget");
   }
   return { train_bars, test_bars, objective, grid: { zscore_bars: candidates as number[] } };
 }

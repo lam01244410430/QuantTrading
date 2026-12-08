@@ -111,6 +111,17 @@ describe("composite backtest contract", () => {
       composite: { ...icComposite, score: { ...score, weighting: "ic", ic_horizon: 100 } },
       walk_forward: { train_bars: 50, test_bars: 10, grid: { zscore_bars: [10] } },
     }).valid).toBe(false);
+    expect(validateBacktestRequest({
+      ...base,
+      start_time: 0,
+      end_time: 864_000_000,
+      composite,
+      walk_forward: {
+        train_bars: 50,
+        test_bars: 10,
+        grid: { zscore_bars: [10, 11, 12] },
+      },
+    }).valid).toBe(false);
   });
 
   it("accepts and restores a composite rotation, with only top-k and rebalance grid controls", () => {

@@ -485,6 +485,27 @@ def test_cross_section_ic_weights_reject_a_train_fold_without_three_valid_symbol
         )
 
 
+def test_single_coin_composite_walk_forward_uses_125k_budget():
+    composite = CompositeStrategy(
+        score=CompositeScore(components=[CompositeComponent(feature="momentum", period=2)]),
+        zscore_bars=10,
+    )
+    with pytest.raises(ValidationError, match="125,000 simulation budget"):
+        BacktestRequest(
+            symbol="BTCUSDT",
+            interval="1d",
+            start_time=0,
+            end_time=864_000_000,
+            composite=composite,
+            walk_forward=WalkForwardRequest(
+                train_bars=50,
+                test_bars=10,
+                objective="return",
+                grid={"zscore_bars": [10, 11, 12]},
+            ),
+        )
+
+
 def test_single_coin_composite_ic_walk_forward_largest_budget_benchmark():
     bars = make_bars(10_000)
     composite = CompositeStrategy(
@@ -504,7 +525,7 @@ def test_single_coin_composite_ic_walk_forward_largest_budget_benchmark():
         entry="0",
         exit="0",
     )
-    grid = [10, 13, 16, 19, 21]
+    grid = [10, 21]
     search = WalkForwardRequest(
         train_bars=50,
         test_bars=10,
@@ -536,7 +557,7 @@ def test_single_coin_composite_ic_walk_forward_largest_budget_benchmark():
     elapsed = perf_counter() - started
     print(
         f"single-coin composite WF: 10,000 bars, 6 components, "
-        f"{len(grid)} candidates, 995 folds, 248,750 budget units: {elapsed:.3f}s"
+        f"{len(grid)} candidates, 995 folds, 99,500 budget units: {elapsed:.3f}s"
     )
     assert result.walk_forward.combinations == len(grid)
-    assert elapsed < 20
+    assert elapsed < 10

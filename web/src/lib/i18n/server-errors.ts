@@ -87,7 +87,7 @@ export const SERVER_ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   "composite: train bars must be at least twice the longest warm-up": "composite.validation.trainWarmup",
   "composite: train bars must include the IC horizon and boundary bars": "composite.validation.icTrain",
   "composite: IC train bars must include the horizon and boundary": "composite.validation.rotationIcTrain",
-  "composite: walk-forward search exceeds the 250,000 simulation budget": "composite.validation.budget",
+  "composite: walk-forward search exceeds the 125,000 simulation budget": "composite.validation.budget",
   "Composite score must be an object.": "composite.validation.scoreObject",
   "Composite score contains an unexpected field.": "composite.validation.scoreExtra",
   "Composite score needs 1 to 6 components.": "composite.validation.componentsCount",

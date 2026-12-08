@@ -212,7 +212,7 @@ export const zh: Record<MessageKey, string> = {
   "composite.validation.trainWarmup": "训练 K 线数至少需要达到综合指标预热期的两倍。",
   "composite.validation.icTrain": "训练数据还需覆盖 IC 周期和边界 K 线。",
   "composite.validation.rotationIcTrain": "IC 训练需要覆盖预测周期和边界 K 线。",
-  "composite.validation.budget": "综合滚动前推超过 250,000 次模拟预算。",
+  "composite.validation.budget": "综合滚动前推超过 125,000 次模拟预算。",
   "rotation.validation.walkForwardWarmup": "训练 K 线数至少应为最长指标周期的两倍。",
   "rotation.reportTitle": "轮动报告",
   "rotation.decisions": "决策次数",

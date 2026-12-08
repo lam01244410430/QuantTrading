@@ -702,16 +702,22 @@ access were used.
 A3 review follow-up: range-limited walk-forward scoring no longer retains
 full-history candidate scores, and both time-series and cross-sectional IC
 calculation reuse precomputed forward-return targets; rotation also reuses
-signed component values across folds. ICs at or below 1e-12 count as zero.
-Composite web requests reject explicit null starting capital, fee and
-allocation values, and the component editor gives feature selectors a full
-row.
+signed component values across folds; time-series IC estimation caches target
+ranks across components. ICs at or below 1e-12 count as zero. Composite web
+requests reject explicit null starting capital, fee and allocation values, and
+the component editor gives feature selectors a full row. The single-coin
+composite walk-forward budget is now 125,000 units.
 
-Verification passed: `test_composite.py` and `test_rotation.py` passed (37
-tests). The single-coin benchmark used 6 components, 5 z-score candidates,
-995 folds and 248,750 budget units in 16.179 seconds. The rotation benchmark
-used 10 symbols, 6 components, 2 combinations, 995 folds and 995,000 budget
-units in 8.078 seconds. Web typecheck, the focused composite contract tests
-(7), and production build passed. Backtest jobs time out after 20 seconds;
-the ARQ worker timeout is 25 seconds. No CI was run because the PR #68 loop is
-paused. The UI was not visually verified.
+Verification passed: `test_composite.py`, `test_rotation.py` and
+`test_alpha_study.py` passed (66 tests). The 10,000-bar, six-component
+single-coin benchmark now uses 2 candidates, 995 folds and 99,500 budget units
+and completed in 4.235 seconds; the previous 5-candidate, 248,750-unit run
+took 16.179 seconds. Ordinary SMA walk-forward at its largest 250,000-unit
+grid (5 candidates, 995 folds) took 11.714 seconds. The profiled 5-candidate
+composite run took 28.430 seconds under cProfile; cumulative hotspots were
+`simulate_coin` (17.965 seconds), `canonical_csv_bytes` (6.900), `compute_metrics`
+(4.907), time-series IC estimation (3.910) and z-score calculation (3.811).
+The 10-symbol rotation benchmark took 8.179 seconds. Web typecheck and the
+focused composite contract suite (7 tests) passed. Backtest jobs time out
+after 20 seconds; ARQ worker timeout is 25 seconds. No CI was run because the
+PR #68 loop is paused. The UI was not visually verified.

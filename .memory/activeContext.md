@@ -2,15 +2,22 @@
 
 **2026-12-08 — A3 review follow-up.** Walk-forward composite scoring now
 evaluates only training/test ranges, retains no per-candidate full-history
-scores, and reuses forward-return targets and signed cross-sectional features
-across folds. ICs at or below 1e-12 now receive zero weight, explicit null
-capital/fee/allocation defaults are rejected by the web contract, and the
-composite feature selector has a full-width row. Backend composite/rotation
-tests passed (37); the single-coin 5-candidate, 995-fold benchmark completed in
-16.179s and the 10-symbol, 2-combination, 995-fold rotation benchmark in
-8.078s. Web typecheck, the focused 7-test contract suite and build passed.
-Backtest job timeout is 20s (`JOB_TIMEOUT`); ARQ's worker timeout is 25s. The
-PR #68 CI loop remains paused, and the UI is visually unverified.
+scores, reuses forward-return targets and signed cross-sectional features, and
+caches time-series IC target ranks across components. ICs at or below 1e-12
+receive zero weight, explicit null capital/fee/allocation defaults are rejected
+by the web contract, and the composite feature selector has a full-width row.
+The single-coin composite budget is now 125,000 simulation units. Backend
+composite, rotation and alpha-study tests passed (66); its 2-candidate,
+995-fold, 99,500-unit benchmark completed in 4.235s, versus 16.179s for the
+previous 5-candidate, 248,750-unit run. Ordinary SMA walk-forward at its
+largest 250,000-unit grid (5 candidates, 995 folds) took 11.714s. The profiled
+5-candidate composite run took 28.430s under cProfile; cumulative hotspots were
+`simulate_coin` (17.965s), `canonical_csv_bytes` (6.900s), `compute_metrics`
+(4.907s), time-series IC estimation (3.910s), and z-score calculation (3.811s).
+The 10-symbol rotation benchmark completed in 8.179s. Web typecheck and the
+focused 7-test contract suite passed. Backtest job timeout is 20s
+(`JOB_TIMEOUT`); ARQ's worker timeout is 25s. The PR #68 CI loop remains
+paused, and the UI is visually unverified.
 
 **2026-12-08 — Alpha roadmap A3 composite score.** Implemented ADR 024's
 single-coin and cross-sectional composite scoring, fold-local IC weighting,

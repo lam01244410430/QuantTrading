@@ -212,7 +212,7 @@ export const vi: Record<MessageKey, string> = {
   "composite.validation.trainWarmup": "Số nến huấn luyện phải ít nhất gấp đôi thời gian làm nóng tổng hợp.",
   "composite.validation.icTrain": "Số nến huấn luyện cần bao gồm khoảng IC và các nến biên.",
   "composite.validation.rotationIcTrain": "Huấn luyện IC cần khoảng dự báo và các nến biên.",
-  "composite.validation.budget": "Tìm kiếm tổng hợp vượt ngân sách mô phỏng 250.000.",
+  "composite.validation.budget": "Tìm kiếm tổng hợp vượt ngân sách mô phỏng 125.000.",
   "rotation.validation.walkForwardWarmup": "Số nến huấn luyện phải ít nhất gấp đôi chu kỳ chỉ báo dài nhất.",
   "rotation.reportTitle": "Báo cáo luân phiên",
   "rotation.decisions": "Số lần ra quyết định",
