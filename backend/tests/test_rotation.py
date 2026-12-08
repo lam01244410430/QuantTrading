@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
+from time import perf_counter
 
 import pytest
 from pydantic import ValidationError
@@ -128,6 +129,78 @@ def test_equal_weight_rotation_matches_an_independent_next_open_reference():
     assert len(result.equity_curve) == len(reference)
     for actual, expected in zip(_close_series(result), reference, strict=True):
         assert abs(actual - expected) / expected < Decimal("0.000001")
+
+
+@pytest.mark.parametrize("direction", ["high", "low"])
+def test_one_component_composite_matches_a2_momentum_rotation(direction):
+    series = {
+        "BTCUSDT": bars(growing(0.012, count=80)),
+        "ETHUSDT": bars(growing(-0.004, count=80, start=80)),
+        "BNBUSDT": bars(growing(0.002, count=80, start=150)),
+    }
+    plain = request(period=20, direction=direction, top_k=2, rebalance_bars=7)
+    composite = request(
+        feature="composite",
+        period=None,
+        composite={
+            "components": [{"feature": "momentum", "period": 20, "direction": direction}],
+            "weighting": "equal",
+        },
+        top_k=2,
+        rebalance_bars=7,
+    )
+
+    expected = simulate(series, plain)
+    actual = simulate(series, composite)
+
+    assert [fill.model_dump(mode="json") for fill in actual.fills] == [
+        fill.model_dump(mode="json") for fill in expected.fills
+    ]
+    assert _close_series(actual) == _close_series(expected)
+
+
+def test_all_opposing_rotation_ic_weights_hold_every_symbol_in_cash():
+    closes = {symbol: [100.0] for symbol in SYMBOLS}
+    positive = [0.03, 0.02, 0.01]
+    negative = [-0.03, -0.02, -0.01]
+    for index in range(79):
+        changes = positive if index % 2 == 0 else negative
+        for symbol, change in zip(SYMBOLS, changes, strict=True):
+            closes[symbol].append(closes[symbol][-1] * (1 + change))
+    series = {symbol: bars(values) for symbol, values in closes.items()}
+    rotation = request(
+        feature="composite",
+        period=None,
+        composite={
+            "components": [{"feature": "momentum", "period": 1}],
+            "weighting": "ic",
+            "ic_horizon": 1,
+        },
+        top_k=2,
+        rebalance_bars=1,
+    )
+    search = WalkForwardRequest(
+        train_bars=50,
+        test_bars=10,
+        objective="return",
+        grid={"top_k": [2], "rebalance_bars": [1]},
+    )
+
+    result = walk_forward_rotation(
+        series,
+        rotation=rotation,
+        search=search,
+        interval="1d",
+        allocation_pct=CAPITAL,
+        fee_rate=Decimal("0"),
+        starting_capital=CAPITAL,
+        slippage_bps=Decimal("0"),
+    )
+
+    assert result.composite.weights == ["0"]
+    assert all(fold.weights == ["0"] for fold in result.composite.folds)
+    assert not result.fills
+    assert all(Decimal(point.cash) == CAPITAL for point in result.equity_curve)
 
 
 def test_top_one_holds_the_dominant_coin_and_opens_with_one_signal_buy():
@@ -464,3 +537,73 @@ def test_rotation_walk_forward_rejects_invalid_grid_and_budget():
                 "grid": {"period": [2, 3], "top_k": list(range(1, 11))},
             },
         )
+
+
+def test_rotation_composite_ic_walk_forward_largest_budget_benchmark():
+    symbols = [
+        "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
+        "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT",
+    ]
+    series = {}
+    for symbol_index, symbol in enumerate(symbols):
+        price = 100.0 + symbol_index * 5
+        closes = [price]
+        for index in range(1, 10_000):
+            rate = (((index * 17 + symbol_index * 23) % 101) - 50) * 0.0005
+            rate += (symbol_index - 4) * 0.0001
+            price *= 1 + rate
+            closes.append(price)
+        series[symbol] = bars(closes)
+
+    rotation = request(
+        symbols=symbols,
+        feature="composite",
+        period=None,
+        composite={
+            "components": [
+                {"feature": "momentum", "period": 2},
+                {"feature": "volatility", "period": 2, "direction": "low"},
+                {"feature": "vol_adj_momentum", "period": 2},
+                {"feature": "ma_gap", "period": 2},
+                {"feature": "rsi", "period": 2},
+                {"feature": "range_position", "period": 2},
+            ],
+            "weighting": "ic",
+            "ic_horizon": 5,
+        },
+        top_k=2,
+        rebalance_bars=1,
+    )
+    search = WalkForwardRequest(
+        train_bars=50,
+        test_bars=10,
+        objective="return",
+        grid={"top_k": [1, 2], "rebalance_bars": [1]},
+    )
+    BacktestRequest(
+        symbol=symbols[0],
+        interval="1d",
+        start_time=int(START.timestamp()),
+        end_time=int((START + timedelta(days=10_000)).timestamp()),
+        rotation=rotation,
+        walk_forward=search,
+    )
+
+    started = perf_counter()
+    result = walk_forward_rotation(
+        series,
+        rotation=rotation,
+        search=search,
+        interval="1d",
+        allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0"),
+        starting_capital=CAPITAL,
+        slippage_bps=Decimal("0"),
+    )
+    elapsed = perf_counter() - started
+    print(
+        f"rotation composite IC WF: 10 symbols x 10,000 bars, 6 components, "
+        f"2 combinations, 995 folds, 995,000 budget units: {elapsed:.3f}s"
+    )
+    assert result.walk_forward.combinations == 2
+    assert elapsed < 20

@@ -44,10 +44,17 @@ import {
 import { TradingCharts } from "@/components/trading-charts";
 import { isTrendStrategy, TREND_STRATEGIES, trendDefaults } from "@/lib/trend-strategies";
 import {
-  WalkForwardCard, WalkForwardFields, walkForwardForm, walkForwardRequest,
+  WalkForwardCard, WalkForwardFields, walkForwardForm, walkForwardRequest, type WalkForwardForm,
 } from "@/components/walk-forward";
 import { RobustnessCard } from "@/components/robustness";
 import { PortfolioCard, PortfolioFields, portfolioForm, portfolioRequest } from "@/components/portfolio";
+import {
+  CompositeCard,
+  CompositeScoreFields,
+  compositeStrategyForm,
+  compositeStrategyRequest,
+  compositeWalkForwardForm,
+} from "@/components/composite";
 import {
   RotationCard,
   RotationFields,
@@ -87,6 +94,7 @@ const POLL_INITIAL_DELAY_MS = 400;
 const POLL_MAX_DELAY_MS = 2000;
 const POLL_MAX_ATTEMPTS = 15;
 const POLL_MAX_ELAPSED_MS = 20_000;
+type BacktestStrategyOption = BacktestStrategy | "composite";
 
 function formatSigned(value: string): string {
   if (!value) return value;
@@ -151,9 +159,10 @@ export function DashboardClient({
   const [interval, setInterval] = React.useState<Interval>(
     initialDetail?.request.interval ?? DEFAULT_BACKTEST_REQUEST.interval
   );
-  const [strategy, setStrategy] = React.useState<BacktestStrategy>(
-    initialDetail?.request.strategy ?? "sma_cross"
+  const [strategy, setStrategy] = React.useState<BacktestStrategyOption>(
+    initialDetail?.request.composite ? "composite" : initialDetail?.request.strategy ?? "sma_cross"
   );
+  const [composite, setComposite] = React.useState(() => compositeStrategyForm(initialDetail?.request.composite));
   const [rotationEnabled, setRotationEnabled] = React.useState(Boolean(initialDetail?.request.rotation));
   const [rotation, setRotation] = React.useState(() => rotationForm(
     initialDetail?.request,
@@ -169,7 +178,8 @@ export function DashboardClient({
   const [stopPct, setStopPct] = React.useState(String(initialMa.stop_pct ?? 10));
   const [trend, setTrend] = React.useState<Record<string, string>>(() => isTrendStrategy(initialDetail?.request.strategy)
     ? Object.fromEntries(Object.entries(initialParams).map(([name, value]) => [name, String(value)])) : {});
-  const trendValue = (name: string) => trend[name] ?? String(trendDefaults(strategy)[name]);
+  const trendValue = (name: string) =>
+    trend[name] ?? String(trendDefaults(strategy === "composite" ? "sma_cross" : strategy)[name]);
   const [period, setPeriod] = React.useState(String(initialDetail?.request.strategy === "rsi_reversion" ? initialParams.period ?? 14 : 14));
   const [oversold, setOversold] = React.useState(String(initialParams.oversold ?? 30));
   const [overbought, setOverbought] = React.useState(String(initialParams.overbought ?? 70));
@@ -179,9 +189,11 @@ export function DashboardClient({
     initialDetail?.request.allocation_pct ?? "100"
   );
   const [range, setRange] = React.useState(() => dateRangeForm(initialDetail?.request));
-  const [walk, setWalk] = React.useState(() =>
+  const [walk, setWalk] = React.useState<WalkForwardForm>(() =>
     initialDetail?.request.rotation
-      ? rotationWalkForwardForm(initialDetail.request.walk_forward)
+      ? rotationWalkForwardForm(initialDetail.request.walk_forward, initialDetail.request.rotation.feature)
+      : initialDetail?.request.composite
+      ? compositeWalkForwardForm(initialDetail.request.walk_forward)
       : walkForwardForm(initialDetail?.request.strategy ?? "sma_cross", initialDetail?.request.walk_forward)
   );
   const [startingCapital, setStartingCapital] = React.useState(
@@ -363,6 +375,10 @@ export function DashboardClient({
           allocation_pct: allocationPct.trim(),
           rotation: rotationRequest(rotation, symbol),
           ...(walk.enabled ? { walk_forward: walkForwardRequest(walk) } : {}),
+        } : strategy === "composite" ? {
+          allocation_pct: allocationPct.trim(),
+          composite: compositeStrategyRequest(composite),
+          ...(walk.enabled ? { walk_forward: walkForwardRequest(walk) } : {}),
         } : {
           strategy,
           params: strategy === "sma_cross"
@@ -470,7 +486,8 @@ export function DashboardClient({
       setActiveRun(detail);
       setSymbol(detail.request.symbol);
       setInterval(detail.request.interval);
-      setStrategy(detail.request.strategy ?? "sma_cross");
+      setStrategy(detail.request.composite ? "composite" : detail.request.strategy ?? "sma_cross");
+      setComposite(compositeStrategyForm(detail.request.composite));
       setRotationEnabled(Boolean(detail.request.rotation));
       setRotation(rotationForm(detail.request, detail.request.symbol));
       setFast(String(detail.request.params?.fast ?? 7));
@@ -489,7 +506,9 @@ export function DashboardClient({
       setRiskPct(detail.request.risk_pct ?? "");
       setPortfolio(portfolioForm(detail.request));
       setWalk(detail.request.rotation
-        ? rotationWalkForwardForm(detail.request.walk_forward)
+        ? rotationWalkForwardForm(detail.request.walk_forward, detail.request.rotation.feature)
+        : detail.request.composite
+        ? compositeWalkForwardForm(detail.request.walk_forward)
         : walkForwardForm(detail.request.strategy ?? "sma_cross", detail.request.walk_forward));
       setRange(dateRangeForm(detail.request));
       setStartingCapital(detail.request.starting_capital);
@@ -527,6 +546,7 @@ export function DashboardClient({
     setSlippageBps("0");
     setInterval(DEFAULT_BACKTEST_REQUEST.interval);
     setStrategy("sma_cross");
+    setComposite(compositeStrategyForm());
     setRotationEnabled(false);
     setRotation(rotationForm(null, "BTCUSDT"));
     setWalk(walkForwardForm("sma_cross"));
@@ -651,7 +671,14 @@ export function DashboardClient({
                     <select value={rotationEnabled ? "rotation" : strategy} onChange={(e) => {
                       if (e.target.value === "rotation") {
                         setRotationEnabled(true);
-                        setWalk((current) => ({ ...rotationWalkForwardForm(), enabled: current.enabled }));
+                        setWalk((current) => ({
+                          ...rotationWalkForwardForm(undefined, rotation.feature),
+                          enabled: current.enabled,
+                        }));
+                      } else if (e.target.value === "composite") {
+                        setRotationEnabled(false);
+                        setStrategy("composite");
+                        setWalk((current) => ({ ...compositeWalkForwardForm(), enabled: current.enabled }));
                       } else {
                         const next = e.target.value as BacktestStrategy;
                         setRotationEnabled(false);
@@ -661,16 +688,66 @@ export function DashboardClient({
                       }
                     }} className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm normal-case">
                       <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="breakout">{t("strategy.breakout")}</option><option value="momentum">{t("strategy.momentum")}</option><option value="consensus">{t("strategy.consensus")}</option>
+                      <option value="composite">{t("composite.strategyOption")}</option>
                       <option value="rotation">{t("rotation.option")}</option>
                     </select>
                   </label>
                   {rotationEnabled ? (
                     <RotationFields
                       form={rotation}
-                      onChange={setRotation}
+                      onChange={(next) => {
+                        setRotation(next);
+                        if (next.feature !== rotation.feature) {
+                          setWalk((current) => {
+                            const defaults = rotationWalkForwardForm(undefined, next.feature);
+                            return {
+                              ...current,
+                              grid: {
+                                ...defaults.grid,
+                                top_k: current.grid.top_k ?? defaults.grid.top_k,
+                                rebalance_bars: current.grid.rebalance_bars ?? defaults.grid.rebalance_bars,
+                              },
+                            };
+                          });
+                        }
+                      }}
                       symbol={symbol}
                       issues={fieldIssues}
+                      walkForwardEnabled={walk.enabled}
                     />
+                  ) : strategy === "composite" ? (
+                    <div className="space-y-3">
+                      <CompositeScoreFields
+                        form={composite}
+                        onChange={(score) => setComposite({ ...composite, ...score })}
+                        issues={fieldIssues}
+                        walkForwardEnabled={walk.enabled}
+                        prefix="composite.score"
+                      />
+                      <div className="grid grid-cols-3 gap-2">
+                        <label className="space-y-1 text-meta text-[var(--text-muted)]">
+                          {t("composite.zscoreBars")}
+                          <Input value={composite.zscoreBars} onChange={(event) => setComposite({ ...composite, zscoreBars: event.target.value })} inputMode="numeric" />
+                          {fieldIssues.find((entry) => entry.column === "composite.zscore_bars")
+                            ? <span className="block text-[10px] text-[var(--negative)]">{tError(t, fieldIssues.find((entry) => entry.column === "composite.zscore_bars")!.message)}</span>
+                            : null}
+                        </label>
+                        <label className="space-y-1 text-meta text-[var(--text-muted)]">
+                          {t("composite.entry")}
+                          <Input value={composite.entry} onChange={(event) => setComposite({ ...composite, entry: event.target.value })} inputMode="decimal" />
+                          {fieldIssues.find((entry) => entry.column === "composite.entry")
+                            ? <span className="block text-[10px] text-[var(--negative)]">{tError(t, fieldIssues.find((entry) => entry.column === "composite.entry")!.message)}</span>
+                            : null}
+                        </label>
+                        <label className="space-y-1 text-meta text-[var(--text-muted)]">
+                          {t("composite.exit")}
+                          <Input value={composite.exit} onChange={(event) => setComposite({ ...composite, exit: event.target.value })} inputMode="decimal" />
+                          {fieldIssues.find((entry) => entry.column === "composite.exit")
+                            ? <span className="block text-[10px] text-[var(--negative)]">{tError(t, fieldIssues.find((entry) => entry.column === "composite.exit")!.message)}</span>
+                            : null}
+                        </label>
+                      </div>
+                    </div>
                   ) : strategy === "sma_cross" ? <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.fastSma")}<Input value={fast} onChange={(e) => setFast(e.target.value)} inputMode="numeric" /></label>
                     <label className="space-y-1 text-meta text-[var(--text-muted)]">{t("common.slowSma")}<Input value={slow} onChange={(e) => setSlow(e.target.value)} inputMode="numeric" /></label>
@@ -689,23 +766,65 @@ export function DashboardClient({
                   {rotationEnabled || strategy !== "consensus" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("backtest.allocation")}
                     <Input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} inputMode="decimal" />
                   </label> : null}
-                  {!rotationEnabled && strategy !== "consensus" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("sizing.riskPct")}
+                  {!rotationEnabled && strategy !== "consensus" && strategy !== "composite" ? <label className="block space-y-1.5 text-meta font-medium uppercase tracking-wider text-[var(--text-muted)]">{t("sizing.riskPct")}
                     <Input value={riskPct} onChange={(e) => setRiskPct(e.target.value)} inputMode="decimal" placeholder={t("sizing.off")} data-testid="backtest-risk-pct" />
                     <span className="block text-[10px] normal-case tracking-normal">{t("sizing.hint")}</span>
                   </label> : null}
                   <DateRangeFields form={range} onChange={setRange} symbol={symbol} interval={interval} />
-                  {!rotationEnabled && strategy !== "consensus"
+                  {!rotationEnabled && strategy !== "consensus" && strategy !== "composite"
                     ? <PortfolioFields form={portfolio} onChange={setPortfolio} symbol={symbol} sized={Boolean(riskPct.trim())} />
                     : null}
                   {rotationEnabled
                     ? <WalkForwardFields
                         form={walk}
-                        onChange={setWalk}
-                        parameterLabels={{
-                          period: "common.period",
-                          top_k: "rotation.topK",
-                          rebalance_bars: "rotation.rebalanceBars",
+                        onChange={(next) => {
+                          setWalk(next);
+                          if (
+                            !next.enabled &&
+                            rotation.feature === "composite" &&
+                            rotation.composite?.weighting === "ic"
+                          ) {
+                            setRotation({
+                              ...rotation,
+                              composite: { ...rotation.composite, weighting: "equal" },
+                            });
+                          }
+                          if (!next.enabled && composite.weighting === "ic") {
+                            setComposite({ ...composite, weighting: "equal" });
+                          }
                         }}
+                        parameterLabels={rotation.feature === "composite"
+                          ? {
+                              top_k: "rotation.topK",
+                              rebalance_bars: "rotation.rebalanceBars",
+                            }
+                          : {
+                              period: "common.period",
+                              top_k: "rotation.topK",
+                              rebalance_bars: "rotation.rebalanceBars",
+                            }}
+                      />
+                    : strategy === "composite"
+                    ? <WalkForwardFields
+                        form={walk}
+                        onChange={(next) => {
+                          setWalk(next);
+                          if (!next.enabled && composite.weighting === "ic") {
+                            setComposite({ ...composite, weighting: "equal" });
+                          }
+                          if (
+                            !next.enabled &&
+                            rotation.feature === "composite" &&
+                            rotation.composite?.weighting === "ic"
+                          ) {
+                            setRotation({
+                              ...rotation,
+                              composite: { ...rotation.composite, weighting: "equal" },
+                            });
+                          }
+                        }}
+                        strategy="composite"
+                        parameterLabels={{ zscore_bars: "composite.zscoreBars" }}
                       />
                     : strategy !== "consensus"
                     ? <WalkForwardFields form={walk} onChange={setWalk} strategy={strategy} />
@@ -788,7 +907,9 @@ export function DashboardClient({
                     {fieldIssues.map((issue, idx) => (
                       <div key={`${issue.column}-${idx}`}>
                         <span className="font-mono font-semibold">{issue.column}</span>:{" "}
-                        {issue.column === "rotation" || issue.column.startsWith("rotation.")
+                        {issue.column.startsWith("rotation.composite")
+                          ? tError(t, issue.message)
+                          : issue.column === "rotation" || issue.column.startsWith("rotation.")
                           ? t(`rotation.validation.${issue.column.split(".")[1] ?? "request"}` as MessageKey)
                           : tError(t, issue.message)}
                       </div>
@@ -858,12 +979,26 @@ export function DashboardClient({
                             <span className="font-mono text-meta font-medium text-[var(--text)]">
                               {run.request.symbol} · {run.request.interval} · {
                                 run.request.rotation
-                                  ? t("rotation.runLabel", {
-                                      rotation: t("rotation.option"),
-                                      feature: t(`rotation.feature.${run.request.rotation.feature}` as MessageKey),
-                                      period: run.request.rotation.period,
-                                      topK: run.request.rotation.top_k,
-                                      rebalanceBars: run.request.rotation.rebalance_bars,
+                                  ? run.request.rotation.feature === "composite"
+                                    ? t("rotation.compositeRunLabel", {
+                                        rotation: t("rotation.option"),
+                                        feature: t("rotation.compositeLabel"),
+                                        count: run.request.rotation.composite?.components.length ?? 0,
+                                        topK: run.request.rotation.top_k,
+                                        rebalanceBars: run.request.rotation.rebalance_bars,
+                                      })
+                                    : t("rotation.runLabel", {
+                                        rotation: t("rotation.option"),
+                                        feature: t(`rotation.feature.${run.request.rotation.feature}` as MessageKey),
+                                        period: run.request.rotation.period ?? "—",
+                                        topK: run.request.rotation.top_k,
+                                        rebalanceBars: run.request.rotation.rebalance_bars,
+                                      })
+                                  : run.request.composite
+                                  ? t("composite.runLabel", {
+                                      composite: t("composite.strategyOption"),
+                                      count: run.request.composite.score.components.length,
+                                      weighting: t(`composite.weighting.${run.request.composite.score.weighting}` as MessageKey),
                                     })
                                   : run.request.strategy ?? "SYNTH"
                               } ·{" "}
@@ -1019,6 +1154,9 @@ export function DashboardClient({
           ) : null}
           {activeRun?.status === "succeeded" && activeRun.result?.walk_forward ? (
             <WalkForwardCard report={activeRun.result.walk_forward} />
+          ) : null}
+          {activeRun?.status === "succeeded" && activeRun.result?.composite ? (
+            <CompositeCard report={activeRun.result.composite} />
           ) : null}
           {activeRun?.status === "succeeded" && activeRun.result?.robustness ? (
             <RobustnessCard report={activeRun.result.robustness} />

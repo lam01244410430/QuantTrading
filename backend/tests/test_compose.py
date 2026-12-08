@@ -329,6 +329,53 @@ def test_rotation_worker_returns_reports_and_rejects_gapped_alignment(client, he
         assert [row["symbol"] for row in result["result"]["portfolio"]["symbols"]] == list(symbols)
         assert result["result"]["robustness"] is not None
 
+        composite_rotation = {
+            **payload,
+            "rotation": {
+                "symbols": list(symbols),
+                "feature": "composite",
+                "composite": {
+                    "components": [{"feature": "momentum", "period": 2}],
+                    "weighting": "equal",
+                    "ic_horizon": 5,
+                },
+                "top_k": 1,
+                "rebalance_bars": 5,
+            },
+        }
+        response = client.post("/backtests", headers=headers, json=composite_rotation)
+        assert response.status_code == 202, response.text
+        composite_rotation_id = response.json()["id"]
+        test_runs.append(UUID(composite_rotation_id))
+        composite_rotation_result = terminal_result(client, headers, composite_rotation_id)
+        assert composite_rotation_result["status"] == "succeeded", composite_rotation_result["error"]
+        assert composite_rotation_result["result"]["rotation"]["feature"] == "composite"
+        assert composite_rotation_result["result"]["composite"]["mode"] == "cross_section"
+        assert composite_rotation_result["result"]["robustness"] is not None
+
+        single_coin = {
+            key: value for key, value in payload.items() if key != "rotation"
+        } | {
+            "composite": {
+                "score": {
+                    "components": [{"feature": "momentum", "period": 2}],
+                    "weighting": "equal",
+                    "ic_horizon": 5,
+                },
+                "zscore_bars": 10,
+                "entry": "0",
+                "exit": "0",
+            },
+        }
+        response = client.post("/backtests", headers=headers, json=single_coin)
+        assert response.status_code == 202, response.text
+        single_coin_id = response.json()["id"]
+        test_runs.append(UUID(single_coin_id))
+        single_coin_result = terminal_result(client, headers, single_coin_id)
+        assert single_coin_result["status"] == "succeeded", single_coin_result["error"]
+        assert single_coin_result["result"]["composite"]["mode"] == "time_series"
+        assert single_coin_result["result"]["robustness"] is not None
+
         asyncio.run(remove_one_bar())
         gapped = client.post("/backtests", headers=headers, json=payload)
         assert gapped.status_code == 202, gapped.text

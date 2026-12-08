@@ -5,6 +5,9 @@ import type {
   BacktestRequest,
   BacktestCoinSymbol,
   BacktestStrategy,
+  CompositeComponent,
+  CompositeScore,
+  CompositeStrategy,
   ContractIssue,
   PortfolioRequest,
   Interval,
@@ -56,6 +59,7 @@ const ALLOWED_REQUEST_KEYS: ReadonlySet<string> = new Set([
   "slippage_bps",
   "strategy",
   "params",
+  "composite",
   "allocation_pct",
   "risk_pct",
   "walk_forward",
@@ -96,6 +100,9 @@ export function validateBacktestRequest(
   if (rawSymbol !== "SYNTH") {
     if (record.rotation !== undefined && record.rotation !== null) {
       return validateRotationBacktestRequest(record, rawSymbol, issues);
+    }
+    if (record.composite !== undefined && record.composite !== null) {
+      return validateCompositeBacktestRequest(record, rawSymbol, issues);
     }
     return validateCoinBacktestRequest(record, rawSymbol, issues);
   }
@@ -141,6 +148,9 @@ export function validateBacktestRequest(
   }
   if (record.rotation !== undefined && record.rotation !== null) {
     issues.push(issue("rotation", "SYNTH does not accept rotation."));
+  }
+  if (record.composite !== undefined && record.composite !== null) {
+    issues.push(issue("composite", "SYNTH does not accept composite scores."));
   }
   if (record.params !== undefined && record.params !== null) {
     issues.push(issue("params", "SYNTH does not accept strategy parameters."));
@@ -269,7 +279,120 @@ const ATR_PERIOD = 14;
 const SIGNED_FEATURES: ReadonlySet<StudyFeatureName> = new Set([
   "momentum", "vol_adj_momentum", "ma_gap",
 ]);
-const ROTATION_FEATURES: ReadonlySet<string> = new Set(Object.keys(FEATURE_PERIODS));
+const ROTATION_FEATURES: ReadonlySet<string> = new Set([...Object.keys(FEATURE_PERIODS), "composite"]);
+const COMPOSITE_DECIMAL_RE = /^-?[0-9](?:\.[0-9]{1,2})?$/;
+
+function validateCompositeScore(
+  input: unknown,
+  prefix: string,
+  issues: ContractIssue[],
+): CompositeScore | null {
+  const initialCount = issues.length;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    issues.push(issue(prefix, "Composite score must be an object."));
+    return null;
+  }
+  const { components, weighting = "equal", ic_horizon = 5, ...extra } = input as Record<string, unknown>;
+  if (Object.keys(extra).length > 0) issues.push(issue(prefix, "Composite score contains an unexpected field."));
+  if (!Array.isArray(components) || components.length < 1 || components.length > 6) {
+    issues.push(issue(`${prefix}.components`, "Composite score needs 1 to 6 components."));
+  }
+  const normalized: CompositeComponent[] = [];
+  if (Array.isArray(components)) {
+    components.forEach((value, index) => {
+      const column = `${prefix}.components.${index}`;
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        issues.push(issue(column, "Composite component must be an object."));
+        return;
+      }
+      const component = value as Record<string, unknown>;
+      if (Object.keys(component).some((key) => !["feature", "period", "direction"].includes(key))) {
+        issues.push(issue(column, "Composite component contains an unexpected field."));
+      }
+      const feature = component.feature;
+      if (typeof feature !== "string" || !Object.hasOwn(FEATURE_PERIODS, feature)) {
+        issues.push(issue(column, "Choose a supported composite feature."));
+        return;
+      }
+      const featureName = feature as StudyFeatureName;
+      const [minimum, maximum] = FEATURE_PERIODS[featureName];
+      if (!wholeNumber(component.period, minimum, maximum)) {
+        issues.push(issue(column, "Composite component period is outside the feature range."));
+        return;
+      }
+      const direction = component.direction === undefined ? "high" : component.direction;
+      if (direction !== "high" && direction !== "low") {
+        issues.push(issue(column, "Choose high or low direction for every composite component."));
+        return;
+      }
+      normalized.push({ feature: featureName, period: component.period, direction });
+    });
+  }
+  if (normalized.length === (Array.isArray(components) ? components.length : -1)) {
+    const pairs = normalized.map((component) => `${component.feature}:${component.period}`);
+    if (new Set(pairs).size !== pairs.length) {
+      issues.push(issue(`${prefix}.components`, "Composite feature and period pairs must be distinct."));
+    }
+  }
+  if (weighting !== "equal" && weighting !== "ic") {
+    issues.push(issue(`${prefix}.weighting`, "Choose equal or IC weighting."));
+  }
+  if (!wholeNumber(ic_horizon, 1, 100)) {
+    issues.push(issue(`${prefix}.ic_horizon`, "IC horizon must be from 1 through 100."));
+  }
+  if (issues.length !== initialCount) return null;
+  return {
+    components: normalized,
+    weighting: weighting as CompositeScore["weighting"],
+    ic_horizon: ic_horizon as number,
+  };
+}
+
+function validateCompositeStrategy(
+  input: unknown,
+  issues: ContractIssue[],
+): CompositeStrategy | null {
+  const initialCount = issues.length;
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    issues.push(issue("composite", "Composite strategy must be an object."));
+    return null;
+  }
+  const record = input as Record<string, unknown>;
+  if (Object.keys(record).some((key) => !["score", "zscore_bars", "entry", "exit"].includes(key))) {
+    issues.push(issue("composite", "Composite strategy contains an unexpected field."));
+  }
+  const score = validateCompositeScore(record.score, "composite.score", issues);
+  const zscoreBars = record.zscore_bars === undefined ? 100 : record.zscore_bars;
+  if (!wholeNumber(zscoreBars, 10, 500)) {
+    issues.push(issue("composite.zscore_bars", "Z-score bars must be from 10 through 500."));
+  }
+  const entry = record.entry === undefined ? "0.5" : record.entry;
+  const exit = record.exit === undefined ? "0" : record.exit;
+  if (typeof entry !== "string" || !COMPOSITE_DECIMAL_RE.test(entry)) {
+    issues.push(issue("composite.entry", "Composite thresholds must be decimals with at most 2 places."));
+  } else if (Number(entry) < -3 || Number(entry) > 3) {
+    issues.push(issue("composite.entry", "Composite thresholds must be between -3 and 3."));
+  }
+  if (typeof exit !== "string" || !COMPOSITE_DECIMAL_RE.test(exit)) {
+    issues.push(issue("composite.exit", "Composite thresholds must be decimals with at most 2 places."));
+  } else if (Number(exit) < -3 || Number(exit) > 3) {
+    issues.push(issue("composite.exit", "Composite thresholds must be between -3 and 3."));
+  }
+  if (
+    typeof entry === "string" && COMPOSITE_DECIMAL_RE.test(entry) &&
+    typeof exit === "string" && COMPOSITE_DECIMAL_RE.test(exit) &&
+    Number(exit) > Number(entry)
+  ) {
+    issues.push(issue("composite.exit", "Composite exit must be less than or equal to entry."));
+  }
+  if (issues.length !== initialCount || !score) return null;
+  return {
+    score,
+    zscore_bars: zscoreBars as number,
+    entry: entry as string,
+    exit: exit as string,
+  };
+}
 
 function validateRotationBacktestRequest(
   record: Record<string, unknown>,
@@ -282,7 +405,7 @@ function validateRotationBacktestRequest(
   if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
     issues.push(issue("interval", "Select a supported candle interval."));
   }
-  for (const key of ["strategy", "params", "portfolio", "risk_pct"]) {
+  for (const key of ["strategy", "params", "portfolio", "risk_pct", "composite"]) {
     if (record[key] !== null && record[key] !== undefined) {
       issues.push(issue("rotation", "Rotation cannot be combined with this field."));
     }
@@ -297,10 +420,14 @@ function validateRotationBacktestRequest(
   if (typeof positionSize !== "string") issues.push(issue("position_size", "Position size must be text."));
   const base = validateBacktestRequest({
     symbol: "SYNTH",
-    starting_capital: record.starting_capital ?? DEFAULT_BACKTEST_REQUEST.starting_capital,
+    starting_capital: record.starting_capital === undefined
+      ? DEFAULT_BACKTEST_REQUEST.starting_capital
+      : record.starting_capital,
     position_size: DEFAULT_BACKTEST_REQUEST.position_size,
-    fee_rate: record.fee_rate ?? DEFAULT_BACKTEST_REQUEST.fee_rate,
-    allocation_pct: record.allocation_pct ?? DEFAULT_BACKTEST_REQUEST.allocation_pct,
+    fee_rate: record.fee_rate === undefined ? DEFAULT_BACKTEST_REQUEST.fee_rate : record.fee_rate,
+    allocation_pct: record.allocation_pct === undefined
+      ? DEFAULT_BACKTEST_REQUEST.allocation_pct
+      : record.allocation_pct,
   });
   if (!base.valid || !base.request) issues.push(...base.issues);
 
@@ -329,6 +456,12 @@ function validateRotationBacktestRequest(
   }
   const rotation = rotationResult.value;
   const searching = record.walk_forward !== undefined && record.walk_forward !== null;
+  if (rotation?.feature === "composite" && rotation.composite?.weighting === "ic") {
+    if (!searching) issues.push(issue("rotation.composite.weighting", "IC weighting requires walk-forward."));
+    if (rotation.symbols.length < 3) {
+      issues.push(issue("rotation.composite.weighting", "Rotation IC weighting requires at least 3 symbols."));
+    }
+  }
   const walkForward = searching && rotation
     ? validateRotationWalkForward(record.walk_forward, rotation, history, ranged, issues)
     : null;
@@ -353,6 +486,149 @@ function validateRotationBacktestRequest(
   return { valid: false, issues };
 }
 
+function validateCompositeBacktestRequest(
+  record: Record<string, unknown>,
+  rawSymbol: unknown,
+  issues: ContractIssue[],
+): { valid: boolean; request?: BacktestRequest; issues: ContractIssue[] } {
+  const symbol = typeof rawSymbol === "string" ? rawSymbol : "";
+  const interval = record.interval === undefined ? "1d" : record.interval;
+  if (!COIN_SYMBOLS.has(symbol)) issues.push(issue("symbol", "Select a supported Binance Spot pair."));
+  if (typeof interval !== "string" || !COIN_INTERVALS.has(interval)) {
+    issues.push(issue("interval", "Select a supported candle interval."));
+  }
+  for (const key of ["strategy", "params", "portfolio", "rotation", "risk_pct"]) {
+    if (record[key] !== null && record[key] !== undefined) {
+      issues.push(issue("composite", "Composite cannot be combined with this field."));
+    }
+  }
+  const slippage = record.slippage_bps === undefined ? "0" : record.slippage_bps;
+  if (typeof slippage !== "string" || !SLIPPAGE_RE.test(slippage) || Number(slippage) > 1000) {
+    issues.push(issue("slippage_bps", "Must be between 0 and 1000 bps with at most 2 decimals."));
+  }
+  const positionSize = record.position_size === undefined
+    ? DEFAULT_BACKTEST_REQUEST.position_size
+    : record.position_size;
+  if (typeof positionSize !== "string") issues.push(issue("position_size", "Position size must be text."));
+  const base = validateBacktestRequest({
+    symbol: "SYNTH",
+    starting_capital: record.starting_capital === undefined
+      ? DEFAULT_BACKTEST_REQUEST.starting_capital
+      : record.starting_capital,
+    position_size: DEFAULT_BACKTEST_REQUEST.position_size,
+    fee_rate: record.fee_rate === undefined
+      ? DEFAULT_BACKTEST_REQUEST.fee_rate
+      : record.fee_rate,
+    allocation_pct: record.allocation_pct === undefined
+      ? DEFAULT_BACKTEST_REQUEST.allocation_pct
+      : record.allocation_pct,
+  });
+  if (!base.valid || !base.request) issues.push(...base.issues);
+
+  const composite = validateCompositeStrategy(record.composite, issues);
+  let history = 1000;
+  const start = record.start_time ?? null;
+  const end = record.end_time ?? null;
+  const ranged = start !== null || end !== null;
+  if (ranged) {
+    const seconds = INTERVAL_SECONDS[interval as string];
+    if (!wholeNumber(start, 0, MAX_TIME) || !wholeNumber(end, 0, MAX_TIME)) {
+      issues.push(issue("date_range", "Choose both a start and an end date."));
+    } else if (seconds) {
+      history = Math.ceil(end / seconds) - Math.ceil(start / seconds);
+      if (history < 2) issues.push(issue("date_range", "The end date must be after the start date."));
+      else if (history > RANGE_MAX_BARS) {
+        issues.push(issue("date_range", "The date range holds more than 10000 bars; shorten it or use a longer interval."));
+      }
+    }
+  }
+
+  const searching = record.walk_forward !== undefined && record.walk_forward !== null;
+  let walkForward: WalkForwardRequest | null = null;
+  if (composite?.score.weighting === "ic" && !searching) {
+    issues.push(issue("composite.score.weighting", "IC weighting requires walk-forward."));
+  }
+  if (searching && composite) {
+    walkForward = validateCompositeWalkForward(record.walk_forward, composite, history, ranged, issues);
+  }
+  if (base.valid && base.request && issues.length === 0 && composite) {
+    return {
+      valid: true,
+      request: {
+        starting_capital: base.request.starting_capital,
+        position_size: positionSize as string,
+        fee_rate: base.request.fee_rate,
+        allocation_pct: base.request.allocation_pct,
+        symbol: symbol as BacktestCoinSymbol,
+        interval: interval as Interval,
+        slippage_bps: slippage as string,
+        composite,
+        ...(walkForward ? { walk_forward: walkForward } : {}),
+        ...(ranged ? { start_time: start as number, end_time: end as number } : {}),
+      },
+      issues: [],
+    };
+  }
+  return { valid: false, issues };
+}
+
+function validateCompositeWalkForward(
+  input: unknown,
+  composite: CompositeStrategy,
+  history: number,
+  ranged: boolean,
+  issues: ContractIssue[],
+): WalkForwardRequest | null {
+  const fail = (message: string) => {
+    issues.push(issue("walk_forward", message));
+    return null;
+  };
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return fail("Walk-forward settings must be an object.");
+  }
+  const { train_bars = 300, test_bars = 100, objective = "sharpe", grid, ...extra } =
+    input as Record<string, unknown>;
+  if (Object.keys(extra).length > 0) return fail("Walk-forward settings contain an unexpected field.");
+  if (!wholeNumber(train_bars, 50, 900)) return fail("Train bars must be a whole number from 50 to 900.");
+  if (!wholeNumber(test_bars, 10, 500)) return fail("Test bars must be a whole number from 10 to 500.");
+  if (objective !== "sharpe" && objective !== "return") return fail("Choose a walk-forward objective.");
+  if (!grid || typeof grid !== "object" || Array.isArray(grid)) return fail("Add a composite grid field.");
+  const entries = Object.entries(grid as Record<string, unknown>);
+  if (entries.length < 1 || entries.length > 4) return fail("Use one to four composite grid fields.");
+  if (entries.some(([name]) => name !== "zscore_bars")) {
+    return fail("Composite walk-forward grid accepts zscore_bars only.");
+  }
+  const rawValues = (grid as Record<string, unknown>).zscore_bars;
+  if (!Array.isArray(rawValues) || rawValues.length < 1 || rawValues.length > 20) {
+    return fail("Composite zscore_bars grid needs 1 to 20 whole numbers.");
+  }
+  const candidates = [...new Set(rawValues)];
+  if (!candidates.every((value) => wholeNumber(value, 10, 500))) {
+    return fail("Composite zscore_bars grid values must be between 10 and 500.");
+  }
+  if (train_bars + test_bars > history) {
+    return fail(ranged
+      ? "Train and test bars together must fit in the date range."
+      : "Train and test bars together must be at most 1000.");
+  }
+  const longest = Math.max(...composite.score.components.map((component) => component.period))
+    + Math.max(...(candidates as number[])) - 1;
+  if (train_bars < 2 * longest) {
+    return fail("composite: train bars must be at least twice the longest warm-up");
+  }
+  if (
+    composite.score.weighting === "ic" &&
+    train_bars < 2 * longest + composite.score.ic_horizon + 1
+  ) {
+    return fail("composite: train bars must include the IC horizon and boundary bars");
+  }
+  const folds = Math.floor((history - train_bars) / test_bars);
+  if ((candidates as number[]).length * folds * train_bars > 125_000) {
+    return fail("composite: walk-forward search exceeds the 125,000 simulation budget");
+  }
+  return { train_bars, test_bars, objective, grid: { zscore_bars: candidates as number[] } };
+}
+
 function validateRotation(input: unknown): { value?: RotationRequest; error?: ContractIssue } {
   const fail = (column: string, message: string) => ({ error: issue(`rotation.${column}`, message) });
   if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -360,7 +636,7 @@ function validateRotation(input: unknown): { value?: RotationRequest; error?: Co
   }
   const {
     symbols, feature, period, direction = "high", top_k = 2, rebalance_bars = 7,
-    weighting = "equal", absolute_filter = false, regime_sma = null, ...extra
+    weighting = "equal", absolute_filter = false, regime_sma = null, composite, ...extra
   } = input as Record<string, unknown>;
   if (Object.keys(extra).length > 0) return fail("request", "Rotation settings contain an unexpected field.");
   if (
@@ -373,12 +649,30 @@ function validateRotation(input: unknown): { value?: RotationRequest; error?: Co
   if (typeof feature !== "string" || !ROTATION_FEATURES.has(feature)) {
     return fail("feature", "Choose a supported rotation feature.");
   }
-  const featureName = feature as StudyFeatureName;
-  const [minimum, maximum] = FEATURE_PERIODS[featureName];
-  if (!wholeNumber(period, minimum, maximum)) {
-    return fail("period", `Feature period must be from ${minimum} through ${maximum}.`);
+  const isComposite = feature === "composite";
+  const featureName = isComposite ? "composite" : feature as StudyFeatureName;
+  let score: CompositeScore | null = null;
+  if (isComposite) {
+    if (period !== undefined && period !== null) return fail("period", "Composite rotation does not use a period.");
+    if (composite === undefined || composite === null) return fail("composite", "Composite rotation requires a score.");
+    const scoreIssues: ContractIssue[] = [];
+    score = validateCompositeScore(composite, "rotation.composite", scoreIssues);
+    if (scoreIssues.length > 0 || !score) {
+      return {
+        error: scoreIssues[0] ?? issue("rotation.composite", "Composite rotation score is invalid."),
+      };
+    }
+  } else {
+    const [minimum, maximum] = FEATURE_PERIODS[feature as StudyFeatureName];
+    if (!wholeNumber(period, minimum, maximum)) {
+      return fail("period", `Feature period must be from ${minimum} through ${maximum}.`);
+    }
+    if (composite !== undefined && composite !== null) {
+      return fail("composite", "Composite score requires the composite feature.");
+    }
   }
   if (direction !== "high" && direction !== "low") return fail("direction", "Choose high or low direction.");
+  if (isComposite && direction !== "high") return fail("direction", "Composite rotation direction must be high.");
   if (!wholeNumber(top_k, 1, symbols.length)) return fail("top_k", "Top k must fit the selected coins.");
   if (!wholeNumber(rebalance_bars, 1, 500)) {
     return fail("rebalance_bars", "Rebalance bars must be from 1 through 500.");
@@ -387,7 +681,8 @@ function validateRotation(input: unknown): { value?: RotationRequest; error?: Co
     return fail("weighting", "Choose equal or inverse-volatility weighting.");
   }
   if (typeof absolute_filter !== "boolean") return fail("absolute_filter", "Choose whether to use the absolute filter.");
-  if (absolute_filter && !SIGNED_FEATURES.has(featureName)) {
+  if (isComposite && absolute_filter) return fail("absolute_filter", "Composite rotation absolute_filter must be false.");
+  if (absolute_filter && !isComposite && !SIGNED_FEATURES.has(featureName as StudyFeatureName)) {
     return fail("absolute_filter", "The absolute filter requires a signed feature.");
   }
   if (regime_sma !== null && !wholeNumber(regime_sma, 2, 500)) {
@@ -400,13 +695,14 @@ function validateRotation(input: unknown): { value?: RotationRequest; error?: Co
     value: {
       symbols: symbols as BacktestCoinSymbol[],
       feature: featureName,
-      period,
+      ...(isComposite ? { period: null } : { period: period as number }),
       direction,
       top_k,
       rebalance_bars,
       weighting,
       absolute_filter,
       regime_sma,
+      ...(isComposite ? { composite: score as CompositeScore } : {}),
     },
   };
 }
@@ -435,15 +731,25 @@ function validateRotationWalkForward(
   const entries = Object.entries(grid as Record<string, unknown>);
   if (entries.length < 1 || entries.length > 4) return fail("Use one to four rotation grid fields.");
   const limits: Record<string, [number, number]> = {
-    period: FEATURE_PERIODS[rotation.feature],
     top_k: [1, rotation.symbols.length],
     rebalance_bars: [1, 500],
   };
+  if (rotation.feature !== "composite") {
+    limits.period = FEATURE_PERIODS[rotation.feature];
+  }
   const valuesByName: number[][] = [];
-  let longestIndicator = entries.some(([name]) => name === "period") ? 0 : rotation.period;
+  let longestIndicator = entries.some(([name]) => name === "period")
+    ? 0
+    : rotation.feature === "composite"
+    ? Math.max(...(rotation.composite?.components.map((component) => component.period) ?? [0]))
+    : rotation.period ?? 0;
   for (const [name, values] of entries.sort(([left], [right]) => left.localeCompare(right))) {
     const bounds = limits[name];
-    if (!bounds) return fail("Rotation grids accept period, top_k and rebalance_bars only.");
+    if (!bounds) {
+      return fail(rotation.feature === "composite"
+        ? "Composite rotation grids accept top_k and rebalance_bars only."
+        : "Rotation grids accept period, top_k and rebalance_bars only.");
+    }
     if (!Array.isArray(values) || values.length < 1 || values.length > 20) {
       return fail("Each rotation grid field needs 1 to 20 whole numbers.");
     }
@@ -463,6 +769,13 @@ function validateRotationWalkForward(
   );
   if (train_bars < 2 * longestIndicator) {
     return fail("train bars must be at least twice the longest indicator period");
+  }
+  if (
+    rotation.feature === "composite" &&
+    rotation.composite?.weighting === "ic" &&
+    train_bars < 2 * longestIndicator + rotation.composite.ic_horizon + 1
+  ) {
+    return fail("composite: IC train bars must include the horizon and boundary");
   }
   if (train_bars + test_bars > history) {
     return fail(ranged
