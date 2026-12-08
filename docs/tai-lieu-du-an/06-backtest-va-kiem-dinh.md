@@ -95,14 +95,14 @@ Ngoài verdict `good`, cần đồng thời có ít nhất 4 fold, tổng cộng
 
 ```mermaid
 flowchart LR
-    Idea["Y tuong"] --> Backtest["Backtest co chi phi"]
+    Idea["Ý tưởng"] --> Backtest["Backtest có chi phí"]
     Backtest --> WF["Walk-forward"]
-    WF --> Robust["Do vung thong ke"]
-    Robust --> Gate["Cong nghien cuu"]
-    Gate --> Paper["Bot paper"]
+    WF --> Robust["Độ vững thống kê"]
+    Robust -.-> Paper["Bot paper (không bắt buộc cổng)"]
+    Robust --> Gate["Cổng nghiên cứu (ADR 020)"]
     Gate --> Sandbox["Bot sandbox"]
-    Sandbox --> Review["Chu so huu xem xet"]
-    Review --> Live["Mainnet: tien that"]
+    Gate --> Review["Chủ sở hữu phê duyệt"]
+    Review --> Live["Mainnet: tiền thật"]
 ```
 
-Các bước phía sau là tùy chọn. Không có bước nào tự động chuyển chiến lược sang mainnet hoặc thay thế quyết định của chủ tài khoản. Cảnh báo rủi ro đầy đủ ở [chương 08](08-giao-dich-va-an-toan.md).
+Bot paper là nhánh mô phỏng tùy chọn, không cần qua cổng ADR 020. Bot sandbox cần nghiên cứu qua cổng; mainnet cần cả cổng nghiên cứu lẫn phê duyệt của chủ sở hữu. Không có bước nào tự động chuyển chiến lược sang mainnet hoặc thay thế quyết định của chủ tài khoản. Cảnh báo rủi ro đầy đủ ở [chương 08](08-giao-dich-va-an-toan.md).

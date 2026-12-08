@@ -7,8 +7,8 @@ guide, and corrected the guide's stale consensus-only mainnet text. Current
 code requires matching approved walk-forward research for exchange/live bots;
 consensus is refused. The reported SMA/BTCUSDT result is from
 `docs/roadmap-alpha.md`; raw results are not in the repo for independent
-reproduction. The relative-link/anchor checker passed on 14 Markdown files,
-all five Mermaid diagrams parsed, and no TODO/XXX markers were found.
+reproduction. A local link/anchor and Mermaid check passed on 14 Markdown
+files, all five Mermaid diagrams parsed, and no TODO/XXX markers were found.
 
 **2026-12-08 — Alpha roadmap A5 non-price data.** Added taker-buy volume storage,
 NULL-only closed-candle repair, and resumable USD-M funding-rate history with

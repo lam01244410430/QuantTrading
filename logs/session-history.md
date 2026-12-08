@@ -764,9 +764,11 @@ Added the Vietnamese thesis-oriented project documentation set, linked it from
 the root README and beginner guide, and corrected stale live-bot guidance:
 five walk-forward-supported strategies can use exchange/live only with
 matching approved research; consensus is refused. Updated `.memory/` alongside
-the docs. Verification: `python docs/tai-lieu-du-an/check-links.py --mermaid`
-passed relative paths and GitHub-style anchors in 14 Markdown files and parsed
-all five Mermaid blocks with `@mermaid-js/mermaid-cli`; `rg -n 'TODO|XXX'
+the docs. Review fixes translate the Mermaid labels, place Firecrawl/Vertex AI
+outside the EC2 host, clarify REST/cron defaults and stream bot processing, and
+show paper bots outside the research gate. Verification: a local
+link/anchor and Mermaid check passed relative paths and GitHub-style anchors in
+14 Markdown files and parsed all five Mermaid blocks with `@mermaid-js/mermaid-cli`; `rg -n 'TODO|XXX'
 docs/tai-lieu-du-an` found no markers. An initial checker pass found ASCII
 transliterated anchors; these were changed to the Unicode GitHub slugs before
 the successful run. The documented SMA/BTCUSDT result is cited from

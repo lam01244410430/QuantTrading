@@ -22,12 +22,19 @@ flowchart LR
     DB --> Outbox["PostgreSQL outbox"]
     Outbox --> Streams
     Streams --> Worker
-    API -->|tìm kiếm nội dung| Firecrawl["Firecrawl"]
-    API -->|embedding và trả lời| Vertex["Vertex AI"]
-    Worker -->|tác vụ định kỳ| Vertex
+    Worker -->|Nạp hoặc làm mới nguồn tri thức| Firecrawl["Firecrawl"]
+    API -->|Tạo embedding truy vấn và trả lời| Vertex["Vertex AI"]
+    Worker -->|Tạo embedding tài liệu| Vertex
     Caddy["Caddy: cổng công khai duy nhất"] --> BFF
     API -. "Testnet hoặc Demo khi được cấu hình" .-> Sandbox["Binance sandbox"]
     API -. "mainnet có khóa và cổng an toàn" .-> Mainnet["Binance Spot mainnet"]
+    subgraph External["Dịch vụ bên ngoài"]
+        Public
+        Firecrawl
+        Vertex
+        Sandbox
+        Mainnet
+    end
     subgraph Host["Thiết kế triển khai: một EC2 chạy Docker Compose"]
         Caddy
         BFF
@@ -39,8 +46,6 @@ flowchart LR
         Worker
         Collector
         Outbox
-        Firecrawl
-        Vertex
     end
 ```
 
@@ -55,7 +60,7 @@ Sơ đồ thể hiện vai trò dự kiến của các thành phần trong mã, 
 - **Redis Streams và outbox:** Khi nến đóng, sự kiện được ghi cùng giao dịch cơ sở dữ liệu rồi relay sang Redis Streams. Consumer có thể nhận lại sự kiện sau khi khởi động lại; mã dùng khóa sự kiện để tránh xử lý lặp. ADR 003 chọn Streams thay cho Pub/Sub vì Pub/Sub không lưu sự kiện khi consumer ngừng hoạt động.
 - **Collector:** Tiến trình tùy chọn giữ một WebSocket công khai cho các cặp/khung thời gian. Nến chỉ đóng khi sàn xác nhận; khi phát hiện lỗ hổng, collector tạm dừng chuỗi, sửa qua REST rồi phát lại dữ liệu theo thứ tự. Mặc định vẫn là REST polling; collector cần được bật rõ ràng theo ADR 009.
 - **Binance:** REST công khai cung cấp nến và sổ lệnh. Testnet/Demo và mainnet dùng adapter ký yêu cầu riêng; mainnet cần các cờ môi trường xác nhận rõ ràng và giới hạn ở chương 08.
-- **Firecrawl và Vertex AI:** Firecrawl lấy nội dung nguồn công khai đã được thêm. Vertex AI tạo embedding và trả lời dựa trên các đoạn có trích dẫn. Knowledge RAG là trợ lý tra cứu, không được phép đặt lệnh.
+- **Firecrawl và Vertex AI:** API kiểm tra nguồn mới rồi đưa việc nạp vào hàng đợi; worker gọi Firecrawl để lấy nội dung nguồn và Vertex AI để tạo embedding cho tài liệu. API gọi Vertex AI cho truy vấn và câu trả lời Knowledge RAG. Firecrawl và Vertex AI là dịch vụ bên ngoài, không nằm trong EC2. Knowledge RAG là trợ lý tra cứu, không được phép đặt lệnh.
 - **Biểu đồ:** ADR 001 chọn TradingView Lightweight Charts vì nó hỗ trợ nến giá và điểm đánh dấu lệnh tốt hơn một thư viện biểu đồ tổng quát.
 - **Caddy và EC2:** ADR 004 chọn một máy chủ EC2 chạy Docker Compose và Caddy để kết thúc HTTPS, do BFF cần biết peer mạng thực để giới hạn đăng nhập. Một máy chủ đơn không có tính sẵn sàng cao; ADR là thiết kế, không phải trạng thái triển khai.
 
@@ -69,21 +74,21 @@ Khóa API sàn, nếu người vận hành bật venue phù hợp, được mã 
 
 ```mermaid
 sequenceDiagram
-    actor U as Nguoi_dung
-    participant W as Next_BFF
+    actor U as Người dùng
+    participant W as Next.js BFF
     participant A as FastAPI
     participant D as PostgreSQL
-    participant B as Binance_Public
-    U->>W: Gui lenh paper
-    W->>W: Kiem tra cookie va CSRF
-    W->>A: Chuyen yeu cau kem bearer
-    A->>D: Kiem tra so du va gioi han rui ro
-    A->>B: Lay do sau so lenh cong khai
-    B-->>A: Cac muc gia bid va ask
-    A->>D: Ghi lenh, fill, phi va so du trong giao dich
-    D-->>A: Trang thai da commit
-    A-->>W: Ket qua paper
-    W-->>U: Hien thi trang thai
+    participant B as Binance Spot API công khai
+    U->>W: Gửi lệnh paper
+    W->>W: Kiểm tra cookie và CSRF
+    W->>A: Chuyển yêu cầu kèm mã bearer
+    A->>D: Kiểm tra số dư và giới hạn rủi ro
+    A->>B: Lấy độ sâu sổ lệnh công khai
+    B-->>A: Các mức giá mua và bán
+    A->>D: Ghi lệnh, khớp, phí và số dư trong một giao dịch
+    D-->>A: Trạng thái đã ghi
+    A-->>W: Kết quả paper
+    W-->>U: Hiển thị trạng thái
 ```
 
 Paper không gửi lệnh lên tài khoản Binance. Giá và thanh khoản tham chiếu lấy từ sổ lệnh công khai; cách khớp cụ thể được giải thích ở chương 06.
@@ -92,44 +97,44 @@ Paper không gửi lệnh lên tài khoản Binance. Giá và thanh khoản tham
 
 ```mermaid
 sequenceDiagram
-    actor U as Nguoi_dung
-    participant W as Next_BFF
+    actor U as Người dùng
+    participant W as Next.js BFF
     participant A as FastAPI
-    participant R as Redis_ARQ
+    participant R as Hàng đợi ARQ trên Redis
     participant K as Worker
     participant D as PostgreSQL
-    U->>W: Gui cau hinh backtest
-    W->>A: Tao yeu cau
-    A->>D: Luu run trang thai queued
-    A->>R: Dua job vao hang doi
-    A-->>W: Tra run id
-    R->>K: Giao job
-    K->>D: Doc nen da dong
-    K->>K: Mo phong, tinh phi va chi so
-    K->>D: Luu ket qua va trang thai
-    W->>A: Lay lai run theo id
-    A->>D: Doc ket qua
-    A-->>W: Tra ket qua
-    W-->>U: Hien thi bao cao
+    U->>W: Gửi cấu hình backtest
+    W->>A: Tạo yêu cầu
+    A->>D: Lưu lượt chạy ở trạng thái chờ
+    A->>R: Đưa tác vụ vào hàng đợi
+    A-->>W: Trả mã lượt chạy
+    R->>K: Giao tác vụ
+    K->>D: Đọc nến đã đóng
+    K->>K: Mô phỏng, tính phí và chỉ số
+    K->>D: Lưu kết quả và trạng thái
+    W->>A: Lấy lại lượt chạy theo mã
+    A->>D: Đọc kết quả
+    A-->>W: Trả kết quả
+    W-->>U: Hiển thị báo cáo
 ```
 
-## Luồng bot phản ứng với nến đóng
+## Một luồng bot theo stream khi có nến đóng
 
 ```mermaid
 sequenceDiagram
-    participant B as Binance_Public_WS
-    participant C as Collector
-    participant D as PostgreSQL_Outbox
-    participant R as Redis_Stream
-    participant K as Bot_Consumer
-    participant P as Paper_or_Exchange_Executor
-    B-->>C: Kline voi co x bang true
-    C->>D: Luu nen dong va outbox cung giao dich
-    D->>R: Relay candle.closed
-    R->>K: Giao su kien theo nhom consumer
-    K->>K: Tinh tin hieu va chong xu ly lap
-    K->>P: Tao intent neu quy tac cho phep
-    P-->>K: Ket qua hoac ly do tu choi
+    participant B as Binance Spot WebSocket
+    participant C as Bộ thu thập
+    participant D as Outbox PostgreSQL
+    participant R as Redis Streams
+    participant K as Bộ tiêu thụ bot
+    participant P as Bộ thực thi paper hoặc exchange
+    B-->>C: Nến đóng được sàn xác nhận
+    C->>D: Ghi nến đóng và outbox cùng giao dịch
+    D->>R: Phát sự kiện nến đóng
+    R->>K: Gửi sự kiện theo nhóm tiêu thụ
+    K->>K: Tính tín hiệu và chống xử lý lặp
+    K->>P: Tạo ý định nếu quy tắc cho phép
+    P-->>K: Kết quả hoặc lý do từ chối
 ```
 
-Luồng cuối chỉ áp dụng khi collector và consumer stream được cấu hình. Ở mặc định REST/cron, worker kiểm tra nến theo lịch thay vì nhận sự kiện ngay khi WebSocket đóng nến.
+Bot có hai đường kích hoạt: tác vụ cron theo phút và consumer Redis Streams khi collector được bật. Mặc định `QT_BOTS_SOURCE=cron` và `QT_MARKET_SOURCE=rest`; `.memory/progress.md` cũng ghi production dùng market source `rest` và bot `cron`. `QT_BOTS_SOURCE=stream` bật consumer bot trong collector, nhưng lịch cron vẫn gọi `run_paper_bots`; sơ đồ này chỉ minh họa đường stream, không phải đường duy nhất.
