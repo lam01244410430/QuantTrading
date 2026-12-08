@@ -6,7 +6,7 @@ from sqlalchemy import and_, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .database import studies
-from .runs import JOB_TIMEOUT, QUEUE_TTL, RUN_TTL
+from .runs import JOB_TIMEOUT as JOB_TIMEOUT, QUEUE_TTL, RUN_TTL
 from .schemas import StudyDetail, StudyList, StudyRequest, StudyRun
 
 JOB_NAME = "run_study"

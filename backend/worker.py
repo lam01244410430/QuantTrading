@@ -17,7 +17,7 @@ from .coin_backtest import simulate_coin
 from .database import candles, create_engine
 from .portfolio import align, simulate_portfolio
 from .metrics import BARS_PER_YEAR, compute_metrics
-from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage, StudyRequest
+from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
