@@ -1,6 +1,6 @@
 # Roadmap: alpha research
 
-**Status:** A3 implemented. Each phase lands as its own PR and updates this file, an
+**Status:** A4 implemented. Each phase lands as its own PR and updates this file, an
 ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
@@ -80,3 +80,18 @@ whether it helps.
   composite weight/fold reports, and strict client-side request validation.
 - Definitions and output encodings are in
   [ADR 024](../.adr/024-composite-score.md).
+
+## Phase A4 — Logistic model signal (implemented)
+
+- `backend/logistic.py`: NumPy L2 logistic regression over z-scored A1
+  features, trained and selected inside purged walk-forward folds. The
+  horizon-based embargo prevents training labels from reaching the test
+  window; probability thresholds drive long-only, next-open fills.
+- The backtest worker dispatches the strict `logistic` request to this
+  walk-forward path. Reports include per-fold model diagnostics and pooled
+  accuracy/log-loss against the fold positive-rate baseline. Logistic runs
+  cannot be linked as bot research.
+- UI: localized feature editor, required walk-forward grid, probability
+  controls, and per-fold diagnostic report.
+- Definitions and limits are in
+  [ADR 025](../.adr/025-logistic-model.md).

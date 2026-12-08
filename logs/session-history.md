@@ -721,3 +721,13 @@ The 10-symbol rotation benchmark took 8.179 seconds. Web typecheck and the
 focused composite contract suite (7 tests) passed. Backtest jobs time out
 after 20 seconds; ARQ worker timeout is 25 seconds. No CI was run because the
 PR #68 loop is paused. The UI was not visually verified.
+
+## 2026-12-08 — Devin
+
+A4 logistic model implemented per ADR 025. The focused backend suite passed:
+102 passed, 1 skipped. Its 10,000-bar, six-feature, 99,500-unit logistic
+walk-forward benchmark completed in 5.356 seconds. Web typecheck, the focused
+logistic/i18n contract suites (16 tests), and the production build passed.
+The backtest job timeout is 20 seconds (`runs.JOB_TIMEOUT`); the UI was not
+visually verified. The unit-test import required a local test-only
+`QT_REDIS_URL=redis://localhost:6379/0`; no Compose containers were touched.
