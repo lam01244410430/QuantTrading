@@ -295,6 +295,24 @@ def test_logistic_results_are_deterministic_json():
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
 
 
+def test_logistic_walk_forward_sharpe_strings_have_at_most_four_decimals():
+    result = run_logistic(
+        make_bars(450),
+        make_strategy(horizon=1),
+        make_search(train=100, test=50),
+    )
+    report = result.walk_forward
+    values = (
+        report.in_sample_sharpe,
+        report.out_of_sample_sharpe,
+        report.sharpe_variance,
+    )
+    assert any(value is not None for value in values)
+    for value in values:
+        if value is not None:
+            assert len(value.partition(".")[2]) <= 4
+
+
 @pytest.mark.parametrize(
     ("feature", "period"),
     [

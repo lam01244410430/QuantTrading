@@ -22,7 +22,7 @@ from .schemas import (
     WalkForwardRequest,
 )
 from .sizing import ATR_PERIOD
-from .walk_forward import _efficiency, _segment, fold_starts
+from .walk_forward import _efficiency, _segment, _text as _walk_forward_text, fold_starts
 
 _DIAGNOSTIC_QUANTUM = Decimal("0.000001")
 _SIGMOID_EPSILON = 1e-12
@@ -370,13 +370,21 @@ def walk_forward_logistic(
             objective=search.objective,
             combinations=len(grid),
             folds=walk_folds,
-            in_sample_sharpe=_diagnostic(in_sample_sharpe),
-            out_of_sample_sharpe=_diagnostic(out_of_sample_sharpe),
+            in_sample_sharpe=(
+                _walk_forward_text(in_sample_sharpe)
+                if in_sample_sharpe is not None else None
+            ),
+            out_of_sample_sharpe=(
+                _walk_forward_text(out_of_sample_sharpe)
+                if out_of_sample_sharpe is not None else None
+            ),
             efficiency=_efficiency(in_sample_sharpe, out_of_sample_sharpe),
             profitable_folds=sum(
                 Decimal(fold.out_of_sample.return_pct) > 0 for fold in walk_folds
             ),
-            sharpe_variance=_diagnostic(sum(variances, Decimal("0")) / len(variances)),
+            sharpe_variance=_walk_forward_text(
+                sum(variances, Decimal("0")) / len(variances),
+            ),
         )
 
         pooled_count = len(pooled_labels)

@@ -731,3 +731,7 @@ logistic/i18n contract suites (16 tests), and the production build passed.
 The backtest job timeout is 20 seconds (`runs.JOB_TIMEOUT`); the UI was not
 visually verified. The unit-test import required a local test-only
 `QT_REDIS_URL=redis://localhost:6379/0`; no Compose containers were touched.
+
+A4 review follow-up routed `WalkForwardReport` Sharpe fields through the
+four-place half-even formatter while retaining six-place logistic diagnostics.
+`backend/tests/test_logistic.py` passed: 28 tests.

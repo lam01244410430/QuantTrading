@@ -1,5 +1,8 @@
 # Progress
 
+- A4 review follow-up formats logistic walk-forward report Sharpe values with
+  the shared four-place half-even formatter while preserving six-place
+  LogisticReport diagnostics; `test_logistic.py` passed (28 tests).
 - Alpha roadmap A4 logistic model is implemented per ADR 025: request and
   result schemas, purged/embargoed Newton fitting, walk-forward worker path,
   bot research-link refusal, localized form/report, and strict client
