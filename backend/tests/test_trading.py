@@ -2013,7 +2013,7 @@ def test_consensus_exit_turns_a_waiting_bitcoin_guard_sale_into_the_full_exit(cl
 
 
 def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params=None, risk_pct=None,
-                         status="succeeded", history=None, rotation=None):
+                         status="succeeded", history=None, rotation=None, composite=None):
     run_id = uuid4()
     now = datetime.now(timezone.utc)
     fold = {
@@ -2025,6 +2025,7 @@ def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params
         "fee_rate": "0.001", "slippage_bps": "5",
         "walk_forward": {"grid": {"fast": [2, 3]}}, **({"risk_pct": risk_pct} if risk_pct else {}),
         **({"rotation": rotation} if rotation else {}),
+        **({"composite": composite} if composite else {}),
     }
 
     async def add(connection):
@@ -2053,6 +2054,12 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
                _insert_research_run(status="failed"), _insert_research_run(history={"missing_bars": 1}),
                _insert_research_run(rotation={
                    "symbols": ["BTCUSDT", "ETHUSDT"], "feature": "momentum", "period": 20,
+               }), _insert_research_run(rotation={
+                   "symbols": ["BTCUSDT", "ETHUSDT"], "feature": "composite",
+               }), _insert_research_run(composite={
+                   "score": {"components": [{"feature": "momentum", "period": 20}],
+                             "weighting": "equal"},
+                   "zscore_bars": 20, "entry": "0", "exit": "0",
                })]
     try:
         plain = _create_sma_bot(client, headers, name="Plain")
@@ -2073,6 +2080,8 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
             ({"research_run_id": str(run_ids[5])}, "research_not_found"),
             ({"research_run_id": str(uuid4())}, "research_not_found"),
             ({"research_run_id": str(run_ids[7])}, "research_mismatch"),
+            ({"research_run_id": str(run_ids[8])}, "research_mismatch"),
+            ({"research_run_id": str(run_ids[9])}, "research_mismatch"),
         ):
             refused = client.post("/paper/bots", headers=headers, json={**body, **payload})
             assert (refused.status_code, refused.json()["detail"]) == (409, detail)

@@ -130,6 +130,78 @@ def test_equal_weight_rotation_matches_an_independent_next_open_reference():
         assert abs(actual - expected) / expected < Decimal("0.000001")
 
 
+@pytest.mark.parametrize("direction", ["high", "low"])
+def test_one_component_composite_matches_a2_momentum_rotation(direction):
+    series = {
+        "BTCUSDT": bars(growing(0.012, count=80)),
+        "ETHUSDT": bars(growing(-0.004, count=80, start=80)),
+        "BNBUSDT": bars(growing(0.002, count=80, start=150)),
+    }
+    plain = request(period=20, direction=direction, top_k=2, rebalance_bars=7)
+    composite = request(
+        feature="composite",
+        period=None,
+        composite={
+            "components": [{"feature": "momentum", "period": 20, "direction": direction}],
+            "weighting": "equal",
+        },
+        top_k=2,
+        rebalance_bars=7,
+    )
+
+    expected = simulate(series, plain)
+    actual = simulate(series, composite)
+
+    assert [fill.model_dump(mode="json") for fill in actual.fills] == [
+        fill.model_dump(mode="json") for fill in expected.fills
+    ]
+    assert _close_series(actual) == _close_series(expected)
+
+
+def test_all_opposing_rotation_ic_weights_hold_every_symbol_in_cash():
+    closes = {symbol: [100.0] for symbol in SYMBOLS}
+    positive = [0.03, 0.02, 0.01]
+    negative = [-0.03, -0.02, -0.01]
+    for index in range(79):
+        changes = positive if index % 2 == 0 else negative
+        for symbol, change in zip(SYMBOLS, changes, strict=True):
+            closes[symbol].append(closes[symbol][-1] * (1 + change))
+    series = {symbol: bars(values) for symbol, values in closes.items()}
+    rotation = request(
+        feature="composite",
+        period=None,
+        composite={
+            "components": [{"feature": "momentum", "period": 1}],
+            "weighting": "ic",
+            "ic_horizon": 1,
+        },
+        top_k=2,
+        rebalance_bars=1,
+    )
+    search = WalkForwardRequest(
+        train_bars=50,
+        test_bars=10,
+        objective="return",
+        grid={"top_k": [2], "rebalance_bars": [1]},
+    )
+
+    result = walk_forward_rotation(
+        series,
+        rotation=rotation,
+        search=search,
+        interval="1d",
+        allocation_pct=CAPITAL,
+        fee_rate=Decimal("0"),
+        starting_capital=CAPITAL,
+        slippage_bps=Decimal("0"),
+    )
+
+    assert result.composite.weights == ["0"]
+    assert all(fold.weights == ["0"] for fold in result.composite.folds)
+    assert not result.fills
+    assert all(Decimal(point.cash) == CAPITAL for point in result.equity_curve)
+
+
 def test_top_one_holds_the_dominant_coin_and_opens_with_one_signal_buy():
     series = {
         "BTCUSDT": bars(growing(0.04)),

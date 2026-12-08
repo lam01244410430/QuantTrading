@@ -609,6 +609,7 @@ StudyFeatureName = Literal[
     "momentum", "volatility", "vol_adj_momentum", "ma_gap",
     "rsi", "range_position", "volume_ratio", "atr_share",
 ]
+RotationFeatureName = StudyFeatureName | Literal["composite"]
 STUDY_FEATURE_PERIODS = {
     "momentum": (1, 500),
     "volatility": (2, 500),
@@ -666,29 +667,92 @@ class PortfolioRequest(BaseModel):
     rebalance_bars: Annotated[int, Field(ge=1, le=RANGE_MAX_BARS)] | None = None
 
 
+class CompositeComponent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    feature: StudyFeatureName
+    period: Annotated[StrictInt, Field(ge=1, le=500)]
+    direction: Literal["high", "low"] = "high"
+
+    @model_validator(mode="after")
+    def validate_period(self) -> "CompositeComponent":
+        minimum, maximum = STUDY_FEATURE_PERIODS[self.feature]
+        if not minimum <= self.period <= maximum:
+            raise ValueError(f"composite: {self.feature} period must be between {minimum} and {maximum}")
+        return self
+
+
+class CompositeScore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    components: Annotated[list[CompositeComponent], Field(min_length=1, max_length=6)]
+    weighting: Literal["equal", "ic"] = "equal"
+    ic_horizon: Annotated[StrictInt, Field(ge=1, le=100)] = 5
+
+    @model_validator(mode="after")
+    def validate_components(self) -> "CompositeScore":
+        pairs = [(component.feature, component.period) for component in self.components]
+        if len(set(pairs)) != len(pairs):
+            raise ValueError("composite: feature and period pairs must be distinct")
+        return self
+
+
+class CompositeStrategy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    score: CompositeScore
+    zscore_bars: Annotated[StrictInt, Field(ge=10, le=500)] = 100
+    entry: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")] = "0.5"
+    exit: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")] = "0"
+
+    @model_validator(mode="after")
+    def validate_thresholds(self) -> "CompositeStrategy":
+        entry, exit = Decimal(self.entry), Decimal(self.exit)
+        if not -3 <= entry <= 3 or not -3 <= exit <= 3:
+            raise ValueError("composite: entry and exit must be between -3 and 3")
+        if exit > entry:
+            raise ValueError("composite: exit must be less than or equal to entry")
+        return self
+
+
 class RotationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     symbols: Annotated[list[PaperSymbol], Field(min_length=2, max_length=10)]
-    feature: StudyFeatureName
-    period: Annotated[StrictInt, Field(ge=1, le=500)]
+    feature: RotationFeatureName
+    period: Annotated[StrictInt, Field(ge=1, le=500)] | None = None
     direction: Literal["high", "low"] = "high"
     top_k: Annotated[StrictInt, Field(ge=1, le=10)] = 2
     rebalance_bars: Annotated[StrictInt, Field(ge=1, le=500)] = 7
     weighting: Literal["equal", "inverse_volatility"] = "equal"
     absolute_filter: StrictBool = False
     regime_sma: Annotated[StrictInt, Field(ge=2, le=500)] | None = None
+    composite: CompositeScore | None = None
 
     @model_validator(mode="after")
     def validate_rotation(self) -> "RotationRequest":
         if len(set(self.symbols)) != len(self.symbols):
             raise ValueError("rotation symbols must be distinct")
-        minimum, maximum = STUDY_FEATURE_PERIODS[self.feature]
-        if not minimum <= self.period <= maximum:
-            raise ValueError(f"rotation period must be between {minimum} and {maximum}")
+        if self.feature == "composite":
+            if self.period is not None:
+                raise ValueError("composite: rotation period is not used")
+            if self.composite is None:
+                raise ValueError("composite: rotation score is required")
+            if self.direction != "high":
+                raise ValueError("composite: rotation direction must be high")
+            if self.absolute_filter:
+                raise ValueError("composite: rotation absolute_filter must be false")
+        else:
+            if self.period is None:
+                raise ValueError("rotation: period is required for this feature")
+            if self.composite is not None:
+                raise ValueError("composite: rotation score requires the composite feature")
+            minimum, maximum = STUDY_FEATURE_PERIODS[self.feature]
+            if not minimum <= self.period <= maximum:
+                raise ValueError(f"rotation period must be between {minimum} and {maximum}")
         if self.top_k > len(self.symbols):
             raise ValueError("rotation top_k cannot exceed the number of symbols")
-        if self.absolute_filter and self.feature not in SIGNED_STUDY_FEATURES:
+        if self.absolute_filter and self.feature != "composite" and self.feature not in SIGNED_STUDY_FEATURES:
             raise ValueError("absolute_filter requires a signed feature")
         if self.regime_sma is not None and "BTCUSDT" not in self.symbols:
             raise ValueError("regime_sma requires BTCUSDT in the rotation symbols")
@@ -698,13 +762,19 @@ class RotationRequest(BaseModel):
 def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]]) -> list[dict[str, int]]:
     """Sorted rotation parameter combinations, with unsearched values fixed to the request."""
     names = sorted(grid)
-    allowed = {"period", "top_k", "rebalance_bars"}
+    allowed = (
+        {"top_k", "rebalance_bars"} if rotation.feature == "composite"
+        else {"period", "top_k", "rebalance_bars"}
+    )
     unknown = sorted(set(names) - allowed)
     if unknown:
-        raise ValueError(f"unknown rotation grid parameters: {', '.join(unknown)}")
+        prefix = "composite: " if rotation.feature == "composite" else ""
+        raise ValueError(f"{prefix}unknown rotation grid parameters: {', '.join(unknown)}")
     for name in names:
         values = grid[name]
         if name == "period":
+            if rotation.feature == "composite":
+                raise ValueError("composite: rotation grid does not accept period")
             minimum, maximum = STUDY_FEATURE_PERIODS[rotation.feature]
         elif name == "top_k":
             minimum, maximum = 1, len(rotation.symbols)
@@ -714,12 +784,14 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
             raise ValueError(f"rotation grid values for {name} must be between {minimum} and {maximum}")
     ordered_values = [sorted(set(grid[name])) for name in names]
     if prod(len(values) for values in ordered_values) > 24:
-        raise ValueError("rotation walk-forward grid may have at most 24 combinations")
+        prefix = "composite: " if rotation.feature == "composite" else ""
+        raise ValueError(f"{prefix}rotation walk-forward grid may have at most 24 combinations")
     base = {
-        "period": rotation.period,
         "top_k": rotation.top_k,
         "rebalance_bars": rotation.rebalance_bars,
     }
+    if rotation.feature != "composite":
+        base["period"] = rotation.period
     return [base | dict(zip(names, values, strict=True)) for values in product(*ordered_values)]
 
 
@@ -733,6 +805,7 @@ class BacktestRequest(BaseModel):
     fee_rate: Annotated[str, Field(pattern=r"^[0-9]{1,2}(?:\.[0-9]{1,8})?$")] = "0.001"
     strategy: Strategy | None = None
     params: dict[str, object] | None = None
+    composite: CompositeStrategy | None = None
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
     slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
     walk_forward: WalkForwardRequest | None = None
@@ -775,10 +848,57 @@ class BacktestRequest(BaseModel):
                 raise ValueError("portfolio: SYNTH does not accept a portfolio")
             if self.rotation is not None:
                 raise ValueError("rotation: SYNTH does not accept rotation")
+            if self.composite is not None:
+                raise ValueError("composite: SYNTH does not accept composite scores")
+            return self
+        if self.composite is not None:
+            forbidden = {
+                key for key in ("strategy", "params", "portfolio", "rotation", "risk_pct")
+                if getattr(self, key) is not None
+            }
+            if forbidden:
+                raise ValueError(f"composite: cannot be combined with {', '.join(sorted(forbidden))}")
+            search = self.walk_forward
+            score = self.composite.score
+            if score.weighting == "ic" and search is None:
+                raise ValueError("composite: IC weighting requires walk-forward")
+            history = WALK_FORWARD_MAX_BARS
+            if self.start_time is not None or self.end_time is not None:
+                if self.start_time is None or self.end_time is None:
+                    raise ValueError("a date range needs both a start and an end")
+                step = INTERVAL_SECONDS[self.interval]
+                history = -(-self.end_time // step) - -(-self.start_time // step)
+                if history < 2:
+                    raise ValueError("date range must cover at least two bars")
+                if history > RANGE_MAX_BARS:
+                    raise ValueError(f"date range must cover at most {RANGE_MAX_BARS} bars")
+            if search is not None:
+                if search.train_bars + search.test_bars > history:
+                    raise ValueError(
+                        f"train and test bars together must be at most {history}"
+                        if self.start_time is None else "train and test bars together must fit in the date range"
+                    )
+                unknown = sorted(set(search.grid) - {"zscore_bars"})
+                if unknown:
+                    raise ValueError("composite: single-coin grid accepts zscore_bars only")
+                candidates = sorted(set(search.grid["zscore_bars"]))
+                if any(not 10 <= value <= 500 for value in candidates):
+                    raise ValueError("composite: zscore_bars grid values must be between 10 and 500")
+                longest = max(component.period for component in score.components) + max(candidates) - 1
+                if search.train_bars < 2 * longest:
+                    raise ValueError("composite: train bars must be at least twice the longest warm-up")
+                if (
+                    score.weighting == "ic"
+                    and search.train_bars < 2 * longest + score.ic_horizon + 1
+                ):
+                    raise ValueError("composite: train bars must include the IC horizon and boundary bars")
+                folds = (history - search.train_bars) // search.test_bars
+                if len(candidates) * folds * search.train_bars > WALK_FORWARD_BUDGET:
+                    raise ValueError("composite: walk-forward search exceeds the 250,000 simulation budget")
             return self
         if self.rotation is not None:
             forbidden = {
-                key for key in ("strategy", "params", "portfolio", "risk_pct")
+                key for key in ("strategy", "params", "portfolio", "risk_pct", "composite")
                 if getattr(self, key) is not None
             }
             if forbidden:
@@ -786,6 +906,12 @@ class BacktestRequest(BaseModel):
             rotation = self.rotation
             if rotation.symbols[0] != self.symbol:
                 raise ValueError("rotation: the first symbol must be the run's symbol")
+            composite_score = rotation.composite if rotation.feature == "composite" else None
+            if composite_score is not None and composite_score.weighting == "ic":
+                if self.walk_forward is None:
+                    raise ValueError("composite: IC weighting requires walk-forward")
+                if len(rotation.symbols) < 3:
+                    raise ValueError("composite: rotation IC weighting requires at least 3 symbols")
             history = WALK_FORWARD_MAX_BARS
             if self.start_time is not None or self.end_time is not None:
                 if self.start_time is None or self.end_time is None:
@@ -808,12 +934,29 @@ class BacktestRequest(BaseModel):
                 except ValueError as exc:
                     raise ValueError(str(exc)) from exc
                 longest_indicator = max(
-                    max(candidate["period"] for candidate in combinations),
+                    (
+                        max(candidate["period"] for candidate in combinations)
+                        if rotation.feature != "composite"
+                        else max(component.period for component in rotation.composite.components)
+                    ),
                     rotation.regime_sma or 0,
                     ATR_PERIOD + 1 if rotation.weighting == "inverse_volatility" else 0,
                 )
                 if search.train_bars < 2 * longest_indicator:
                     raise ValueError("train bars must be at least twice the longest indicator period")
+                if (
+                    rotation.feature == "composite"
+                    and composite_score.weighting == "ic"
+                    and search.train_bars
+                    < 2 * longest_indicator + composite_score.ic_horizon + 1
+                ):
+                    raise ValueError("composite: IC train bars must include the horizon and boundary")
+                if (
+                    rotation.feature == "composite"
+                    and rotation.composite.weighting == "ic"
+                    and len(rotation.symbols) < 3
+                ):
+                    raise ValueError("rotation.composite: IC weighting requires at least 3 symbols")
                 folds = (history - search.train_bars) // search.test_bars
                 budget = len(combinations) * folds * search.train_bars * len(rotation.symbols)
                 if budget > 1_000_000:
@@ -1130,8 +1273,8 @@ class PortfolioReport(BaseModel):
 
 
 class RotationReport(BaseModel):
-    feature: StudyFeatureName
-    period: int
+    feature: RotationFeatureName
+    period: int | None
     direction: Literal["high", "low"]
     top_k: int
     absolute_filter: bool
@@ -1141,6 +1284,21 @@ class RotationReport(BaseModel):
     cash_rebalances: int
     held_rebalances: dict[str, int]
     last_selection: list[str]
+
+
+class CompositeFoldReport(BaseModel):
+    test_start: ChartTime
+    ics: list[SignedDecimal | None]
+    weights: list[SignedDecimal]
+
+
+class CompositeReport(BaseModel):
+    mode: Literal["cross_section", "time_series"]
+    components: list[CompositeComponent]
+    weighting: Literal["equal", "ic"]
+    ic_horizon: int
+    weights: list[SignedDecimal]
+    folds: list[CompositeFoldReport] | None = None
 
 
 class BacktestResult(BaseModel):
@@ -1153,6 +1311,7 @@ class BacktestResult(BaseModel):
     robustness: Robustness | None = None
     portfolio: PortfolioReport | None = None
     rotation: RotationReport | None = None
+    composite: CompositeReport | None = None
 
 
 class BacktestDetail(BacktestRun):

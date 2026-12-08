@@ -645,7 +645,8 @@ async def _check_research(connection, username, body):
         backtests.c.id == _research_value(body, "research_run_id"), backtests.c.username == username,
         backtests.c.status == "succeeded",
     ))).mappings().first()
-    if run and (run["request"] or {}).get("rotation"):
+    request = run and (run["request"] or {})
+    if run and (request.get("rotation") or request.get("composite")):
         raise HTTPException(409, detail="research_mismatch")
     report = run and (run["result"] or {}).get("walk_forward")
     if not report or not report["folds"]:
