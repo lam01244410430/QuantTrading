@@ -67,6 +67,23 @@ BFF peer share that peer's limit.
 | `POST /backtests` with `walk_forward` | Coin runs only. `{"train_bars":300,"test_bars":100,"objective":"sharpe","grid":{"fast":[5,7,10],"slow":[25,40]}}`: `train_bars` 50–900, `test_bars` 10–500, `objective` `sharpe` or `return`, `grid` maps 1–4 strategy parameters to 1–20 integers each; parameters not in the grid keep the value from `params`. Only the combined sets are validated, so a fixed value may be valid only together with a searched one; invalid sets (e.g. `fast >= slow`) are dropped. `422` when: no set is valid, a parameter is unknown, `train_bars + test_bars > 1000`, `train_bars` is less than twice the longest warm-up of any set, or `combinations × folds × train_bars > 250000`. The dashboard repeats these checks to name the reason. Folds end on the newest bar and step by `test_bars`; each fold takes the best set on its train bars (first grid point wins ties) and the run trades every test window with its fold's set in one simulation; a decision at a bar's close fills on the next bar and so uses that bar's fold. A fold's out-of-sample figures run from the close before its test window to the window's last close (`test_end`). `result.summary`, `equity_curve`, `fills` and `metrics` then cover the test windows only, and `result.walk_forward` is `{train_bars,test_bars,objective,combinations,folds:[{train_start,test_start,test_end,params,in_sample,out_of_sample}],in_sample_sharpe,out_of_sample_sharpe,efficiency,profitable_folds}` where each segment is `{return_pct,sharpe,max_drawdown_pct,fills}`. `efficiency` is out-of-sample over mean in-sample Sharpe, `null` unless the latter is positive. Fewer than `train_bars + test_bars` contiguous bars fails with `insufficient_data`. |
 | `GET /backtests?limit=20` | `{runs:[...]}`, newest first, same run metadata as POST; limit 1–100. |
 | `GET /backtests/{id}` | Run metadata plus `result` and `error`, each nullable; `404` for an unknown run. |
+| `POST /studies` | Strict body `{symbols,interval,start_time?,end_time?,features:[{name,period}],horizons,split_pct?}`. Symbols are 1–10 distinct supported Binance Spot pairs; intervals are `15m`, `1h`, `4h`, `1d`; date endpoints are paired UTC Unix seconds and cover 2–10000 interval bars; features are 1–8 distinct name/period pairs from `momentum`, `volatility`, `vol_adj_momentum`, `ma_gap`, `rsi`, `range_position`, `volume_ratio`, `atr_share`, each within its ADR period range; horizons are 1–4 distinct integers from 1–100; `split_pct` is 50–90 (default 70). The calculation budget is `symbols × bars × features × horizons ≤ 3,200,000`, with 1000 bars when no date range is supplied. Returns 202 `{id,status,created_at,request}`; returns 503 if enqueueing fails. |
+| `GET /studies?limit=20` | `{studies:[...]}`, newest first and scoped to the authenticated owner; limit 1–100. |
+| `GET /studies/{id}` | Owned study metadata plus nullable `result` and `error`; another owner's or unknown study returns 404 `Study not found`. |
+
+Studies use historical Binance Spot OHLCV only and do not read strategy, bot,
+order, exchange-execution, live, or collector state. The feature definitions,
+forward-return target, split, statistical tests, spread, multiple-testing
+correction, verdict and sort order are specified by [ADR 022](../.adr/022-alpha-study.md).
+Each symbol loads its latest contiguous 1000 closed candles without a date
+range, or every stored closed candle in the requested range. The aligned
+history fails with `data_gap` when it contains missing interval bars and with
+`insufficient_data` below 200 bars. Reports contain aligned `bars`, symbol
+count, the Unix-second split time, `history`, test count and sorted rows. Each
+row reports the feature, period, horizon, mode, in/out-of-sample IC, t-stat,
+p-value, hit rate, spread percentage and samples, plus q-value and verdict;
+numeric statistics are four-decimal strings or null. Worker timeout and queue
+expiry errors are `job_timeout` and `job_expired`.
 
 | Coin backtest request `slippage_bps` | Optional decimal string from 0 through 1000 with at most 2 decimal places; omitted requests default to 0. SYNTH requires zero slippage and the dashboard omits this field. The dashboard defaults Binance symbols to 5 bps. |
 | `POST /paper/bots/{id}/start` request `research_run_id` | Optional UUID to relink the bot to a succeeded walk-forward run matching its symbol, interval, strategy, sizing and last-window parameters. Exchange/live starts still require an approved fresh run; paper starts only check that a supplied run matches. |

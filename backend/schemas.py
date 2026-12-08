@@ -886,6 +886,121 @@ class HistoryCoverage(BaseModel):
     missing_bars: int
 
 
+StudyInterval = Literal["15m", "1h", "4h", "1d"]
+StudyFeatureName = Literal[
+    "momentum", "volatility", "vol_adj_momentum", "ma_gap",
+    "rsi", "range_position", "volume_ratio", "atr_share",
+]
+STUDY_FEATURE_PERIODS = {
+    "momentum": (1, 500),
+    "volatility": (2, 500),
+    "vol_adj_momentum": (2, 500),
+    "ma_gap": (2, 500),
+    "rsi": (2, 100),
+    "range_position": (2, 500),
+    "volume_ratio": (2, 500),
+    "atr_share": (2, 100),
+}
+STUDY_BUDGET = 3_200_000
+
+
+class StudyFeature(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: StudyFeatureName
+    period: Annotated[StrictInt, Field(ge=1, le=500)]
+
+
+class StudyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    symbols: Annotated[list[PaperSymbol], Field(min_length=1, max_length=10)]
+    interval: StudyInterval
+    start_time: Annotated[
+        StrictInt, Field(ge=0, le=253402300799, description="UTC Unix seconds"),
+    ] | None = None
+    end_time: Annotated[
+        StrictInt, Field(ge=0, le=253402300799, description="UTC Unix seconds, exclusive"),
+    ] | None = None
+    features: Annotated[list[StudyFeature], Field(min_length=1, max_length=8)]
+    horizons: Annotated[list[Annotated[StrictInt, Field(ge=1, le=100)]], Field(min_length=1, max_length=4)]
+    split_pct: Annotated[StrictInt, Field(ge=50, le=90)] = 70
+
+    @model_validator(mode="after")
+    def validate_study(self) -> "StudyRequest":
+        if len(set(self.symbols)) != len(self.symbols):
+            raise ValueError("symbols must be distinct")
+        if len(set(self.horizons)) != len(self.horizons):
+            raise ValueError("horizons must be distinct")
+        keys = [(feature.name, feature.period) for feature in self.features]
+        if len(set(keys)) != len(keys):
+            raise ValueError("features must be distinct")
+        for feature in self.features:
+            minimum, maximum = STUDY_FEATURE_PERIODS[feature.name]
+            if not minimum <= feature.period <= maximum:
+                raise ValueError(f"{feature.name} period must be between {minimum} and {maximum}")
+
+        range_bars = 1000
+        if self.start_time is not None or self.end_time is not None:
+            if self.start_time is None or self.end_time is None:
+                raise ValueError("a date range needs both a start and an end")
+            step = INTERVAL_SECONDS[self.interval]
+            range_bars = -(-self.end_time // step) - -(-self.start_time // step)
+            if range_bars < 2:
+                raise ValueError("date range must cover at least two bars")
+            if range_bars > RANGE_MAX_BARS:
+                raise ValueError(f"date range must cover at most {RANGE_MAX_BARS} bars")
+        budget = len(self.symbols) * range_bars * len(self.features) * len(self.horizons)
+        if budget > STUDY_BUDGET:
+            raise ValueError(f"study exceeds the {STUDY_BUDGET} calculation budget")
+        return self
+
+
+class StudyRun(BaseModel):
+    id: UUID
+    status: RunStatus
+    created_at: datetime
+    request: StudyRequest
+
+
+class StudyList(BaseModel):
+    studies: list[StudyRun]
+
+
+class StudySegment(BaseModel):
+    ic: SignedDecimal | None
+    t_stat: SignedDecimal | None
+    p_value: Price | None
+    hit_rate: Price | None
+    spread_pct: SignedDecimal | None
+    samples: int
+
+
+class StudyRow(BaseModel):
+    feature: StudyFeatureName
+    period: int
+    horizon: int
+    mode: Literal["time_series", "cross_section"]
+    in_sample: StudySegment
+    out_of_sample: StudySegment
+    q_value: Price | None
+    verdict: Literal["confirmed", "in_sample_only", "none"]
+
+
+class StudyReport(BaseModel):
+    bars: int
+    symbols: int
+    split_time: ChartTime
+    history: HistoryCoverage
+    tests: int
+    rows: list[StudyRow]
+
+
+class StudyDetail(StudyRun):
+    result: StudyReport | None
+    error: str | None
+
+
 class PortfolioSymbol(BaseModel):
     symbol: str
     fills: int

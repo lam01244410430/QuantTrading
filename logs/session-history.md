@@ -591,3 +591,38 @@ timing out across 12 concurrency batches could take about 120 seconds plus
 the 5-second scheduling offset. No latency metrics were available to establish
 routine stale skips, so the stale rule was not changed. Production was not
 touched; the UI was not visually verified.
+
+## 2026-12-08 — Devin
+
+Implemented roadmap Alpha Phase A1 per ADR 022: candle-only OHLCV features,
+forward-return study statistics, persistent owner-scoped study jobs and API,
+and the Signal Research dashboard in English, Vietnamese and Chinese. Added
+feature/statistical/request tests, Compose API/worker tests, and the web
+contract test. Updated the API/database contracts and A1 roadmap status.
+The focused backend suite passed (66 tests), web typecheck/build passed, all
+198 web tests passed, and the 10-symbol × 10,000-bar × 8-feature × 4-horizon
+benchmark completed in 8.791 seconds. OpenAPI was regenerated. The time-series
+spread uses inclusive in-sample cutoff comparisons because ADR 022 does not
+specify how ties are split; this is the remaining statistical ambiguity. The
+UI was not visually verified. The implementation was committed in focused
+backend, web and documentation changes. No production or collector systems
+were touched.
+
+## 2026-12-08 — Devin
+
+Follow-up to PR #65: corrected near-zero sample-standard-deviation noise in
+study t-statistics, made volatility exactly zero for constant-return windows,
+and prevented zero-volume rolling windows from producing ratios from floating
+residue. Cross-sectional spread now splits boundary ties fractionally and
+order-independently; ADR 022 records the rule. The Signal Research form and
+study list now occupy the 4/8-column first row, with the report below it at
+full width and its table still horizontally scrollable. Resolved Ruff F401s by
+explicitly re-exporting `JOB_TIMEOUT` and removing unused `StudyRequest`.
+
+Verification: backend feature/study tests passed (55), targeted Ruff passed,
+web typecheck passed, all 198 web tests passed, and the 10-symbol × 10,000-bar
+× 8-feature × 4-horizon benchmark completed in 8.548 seconds. The first
+isolated Compose test attempt used a BFF subnet overlapping an existing Docker
+network; it was rerun successfully with a dedicated subnet/project, without
+stopping or restarting another stack or dev server. The UI was not visually
+verified. PR CI was not monitored after push, per the scope of this follow-up.

@@ -51,6 +51,7 @@ import { PortfolioCard, PortfolioFields, portfolioForm, portfolioRequest } from 
 import { coverageText, DateRangeFields, dateRangeForm, dateRangeRequest } from "@/components/backtest-range";
 import { PaperTradingDesk } from "@/components/paper-trading-desk";
 import { KnowledgePanel } from "@/components/knowledge-panel";
+import { SignalResearch } from "@/components/signal-research";
 import { ExchangePanel } from "@/components/exchange-panel";
 import { StreamHealthPanel } from "@/components/stream-health-panel";
 import {
@@ -182,7 +183,7 @@ export function DashboardClient({
   const [activeRun, setActiveRun] = React.useState<BacktestDetail | null>(initialDetail);
   const [candles, setCandles] = React.useState<Candle[]>(initialCandles);
   const [activeTab, setActiveTab] = React.useState<"fills" | "equity" | "meta">("fills");
-  const [activeView, setActiveView] = React.useState<"trade" | "backtest" | "knowledge">("trade");
+  const [activeView, setActiveView] = React.useState<"trade" | "backtest" | "research" | "knowledge">("trade");
   const [running, setRunning] = React.useState(false);
   const [pollingRunId, setPollingRunId] = React.useState<string | null>(null);
   const [loggingOut, setLoggingOut] = React.useState(false);
@@ -528,7 +529,7 @@ export function DashboardClient({
               QuantTrading
             </h1>
             <nav className="ml-0 flex items-center gap-1 sm:ml-5" aria-label={t("nav.aria")}>
-              {(["trade", "backtest", "knowledge"] as const).map((view) => (
+              {(["trade", "backtest", "research", "knowledge"] as const).map((view) => (
                 <button key={view} type="button" onClick={() => setActiveView(view)}
                   className={`border-b-2 px-4 py-2 text-sm font-medium capitalize ${
                     activeView === view ? "border-[var(--accent)] text-white" : "border-transparent text-[var(--bar-muted)] hover:text-white"
@@ -563,7 +564,7 @@ export function DashboardClient({
       </header>
 
       <main className="mx-auto max-w-[1600px] space-y-6 px-4 py-4">
-        {activeView === "trade" ? <><PaperTradingDesk /><ExchangePanel /><StreamHealthPanel /></> : activeView === "knowledge" ? <KnowledgePanel /> : <>
+        {activeView === "trade" ? <><PaperTradingDesk /><ExchangePanel /><StreamHealthPanel /></> : activeView === "research" ? <SignalResearch /> : activeView === "knowledge" ? <KnowledgePanel /> : <>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <aside className="space-y-6 lg:col-span-4 xl:col-span-3">
           <Card>

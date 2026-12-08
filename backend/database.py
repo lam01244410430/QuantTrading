@@ -52,6 +52,20 @@ backtests = Table(
 )
 Index("ix_backtest_runs_owner_created", backtests.c.username, backtests.c.created_at, backtests.c.id)
 
+studies = Table(
+    "alpha_studies",
+    metadata,
+    Column("id", UUID, primary_key=True),
+    Column("username", ForeignKey("admins.username", ondelete="CASCADE"), nullable=False),
+    Column("status", String(12), nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    Column("started_at", DateTime(timezone=True)),
+    Column("request", JSONB, nullable=False),
+    Column("result", JSONB(none_as_null=True)),
+    Column("error", String(64)),
+)
+Index("ix_alpha_studies_owner_created", studies.c.username, studies.c.created_at, studies.c.id)
+
 candle_identity = ("exchange", "market", "symbol", "timeframe", "open_ts")
 candle_outbox = Table(
     "candle_outbox",

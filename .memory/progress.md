@@ -1,5 +1,16 @@
 # Progress
 
+- Alpha roadmap Phase A1 now has a candle-only queued signal study with eight
+  OHLCV features, time-series/cross-sectional statistics, in/out-of-sample
+  evidence, BH correction, and a localized dashboard. The backend suite passed
+  (66 tests), web typecheck/build passed, 198 web tests passed, and the
+  10×10,000×8×4 benchmark completed in 8.791 seconds.
+- PR #65 Alpha A1 follow-up fixes near-zero t-statistic noise, exact-zero
+  volatility and zero-volume behavior, and order-independent cross-sectional
+  tie allocation (now specified in ADR 022). The report uses a full-width row
+  below the form/list grid. CI lint imports were fixed. Verification: 55 focused
+  backend tests, targeted Ruff, web typecheck, 198 web tests, and an 8.548-second
+  10×10,000×8×4 benchmark passed; the UI remains visually unverified.
 - Sandbox training discovers USDT pairs from the selected Binance sandbox,
   combines hourly PTKT with RSS/Vertex sentiment, and learns bounded weights
   from reconciled round trips. It is disabled by default and refuses live mode.

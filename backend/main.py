@@ -17,13 +17,14 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, credentials, events, exchange, history, knowledge, live, market, runs, streams, trading
+from . import auth, bots, credentials, events, exchange, history, knowledge, live, market, runs, streams, studies, trading
 from . import training, training_store
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
     BacktestInterval, HistoryCoverage, PaperSymbol,
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
+    StudyDetail, StudyList, StudyRequest, StudyRun,
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
     PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
@@ -664,6 +665,43 @@ async def get_backtest(id: UUID, request: Request, admin: CurrentAdmin) -> Backt
     result = await runs.get_run(request.app.state.engine, admin.admin.username, id)
     if result is None:
         raise HTTPException(404, detail="Backtest run not found")
+    return result
+
+
+@router.post(
+    "/studies",
+    tags=["studies"],
+    status_code=202,
+    responses=UNAUTHORIZED | {503: {"description": "Study queue unavailable"}},
+)
+async def create_study(body: StudyRequest, request: Request, admin: CurrentAdmin) -> StudyRun:
+    engine = request.app.state.engine
+    study = await studies.create_study(engine, uuid4(), admin.admin.username, body)
+    try:
+        await studies.enqueue_study(request.app.state.redis, study.id)
+    except (RedisError, OSError):
+        try:
+            await studies.fail_queued(engine, study.id, "queue_unavailable")
+        except SQLAlchemyError:
+            pass
+        raise HTTPException(503, detail="Study queue unavailable") from None
+    return study
+
+
+@router.get("/studies", tags=["studies"], responses=UNAUTHORIZED)
+async def list_studies(
+    request: Request,
+    admin: CurrentAdmin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> StudyList:
+    return await studies.list_studies(request.app.state.engine, admin.admin.username, limit)
+
+
+@router.get("/studies/{id}", tags=["studies"], responses=UNAUTHORIZED | NOT_FOUND)
+async def get_study(id: UUID, request: Request, admin: CurrentAdmin) -> StudyDetail:
+    result = await studies.get_study(request.app.state.engine, admin.admin.username, id)
+    if result is None:
+        raise HTTPException(404, detail="Study not found")
     return result
 
 

@@ -1,6 +1,6 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_synthetic_slice` → `0002_synthetic_paper` → `0003_candle_dead_letters` → `0004_paper_fill_fee` → `0005_paper_trading` → `0006_stop_limit` → `0007_paper_risk` → `0008_paper_bots` → `0009_knowledge` → `0010_market_streams`. Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions), through `0029_alpha_studies` (after `0028_bot_interval_1m`). Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -8,6 +8,7 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions) `0001_sy
 | `admin_sessions` | `id varchar(64)` PK (digest of JWT session ID); `username varchar(128)` → `admins.username` (cascade delete); `expires_at timestamptz` (indexed). |
 | `candles` | Composite PK `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz`; `open, high, low, close, volume numeric`; `is_closed boolean`; `signal smallint`. TimescaleDB hypertable partitioned by `open_ts`. |
 | `backtest_runs` | `id uuid` PK; `username varchar(128)` → `admins.username` (cascade delete); `status varchar(12)`; `created_at timestamptz DEFAULT now()`; nullable `started_at timestamptz`; `request jsonb`; nullable `result jsonb, error varchar(64)`. Index `(username, created_at, id)`. |
+| `alpha_studies` | `id uuid` PK; `username varchar(128)` → `admins.username` (cascade delete); `status varchar(12)`; `created_at timestamptz DEFAULT now()`; nullable `started_at timestamptz`; `request jsonb`; nullable `result jsonb, error varchar(64)`. Index `(username, created_at, id)`. Added by migration `0029_alpha_studies`; uses the same queued-job lifecycle as backtests. |
 | `candle_outbox` | `id uuid` PK; `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz` jointly unique (matching candle identity, not a SQL FK); nullable `published_at timestamptz`; `created_at timestamptz DEFAULT now()` (relay-lag origin). Rows are routed by `(exchange, market)` to one Redis stream per source. |
 | `processed_candle_events` | Composite PK `event_id uuid` (FK → `candle_outbox.id`), `consumer_group varchar(64) DEFAULT 'paper-strategy'`; `processed_at timestamptz DEFAULT now()`. One row per group and event. |
 | `market_series_state` | Composite PK `exchange, market, symbol, timeframe`; `status varchar(12)` constrained to `backfilling`/`live`/`gap`; nullable `last_closed_open_ts timestamptz` (collector cursor: last closed bar applied in order); `updated_at timestamptz DEFAULT now()`. |
