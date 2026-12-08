@@ -156,7 +156,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.interval")}
         <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={interval} onChange={(e) => { setInterval(e.target.value); setResearch(null); }}>
-          {["15m", "1h", "4h", "1d"].map((value) => <option key={value}>{value}</option>)}
+          {["1m", "15m", "1h", "4h", "1d"].map((value) => <option key={value}>{value}</option>)}
         </select>
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}

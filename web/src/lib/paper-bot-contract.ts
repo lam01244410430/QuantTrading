@@ -5,7 +5,7 @@ import { isTrendStrategy, trendDefaults, validTrend } from "./trend-strategies";
 import type { PaperBotInterval, PaperBotRequest, PaperBotStrategy } from "./types";
 
 const SYMBOLS = new Set(["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT"]);
-const INTERVALS = new Set(["15m", "1h", "4h", "1d"]);
+const INTERVALS = new Set(["1m", "15m", "1h", "4h", "1d"]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
