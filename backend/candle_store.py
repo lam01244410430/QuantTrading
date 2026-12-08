@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from sqlalchemy import and_
+from sqlalchemy import and_, column, update, values
 from sqlalchemy.dialects.postgresql import insert
 
 from .database import candle_identity, candle_outbox, candles
@@ -19,7 +19,9 @@ async def save_candle(connection, candle, *, emit=True):
     statement = insert(candles).values(candle)
     await connection.execute(statement.on_conflict_do_update(
         index_elements=list(candle_identity),
-        set_={name: statement.excluded[name] for name in ("open", "high", "low", "close", "volume", "is_closed", "signal")},
+        set_={name: statement.excluded[name] for name in (
+            "open", "high", "low", "close", "volume", "taker_buy_volume", "is_closed", "signal",
+        )},
         where=candles.c.is_closed.is_(False),
     ))
     if not candle["is_closed"] or not emit:
@@ -37,6 +39,35 @@ async def save_history(connection, rows):
     statement = insert(candles).values(rows)
     await connection.execute(statement.on_conflict_do_update(
         index_elements=list(candle_identity),
-        set_={name: statement.excluded[name] for name in ("open", "high", "low", "close", "volume", "is_closed")},
+        set_={name: statement.excluded[name] for name in (
+            "open", "high", "low", "close", "volume", "taker_buy_volume", "is_closed",
+        )},
         where=candles.c.is_closed.is_(False),
     ))
+
+
+async def repair_taker_buy_volume(connection, rows):
+    updates = [
+        [*(row[name] for name in candle_identity), row["taker_buy_volume"]]
+        for row in rows
+        if row.get("is_closed") and row.get("taker_buy_volume") is not None
+    ]
+    if not updates:
+        return 0
+    incoming = values(
+        *(
+            column(name, candles.c[name].type)
+            for name in (*candle_identity, "taker_buy_volume")
+        ),
+        name="incoming",
+    ).data(updates)
+    result = await connection.execute(
+        update(candles)
+        .where(
+            *(candles.c[name] == incoming.c[name] for name in candle_identity),
+            candles.c.is_closed.is_(True),
+            candles.c.taker_buy_volume.is_(None),
+        )
+        .values(taker_buy_volume=incoming.c.taker_buy_volume)
+    )
+    return result.rowcount or 0

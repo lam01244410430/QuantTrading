@@ -20,7 +20,7 @@ const COINS = [
   "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
   "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT",
 ].filter((symbol) => COIN_SYMBOLS.has(symbol));
-const FEATURE_DEFAULTS: { name: StudyFeatureName; period: number }[] = [
+const FEATURE_OPTIONS: { name: StudyFeatureName; period: number }[] = [
   { name: "momentum", period: 20 },
   { name: "vol_adj_momentum", period: 20 },
   { name: "volatility", period: 20 },
@@ -29,7 +29,10 @@ const FEATURE_DEFAULTS: { name: StudyFeatureName; period: number }[] = [
   { name: "range_position", period: 20 },
   { name: "volume_ratio", period: 20 },
   { name: "atr_share", period: 14 },
+  { name: "taker_buy_ratio", period: 20 },
+  { name: "funding_rate", period: 32 },
 ];
+const FEATURE_DEFAULTS = FEATURE_OPTIONS.slice(0, 8);
 
 function statusVariant(status: StudyRun["status"]): "default" | "positive" | "negative" | "warning" {
   if (status === "succeeded") return "positive";
@@ -63,7 +66,7 @@ export function SignalResearch() {
     FEATURE_DEFAULTS.map((feature) => feature.name)
   );
   const [periods, setPeriods] = React.useState<Record<StudyFeatureName, string>>(
-    Object.fromEntries(FEATURE_DEFAULTS.map((feature) => [feature.name, String(feature.period)])) as Record<StudyFeatureName, string>
+    Object.fromEntries(FEATURE_OPTIONS.map((feature) => [feature.name, String(feature.period)])) as Record<StudyFeatureName, string>
   );
   const [horizons, setHorizons] = React.useState("1, 5, 20");
   const [splitPct, setSplitPct] = React.useState("70");
@@ -128,7 +131,7 @@ export function SignalResearch() {
     event.preventDefault();
     setErrorMessage(null);
     setIssues([]);
-    const selectedFeatures = FEATURE_DEFAULTS
+    const selectedFeatures = FEATURE_OPTIONS
       .filter((feature) => enabledFeatures.includes(feature.name))
       .map((feature) => ({ name: feature.name, period: Number(periods[feature.name]) }));
     const horizonTokens = horizons.split(",").map((value) => value.trim());
@@ -262,7 +265,7 @@ export function SignalResearch() {
                     {t("signalResearch.features")}
                   </legend>
                   <div className="space-y-2">
-                    {FEATURE_DEFAULTS.map(({ name }) => (
+                    {FEATURE_OPTIONS.map(({ name }) => (
                       <div key={name} className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-3">
                         <label className="flex min-w-0 items-center gap-2 text-meta text-[var(--text)]">
                           <input

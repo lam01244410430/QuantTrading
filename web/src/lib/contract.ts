@@ -283,6 +283,8 @@ const FEATURE_PERIODS: Record<StudyFeatureName, [number, number]> = {
   range_position: [2, 500],
   volume_ratio: [2, 500],
   atr_share: [2, 100],
+  taker_buy_ratio: [1, 500],
+  funding_rate: [1, 500],
 };
 const ATR_PERIOD = 14;
 const SIGNED_FEATURES: ReadonlySet<StudyFeatureName> = new Set([

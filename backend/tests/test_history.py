@@ -99,13 +99,13 @@ async def exercise_backfill(dsn, monkeypatch):
                 bar(NOW - index * HOUR) for index in [*range(1, 11), *range(41, 46)]
             ])
         async with httpx.AsyncClient(transport=transport) as client:
-            done = set()
+            done = {("LINKUSDT", "funding")}
             assert await history.backfill(engine, client, done, pages=2, now=NOW) == 2
             async with engine.connect() as connection:
                 partial = await history.coverage(connection, "LINKUSDT", "1h")
             assert partial["bars"] == 15 + 2000
             # A fresh process resumes from the table alone.
-            done = set()
+            done = {("LINKUSDT", "funding")}
             spent = await history.backfill(engine, client, done, pages=20, now=NOW)
             async with engine.connect() as connection:
                 full = await history.coverage(connection, "LINKUSDT", "1h")

@@ -1,12 +1,13 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions), through `0029_alpha_studies` (after `0028_bot_interval_1m`). Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions), through `0030_non_price_data` (after `0029_alpha_studies`). Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
 | `admins` | `username varchar(128)` PK; `password_hash varchar(128)`. |
 | `admin_sessions` | `id varchar(64)` PK (digest of JWT session ID); `username varchar(128)` → `admins.username` (cascade delete); `expires_at timestamptz` (indexed). |
-| `candles` | Composite PK `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz`; `open, high, low, close, volume numeric`; `is_closed boolean`; `signal smallint`. TimescaleDB hypertable partitioned by `open_ts`. |
+| `candles` | Composite PK `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz`; `open, high, low, close, volume numeric`; nullable `taker_buy_volume numeric`; `is_closed boolean`; `signal smallint`. TimescaleDB hypertable partitioned by `open_ts`. |
+| `funding_rates` | Composite PK `(symbol varchar(16), funding_time timestamptz)`; `rate numeric`. Public USD-M funding prints are inserted idempotently and backfilled independently of candle interval. |
 | `backtest_runs` | `id uuid` PK; `username varchar(128)` → `admins.username` (cascade delete); `status varchar(12)`; `created_at timestamptz DEFAULT now()`; nullable `started_at timestamptz`; `request jsonb`; nullable `result jsonb, error varchar(64)`. Index `(username, created_at, id)`. |
 | `alpha_studies` | `id uuid` PK; `username varchar(128)` → `admins.username` (cascade delete); `status varchar(12)`; `created_at timestamptz DEFAULT now()`; nullable `started_at timestamptz`; `request jsonb`; nullable `result jsonb, error varchar(64)`. Index `(username, created_at, id)`. Added by migration `0029_alpha_studies`; uses the same queued-job lifecycle as backtests. |
 | `candle_outbox` | `id uuid` PK; `exchange varchar(32), market varchar(32), symbol varchar(16), timeframe varchar(8), open_ts timestamptz` jointly unique (matching candle identity, not a SQL FK); nullable `published_at timestamptz`; `created_at timestamptz DEFAULT now()` (relay-lag origin). Rows are routed by `(exchange, market)` to one Redis stream per source. |

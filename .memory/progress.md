@@ -1,5 +1,11 @@
 # Progress
 
+- Alpha roadmap A5 non-price data adds validated taker-buy volume persistence,
+  NULL-only repair and resumable/gap-checked funding backfill sharing Q2's page
+  budget. A1 features are exposed to requested studies and rotation/composite/
+  logistic research only; plain backtests, SYNTH and bots remain unchanged.
+  OpenAPI, API/database/roadmap documentation, localized selectors and
+  regression/integration tests are updated; open interest is out of scope.
 - Vectorized composite rolling z-scores with NumPy while preserving undefined-window, constant-window, and sample-standard-deviation semantics; removed the ignored logistic strategy z-score field so its window comes only from the walk-forward grid.
 - A4 review follow-up formats logistic walk-forward report Sharpe values with
   the shared four-place half-even formatter while preserving six-place

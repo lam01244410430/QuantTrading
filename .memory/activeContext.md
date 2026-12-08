@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-08 — Alpha roadmap A5 non-price data.** Added taker-buy volume storage,
+NULL-only closed-candle repair, and resumable USD-M funding-rate history with
+gap retries on the shared backfill budget. The new A1 features are wired into
+requested research paths only; plain backtests, SYNTH and bots remain
+unchanged. Added EN/VI/ZH selectors, OpenAPI, API/database/roadmap docs and
+regression/integration coverage. Open interest remains out of scope.
+
 **2026-12-08 — Alpha roadmap A4 logistic model.** Implemented the strict
 walk-forward-only logistic request, purged/embargoed NumPy Newton fitting,
 per-fold and pooled diagnostics, worker dispatch and bot research-link refusal.

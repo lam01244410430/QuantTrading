@@ -1,6 +1,6 @@
 # Roadmap: alpha research
 
-**Status:** A4 implemented. Each phase lands as its own PR and updates this file, an
+**Status:** A5 implemented. Each phase lands as its own PR and updates this file, an
 ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
@@ -33,7 +33,7 @@ probability after six trials (production, Q3 check).
 | A2 | Cross-sectional rotation | A portfolio strategy that ranks coins by a feature every R bars and holds the top k (long only, equal or inverse-volatility weight), with an absolute filter (feature > 0) and a Bitcoin trend regime filter; walk-forward over lookback, k and R. | With k = all coins and no filter it reproduces a periodically rebalanced equal-weight portfolio; ranks use only bars ≤ t. |
 | A3 | Multi-factor score | A composite score: features z-scored, weighted by their train-window IC (sign-constrained), frozen for the test window inside walk-forward. Usable as the A2 ranking feature and as a single-coin threshold strategy. | Weights depend only on train bars (test); one-feature composite equals that feature. |
 | A4 | Machine-learning signal | A regularised logistic model on A1 features predicting the sign of the forward return, trained in purged walk-forward folds with an embargo of the horizon; probability threshold to trade. A3 is its benchmark. | Deterministic with a fixed seed; purge and embargo covered by a test; every tried configuration counts in the deflated Sharpe. |
-| A5 | Non-price data | Binance public data beyond spot prices: taker buy volume from klines, USD-M funding rate history, and open interest where history exists, as A1 features. | Each value is available to a bar only after its publication time (test); backfill is resumable and gap-checked like Q2. |
+| A5 | Non-price data | Binance public data beyond spot prices: taker buy volume from klines and USD-M funding-rate history as A1 features. Open interest is out of scope. | Each value is available to a bar only after its publication time (test); backfill is resumable and gap-checked like Q2. |
 | A6 | Alpha to paper bots and decay | Paper bots for A2/A3 signals behind the Q6 research gate, and monitoring that compares a bot's live results and its signal's rolling IC with the research run, flagging decay. | Paper bot and backtest make the same decisions on the same bars (parity test); no exchange/live venue for these strategies without a separate owner decision. |
 
 Order: A1 → A2 → A3 → A4 → A5 → A6. A1 comes first because every later phase
@@ -95,3 +95,19 @@ whether it helps.
   controls, and per-fold diagnostic report.
 - Definitions and limits are in
   [ADR 025](../.adr/025-logistic-model.md).
+
+## Phase A5 — Non-price data (implemented)
+
+- Migration `0030_non_price_data` adds nullable candle taker-buy volume and the
+  `funding_rates` table. REST klines and the stream collector validate taker
+  volume; the history worker repairs NULL values only on closed candles and
+  shares its page budget with resumable funding-rate backfill and gap repair.
+- `taker_buy_ratio` and `funding_rate` are available to A1 studies and the A2–A4
+  research paths. Funding prints are attached in O(n) only when requested and
+  only through the corresponding candle close. Plain strategy backtests,
+  SYNTH runs and bots remain unchanged.
+- The research UI exposes both features with period bounds of 1–500. Funding
+  history errors are logged without failing the worker tick.
+- Open interest is explicitly out of scope: its historical endpoint is limited
+  and does not provide the required durable history. Definitions and loading
+  rules are in [ADR 026](../.adr/026-non-price-data.md).

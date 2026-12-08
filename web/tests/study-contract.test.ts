@@ -43,6 +43,17 @@ describe("signal research request contract", () => {
     expect(result.valid).toBe(true);
   });
 
+  it("accepts non-price research features at their period bounds", () => {
+    for (const name of ["taker_buy_ratio", "funding_rate"]) {
+      for (const period of [1, 500]) {
+        expect(validateStudyRequest({
+          ...DEFAULT_REQUEST,
+          features: [{ name, period }],
+        }).valid).toBe(true);
+      }
+    }
+  });
+
   it("rejects duplicate values, unsupported periods, extras, and limits", () => {
     expect(validateStudyRequest({ ...DEFAULT_REQUEST, unknown: true }).valid).toBe(false);
     expect(validateStudyRequest({ ...DEFAULT_REQUEST, symbols: ["BTCUSDT", "BTCUSDT"] }).valid).toBe(false);

@@ -88,6 +88,8 @@ export const SERVER_ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   "composite: train bars must include the IC horizon and boundary bars": "composite.validation.icTrain",
   "composite: IC train bars must include the horizon and boundary": "composite.validation.rotationIcTrain",
   "composite: walk-forward search exceeds the 125,000 simulation budget": "composite.validation.budget",
+  "taker_buy_ratio period must be between 1 and 500": "signalResearch.validation.takerBuyRatioPeriod",
+  "funding_rate period must be between 1 and 500": "signalResearch.validation.fundingRatePeriod",
   "Logistic strategy must be an object.": "logistic.validation.strategyObject",
   "Logistic strategy contains an unexpected field.": "logistic.validation.strategyExtra",
   "Logistic model needs 1 to 6 features.": "logistic.validation.featuresCount",

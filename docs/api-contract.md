@@ -74,14 +74,18 @@ BFF peer share that peer's limit.
 | `POST /backtests` with `walk_forward` | Coin runs only. Strategy runs use `{"train_bars":300,"test_bars":100,"objective":"sharpe","grid":{"fast":[5,7,10],"slow":[25,40]}}`: `train_bars` 50–900, `test_bars` 10–500, `objective` `sharpe` or `return`, `grid` maps 1–4 strategy parameters to 1–20 integers each; parameters not in the grid keep the value from `params`. Composite and logistic runs accept only the `zscore_bars` grid. Logistic training samples satisfy `a ≤ t ≤ b − 2h − 2`; train length must be at least `2 × (max(feature periods) + max(zscore_bars) − 1) + 2 × horizon + 2`. Only combined strategy sets are validated; invalid sets are dropped. `422` when no set is valid, a parameter is unknown, train plus test exceeds available history, warm-up is insufficient, or the applicable simulation budget is exceeded. Strategy runs retain the 250,000 budget; composite and logistic runs use their ADR-specific 125,000 budgets, with additional IC pair boundary requirements for composite weighting. The dashboard repeats these checks to name the reason. Folds end on the newest bar and step by `test_bars`; each fold selects on train bars and uses its selected parameters/weights/model for that test window, with first-grid-point tie handling. A fold's out-of-sample figures run from the close before its test window to the window's last close (`test_end`). `result.summary`, `equity_curve`, `fills` and `metrics` then cover the test windows only. Fewer than `train_bars + test_bars` contiguous bars fails with `insufficient_data`. |
 | `GET /backtests?limit=20` | `{runs:[...]}`, newest first, same run metadata as POST; limit 1–100. |
 | `GET /backtests/{id}` | Run metadata plus `result` and `error`, each nullable; `404` for an unknown run. |
-| `POST /studies` | Strict body `{symbols,interval,start_time?,end_time?,features:[{name,period}],horizons,split_pct?}`. Symbols are 1–10 distinct supported Binance Spot pairs; intervals are `15m`, `1h`, `4h`, `1d`; date endpoints are paired UTC Unix seconds and cover 2–10000 interval bars; features are 1–8 distinct name/period pairs from `momentum`, `volatility`, `vol_adj_momentum`, `ma_gap`, `rsi`, `range_position`, `volume_ratio`, `atr_share`, each within its ADR period range; horizons are 1–4 distinct integers from 1–100; `split_pct` is 50–90 (default 70). The calculation budget is `symbols × bars × features × horizons ≤ 3,200,000`, with 1000 bars when no date range is supplied. Returns 202 `{id,status,created_at,request}`; returns 503 if enqueueing fails. |
+| `POST /studies` | Strict body `{symbols,interval,start_time?,end_time?,features:[{name,period}],horizons,split_pct?}`. Symbols are 1–10 distinct supported Binance Spot pairs; intervals are `15m`, `1h`, `4h`, `1d`; date endpoints are paired UTC Unix seconds and cover 2–10000 interval bars; features are 1–8 distinct name/period pairs from `momentum`, `volatility`, `vol_adj_momentum`, `ma_gap`, `rsi`, `range_position`, `volume_ratio`, `atr_share`, `taker_buy_ratio` and `funding_rate`, each within its ADR period range; horizons are 1–4 distinct integers from 1–100; `split_pct` is 50–90 (default 70). The calculation budget is `symbols × bars × features × horizons ≤ 3,200,000`, with 1000 bars when no date range is supplied. Returns 202 `{id,status,created_at,request}`; returns 503 if enqueueing fails. |
 | `GET /studies?limit=20` | `{studies:[...]}`, newest first and scoped to the authenticated owner; limit 1–100. |
 | `GET /studies/{id}` | Owned study metadata plus nullable `result` and `error`; another owner's or unknown study returns 404 `Study not found`. |
 
-Studies use historical Binance Spot OHLCV only and do not read strategy, bot,
-order, exchange-execution, live, or collector state. The feature definitions,
+Studies use historical Binance Spot candles and, when requested, stored taker
+volume and USD-M funding prints. They do not read strategy, bot, order,
+exchange-execution or live state. `taker_buy_ratio` is defined over the selected
+bar window; `funding_rate` averages prints in the preceding period through the
+bar close, with no lookahead. Open interest is out of scope. Feature definitions,
 forward-return target, split, statistical tests, spread, multiple-testing
-correction, verdict and sort order are specified by [ADR 022](../.adr/022-alpha-study.md).
+correction, verdict and sort order are specified by [ADR 022](../.adr/022-alpha-study.md)
+and [ADR 026](../.adr/026-non-price-data.md).
 Each symbol loads its latest contiguous 1000 closed candles without a date
 range, or every stored closed candle in the requested range. The aligned
 history fails with `data_gap` when it contains missing interval bars and with
@@ -122,8 +126,12 @@ The worker fetches only unsigned public klines from `QT_BINANCE_API_URL`
 Each supported symbol is synced for `1m`, `15m`, `1h`, `4h`, `1d`, and `1w`; new series request 500
 rows and existing series request 3. Closed candles are immutable on conflict.
 `QT_MARKET_SYNC_ENABLED=0` disables network sync but still runs limit-order
-matching. Binance candles do not write synthetic outbox events. No keys,
-signed endpoints or order-submission endpoints are used.
+matching. The same history job repairs NULL taker volume on closed candles and
+performs resumable backfills of public USD-M funding rates for supported symbols, with
+`limit=1000` pages and one retry of gaps greater than 8 hours 1 minute. Funding
+errors are logged and do not fail the worker tick. Binance candles do not write
+synthetic outbox events. No keys, signed endpoints or order-submission
+endpoints are used.
 
 For the run chart, fetch candles with the run's `request.symbol` and
 `request.interval`. The `1d` series uses the canonical fixture unchanged;

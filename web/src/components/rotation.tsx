@@ -20,7 +20,8 @@ import type {
 
 const DEFAULT_COINS: BacktestCoinSymbol[] = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT"];
 export const ROTATION_FEATURES: StudyFeatureName[] = [
-  "momentum", "volatility", "vol_adj_momentum", "ma_gap", "rsi", "range_position", "volume_ratio", "atr_share",
+  "momentum", "volatility", "vol_adj_momentum", "ma_gap", "rsi", "range_position", "volume_ratio",
+  "atr_share", "taker_buy_ratio", "funding_rate",
 ];
 const SIGNED_FEATURES = new Set<StudyFeatureName>(["momentum", "vol_adj_momentum", "ma_gap"]);
 

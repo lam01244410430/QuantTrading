@@ -16,7 +16,8 @@ import type {
 } from "@/lib/types";
 
 const FEATURES: StudyFeatureName[] = [
-  "momentum", "volatility", "vol_adj_momentum", "ma_gap", "rsi", "range_position", "volume_ratio", "atr_share",
+  "momentum", "volatility", "vol_adj_momentum", "ma_gap", "rsi", "range_position", "volume_ratio",
+  "atr_share", "taker_buy_ratio", "funding_rate",
 ];
 
 export interface CompositeComponentForm {

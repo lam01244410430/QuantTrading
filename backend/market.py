@@ -34,6 +34,22 @@ def base_asset(symbol: str) -> str:
     return symbol.removesuffix(QUOTE_ASSET)
 
 
+def parse_taker_buy_volume(value, volume: Decimal) -> Decimal | None:
+    if value is None or not volume.is_finite() or volume < 0:
+        return None
+    try:
+        taker_buy_volume = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if (
+        not taker_buy_volume.is_finite()
+        or taker_buy_volume < 0
+        or taker_buy_volume > volume
+    ):
+        return None
+    return taker_buy_volume
+
+
 def parse_klines(rows, symbol: str, interval: str, *, now_ms: int | None = None) -> tuple[list[dict], int]:
     if not isinstance(rows, list):
         raise ValueError("invalid kline response")
@@ -52,6 +68,7 @@ def parse_klines(rows, symbol: str, interval: str, *, now_ms: int | None = None)
             values = (open_, high, low, close, volume)
             if any(not value.is_finite() or value < 0 for value in values) or high < low:
                 raise ValueError
+            taker_buy_volume = parse_taker_buy_volume(row[9], volume) if len(row) >= 10 else None
             parsed.append({
                 "exchange": EXCHANGE,
                 "market": MARKET,
@@ -63,6 +80,7 @@ def parse_klines(rows, symbol: str, interval: str, *, now_ms: int | None = None)
                 "low": low,
                 "close": close,
                 "volume": volume,
+                "taker_buy_volume": taker_buy_volume,
                 "is_closed": close_ms < current_ms,
                 "signal": 0,
             })
@@ -96,6 +114,25 @@ async def fetch_klines(
     return response.json()
 
 
+async def fetch_funding(
+    client: httpx.AsyncClient,
+    symbol: str,
+    start_ms: int,
+    end_ms: int | None = None,
+    limit: int = 1000,
+):
+    params = {"symbol": symbol, "startTime": start_ms, "limit": limit}
+    if end_ms is not None:
+        params["endTime"] = end_ms
+    response = await client.get(
+        "https://fapi.binance.com/fapi/v1/fundingRate",
+        params=params,
+        timeout=10.0,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 def _failure_status(error: Exception) -> str:
     if isinstance(error, httpx.HTTPStatusError):
         return str(error.response.status_code)
@@ -121,7 +158,9 @@ async def _sync_series(engine, client: httpx.AsyncClient, symbol: str, interval:
             logger.info("Market rows skipped symbol=%s interval=%s count=%s", symbol, interval, skipped)
         if parsed:
             statement = insert(candles).values(parsed)
-            update_fields = ("open", "high", "low", "close", "volume", "is_closed")
+            update_fields = (
+                "open", "high", "low", "close", "volume", "taker_buy_volume", "is_closed",
+            )
             statement = statement.on_conflict_do_update(
                 index_elements=[getattr(candles.c, name) for name in candle_identity],
                 set_={name: getattr(statement.excluded, name) for name in update_fields},

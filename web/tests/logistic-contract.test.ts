@@ -66,6 +66,30 @@ describe("logistic backtest contract", () => {
     }).valid).toBe(true);
   });
 
+  it("accepts non-price feature bounds and enforces the logistic warm-up", () => {
+    for (const feature of ["taker_buy_ratio", "funding_rate"] as const) {
+      const minimum = { ...strategy, features: [{ feature, period: 1 }] };
+      expect(validateBacktestRequest({ ...base, logistic: minimum, walk_forward: search }).valid).toBe(true);
+
+      const maximum = { ...strategy, features: [{ feature, period: 500 }] };
+      expect(logisticStrategyRequest(logisticStrategyForm(maximum))).toEqual(maximum);
+      const result = validateBacktestRequest({
+        ...base,
+        start_time: 0,
+        end_time: 2_000 * 86_400,
+        logistic: maximum,
+        walk_forward: {
+          train_bars: 900,
+          test_bars: 10,
+          grid: search.grid,
+        },
+      });
+      expect(result.issues.map((entry) => entry.message)).toContain(
+        "logistic: train bars must cover twice the longest feature and z-score warm-up plus the horizon purge and embargo",
+      );
+    }
+  });
+
   it("rejects invalid feature, range, decimal, ordering, and extra-field values", () => {
     const invalidStrategies = [
       { ...strategy, features: [] },

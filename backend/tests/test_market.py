@@ -1,4 +1,5 @@
 import asyncio
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -26,6 +27,25 @@ def test_parse_klines_marks_closed_and_open_rows_from_close_time():
     assert parsed[0]["signal"] == 0
     assert parsed[0]["exchange"] == "binance"
     assert parsed[0]["market"] == "spot"
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        (_row() + ["ignored", "1.25"], Decimal("1.25")),
+        (_row(), None),
+        (_row() + ["ignored", "-1"], None),
+        (_row() + ["ignored", "NaN"], None),
+        (_row() + ["ignored", "Infinity"], None),
+        (_row() + ["ignored", "3.01"], None),
+    ],
+)
+def test_parse_klines_keeps_invalid_taker_volume_as_null(row, expected):
+    parsed, skipped = parse_klines([row], "BTCUSDT", "15m", now_ms=2_000)
+
+    assert skipped == 0
+    assert len(parsed) == 1
+    assert parsed[0]["taker_buy_volume"] == expected
 
 
 def test_parse_klines_skips_and_counts_malformed_rows():

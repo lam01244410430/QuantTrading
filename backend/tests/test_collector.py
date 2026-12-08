@@ -2,6 +2,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from os import environ
 from subprocess import run
 from sys import executable
@@ -27,19 +28,26 @@ def rest_row(index, step=STEP):
     return [opened, "100", "110", "90", str(100 + index), "5", opened + int(step.total_seconds() * 1000) - 1]
 
 
-def message(index, closed, *, timeframe="15m", step=STEP, symbol="BTCUSDT"):
+def message(index, closed, *, timeframe="15m", step=STEP, symbol="BTCUSDT", taker="2"):
     opened = int((START + index * step).timestamp() * 1000)
-    return json.dumps({"stream": f"{symbol.lower()}@kline_{timeframe}", "data": {"e": "kline", "s": symbol, "k": {
+    kline = {
         "t": opened, "T": opened + int(step.total_seconds() * 1000) - 1, "s": symbol, "i": timeframe,
         "o": "100", "h": "110", "l": "90", "c": str(100 + index), "v": "5", "x": closed,
-    }}})
+    }
+    if taker is not None:
+        kline["V"] = taker
+    return json.dumps({"stream": f"{symbol.lower()}@kline_{timeframe}", "data": {"e": "kline", "s": symbol, "k": kline}})
 
 
 def test_only_the_exchange_flag_closes_a_stream_bar():
     symbols, timeframes = ("BTCUSDT",), ("15m",)
     stale = collector.parse_kline(message(0, False), symbols, timeframes)
     assert stale["open_ts"] == START and stale["is_closed"] is False
-    assert collector.parse_kline(message(0, True), symbols, timeframes)["is_closed"] is True
+    closed = collector.parse_kline(message(0, True), symbols, timeframes)
+    assert closed["is_closed"] is True
+    assert closed["taker_buy_volume"] == Decimal("2")
+    assert collector.parse_kline(message(0, True, taker=None), symbols, timeframes)["taker_buy_volume"] is None
+    assert collector.parse_kline(message(0, True, taker="6"), symbols, timeframes)["taker_buy_volume"] is None
     assert collector.parse_kline(message(0, True, symbol="FAKEUSDT"), symbols, timeframes) is None
     assert collector.parse_kline(message(0, True).replace("true", '"true"'), symbols, timeframes) is None
     assert collector.parse_kline('{"result":null,"id":1}', symbols, timeframes) is None

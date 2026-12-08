@@ -111,10 +111,12 @@ def parse_kline(raw, symbols, timeframes):
         open_, high, low, close, volume = (Decimal(str(kline[name])) for name in "ohlcv")
         if any(not value.is_finite() or value < 0 for value in (open_, high, low, close, volume)) or high < low:
             return None
+        taker_buy_volume = market.parse_taker_buy_volume(kline.get("V"), volume)
         return {
             **SOURCE_KEY, "symbol": symbol, "timeframe": timeframe,
             "open_ts": datetime.fromtimestamp(int(kline["t"]) / 1000, timezone.utc),
             "open": open_, "high": high, "low": low, "close": close, "volume": volume,
+            "taker_buy_volume": taker_buy_volume,
             "is_closed": closed, "signal": 0,
         }
     except (InvalidOperation, KeyError, OverflowError, OSError, TypeError, ValueError):
