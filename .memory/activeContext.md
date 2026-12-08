@@ -7,8 +7,7 @@ Signal Research dashboard with EN/VI/ZH text. The new path reads Binance Spot
 candles only and does not feed strategies, bots, orders, live execution, or the
 collector. The focused backend suite passed (66 tests), web typecheck and build
 passed, 198 web tests passed, and the 10×10,000×8×4 benchmark completed in
-8.791s. Focused commits and push remain pending; the UI was not visually
-verified.
+8.791s. The UI was not visually verified.
 
 **2026-12-08 — One-minute paper bots.** Bot requests and paper strategy
 evaluation now support `1m` candles, including the persisted database interval

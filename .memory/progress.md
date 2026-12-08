@@ -4,8 +4,7 @@
   OHLCV features, time-series/cross-sectional statistics, in/out-of-sample
   evidence, BH correction, and a localized dashboard. The backend suite passed
   (66 tests), web typecheck/build passed, 198 web tests passed, and the
-  10×10,000×8×4 benchmark completed in 8.791 seconds; focused commits and push
-  remain pending.
+  10×10,000×8×4 benchmark completed in 8.791 seconds.
 - Sandbox training discovers USDT pairs from the selected Binance sandbox,
   combines hourly PTKT with RSS/Vertex sentiment, and learns bounded weights
   from reconciled round trips. It is disabled by default and refuses live mode.

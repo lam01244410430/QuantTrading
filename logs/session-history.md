@@ -604,5 +604,6 @@ The focused backend suite passed (66 tests), web typecheck/build passed, all
 benchmark completed in 8.791 seconds. OpenAPI was regenerated. The time-series
 spread uses inclusive in-sample cutoff comparisons because ADR 022 does not
 specify how ties are split; this is the remaining statistical ambiguity. The
-UI was not visually verified. Focused commits and push remain pending. No
-production or collector systems were touched.
+UI was not visually verified. The implementation was committed in focused
+backend, web and documentation changes. No production or collector systems
+were touched.
