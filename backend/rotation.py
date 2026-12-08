@@ -21,7 +21,7 @@ from .schemas import (
     rotation_parameter_grid,
 )
 from .sizing import ATR_PERIOD, atr_share
-from .walk_forward import _efficiency, _segment, fold_starts
+from .walk_forward import _efficiency, _segment, _text as _walk_forward_text, fold_starts
 
 _REPORT_QUANTUM = Decimal("0.0001")
 _SIGNED_FEATURES = {"momentum", "vol_adj_momentum", "ma_gap"}
@@ -753,13 +753,18 @@ def walk_forward_rotation(
             objective=search.objective,
             combinations=len(grid),
             folds=folds,
-            in_sample_sharpe=_text(in_sample_sharpe) if in_sample_sharpe is not None else None,
+            in_sample_sharpe=(
+                _walk_forward_text(in_sample_sharpe) if in_sample_sharpe is not None else None
+            ),
             out_of_sample_sharpe=(
-                _text(out_of_sample_sharpe) if out_of_sample_sharpe is not None else None
+                _walk_forward_text(out_of_sample_sharpe)
+                if out_of_sample_sharpe is not None else None
             ),
             efficiency=_efficiency(in_sample_sharpe, out_of_sample_sharpe),
             profitable_folds=sum(Decimal(fold.out_of_sample.return_pct) > 0 for fold in folds),
-            sharpe_variance=_text(sum(variances, Decimal("0")) / len(variances)),
+            sharpe_variance=_walk_forward_text(
+                sum(variances, Decimal("0")) / len(variances),
+            ),
         )
         result = _result(
             prepared, rotation, simulation, start=first_test, end=length, interval=interval,

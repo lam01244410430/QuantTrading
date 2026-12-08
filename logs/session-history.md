@@ -721,3 +721,4 @@ The 10-symbol rotation benchmark took 8.179 seconds. Web typecheck and the
 focused composite contract suite (7 tests) passed. Backtest jobs time out
 after 20 seconds; ARQ worker timeout is 25 seconds. No CI was run because the
 PR #68 loop is paused. The UI was not visually verified.
+- Composite and rotation walk-forward Sharpe fields now use four-place half-even formatting; 84 focused tests passed (1 skipped).
