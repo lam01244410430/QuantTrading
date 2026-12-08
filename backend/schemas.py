@@ -204,7 +204,7 @@ class PaperRiskHaltStatus(PaperRiskStatus):
     cancelled_orders: int
 
 
-BotInterval = Literal["15m", "1h", "4h", "1d"]
+BotInterval = Literal["1m", "15m", "1h", "4h", "1d"]
 
 
 class SmaCrossParams(BaseModel):

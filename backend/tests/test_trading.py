@@ -239,11 +239,11 @@ def set_balance(username, asset, free):
     database(upsert)
 
 
-def _create_sma_bot(client, headers, *, name="Runner bot", order_notional_usdt="100"):
+def _create_sma_bot(client, headers, *, name="Runner bot", order_notional_usdt="100", interval="15m"):
     response = client.post("/paper/bots", headers=headers, json={
         "name": name,
         "symbol": "BTCUSDT",
-        "interval": "15m",
+        "interval": interval,
         "strategy": "sma_cross",
         "params": {"fast": 2, "slow": 3},
         "order_notional_usdt": order_notional_usdt,
@@ -310,6 +310,47 @@ def _insert_bot_series(closes, *, latest_open=None, one_minute_price="100"):
     database(add)
     set_book(one_minute_price)
     return latest_open
+
+
+def _insert_one_minute_bot_series(closes, *, latest_open, missing_index=None):
+    interval = timedelta(minutes=1)
+    rows = []
+    for index, close in enumerate(closes):
+        if index == missing_index:
+            continue
+        price = Decimal(str(close))
+        rows.append({
+            "exchange": market.EXCHANGE,
+            "market": market.MARKET,
+            "symbol": "BTCUSDT",
+            "timeframe": "1m",
+            "open_ts": latest_open - interval * (len(closes) - index - 1),
+            "open": format(price, "f"),
+            "high": format(price + Decimal("1"), "f"),
+            "low": format(max(Decimal("0.00000001"), price - Decimal("1")), "f"),
+            "close": format(price, "f"),
+            "volume": "10",
+            "is_closed": True,
+            "signal": 0,
+        })
+
+    async def add(connection):
+        statement = pg_insert(candles).values(rows)
+        await connection.execute(statement.on_conflict_do_update(
+            index_elements=[
+                candles.c.exchange,
+                candles.c.market,
+                candles.c.symbol,
+                candles.c.timeframe,
+                candles.c.open_ts,
+            ],
+            set_={name: getattr(statement.excluded, name) for name in (
+                "open", "high", "low", "close", "volume", "is_closed", "signal",
+            )},
+        ))
+
+    database(add)
+    set_book("100")
 
 
 def _set_bot_candle_closed(open_ts, is_closed):
@@ -1110,6 +1151,76 @@ def test_bot_uses_only_the_contiguous_candles_after_a_gap(client, headers):
                 await connection.execute(insert(market_series_state), original_gap_status)
 
         database(restore_gap_status)
+
+
+def test_one_minute_paper_bot_decides_and_executes_closed_candles(client, headers):
+    async def clear_gap_state(connection):
+        original = [dict(row) for row in (await connection.execute(
+            select(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "1m",
+            )
+        )).mappings()]
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "1m",
+        ))
+        return original
+
+    original_gap_state = database(clear_gap_state)
+    try:
+        bot = _create_sma_bot(client, headers, name="One-minute bot", interval="1m")
+        baseline = datetime.fromisoformat(bot["last_candle_open_ts"].replace("Z", "+00:00"))
+        first_latest_open = baseline + timedelta(minutes=1)
+        _insert_one_minute_bot_series(
+            [300, 200, 100, 300, 400], latest_open=first_latest_open, missing_index=2,
+        )
+        first_close = first_latest_open + timedelta(minutes=1)
+        assert not database(lambda connection: bots.decide(connection, bot["id"], first_close))
+        assert _intents(bot["id"]) == []
+
+        latest_open = first_latest_open + timedelta(minutes=1)
+        _insert_one_minute_bot_series([300, 200, 100, 300, 400], latest_open=latest_open)
+        now = latest_open + timedelta(minutes=1)
+
+        assert database(lambda connection: bots.decide(connection, bot["id"], now))
+        assert _intents(bot["id"]) == [("BUY", "pending", None)]
+        assert _run_bot_cycle(now=now) == 1
+        orders = client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+        assert len(orders) == 1
+        assert (orders[0]["side"], orders[0]["status"], orders[0]["bot_id"]) == (
+            "BUY", "filled", bot["id"],
+        )
+    finally:
+        async def restore_gap_state(connection):
+            await connection.execute(delete(market_series_state).where(
+                market_series_state.c.exchange == market.EXCHANGE,
+                market_series_state.c.market == market.MARKET,
+                market_series_state.c.symbol == "BTCUSDT",
+                market_series_state.c.timeframe == "1m",
+            ))
+            if original_gap_state:
+                await connection.execute(insert(market_series_state), original_gap_state)
+
+        database(restore_gap_state)
+
+
+def test_one_minute_exchange_bot_requires_walk_forward_research(client, headers):
+    response = client.post("/paper/bots", headers=headers, json={
+        "name": "One-minute exchange bot",
+        "symbol": "BTCUSDT",
+        "interval": "1m",
+        "strategy": "sma_cross",
+        "params": {"fast": 2, "slow": 3},
+        "order_notional_usdt": "100",
+        "venue": "exchange",
+    })
+    assert response.status_code == 409
+    assert response.json() == {"detail": "research_required"}
 
 
 def test_create_baselines_an_unclosed_candle_that_already_ended(client, headers):

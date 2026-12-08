@@ -319,7 +319,7 @@ export interface PaperRiskSettingsUpdate {
   daily_loss_limit_usdt: string;
 }
 
-export type PaperBotInterval = "15m" | "1h" | "4h" | "1d";
+export type PaperBotInterval = "1m" | "15m" | "1h" | "4h" | "1d";
 export type PaperBotStrategy = BacktestStrategy;
 export interface PaperBotRequest {
   name: string;

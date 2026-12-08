@@ -569,3 +569,25 @@ is unchanged. Non-consensus positions without `state.entry_price` count as
 full 10 USDT entries. Backend fake-exchange tests and focused web checks cover
 the change; production was not changed.
 Review follow-up: Exchange/live non-consensus exits retry across zero/partial/rejected fills; sub-minimum SELL dust is booked as zero for every strategy, while paper behavior is unchanged.
+
+## 2026-12-08 — Devin
+
+Enabled 1m candles for paper bots, added a migration for the persisted bot
+interval constraint, and kept backtest intervals and the exchange/live
+walk-forward research gate unchanged. Added tests for 1m paper-bot creation,
+closed-candle evaluation after a gap, fresh intent execution, and the
+`research_required` exchange refusal. Updated web validation/options, API
+docs, OpenAPI, and project memory. No translations were needed because
+intervals use their raw values in the UI.
+
+Verified with isolated Compose backend tests (`test_bots.py` and
+`test_trading.py`, 85 passed; worker online with cron disabled), Ruff, web
+Vitest (7 passed), and typecheck. OpenAPI was exported in the Python 3.12 test
+container; the local Python 3.10 environment cannot import `asyncio.timeout`.
+The 1m stale threshold remains 120 seconds after candle close. The worker
+ticks at second 5 with a 10-second request timeout; expected evaluation is
+roughly 5–15 seconds after close when sync is prompt, while all requests
+timing out across 12 concurrency batches could take about 120 seconds plus
+the 5-second scheduling offset. No latency metrics were available to establish
+routine stale skips, so the stale rule was not changed. Production was not
+touched; the UI was not visually verified.

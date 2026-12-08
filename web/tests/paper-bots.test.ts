@@ -15,6 +15,10 @@ describe("paper bot request contract", () => {
     expect(validatePaperBot(valid).valid).toBe(true);
     expect(validatePaperBot({ ...valid, strategy: "rsi_reversion", params: { period: 14, oversold: 30, overbought: 70 } }).valid).toBe(true);
   });
+  it("accepts one-minute bots", () => {
+    const oneMinute = validatePaperBot({ ...valid, interval: "1m" });
+    expect(oneMinute.valid && oneMinute.request.interval).toBe("1m");
+  });
   it("defaults only absent parameters and rejects null or non-integer values", () => {
     const { params: _params, ...withoutParams } = valid;
     const defaults = validatePaperBot(withoutParams);
@@ -67,7 +71,7 @@ describe("paper bot request contract", () => {
   it("rejects invalid strategy, intervals, params, amount, and unknown fields", () => {
     for (const body of [
       { ...valid, strategy: "other" },
-      { ...valid, interval: "1m" },
+      { ...valid, interval: "5m" },
       { ...valid, params: { fast: 25, slow: 25 } },
       { ...valid, order_notional_usdt: "4" },
       { ...valid, unexpected: true },

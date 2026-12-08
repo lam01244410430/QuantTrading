@@ -1,5 +1,17 @@
 # Active context
 
+**2026-12-08 — One-minute paper bots.** Bot requests and paper strategy
+evaluation now support `1m` candles, including the persisted database interval
+constraint; backtests remain limited to `15m`, `1h`, `4h` and `1d`. Exchange/live
+bots still require matching walk-forward research, which has no 1m interval,
+so the existing research gate blocks them. The one-minute stale threshold
+remains unchanged at 120 seconds after candle close.
+The worker schedules at second 5, and normal evaluation is expected roughly
+5–15 seconds after close if sync completes promptly. Actual collector latency
+was not measured; all requests reaching their 10-second timeout could
+theoretically take about 120 seconds across the configured concurrency, plus
+the 5-second schedule offset.
+
 **2026-12-07 — Research-backed live bots.** The live venue now accepts
 walk-forward-supported strategies under ADR 017's fixed 10 USDT entry and
 50 USDT total capital cap. Create and start still require matching approved

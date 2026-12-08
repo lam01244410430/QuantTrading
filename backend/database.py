@@ -167,7 +167,7 @@ paper_bots = Table(
     Column("last_candle_open_ts", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
-    CheckConstraint("interval IN ('15m', '1h', '4h', '1d')"),
+    CheckConstraint("interval IN ('1m', '15m', '1h', '4h', '1d')", name="ck_paper_bots_interval"),
     CheckConstraint("strategy IN ('sma_cross', 'rsi_reversion', 'ma_deviation', 'consensus', 'breakout', 'momentum')"),
     CheckConstraint("order_notional_usdt > 0"),
     CheckConstraint("status IN ('running', 'stopped')"),

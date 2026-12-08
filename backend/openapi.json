@@ -667,6 +667,7 @@
         "properties": {
           "interval": {
             "enum": [
+              "1m",
               "15m",
               "1h",
               "4h",
@@ -874,6 +875,7 @@
         "properties": {
           "interval": {
             "enum": [
+              "1m",
               "15m",
               "1h",
               "4h",
@@ -2296,6 +2298,7 @@
         "properties": {
           "interval": {
             "enum": [
+              "1m",
               "15m",
               "1h",
               "4h",
@@ -2725,6 +2728,7 @@
         "properties": {
           "interval": {
             "enum": [
+              "1m",
               "15m",
               "1h",
               "4h",
@@ -2928,6 +2932,7 @@
           },
           "interval": {
             "enum": [
+              "1m",
               "15m",
               "1h",
               "4h",
@@ -4030,6 +4035,7 @@
         "properties": {
           "interval": {
             "enum": [
+              "1m",
               "15m",
               "1h",
               "4h",
@@ -4254,6 +4260,7 @@
         "properties": {
           "interval": {
             "enum": [
+              "1m",
               "15m",
               "1h",
               "4h",
