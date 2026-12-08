@@ -17,7 +17,7 @@ from .strategies import (
     CONSENSUS_WARMUP, btc_guard_hit, consensus_exit, consensus_tier_pct, consensus_votes, signal, stop_hit,
 )
 
-INTERVALS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1),
+INTERVALS = {"1m": timedelta(minutes=1), "15m": timedelta(minutes=15), "1h": timedelta(hours=1),
              "4h": timedelta(hours=4), "1d": timedelta(days=1)}
 GUARD_SYMBOL = "BTCUSDT"
 GUARD_WINDOW = timedelta(hours=1)

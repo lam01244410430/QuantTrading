@@ -67,8 +67,16 @@ def test_bot_order_notional_minimum_is_ten_usdt():
         BOT_REQUEST.validate_python({**body, "order_notional_usdt": "9"})
 
 
+def test_bot_contract_accepts_one_minute_interval():
+    body = {
+        "name": "One-minute bot", "symbol": "BTCUSDT", "interval": "1m",
+        "strategy": "sma_cross", "params": {"fast": 2, "slow": 3}, "order_notional_usdt": "100",
+    }
+    assert BOT_REQUEST.validate_python(body).interval == "1m"
+
+
 @pytest.mark.parametrize("body", [
-    {"name": "Bot", "symbol": "BTCUSDT", "interval": "1m", "strategy": "sma_cross", "params": {}, "order_notional_usdt": "100"},
+    {"name": "Bot", "symbol": "BTCUSDT", "interval": "5m", "strategy": "sma_cross", "params": {}, "order_notional_usdt": "100"},
     {"name": "Bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "unknown", "params": {}, "order_notional_usdt": "100"},
     {"name": "Bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross", "params": {"fast": 25, "slow": 25}, "order_notional_usdt": "100"},
     {"name": "Bot", "symbol": "BTCUSDT", "interval": "15m", "strategy": "sma_cross", "params": {}, "order_notional_usdt": "100", "extra": True},
