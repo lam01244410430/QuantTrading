@@ -3,19 +3,21 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_EVEN, localcontext
 from hashlib import sha256
+import math
 
 from quanttrading import metrics as pure
 from quanttrading.engine import ACCOUNTING
 from quanttrading.execution import FeeModel, SlippageModel, bar_fill, totals
 
+from . import composite as composite_engine
 from .coin_backtest import _DISCLAIMER, _QUANTITY_QUANTUM, _text, _timestamp, canonical_csv_bytes
 from .features import compute
 from .metrics import BARS_PER_YEAR, compute_metrics
 from .portfolio import correlations
 from .robustness import trade_returns
 from .schemas import (
-    BacktestResult, BacktestSummary, EquityPoint, PortfolioReport, PortfolioSymbol, RotationReport,
-    RotationRequest, SimulatedFill, WalkForwardFold, WalkForwardReport, WalkForwardRequest,
+    BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
+    RotationReport, RotationRequest, SimulatedFill, WalkForwardFold, WalkForwardReport, WalkForwardRequest,
     rotation_parameter_grid,
 )
 from .sizing import ATR_PERIOD, atr_share
@@ -31,6 +33,9 @@ class _Prepared:
     series: dict[str, Sequence[Mapping]]
     closes: dict[str, list[Decimal]]
     features: dict[tuple[str, int], list[float | None]]
+    component_values: dict[tuple[str, int], dict[str, list[float | None]]]
+    composite_zscores: list[dict[str, list[float | None]]]
+    composite_scores: dict[str, list[float | None]]
     atr_shares: dict[str, list[Decimal | None]]
     regime_smas: list[Decimal | None]
 
@@ -88,11 +93,29 @@ def _prepare(
         symbol: [Decimal(bar["close"]) for bar in bars]
         for symbol, bars in ordered.items()
     }
-    features = {
-        (symbol, period): compute(rotation.feature, period, bars)
-        for symbol, bars in ordered.items()
-        for period in periods
-    }
+    component_values = {}
+    composite_zscores = []
+    composite_scores = {}
+    if rotation.feature == "composite":
+        components = rotation.composite.components
+        component_values = composite_engine.component_features(ordered, components)
+        composite_zscores = composite_engine.cross_section_component_zscores(
+            component_values, components, symbols, length,
+        )
+        composite_scores = composite_engine.cross_section_scores(
+            composite_zscores,
+            components,
+            composite_engine.equal_weights(components),
+            symbols,
+            length,
+        )
+        features = {}
+    else:
+        features = {
+            (symbol, period): compute(rotation.feature, period, bars)
+            for symbol, bars in ordered.items()
+            for period in periods
+        }
     atr_shares = {
         symbol: [
             atr_share(bars[max(0, index - ATR_PERIOD):index + 1])
@@ -111,12 +134,22 @@ def _prepare(
                 running -= btc[index - rotation.regime_sma]
             if index >= rotation.regime_sma - 1:
                 regime_smas[index] = running / rotation.regime_sma
-    return _Prepared(symbols, ordered, closes, features, atr_shares, regime_smas)
+    return _Prepared(
+        symbols, ordered, closes, features, component_values, composite_zscores,
+        composite_scores, atr_shares, regime_smas,
+    )
 
 
-def _first_anchor(prepared: _Prepared, rotation: RotationRequest, period: int) -> int | None:
+def _first_anchor(prepared: _Prepared, rotation: RotationRequest, period: int | None) -> int | None:
     for index in range(len(prepared.closes[prepared.symbols[0]])):
-        if any(prepared.features[symbol, period][index] is None for symbol in prepared.symbols):
+        if rotation.feature == "composite":
+            if any(
+                prepared.component_values[(component.feature, component.period)][symbol][index] is None
+                for component in rotation.composite.components
+                for symbol in prepared.symbols
+            ):
+                continue
+        elif any(prepared.features[symbol, period][index] is None for symbol in prepared.symbols):
             continue
         if rotation.regime_sma is not None and prepared.regime_smas[index] is None:
             continue
@@ -131,7 +164,8 @@ def _first_anchor(prepared: _Prepared, rotation: RotationRequest, period: int) -
 def rotation_anchor(series, rotation: RotationRequest | Mapping) -> int | None:
     """Return the first bar where all inputs needed by a plain rotation are defined."""
     rotation = _rotation_request(rotation)
-    prepared = _prepare(series, rotation, {rotation.period})
+    periods = {rotation.period} if rotation.period is not None else set()
+    prepared = _prepare(series, rotation, periods)
     return _first_anchor(prepared, rotation, rotation.period)
 
 
@@ -140,28 +174,52 @@ def _select(
     rotation: RotationRequest,
     params: Mapping[str, int],
     index: int,
+    composite_weights: Sequence[float] | None = None,
 ) -> tuple[list[str], dict[str, Decimal]]:
     if rotation.regime_sma is not None:
         average = prepared.regime_smas[index]
         if average is None or prepared.closes["BTCUSDT"][index] < average:
             return [], {}
-    values = prepared.features
     atrs = prepared.atr_shares
-    candidates = []
-    for symbol in prepared.symbols:
-        value = values[symbol, params["period"]][index]
-        if value is None:
-            continue
-        if rotation.weighting == "inverse_volatility":
-            share = atrs[symbol][index]
-            if share is None or share <= 0:
+    if rotation.feature == "composite":
+        components = rotation.composite.components
+        weights = composite_weights or composite_engine.equal_weights(components)
+        if math.fsum(weights) <= 0:
+            return [], {}
+        equal = composite_engine.equal_weights(components)
+        candidates = []
+        for symbol in prepared.symbols:
+            if rotation.weighting == "inverse_volatility":
+                share = atrs[symbol][index]
+                if share is None or share <= 0:
+                    continue
+            value = (
+                prepared.composite_scores[symbol][index]
+                if list(weights) == equal
+                else composite_engine.cross_section_score_at(
+                    prepared.composite_zscores, components, weights, symbol, index,
+                )
+            )
+            if value is not None:
+                candidates.append((symbol, value))
+    else:
+        values = prepared.features
+        atrs = prepared.atr_shares
+        candidates = []
+        for symbol in prepared.symbols:
+            value = values[symbol, params["period"]][index]
+            if value is None:
                 continue
-        if rotation.absolute_filter:
-            if rotation.direction == "high" and value <= 0:
-                continue
-            if rotation.direction == "low" and value >= 0:
-                continue
-        candidates.append((symbol, value))
+            if rotation.weighting == "inverse_volatility":
+                share = atrs[symbol][index]
+                if share is None or share <= 0:
+                    continue
+            if rotation.absolute_filter:
+                if rotation.direction == "high" and value <= 0:
+                    continue
+                if rotation.direction == "low" and value >= 0:
+                    continue
+            candidates.append((symbol, value))
     candidates.sort(key=lambda item: item[1], reverse=rotation.direction == "high")
     selected = [symbol for symbol, _ in candidates[:params["top_k"]]]
     if rotation.weighting == "equal":
@@ -189,6 +247,7 @@ def _simulate_core(
     anchor: int | Callable[[int], int],
     params_at: Callable[[int], Mapping[str, int]] | None,
     detailed: bool,
+    composite_weights_at: Callable[[int], Sequence[float] | None] | None = None,
 ) -> _Simulation:
     symbols = prepared.symbols
     clock = prepared.series[symbols[0]]
@@ -318,7 +377,12 @@ def _simulate_core(
                 record_equity(index + 1)
                 continue
 
-            selected, weights = _select(prepared, rotation, params, index)
+            composite_weights = (
+                composite_weights_at(index) if composite_weights_at is not None else None
+            )
+            selected, weights = _select(
+                prepared, rotation, params, index, composite_weights,
+            )
             rebalances += 1
             if not selected:
                 cash_rebalances += 1
@@ -477,7 +541,7 @@ def simulate_rotation(
     params_at=None,
 ) -> BacktestResult:
     rotation = _rotation_request(rotation)
-    periods = {rotation.period}
+    periods = {rotation.period} if rotation.period is not None else set()
     if params_at is not None:
         length = len(next(iter(series.values()))) if series else 0
         for index in range(start, length - 1):
@@ -505,11 +569,22 @@ def simulate_rotation(
             params_at=params_at,
             detailed=True,
         )
-        return _result(
+        result = _result(
             prepared, rotation, simulation, start=start,
             end=len(prepared.closes[prepared.symbols[0]]), interval=interval,
             starting_capital=Decimal(starting_capital), slippage_bps=Decimal(slippage_bps),
         )
+        if rotation.feature == "composite":
+            if rotation.composite.weighting == "ic":
+                raise ValueError("composite: IC weighting requires walk-forward")
+            result = result.model_copy(update={
+                "composite": composite_engine.build_report(
+                    rotation.composite,
+                    "cross_section",
+                    composite_engine.equal_weights(rotation.composite.components),
+                ),
+            })
+        return result
 
 
 def walk_forward_rotation(
@@ -526,10 +601,14 @@ def walk_forward_rotation(
     if not starts:
         raise ValueError("insufficient_data")
     grid = rotation_parameter_grid(rotation, search.grid)
-    periods = {candidate["period"] for candidate in grid}
+    periods = {candidate["period"] for candidate in grid if "period" in candidate}
     prepared = _prepare(series, rotation, periods)
     first_test = starts[0] + search.train_bars
-    if any(
+    if rotation.feature == "composite":
+        first_anchor = _first_anchor(prepared, rotation, None)
+        if first_anchor is None or first_anchor >= first_test:
+            raise ValueError("insufficient_data")
+    elif any(
         first_anchor is None or first_anchor >= first_test
         for first_anchor in (_first_anchor(prepared, rotation, period) for period in periods)
     ):
@@ -537,11 +616,38 @@ def walk_forward_rotation(
     bars_per_year = BARS_PER_YEAR[interval]
     chosen = []
     variances = []
+    composite_score = rotation.composite if rotation.feature == "composite" else None
+    ic_targets = None
+    signed_component_values = None
+    if composite_score is not None and composite_score.weighting == "ic":
+        ic_targets = composite_engine._targets(prepared.series, composite_score.ic_horizon)
+        signed_component_values = composite_engine._signed_component_values(
+            prepared.component_values, composite_score.components,
+        )
     with localcontext(ACCOUNTING):
         for start in starts:
             end = start + search.train_bars
             best = None
             tried = []
+            if composite_score is not None:
+                if composite_score.weighting == "ic":
+                    ics = composite_engine.estimate_cross_section_ics(
+                        prepared.series,
+                        prepared.component_values,
+                        composite_score.components,
+                        start=start,
+                        end=end,
+                        horizon=composite_score.ic_horizon,
+                        targets=ic_targets,
+                        signed_values=signed_component_values,
+                    )
+                    composite_weights = composite_engine.weights_from_ics(ics)
+                else:
+                    ics = [None] * len(composite_score.components)
+                    composite_weights = composite_engine.equal_weights(composite_score.components)
+            else:
+                ics = None
+                composite_weights = None
             for candidate in grid:
                 simulation = _simulate_core(
                     prepared,
@@ -555,6 +661,10 @@ def walk_forward_rotation(
                     anchor=start,
                     params_at=lambda _index, values=candidate: values,
                     detailed=False,
+                    composite_weights_at=(
+                        (lambda _index, values=composite_weights: values)
+                        if composite_score is not None else None
+                    ),
                 )
                 curve = simulation.equities
                 gain = curve[-1] / curve[0]
@@ -570,6 +680,8 @@ def walk_forward_rotation(
                         candidate,
                         _segment(curve, simulation.fill_count, bars_per_year),
                         sharpe,
+                        ics,
+                        composite_weights,
                     )
             chosen.append(best)
             mean = sum(tried, Decimal("0")) / len(tried)
@@ -587,6 +699,9 @@ def walk_forward_rotation(
         def anchor_at(index: int) -> int:
             return starts[fold_for_decision(index)] + search.train_bars
 
+        def composite_weights_at(index: int):
+            return chosen[fold_for_decision(index)][5]
+
         simulation = _simulate_core(
             prepared,
             rotation,
@@ -599,11 +714,16 @@ def walk_forward_rotation(
             anchor=anchor_at,
             params_at=params_at,
             detailed=True,
+            composite_weights_at=(
+                composite_weights_at if composite_score is not None else None
+            ),
         )
         curve = simulation.equities
         times = [point.time for point in simulation.curve]
         folds = []
-        for number, (start, (_, candidate, in_sample, _)) in enumerate(zip(starts, chosen, strict=True)):
+        composite_folds = []
+        for number, (start, selected) in enumerate(zip(starts, chosen, strict=True)):
+            _, candidate, in_sample, _, ics, weights = selected
             low = number * search.test_bars
             high = low + search.test_bars - 1
             folds.append(WalkForwardFold(
@@ -618,7 +738,13 @@ def walk_forward_rotation(
                     bars_per_year,
                 ),
             ))
-        fitted = [sharpe for _, _, _, sharpe in chosen if sharpe is not None]
+            if composite_score is not None:
+                composite_folds.append(CompositeFoldReport(
+                    test_start=times[low],
+                    ics=composite_engine._format_values(ics),
+                    weights=composite_engine._format_weights(weights),
+                ))
+        fitted = [selected[3] for selected in chosen if selected[3] is not None]
         in_sample_sharpe = sum(fitted, Decimal("0")) / len(fitted) if fitted else None
         out_of_sample_sharpe = pure.sharpe(curve, bars_per_year)
         report = WalkForwardReport(
@@ -640,4 +766,12 @@ def walk_forward_rotation(
             starting_capital=Decimal(costs["starting_capital"]),
             slippage_bps=Decimal(costs["slippage_bps"]),
         )
-        return result.model_copy(update={"walk_forward": report})
+        update = {"walk_forward": report}
+        if composite_score is not None:
+            update["composite"] = composite_engine.build_report(
+                composite_score,
+                "cross_section",
+                chosen[-1][5],
+                composite_folds,
+            )
+        return result.model_copy(update=update)

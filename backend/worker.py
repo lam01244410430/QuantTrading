@@ -14,6 +14,7 @@ from quanttrading.validation import Rejected, parameters, validate
 
 from . import alpha_study, credentials, exchange, history, live, market, robustness, runs, studies
 from .coin_backtest import simulate_coin
+from .composite import simulate_composite, walk_forward_composite
 from .database import candles, create_engine
 from .portfolio import align, simulate_portfolio
 from .metrics import BARS_PER_YEAR, compute_metrics
@@ -125,6 +126,9 @@ async def run_backtest(ctx, run_id: str) -> None:
                     rows, coverage = await load_bars(connection, request)
                 params = request.params or {}
                 warmup = 0 if request.rotation else (
+                    max(component.period for component in request.composite.score.components)
+                    + request.composite.zscore_bars - 1
+                ) if request.composite else (
                     params["slow"] if request.strategy == "sma_cross"
                     else params["period"] + 1 if request.strategy in ("rsi_reversion", "breakout", "momentum")
                     else CONSENSUS_WARMUP if request.strategy == "consensus"
@@ -174,6 +178,28 @@ async def run_backtest(ctx, run_id: str) -> None:
                         allocation_pct=Decimal(request.allocation_pct),
                         fee_rate=Decimal(request.fee_rate),
                         starting_capital=Decimal(request.starting_capital),
+                        slippage_bps=Decimal(request.slippage_bps),
+                    )
+                elif request.composite:
+                    simulate = (
+                        partial(
+                            walk_forward_composite,
+                            composite=request.composite,
+                            search=search,
+                            interval=request.interval,
+                        )
+                        if search else partial(
+                            simulate_composite,
+                            composite=request.composite,
+                        )
+                    )
+                    result = await asyncio.to_thread(
+                        simulate,
+                        rows,
+                        allocation_pct=Decimal(request.allocation_pct),
+                        fee_rate=Decimal(request.fee_rate),
+                        starting_capital=Decimal(request.starting_capital),
+                        source_label=f"binance-spot:{request.symbol}:{request.interval}",
                         slippage_bps=Decimal(request.slippage_bps),
                     )
                 else:

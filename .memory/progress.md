@@ -1,5 +1,26 @@
 # Progress
 
+- A3 review follow-up limits walk-forward scoring and IC scans to training
+  windows and caches targets, signed features and time-series IC ranks; it also
+  zeroes ICs at or below 1e-12, rejects explicit null composite defaults, and
+  gives feature selects a full-width row. The single-coin composite budget is
+  125,000 units. Backend composite/rotation/alpha-study tests passed (66); the
+  2-candidate composite benchmark completed in 4.235s (previous 5-candidate
+  baseline: 16.179s), while ordinary SMA's largest 250,000-unit grid took
+  11.714s. The profiled composite run took 28.430s; cumulative hotspots were
+  simulate_coin (17.965s), canonical_csv_bytes (6.900s), compute_metrics
+  (4.907s), time-series IC estimation (3.910s), and z-score calculation
+  (3.811s). Rotation benchmark: 8.179s. Web typecheck and 7 focused contract
+  tests passed. PR #68 CI remains paused; UI is visually unverified.
+- Alpha roadmap A3 is implemented per ADR 024: strict composite schemas and
+  contracts, causal scores and fold-frozen IC weights, single-coin and rotation
+  simulation, worker/report integration, bot-link refusal, and localized
+  EN/VI/ZH forms and cards. Backend tests passed (92, 1 skipped), the isolated
+  Compose integration passed (1), web typecheck/build passed, and 16 focused
+  contract tests passed. Benchmarks: rotation 10×10,000×6 at R=1 in 4.039s;
+  single-coin 20-value grid, 10 folds, 900 train bars (180,000 budget units) in
+  6.294s. OpenAPI and API/roadmap docs are updated; the UI is visually
+  unverified.
 - Offline backtest HTML reports now disclose execution assumptions, the
   optimistic exact-open caveat at zero slippage, and unrealized final positions.
   PRD and working memory are updated; all 163 tests and Ruff 0.8.6 passed, and

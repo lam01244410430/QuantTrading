@@ -1,5 +1,35 @@
 # Active context
 
+**2026-12-08 — A3 review follow-up.** Walk-forward composite scoring now
+evaluates only training/test ranges, retains no per-candidate full-history
+scores, reuses forward-return targets and signed cross-sectional features, and
+caches time-series IC target ranks across components. ICs at or below 1e-12
+receive zero weight, explicit null capital/fee/allocation defaults are rejected
+by the web contract, and the composite feature selector has a full-width row.
+The single-coin composite budget is now 125,000 simulation units. Backend
+composite, rotation and alpha-study tests passed (66); its 2-candidate,
+995-fold, 99,500-unit benchmark completed in 4.235s, versus 16.179s for the
+previous 5-candidate, 248,750-unit run. Ordinary SMA walk-forward at its
+largest 250,000-unit grid (5 candidates, 995 folds) took 11.714s. The profiled
+5-candidate composite run took 28.430s under cProfile; cumulative hotspots were
+`simulate_coin` (17.965s), `canonical_csv_bytes` (6.900s), `compute_metrics`
+(4.907s), time-series IC estimation (3.910s), and z-score calculation (3.811s).
+The 10-symbol rotation benchmark completed in 8.179s. Web typecheck and the
+focused 7-test contract suite passed. Backtest job timeout is 20s
+(`JOB_TIMEOUT`); ARQ's worker timeout is 25s. The PR #68 CI loop remains
+paused, and the UI is visually unverified.
+
+**2026-12-08 — Alpha roadmap A3 composite score.** Implemented ADR 024's
+single-coin and cross-sectional composite scoring, fold-local IC weighting,
+walk-forward reporting, worker integration, and bot research-link refusal.
+Added the EN/VI/ZH forms, strict BFF contracts, component and fold report UI,
+OpenAPI, and roadmap/API docs. The focused backend suite passed (92, 1 skipped),
+the isolated Compose worker/API integration passed (1), web typecheck and 16
+contract tests passed, and the production build passed. Benchmarks: rotation
+composite on 10 symbols × 10,000 bars × 6 components at R=1 in 4.039s; largest
+single-coin grid (20 values, 10 folds, 900 train bars; 180,000 budget units) in
+6.294s. The UI is visually unverified; no live/order/production path was used.
+
 **2026-12-08 — Offline report assumptions.** The standalone backtest HTML
 report now discloses slippage (including the optimistic zero-slippage caveat),
 fee rounding, next-open execution, no forced liquidation and any unrealized

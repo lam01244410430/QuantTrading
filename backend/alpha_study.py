@@ -39,9 +39,14 @@ def _standardize_ranks(values: Sequence[float]) -> list[float] | None:
     return [(rank - mean) / scale for rank in ranks]
 
 
-def _spearman(left: Sequence[float], right: Sequence[float]) -> float | None:
+def _spearman(
+    left: Sequence[float],
+    right: Sequence[float],
+    *,
+    right_ranks: Sequence[float] | None = None,
+) -> float | None:
     left_ranks = _standardize_ranks(left)
-    right_ranks = _standardize_ranks(right)
+    right_ranks = _standardize_ranks(right) if right_ranks is None else right_ranks
     if left_ranks is None or right_ranks is None:
         return None
     return math.fsum(a * b for a, b in zip(left_ranks, right_ranks, strict=True)) / len(left)

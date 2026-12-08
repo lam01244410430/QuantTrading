@@ -3,7 +3,9 @@
 import * as React from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { CompositeScoreFields, compositeScoreForm, compositeScoreRequest } from "@/components/composite";
 import { useI18n } from "@/components/locale-provider";
+import type { WalkForwardForm } from "@/components/walk-forward";
 import { COIN_SYMBOLS } from "@/lib/contract";
 import type { MessageKey } from "@/lib/i18n/translate";
 import type {
@@ -24,7 +26,7 @@ const SIGNED_FEATURES = new Set<StudyFeatureName>(["momentum", "vol_adj_momentum
 
 export interface RotationForm {
   symbols: BacktestCoinSymbol[];
-  feature: StudyFeatureName;
+  feature: StudyFeatureName | "composite";
   period: string;
   direction: "high" | "low";
   topK: string;
@@ -32,6 +34,7 @@ export interface RotationForm {
   weighting: RotationRequest["weighting"];
   absoluteFilter: boolean;
   regimeSma: string;
+  composite: ReturnType<typeof compositeScoreForm>;
 }
 
 export function rotationForm(
@@ -43,13 +46,14 @@ export function rotationForm(
     return {
       symbols: rotation.symbols,
       feature: rotation.feature,
-      period: String(rotation.period),
+      period: String(rotation.period ?? 20),
       direction: rotation.direction,
       topK: String(rotation.top_k),
       rebalanceBars: String(rotation.rebalance_bars),
       weighting: rotation.weighting,
       absoluteFilter: rotation.absolute_filter,
       regimeSma: rotation.regime_sma == null ? "" : String(rotation.regime_sma),
+      composite: compositeScoreForm(rotation.composite),
     };
   }
   const runSymbol = COIN_SYMBOLS.has(symbol) ? symbol as BacktestCoinSymbol : "BTCUSDT";
@@ -63,6 +67,7 @@ export function rotationForm(
     weighting: "equal",
     absoluteFilter: false,
     regimeSma: "",
+    composite: compositeScoreForm(),
   };
 }
 
@@ -78,25 +83,31 @@ export function rotationForSymbol(form: RotationForm, symbol: string): RotationF
 export function rotationRequest(form: RotationForm, symbol: string): RotationRequest {
   const runSymbol = symbol as BacktestCoinSymbol;
   const symbols = [runSymbol, ...form.symbols.filter((coin) => coin !== runSymbol)];
-  return {
+  const common = {
     symbols,
-    feature: form.feature,
-    period: Number(form.period),
-    direction: form.direction,
     top_k: Number(form.topK),
     rebalance_bars: Number(form.rebalanceBars),
     weighting: form.weighting,
-    absolute_filter: form.absoluteFilter,
+    direction: form.feature === "composite" ? "high" as const : form.direction,
+    absolute_filter: form.feature === "composite" ? false : form.absoluteFilter,
     ...(form.symbols.includes("BTCUSDT") && form.regimeSma.trim()
       ? { regime_sma: Number(form.regimeSma) }
       : {}),
   };
+  return form.feature === "composite"
+    ? { ...common, feature: "composite", composite: compositeScoreRequest(form.composite) }
+    : { ...common, feature: form.feature, period: Number(form.period) };
 }
 
-export function rotationWalkForwardForm(request?: WalkForwardRequest | null) {
-  const grid = { period: "10, 20, 50", top_k: "1, 2", rebalance_bars: "3, 7, 14" };
+export function rotationWalkForwardForm(
+  request?: WalkForwardRequest | null,
+  feature: RotationForm["feature"] = "momentum",
+): WalkForwardForm {
+  const grid: Record<string, string> = feature === "composite"
+    ? { top_k: "1, 2", rebalance_bars: "3, 7, 14" }
+    : { period: "10, 20, 50", top_k: "1, 2", rebalance_bars: "3, 7, 14" };
   if (request) {
-    for (const name of Object.keys(grid)) grid[name as keyof typeof grid] = (request.grid[name] ?? []).join(", ");
+    for (const name of Object.keys(grid)) grid[name] = (request.grid[name] ?? []).join(", ");
   }
   return {
     enabled: Boolean(request),
@@ -121,11 +132,13 @@ export function RotationFields({
   onChange,
   symbol,
   issues = [],
+  walkForwardEnabled,
 }: {
   form: RotationForm;
   onChange: (form: RotationForm) => void;
   symbol: string;
   issues?: ContractIssue[];
+  walkForwardEnabled: boolean;
 }) {
   const { t } = useI18n();
   const selected = form.symbols.filter((coin) => coin !== symbol);
@@ -174,36 +187,54 @@ export function RotationFields({
           <select
             value={form.feature}
             onChange={(event) => {
-              const feature = event.target.value as StudyFeatureName;
-              update({ feature, absoluteFilter: SIGNED_FEATURES.has(feature) && form.absoluteFilter });
+              const feature = event.target.value as RotationForm["feature"];
+              update({
+                feature,
+                absoluteFilter: feature !== "composite" && SIGNED_FEATURES.has(feature) && form.absoluteFilter,
+              });
             }}
             className="h-9 w-full min-w-0 rounded border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
           >
             {ROTATION_FEATURES.map((feature) => (
               <option key={feature} value={feature}>{t(`rotation.feature.${feature}` as MessageKey)}</option>
             ))}
+            <option value="composite">{t("rotation.feature.composite")}</option>
           </select>
           <FieldError value={error("feature")} />
         </label>
-        <label className="space-y-1 text-meta text-[var(--text-muted)]">
-          {t("common.period")}
-          <Input value={form.period} onChange={(event) => update({ period: event.target.value })} inputMode="numeric" />
-          <FieldError value={error("period")} />
-        </label>
+        {form.feature === "composite" ? (
+          <div className="col-span-2">
+            <CompositeScoreFields
+              form={form.composite}
+              onChange={(composite) => update({ composite })}
+              issues={issues}
+              walkForwardEnabled={walkForwardEnabled}
+              prefix="rotation.composite"
+            />
+          </div>
+        ) : (
+          <label className="space-y-1 text-meta text-[var(--text-muted)]">
+            {t("common.period")}
+            <Input value={form.period} onChange={(event) => update({ period: event.target.value })} inputMode="numeric" />
+            <FieldError value={error("period")} />
+          </label>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <label className="space-y-1 text-meta text-[var(--text-muted)]">
-          {t("rotation.direction")}
-          <select
-            value={form.direction}
-            onChange={(event) => update({ direction: event.target.value as RotationForm["direction"] })}
-            className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
-          >
-            <option value="high">{t("rotation.direction.high")}</option>
-            <option value="low">{t("rotation.direction.low")}</option>
-          </select>
-          <FieldError value={error("direction")} />
-        </label>
+        {form.feature !== "composite" ? (
+          <label className="space-y-1 text-meta text-[var(--text-muted)]">
+            {t("rotation.direction")}
+            <select
+              value={form.direction}
+              onChange={(event) => update({ direction: event.target.value as RotationForm["direction"] })}
+              className="h-9 w-full rounded border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+            >
+              <option value="high">{t("rotation.direction.high")}</option>
+              <option value="low">{t("rotation.direction.low")}</option>
+            </select>
+            <FieldError value={error("direction")} />
+          </label>
+        ) : null}
         <label className="space-y-1 text-meta text-[var(--text-muted)]">
           {t("rotation.topK")}
           <Input value={form.topK} onChange={(event) => update({ topK: event.target.value })} inputMode="numeric" />
@@ -233,19 +264,21 @@ export function RotationFields({
           <FieldError value={error("weighting")} />
         </label>
       </div>
-      <label className="flex items-start gap-2 text-meta text-[var(--text-muted)]">
-        <input
-          type="checkbox"
-          checked={form.absoluteFilter}
-          disabled={!SIGNED_FEATURES.has(form.feature)}
-          onChange={(event) => update({ absoluteFilter: event.target.checked })}
-          className="mt-0.5"
-        />
-        <span>
-          {t(form.direction === "high" ? "rotation.absoluteFilter" : "rotation.absoluteFilterLow")}
-          <FieldError value={error("absolute_filter")} />
-        </span>
-      </label>
+      {form.feature !== "composite" ? (
+        <label className="flex items-start gap-2 text-meta text-[var(--text-muted)]">
+          <input
+            type="checkbox"
+            checked={form.absoluteFilter}
+            disabled={!SIGNED_FEATURES.has(form.feature)}
+            onChange={(event) => update({ absoluteFilter: event.target.checked })}
+            className="mt-0.5"
+          />
+          <span>
+            {t(form.direction === "high" ? "rotation.absoluteFilter" : "rotation.absoluteFilterLow")}
+            <FieldError value={error("absolute_filter")} />
+          </span>
+        </label>
+      ) : null}
       {hasBtc ? (
         <label className="block space-y-1 text-meta text-[var(--text-muted)]">
           {t("rotation.regimeSma")}
@@ -271,16 +304,26 @@ export function RotationCard({
 }) {
   const { t } = useI18n();
   const maximum = Math.max(1, ...request.symbols.map((symbol) => report.held_rebalances[symbol] ?? 0));
+  const composite = report.feature === "composite";
   const cells: [string, string][] = [
-    [t("rotation.feature"), `${t(`rotation.feature.${report.feature}` as MessageKey)} ${report.period}`],
-    [t("rotation.direction"), t(`rotation.direction.${report.direction}` as MessageKey)],
+    [t("rotation.feature"), composite
+      ? `${t("rotation.feature.composite")} ${request.composite?.components.length ?? "—"}`
+      : `${t(`rotation.feature.${report.feature}` as MessageKey)} ${report.period ?? "—"}`],
+    ...(!composite ? [
+      [t("rotation.direction"), t(`rotation.direction.${report.direction}` as MessageKey)],
+    ] as [string, string][] : []),
     [t("rotation.topK"), String(report.top_k)],
     [t("rotation.rebalanceBars"), String(request.rebalance_bars)],
     [t("rotation.weighting"), t(`rotation.weighting.${request.weighting === "equal" ? "equal" : "inverseVolatility"}` as MessageKey)],
-    [
-      t(report.direction === "high" ? "rotation.absoluteFilter" : "rotation.absoluteFilterLow"),
-      report.absolute_filter ? t("rotation.on") : t("rotation.off"),
-    ],
+    ...(composite ? [
+      [t("composite.weighting"), t(`composite.weighting.${request.composite?.weighting ?? "equal"}` as MessageKey)],
+      [t("composite.icHorizon"), request.composite ? String(request.composite.ic_horizon) : "—"],
+    ] as [string, string][] : [
+      [
+        t(report.direction === "high" ? "rotation.absoluteFilter" : "rotation.absoluteFilterLow"),
+        report.absolute_filter ? t("rotation.on") : t("rotation.off"),
+      ],
+    ] as [string, string][]),
     [t("rotation.regimeSma"), report.regime_sma === null ? t("rotation.off") : String(report.regime_sma)],
     [t("rotation.decisions"), report.decisions == null ? "—" : String(report.decisions)],
     [t("rotation.averageHoldings"), report.average_holdings],
