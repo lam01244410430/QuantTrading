@@ -133,6 +133,22 @@ def test_top_one_holds_the_dominant_coin_and_opens_with_one_signal_buy():
         assert actual == held
 
 
+def test_slipped_rebalance_trim_does_not_buy_back_the_selected_coin():
+    series = {
+        "BTCUSDT": bars(growing(0.1, count=12)),
+        "ETHUSDT": bars([100] * 12),
+    }
+    rotation = request(symbols=list(series), top_k=2, rebalance_bars=1)
+    result = simulate(series, rotation, slippage_bps=Decimal("100"))
+    decision_time = int(series["BTCUSDT"][3]["open_ts"].timestamp())
+    fills = [
+        fill for fill in result.fills
+        if fill.symbol == "BTCUSDT" and fill.signal_time == decision_time
+    ]
+    assert len(fills) == 1
+    assert fills[0].side == "SELL"
+
+
 def test_mutating_bars_after_a_decision_does_not_change_fills_through_next_open():
     source = {
         symbol: bars(growing(rate, start=start))

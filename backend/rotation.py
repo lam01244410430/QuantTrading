@@ -332,19 +332,21 @@ def _simulate_core(
                 symbol: equity * weights[symbol] * allocation
                 for symbol in selected
             }
+            drift = {
+                symbol: targets[symbol] - positions[symbol] * prepared.closes[symbol][index]
+                for symbol in selected
+            }
             for symbol in symbols:
                 position = positions[symbol]
                 if position <= 0:
                     continue
-                current_value = position * prepared.closes[symbol][index]
-                target_value = targets.get(symbol)
-                if target_value is None:
+                if symbol not in targets:
                     trade(symbol, "SELL", position, fill_price(symbol, "SELL", index), index)
-                elif current_value > target_value:
+                elif drift[symbol] < 0:
                     price = fill_price(symbol, "SELL", index)
                     quantity = min(
                         position,
-                        ((current_value - target_value) / price).quantize(
+                        (-drift[symbol] / price).quantize(
                             _QUANTITY_QUANTUM, rounding=ROUND_DOWN,
                         ),
                     )
@@ -352,8 +354,7 @@ def _simulate_core(
                         trade(symbol, "SELL", quantity, price, index)
             for symbol in selected:
                 price = fill_price(symbol, "BUY", index)
-                current_value = positions[symbol] * prepared.closes[symbol][index]
-                gap = targets[symbol] - current_value
+                gap = drift[symbol]
                 if gap > 0 and cash > 0:
                     quantity = quantity_for(min(cash, gap), price)
                     if quantity > 0:
