@@ -512,10 +512,16 @@ function validateCompositeBacktestRequest(
   if (typeof positionSize !== "string") issues.push(issue("position_size", "Position size must be text."));
   const base = validateBacktestRequest({
     symbol: "SYNTH",
-    starting_capital: record.starting_capital ?? DEFAULT_BACKTEST_REQUEST.starting_capital,
+    starting_capital: record.starting_capital === undefined
+      ? DEFAULT_BACKTEST_REQUEST.starting_capital
+      : record.starting_capital,
     position_size: DEFAULT_BACKTEST_REQUEST.position_size,
-    fee_rate: record.fee_rate ?? DEFAULT_BACKTEST_REQUEST.fee_rate,
-    allocation_pct: record.allocation_pct ?? DEFAULT_BACKTEST_REQUEST.allocation_pct,
+    fee_rate: record.fee_rate === undefined
+      ? DEFAULT_BACKTEST_REQUEST.fee_rate
+      : record.fee_rate,
+    allocation_pct: record.allocation_pct === undefined
+      ? DEFAULT_BACKTEST_REQUEST.allocation_pct
+      : record.allocation_pct,
   });
   if (!base.valid || !base.request) issues.push(...base.issues);
 

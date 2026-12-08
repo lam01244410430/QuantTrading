@@ -46,6 +46,12 @@ describe("composite backtest contract", () => {
     expect(compositeWalkForwardForm().grid).toEqual({ zscore_bars: "10, 25, 50, 100" });
   });
 
+  it("rejects explicit null defaults for capital, fee, and allocation", () => {
+    for (const field of ["starting_capital", "fee_rate", "allocation_pct"]) {
+      expect(validateBacktestRequest({ ...base, composite, [field]: null }).valid).toBe(false);
+    }
+  });
+
   it("rejects invalid components, thresholds, unknown keys, and forbidden combinations", () => {
     const invalidRequests = [
       { ...composite, score: { ...score, components: [] } },
