@@ -696,3 +696,22 @@ units) and completed in 6.294 seconds. Compose used its own project and subnet
 with a local test-only Redis password; that stack was removed afterward. The
 UI was not visually verified. No orders, exchange credentials or production
 access were used.
+
+## 2026-12-08 — Devin
+
+A3 review follow-up: range-limited walk-forward scoring no longer retains
+full-history candidate scores, and both time-series and cross-sectional IC
+calculation reuse precomputed forward-return targets; rotation also reuses
+signed component values across folds. ICs at or below 1e-12 count as zero.
+Composite web requests reject explicit null starting capital, fee and
+allocation values, and the component editor gives feature selectors a full
+row.
+
+Verification passed: `test_composite.py` and `test_rotation.py` passed (37
+tests). The single-coin benchmark used 6 components, 5 z-score candidates,
+995 folds and 248,750 budget units in 16.179 seconds. The rotation benchmark
+used 10 symbols, 6 components, 2 combinations, 995 folds and 995,000 budget
+units in 8.078 seconds. Web typecheck, the focused composite contract tests
+(7), and production build passed. Backtest jobs time out after 20 seconds;
+the ARQ worker timeout is 25 seconds. No CI was run because the PR #68 loop is
+paused. The UI was not visually verified.

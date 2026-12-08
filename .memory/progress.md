@@ -1,5 +1,12 @@
 # Progress
 
+- A3 review follow-up limits walk-forward scoring and IC scans to training
+  windows and caches targets/signed feature values; it also zeroes ICs at or
+  below 1e-12, rejects explicit null composite defaults in the web contract,
+  and gives feature selects a full-width row. Backend tests passed (37);
+  single-coin and 10-symbol rotation IC benchmarks completed in 16.179s and
+  8.078s respectively. Web typecheck, 7 focused contract tests and build
+  passed. PR #68 CI remains paused; UI is visually unverified.
 - Alpha roadmap A3 is implemented per ADR 024: strict composite schemas and
   contracts, causal scores and fold-frozen IC weights, single-coin and rotation
   simulation, worker/report integration, bot-link refusal, and localized

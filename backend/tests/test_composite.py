@@ -345,6 +345,8 @@ def test_ic_sign_constraint_and_zero_weights_produce_no_score():
     assert weights == [0.0, 0.0]
     assert time_series_scores([[0.1, 0.2], [0.3, 0.4]], component_rows, weights) == [None, None]
     assert weights_from_ics([0.5, -0.1]) == [1.0, 0.0]
+    assert weights_from_ics([1e-17]) == [0.0]
+    assert weights_from_ics([1e-17, 0.2]) == [0.0, 1.0]
     assert equal_weights(component_rows) == [0.5, 0.5]
 
 

@@ -19,6 +19,7 @@ from .sizing import ATR_PERIOD
 from .walk_forward import _efficiency, _segment, fold_starts
 
 _REPORT_QUANTUM = Decimal("0.0001")
+_IC_EPSILON = 1e-12
 
 
 def component_features(series, components: Sequence[CompositeComponent]):
@@ -170,7 +171,10 @@ def cross_section_scores(
 
 
 def weights_from_ics(ics: Sequence[float | None]) -> list[float]:
-    positive = [max(value or 0.0, 0.0) for value in ics]
+    positive = [
+        value if value is not None and value > _IC_EPSILON else 0.0
+        for value in ics
+    ]
     total = math.fsum(positive)
     return [value / total for value in positive] if total else [0.0] * len(positive)
 

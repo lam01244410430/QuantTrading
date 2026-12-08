@@ -49,7 +49,8 @@ For a fold whose train window is bars `[a, b)`:
   therefore needs at least 3 symbols.
 - Time series: `IC_i` is the Spearman correlation over the pairs of
   `d_i z_i(t)` with `r(t)`.
-- An undefined `IC_i` counts as 0. Sign constraint:
+- An undefined `IC_i` counts as 0. ICs at or below 1e-12 count as 0 (rounding).
+  Sign constraint:
   `w_i = max(IC_i, 0) / Σ_j max(IC_j, 0)`. If the sum is 0 the fold has no
   weights and no score: rotation selects nothing in that test window, and the
   single-coin strategy opens nothing and closes an open position at its first

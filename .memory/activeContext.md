@@ -1,5 +1,17 @@
 # Active context
 
+**2026-12-08 — A3 review follow-up.** Walk-forward composite scoring now
+evaluates only training/test ranges, retains no per-candidate full-history
+scores, and reuses forward-return targets and signed cross-sectional features
+across folds. ICs at or below 1e-12 now receive zero weight, explicit null
+capital/fee/allocation defaults are rejected by the web contract, and the
+composite feature selector has a full-width row. Backend composite/rotation
+tests passed (37); the single-coin 5-candidate, 995-fold benchmark completed in
+16.179s and the 10-symbol, 2-combination, 995-fold rotation benchmark in
+8.078s. Web typecheck, the focused 7-test contract suite and build passed.
+Backtest job timeout is 20s (`JOB_TIMEOUT`); ARQ's worker timeout is 25s. The
+PR #68 CI loop remains paused, and the UI is visually unverified.
+
 **2026-12-08 — Alpha roadmap A3 composite score.** Implemented ADR 024's
 single-coin and cross-sectional composite scoring, fold-local IC weighting,
 walk-forward reporting, worker integration, and bot research-link refusal.
