@@ -20,6 +20,9 @@ import type {
   PaperBot,
   PaperBotRequest,
   PaperBotEvent,
+  StudyDetail,
+  StudyRequest,
+  StudyRun,
 } from "./types";
 import { normalizePeerAddress } from "./peer";
 
@@ -216,6 +219,37 @@ export async function getBacktestRun(
 ): Promise<BackendResult<BacktestDetail>> {
   const safeId = encodeURIComponent(runId);
   return backendFetch(`/api/v1/backtests/${safeId}`, { sessionToken, fetchImpl });
+}
+
+export async function listStudies(
+  sessionToken: string,
+  limit = 20,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<{ studies: StudyRun[] }>> {
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  return backendFetch(`/api/v1/studies?limit=${safeLimit}`, { sessionToken, fetchImpl });
+}
+
+export async function createStudy(
+  sessionToken: string,
+  req: StudyRequest,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<StudyRun>> {
+  return backendFetch("/api/v1/studies", {
+    method: "POST",
+    sessionToken,
+    body: req,
+    fetchImpl,
+  });
+}
+
+export async function getStudy(
+  sessionToken: string,
+  studyId: string,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<StudyDetail>> {
+  const safeId = encodeURIComponent(studyId);
+  return backendFetch(`/api/v1/studies/${safeId}`, { sessionToken, fetchImpl });
 }
 
 export async function fetchCandles(

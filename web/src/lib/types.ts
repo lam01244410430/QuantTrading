@@ -179,6 +179,76 @@ export interface BacktestDetail extends BacktestRun {
   error: string | null;
 }
 
+export type StudyFeatureName =
+  | "momentum"
+  | "volatility"
+  | "vol_adj_momentum"
+  | "ma_gap"
+  | "rsi"
+  | "range_position"
+  | "volume_ratio"
+  | "atr_share";
+
+export interface StudyFeature {
+  name: StudyFeatureName;
+  period: number;
+}
+
+export interface StudyRequest {
+  symbols: string[];
+  interval: Interval;
+  start_time?: number;
+  end_time?: number;
+  features: StudyFeature[];
+  horizons: number[];
+  split_pct: number;
+}
+
+export interface StudySegment {
+  ic: string | null;
+  t_stat: string | null;
+  p_value: string | null;
+  hit_rate: string | null;
+  spread_pct: string | null;
+  samples: number;
+}
+
+export interface StudyRow {
+  feature: StudyFeatureName;
+  period: number;
+  horizon: number;
+  mode: "time_series" | "cross_section";
+  in_sample: StudySegment;
+  out_of_sample: StudySegment;
+  q_value: string | null;
+  verdict: "confirmed" | "in_sample_only" | "none";
+}
+
+export interface StudyReport {
+  bars: number;
+  symbols: number;
+  split_time: number;
+  history: HistoryCoverage;
+  tests: number;
+  rows: StudyRow[];
+}
+
+export interface StudyRun {
+  id: string;
+  status: RunStatus;
+  created_at: string;
+  request: StudyRequest;
+}
+
+export interface StudyList {
+  studies: StudyRun[];
+}
+
+export interface StudyDetail extends StudyRun {
+  result: StudyReport | null;
+  error: string | null;
+}
+
 export interface Candle {
   time: number;
   open: string;
