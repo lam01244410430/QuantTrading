@@ -94,8 +94,9 @@ Per segment:
   two-sided Student t with m − 1 degrees of freedom.
 - `spread_pct`: mean forward return of the top bucket minus the bottom
   bucket, in percent. Cross section: per bar the `floor(N/3)` highest and
-  lowest feature values among the N valid symbols, averaged over bars. Time
-  series: per symbol, buckets are the top and bottom 20% of that symbol's
+  lowest feature values among the N valid symbols, averaged over bars. Ties at
+  a bucket boundary share the remaining slots equally. Time series: per symbol,
+  buckets are the top and bottom 20% of that symbol's
   **in-sample** feature values (the same cut-offs are used out of sample),
   averaged over all symbol-bars in each bucket, then top minus bottom.
 

@@ -135,6 +135,31 @@ def test_cross_section_spread_uses_floor_one_third_buckets():
     assert _cross_section_spread(values, targets, 0, 1) == pytest.approx(30)
 
 
+def _straddling_tie_data(order=("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT")):
+    features = {"BTCUSDT": 1, "ETHUSDT": 2, "BNBUSDT": 2, "SOLUSDT": 2, "XRPUSDT": 4, "ADAUSDT": 5}
+    targets = {"BTCUSDT": 0.0, "ETHUSDT": 0.2, "BNBUSDT": 0.4, "SOLUSDT": 0.6, "XRPUSDT": 0.8, "ADAUSDT": 1.0}
+    return (
+        {symbol: [features[symbol]] for symbol in order},
+        {symbol: [targets[symbol]] for symbol in order},
+    )
+
+
+def test_cross_section_spread_fractionally_allocates_straddling_ties():
+    values, targets = _straddling_tie_data()
+
+    assert _cross_section_spread(values, targets, 0, 1) == pytest.approx(70)
+
+
+def test_cross_section_spread_is_independent_of_symbol_order():
+    values, targets = _straddling_tie_data()
+    order = tuple(reversed(values))
+    permuted_values, permuted_targets = _straddling_tie_data(order)
+
+    assert _cross_section_spread(permuted_values, permuted_targets, 0, 1) == pytest.approx(
+        _cross_section_spread(values, targets, 0, 1),
+    )
+
+
 def _planted_series(seed=5, count=1500):
     rng = random.Random(seed)
     series = {}

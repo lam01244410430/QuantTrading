@@ -259,6 +259,25 @@ def _cross_section_spread(
     start: int,
     end: int,
 ) -> float | None:
+    def bucket_sum(pairs: Sequence[tuple[float, float]], size: int, reverse: bool = False) -> float:
+        ordered = sorted(pairs, key=lambda pair: pair[0], reverse=reverse)
+        total = 0.0
+        remaining = size
+        offset = 0
+        while remaining:
+            feature = ordered[offset][0]
+            group = []
+            while offset < len(ordered) and ordered[offset][0] == feature:
+                group.append(ordered[offset][1])
+                offset += 1
+            if len(group) <= remaining:
+                total += math.fsum(group)
+                remaining -= len(group)
+            else:
+                total += remaining * (math.fsum(group) / len(group))
+                remaining = 0
+        return total
+
     per_bar = []
     symbols = list(values)
     for index in range(start, end):
@@ -270,9 +289,8 @@ def _cross_section_spread(
         bucket = len(pairs) // 3
         if bucket == 0:
             continue
-        pairs.sort(key=lambda pair: pair[0])
-        bottom = math.fsum(value for _, value in pairs[:bucket]) / bucket
-        top = math.fsum(value for _, value in pairs[-bucket:]) / bucket
+        bottom = bucket_sum(pairs, bucket) / bucket
+        top = bucket_sum(pairs, bucket, reverse=True) / bucket
         per_bar.append((top - bottom) * 100)
     return math.fsum(per_bar) / len(per_bar) if per_bar else None
 
