@@ -800,3 +800,11 @@ exposed an async-engine loop-reuse issue, fixed by keeping its DB operations on
 one event loop, and then passed on its targeted rerun. Overall 93 unique
 targeted tests passed with zero skips. `quanttrading-*` containers were left
 untouched.
+
+## 2026-12-08 — A6a composite bot restart and backtest strategy review fixes
+
+Composite bot restarts now accept a new research link only when its frozen
+signal spec matches the bot's stored spec; changed weights or z-score windows
+are refused without changing the link. Backtest requests are limited to the
+six backtest strategies, while composite remains valid for bot responses.
+Added restart and request-validation regression tests and regenerated OpenAPI.

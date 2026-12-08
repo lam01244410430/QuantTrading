@@ -690,6 +690,19 @@ async def _check_research(connection, username, body):
     return run
 
 
+def _composite_signal_spec(run) -> CompositeSignalSpec:
+    result = run["result"]
+    request = run["request"]
+    zscore_bars = result["walk_forward"]["folds"][-1]["params"]["zscore_bars"]
+    return CompositeSignalSpec.model_validate({
+        "components": request["composite"]["score"]["components"],
+        "weights": result["composite"]["weights"],
+        "zscore_bars": zscore_bars,
+        "entry": request["composite"]["entry"],
+        "exit": request["composite"]["exit"],
+    })
+
+
 async def list_bots(engine, username):
     async with engine.connect() as connection:
         return await _bot_models(connection, username)
@@ -730,16 +743,7 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
             raise HTTPException(409, detail="live_bots_disabled")
         values = body.model_dump(exclude={"password"})
         if body.strategy == "composite":
-            result = run["result"]
-            request = run["request"]
-            zscore_bars = result["walk_forward"]["folds"][-1]["params"]["zscore_bars"]
-            signal_spec = CompositeSignalSpec.model_validate({
-                "components": request["composite"]["score"]["components"],
-                "weights": result["composite"]["weights"],
-                "zscore_bars": zscore_bars,
-                "entry": request["composite"]["entry"],
-                "exit": request["composite"]["exit"],
-            })
+            signal_spec = _composite_signal_spec(run)
             values["params"] = {"zscore_bars": signal_spec.zscore_bars}
             values["signal_spec"] = signal_spec.model_dump(mode="json")
         result = await connection.execute(insert(paper_bots).values(
@@ -773,6 +777,10 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
                     "params": bot["params"],
                 }
                 run = await _check_research(connection, username, research_request)
+                if bot["strategy"] == "composite" and (
+                    _composite_signal_spec(run).model_dump(mode="json") != bot["signal_spec"]
+                ):
+                    raise HTTPException(409, detail="research_mismatch")
                 research_link = research_run_id
             elif bot["venue"] in ("exchange", "live"):
                 if bot["research_run_id"] is None:

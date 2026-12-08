@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -17,7 +18,7 @@ from backend.composite import (
     _decision, component_features, composite_signal, time_series_component_zscores,
     time_series_scores,
 )
-from backend.database import admins, paper_bots
+from backend.database import admins, backtests, paper_bots
 from backend.schemas import CompositeSignalSpec
 
 
@@ -185,6 +186,96 @@ def test_composite_bot_decision_attaches_only_funding_available_by_bar_close(mon
     assert seen["bars"][1]["funding"] == [
         (close_ms - 1000, Decimal("0.001")),
     ]
+
+
+@pytest.mark.parametrize("different_signal", ["weights", "zscore_bars"])
+@pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
+def test_composite_bot_restart_relinks_only_identical_signal(
+    replay_database, monkeypatch, different_signal,
+):
+    username = f"composite_relink_{uuid4().hex}"
+    original_id, identical_id, different_id, bot_id = (uuid4() for _ in range(4))
+    spec = _spec()
+    different_weights = ["0.4", "0.3", "0.2", "0.1"] if different_signal == "weights" else spec.weights
+    different_zscore = 21 if different_signal == "zscore_bars" else spec.zscore_bars
+    components = [component.model_dump(mode="json") for component in spec.components]
+    request = {
+        "symbol": "BTCUSDT",
+        "interval": "1d",
+        "composite": {
+            "score": {"components": components},
+            "entry": spec.entry,
+            "exit": spec.exit,
+        },
+    }
+    now = datetime.now(timezone.utc)
+
+    async def bot_models(_connection, _username, *, bot_id=None):
+        return [{"id": bot_id}]
+
+    def research_run(run_id, zscore_bars, weights):
+        return {
+            "id": run_id,
+            "username": username,
+            "status": "succeeded",
+            "request": request,
+            "result": {
+                "walk_forward": {"folds": [{"params": {"zscore_bars": zscore_bars}}]},
+                "composite": {"weights": weights},
+            },
+            "created_at": now,
+        }
+
+    engine = create_async_engine(replay_database.render_as_string(hide_password=False))
+    monkeypatch.setattr(bots, "_bot_models", bot_models)
+
+    async def scenario():
+        async with engine.begin() as connection:
+            await connection.execute(insert(admins).values(username=username, password_hash="test"))
+            await connection.execute(insert(backtests), [
+                research_run(original_id, spec.zscore_bars, spec.weights),
+                research_run(identical_id, spec.zscore_bars, spec.weights),
+                research_run(different_id, different_zscore, different_weights),
+            ])
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id,
+                username=username,
+                name="Composite relink",
+                symbol="BTCUSDT",
+                interval="1d",
+                strategy="composite",
+                params={"zscore_bars": spec.zscore_bars},
+                signal_spec=spec.model_dump(mode="json"),
+                order_notional_usdt=Decimal("100"),
+                status="stopped",
+                position_qty=Decimal("0"),
+                venue="paper",
+                state={},
+                research_run_id=original_id,
+                created_at=now,
+                updated_at=now,
+            ))
+
+        started = await bots.set_bot_status(
+            engine, username, bot_id, "running", research_run_id=identical_id,
+        )
+        assert started["id"] == bot_id
+        await bots.set_bot_status(engine, username, bot_id, "stopped")
+
+        with pytest.raises(HTTPException) as refused:
+            await bots.set_bot_status(
+                engine, username, bot_id, "running", research_run_id=different_id,
+            )
+        assert (refused.value.status_code, refused.value.detail) == (409, "research_mismatch")
+
+        async with engine.connect() as connection:
+            linked_id = await connection.scalar(
+                select(paper_bots.c.research_run_id).where(paper_bots.c.id == bot_id),
+            )
+        assert linked_id == identical_id
+        await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
