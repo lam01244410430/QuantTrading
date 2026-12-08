@@ -10,6 +10,16 @@
   production build passed. ADR 027 notes stored weights' four-decimal
   precision and possible differences near thresholds. A6b decay monitoring is
   next; rotation and logistic bots remain out of scope.
+
+- Added the Vietnamese project documentation set in `docs/tai-lieu-du-an/`,
+  linked it from the root README and beginner dashboard guide, and corrected
+  stale consensus-only live-bot descriptions in that guide. Current UI/backend
+  evidence supports five walk-forward bot strategies with approved research;
+  consensus exchange/live is refused. A local link/anchor and Mermaid check
+  passed across 14 Markdown files, all five Mermaid diagrams parsed, and the
+  docs tree has no TODO/XXX markers. The reported alpha result is roadmap
+  evidence; raw output is not checked in for independent reproduction.
+
 - Alpha roadmap A5 non-price data adds validated taker-buy volume persistence,
   NULL-only repair and resumable/gap-checked funding backfill sharing Q2's page
   budget. A1 features are exposed to requested studies and rotation/composite/

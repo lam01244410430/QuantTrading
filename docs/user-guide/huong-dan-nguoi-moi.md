@@ -1,5 +1,7 @@
 # Hướng dẫn dùng QuantTrading cho người mới tập trade
 
+Để tìm hiểu mục tiêu, kiến trúc và cách kiểm định của dự án, xem [Tài liệu dự án QuantTrading](../tai-lieu-du-an/README.md).
+
 Tài liệu này đi qua dashboard QuantTrading **từ trên cùng xuống dưới cùng**, theo đúng thứ tự trên màn hình, và giải thích bằng lời đơn giản cách dùng từng phần, kể cả các bot giao dịch. Mọi chi tiết đã được đối chiếu với mã nguồn trong `web/` và `backend/` (nhánh `main`, sau ADR 017).
 
 > [!CAUTION]
@@ -102,7 +104,7 @@ Trên màn hình hẹp (điện thoại), các ô xếp thành một cột theo 
 ![Thanh trên cùng](assets/03-thanh-tren-cung.png)
 
 1. **QuantTrading**: tên ứng dụng.
-2. **Menu ba màn hình**: **Giao dịch** (bàn giao dịch, bot, sàn), **Backtest** (thử chiến lược trên dữ liệu cũ), **Kiến thức** (hỏi đáp có trích dẫn). Màn hình đang mở có gạch chân vàng.
+2. **Menu**: **Giao dịch** (bàn giao dịch, bot, sàn), **Backtest** (thử chiến lược trên dữ liệu cũ), **Signal research** (đo quan hệ giữa feature và lợi nhuận tương lai), **Kiến thức** (hỏi đáp có trích dẫn). Liên kết **Huấn luyện** mở trang `/training` chỉ đọc trạng thái sandbox. Màn hình đang mở có gạch chân vàng.
 3. Nhãn **PAPER TRADING**: nhắc rằng bàn giao dịch chính dùng tiền ảo. Nhãn này luôn hiện, kể cả khi ô Sàn bên dưới đang ở chế độ tiền thật; hãy luôn nhìn nhãn riêng của ô Sàn (mục 14).
 4. Phiên bản hợp đồng dữ liệu backtest (`ohlc-signal/v2.1.1`), dành cho kỹ thuật.
 5. Tên người đang đăng nhập.
@@ -257,7 +259,7 @@ Dưới ô đặt lệnh là một bảng có 6 tab: **Lệnh mở**, **Lịch s
 
 Tab **Bot** cho phép tạo bot tự mua bán theo một chiến lược. Dòng giới thiệu trên form nói: bot **chỉ phản ứng với nến đóng sau khi bot bắt đầu chạy**; bot paper đặt lệnh paper; bot sandbox đặt lệnh bằng tiền thử nghiệm và cần bật lệnh sàn trong cài đặt rủi ro của sàn; cả hai đều đi qua các kiểm tra rủi ro như lệnh thủ công.
 
-Cách bot chạy (backend `backend/bots.py`): tiến trình worker kiểm tra mỗi phút. Khi một nến của khung bot đã chọn (15m, 1h, 4h hoặc 1d) đóng, bot tính tín hiệu trên các giá đóng và nếu có tín hiệu thì gửi **một** lệnh Market. Bot có trạng thái **đang chạy** hoặc **đã dừng**; nút **Dừng**, **Chạy**, **Xóa** nằm trên thẻ của bot. Bot bỏ qua nến nếu dữ liệu bị thiếu hoặc quá cũ.
+Cách bot chạy (backend `backend/bots.py`): tiến trình worker kiểm tra mỗi phút. Khi một nến của khung bot đã chọn (1m, 15m, 1h, 4h hoặc 1d) đóng, bot tính tín hiệu trên các giá đóng và nếu có tín hiệu thì gửi **một** lệnh Market. Bot có trạng thái **đang chạy** hoặc **đã dừng**; nút **Dừng**, **Chạy**, **Xóa** nằm trên thẻ của bot. Bot bỏ qua nến nếu dữ liệu bị thiếu hoặc quá cũ.
 
 ### 12.1 Form chung và bot Cắt SMA
 
@@ -265,11 +267,11 @@ Cách bot chạy (backend `backend/bots.py`): tiến trình worker kiểm tra m�
 
 1. Giới thiệu về bot (đã giải thích ở trên).
 2. **Tên** bot.
-3. **Cặp** và **Khung thời gian** (15m, 1h, 4h, 1d).
-4. **Chiến lược**: Cắt SMA, RSI đảo chiều, Độ lệch MA, Bàn đồng thuận.
+3. **Cặp** và **Khung thời gian** (1m, 15m, 1h, 4h, 1d).
+4. **Chiến lược**: Cắt SMA, RSI đảo chiều, Độ lệch MA, Breakout, Momentum, Bàn đồng thuận.
 5. Tham số của chiến lược. Với Cắt SMA: **SMA nhanh** (mặc định 7) và **SMA chậm** (mặc định 25).
 6. **Giá trị mỗi lệnh (USDT)**: số USDT mỗi lần mua, tối thiểu 10.
-7. **Lệnh gửi tới**: **Tài khoản paper** (tiền ảo), **Sandbox của sàn** (tiền thử nghiệm Binance). Với Bàn đồng thuận có thêm **Binance mainnet (tiền thật)** (mục 12.4).
+7. **Lệnh gửi tới**: **Tài khoản paper** (tiền ảo), **Sandbox của sàn** (tiền thử nghiệm Binance) hoặc lựa chọn **Binance mainnet (tiền thật)**. Mục live có thể xuất hiện với mọi chiến lược trong form, nhưng backend chỉ chấp nhận bot thuộc năm chiến lược có walk-forward (`sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`, `momentum`) khi có nghiên cứu tương ứng được duyệt. Consensus không có walk-forward và bị từ chối với `research_required`. Ảnh trong hướng dẫn có thể chụp trước thay đổi này.
 8. **Tạo bot**: bot bắt đầu chạy ngay.
 
 Form bot (và form backtest) còn có ô không bắt buộc **Rủi ro mỗi nến % (khối lượng theo biến động)**, mặc định **Tắt** (ADR 018). Khi bật, mỗi lệnh vào được thu nhỏ sao cho một biến động trung bình của một nến (ATR 14 nến) chỉ làm mất đúng tỷ lệ này trên ngân sách lệnh: coin càng biến động mạnh thì bot mua càng ít. Thẻ bot hiện nhãn "rủi ro X%/nến". Ảnh trong tài liệu chụp trước khi có ô này.
@@ -316,6 +318,8 @@ Form bot (và form backtest) còn có ô không bắt buộc **Rủi ro mỗi n�
 
 **Bot này làm gì, nói đơn giản**: bot là một "bàn họp" của ba chiến lược Cắt SMA, RSI đảo chiều và Độ lệch MA, đều dùng **tham số mặc định**.
 
+Consensus chỉ dùng được với tài khoản paper. Bot exchange/live cần nghiên cứu walk-forward được duyệt, còn consensus không có loại nghiên cứu này. Ảnh minh họa ở mục này có thể cũ; hãy theo kiểm tra của backend hiện tại.
+
 - **Bỏ phiếu**: mỗi khi nến đóng, bot hỏi từng chiến lược "bây giờ có nên mua không?". Số chiến lược nói **Mua** là số phiếu.
 - **Chia vốn theo bậc**: càng nhiều phiếu, bot càng mua nhiều, tính theo **USDT rảnh** (USDT chưa bị khóa):
   - 1 phiếu: 5% USDT rảnh
@@ -334,7 +338,7 @@ Form bot (và form backtest) còn có ô không bắt buộc **Rủi ro mỗi n�
 | --- | --- | --- |
 | **Tài khoản paper** | Tiền ảo (10.000 USDT ban đầu) | Nơi người mới nên tập. |
 | **Sandbox của sàn** (`exchange`) | Tiền thử nghiệm của Binance Demo/Testnet | Cần máy chủ chạy chế độ sandbox và bật "Cho phép đặt lệnh sàn" trong ô Sàn. Bị từ chối nếu máy chủ đang ở mainnet. |
-| **Binance mainnet (tiền thật)** (`live`) | **TIỀN THẬT** | Chỉ có cho Bàn đồng thuận và chỉ hoạt động khi máy chủ chạy mainnet. |
+| **Binance mainnet (tiền thật)** (`live`) | **TIỀN THẬT** | Lựa chọn có thể hiển thị với mọi chiến lược; chỉ năm chiến lược có walk-forward và research phù hợp được duyệt mới được tạo/chạy. Consensus bị từ chối. Máy chủ phải chạy mainnet. |
 
 #### Cảnh báo khi chọn tiền thật
 
@@ -350,7 +354,7 @@ Các giới hạn tiền thật (ADR 017, `backend/live.py`, `backend/schemas.py
 - Mỗi lệnh vẫn phải qua **Cài đặt rủi ro sàn** và các nút dừng (mục 14).
 
 > [!WARNING]
-> 10 USDT mỗi lần và 50 USDT tổng là **giới hạn thiệt hại tối đa của bot**, không phải lời hứa có lãi. Tiền thật có thể mất. Dòng cảnh báo đỏ của ô Sàn tiền thật nêu đủ các giới hạn: lệnh thủ công tối đa 20 USDT mỗi lệnh; chỉ Bàn đồng thuận tạo cho mainnet mới được giao dịch, 10 USDT mỗi lần vào lệnh và 50 USDT tổng (ảnh chụp ô Sàn trong tài liệu này có thể còn câu cũ "bot không được đặt").
+> 10 USDT mỗi lần và 50 USDT tổng là **giới hạn quy mô lệnh/vốn vào bot**, không phải giới hạn lỗ tối đa hay lời hứa có lãi. Tiền thật vẫn có thể mất. Lệnh thủ công tối đa 20 USDT mỗi lệnh. Bot live cần research walk-forward phù hợp; consensus bị từ chối. Ảnh chụp ô Sàn hoặc bot trong tài liệu có thể còn mô tả cũ rằng bot mainnet chỉ là consensus hoặc không được đặt lệnh.
 
 ### 12.5 Bot sau khi tạo
 
@@ -457,7 +461,7 @@ Mặc định là mã **Giả lập (SYNTH)**: bộ dữ liệu mẫu đi kèm �
 
 1. **Mã**: SYNTH hoặc một trong 10 cặp Binance.
 2. **Khung thời gian**: 1m, 15m, 1h, 4h, 1d, 1w.
-3. **Chiến lược** (cùng bốn chiến lược như bot) và tham số của nó. Với cặp coin thật còn có **Tỷ lệ vốn %**: phần vốn dùng cho mỗi lần mua (với Bàn đồng thuận, vốn chia theo bậc 5/8/40%).
+3. **Chiến lược** (sáu chiến lược cơ bản như bot, cùng các dạng nghiên cứu ở mục này) và tham số của nó. Với cặp coin thật còn có **Tỷ lệ vốn %**: phần vốn dùng cho mỗi lần mua (với Bàn đồng thuận, vốn chia theo bậc 5/8/40%).
 4. **Chọn khoảng ngày** (UTC). Không chọn thì dùng 1.000 nến gần nhất. Bên dưới hiện khoảng dữ liệu đã lưu, ví dụ "2025-09-22 đến 2026-12-03, 10,499 nến". Một lần chạy dùng tối đa 10.000 nến.
 5. **Vốn ban đầu** (mặc định 10.000).
 6. **Tỷ lệ phí** (0.001 = 0,1%).
@@ -544,7 +548,7 @@ Bấm **Kiến thức** trên menu. Đây là thư viện hỏi đáp: hệ th�
 6. **Backtest**: chạy Cắt SMA trên BTCUSDT 1h; so với **Mua & giữ**; đọc **Sụt giảm tối đa** và **Độ vững thống kê**.
 7. **Walk-forward**: chọn khoảng ngày, thử vài giá trị SMA. Nếu kết luận đỏ, đừng tin tham số "đẹp" trong quá khứ.
 8. **Bot paper**: tạo bot **Bàn đồng thuận** với **Tài khoản paper**, khung 1h. Để chạy vài ngày, xem lịch sử sự kiện.
-9. **Chỉ khi đã hiểu hết** và là chủ tài khoản: mới cân nhắc sandbox, rồi mới đến tiền thật với giới hạn 10/50 USDT.
+9. **Chỉ khi đã hiểu hết** và là chủ tài khoản: mới cân nhắc sandbox. Không bật mainnet nếu chưa có quyết định rõ ràng của chủ tài khoản. Bot live chỉ chấp nhận năm chiến lược walk-forward có nghiên cứu phù hợp được duyệt; consensus bị từ chối. Giới hạn 10/50 USDT không chặn mọi khoản lỗ.
 
 ---
 
@@ -552,7 +556,7 @@ Bấm **Kiến thức** trên menu. Đây là thư viện hỏi đáp: hệ th�
 
 **Lệnh paper có ảnh hưởng tới Binance không?** Không. Lệnh paper chỉ nằm trong cơ sở dữ liệu của QuantTrading; giá và sổ lệnh thì lấy từ Binance thật.
 
-**Làm sao biết mình đang dùng tiền thật?** Chỉ ô **Sàn** và bot chọn **Binance mainnet (tiền thật)** dùng tiền thật. Dấu hiệu: tiêu đề **Sàn (tiền thật)**, nhãn **Binance mainnet · TIỀN THẬT**, nút **Đặt lệnh TIỀN THẬT**, nhãn đỏ **tiền thật** trên bot. Ô **Lệnh Spot**, tab Bot với **Tài khoản paper** và màn hình **Backtest** đều là tiền ảo.
+**Làm sao biết mình đang dùng tiền thật?** Chỉ ô **Sàn** và bot chọn **Binance mainnet (tiền thật)** dùng tiền thật. Dấu hiệu: tiêu đề **Sàn (tiền thật)**, nhãn **Binance mainnet · TIỀN THẬT**, nút **Đặt lệnh TIỀN THẬT**, nhãn đỏ **tiền thật** trên bot. Bot live cần nghiên cứu walk-forward được duyệt; consensus bị từ chối. Ô **Lệnh Spot**, tab Bot với **Tài khoản paper** và màn hình **Backtest** đều là tiền ảo. Ảnh hướng dẫn có thể chưa phản ánh giao diện/cổng hiện tại.
 
 **Vì sao bot của tôi chưa làm gì?** Bot chỉ phản ứng với **nến đóng sau khi bot chạy**. Với khung 1h, bạn có thể phải đợi tới một giờ cho lần kiểm tra đầu, và nhiều giờ hoặc nhiều ngày mới có tín hiệu.
 
