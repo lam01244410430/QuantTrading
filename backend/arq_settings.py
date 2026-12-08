@@ -25,6 +25,7 @@ def worker_cron_jobs(*, disabled: bool = False):
 class WorkerSettings:
     functions = [
         worker.run_backtest,
+        worker.run_study,
         worker.reconcile,
         func(knowledge.ingest_source, timeout=knowledge.INGEST_JOB_TIMEOUT),
     ]

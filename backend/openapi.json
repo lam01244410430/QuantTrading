@@ -4654,6 +4654,437 @@
         "title": "StreamSeriesIssue",
         "type": "object"
       },
+      "StudyDetail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/StudyRequest"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "request",
+          "result",
+          "error"
+        ],
+        "title": "StudyDetail",
+        "type": "object"
+      },
+      "StudyFeature": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "enum": [
+              "momentum",
+              "volatility",
+              "vol_adj_momentum",
+              "ma_gap",
+              "rsi",
+              "range_position",
+              "volume_ratio",
+              "atr_share"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Period",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "period"
+        ],
+        "title": "StudyFeature",
+        "type": "object"
+      },
+      "StudyList": {
+        "properties": {
+          "studies": {
+            "items": {
+              "$ref": "#/components/schemas/StudyRun"
+            },
+            "title": "Studies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "studies"
+        ],
+        "title": "StudyList",
+        "type": "object"
+      },
+      "StudyReport": {
+        "properties": {
+          "bars": {
+            "title": "Bars",
+            "type": "integer"
+          },
+          "history": {
+            "$ref": "#/components/schemas/HistoryCoverage"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/StudyRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "split_time": {
+            "description": "UTC Unix seconds",
+            "title": "Split Time",
+            "type": "integer"
+          },
+          "symbols": {
+            "title": "Symbols",
+            "type": "integer"
+          },
+          "tests": {
+            "title": "Tests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bars",
+          "symbols",
+          "split_time",
+          "history",
+          "tests",
+          "rows"
+        ],
+        "title": "StudyReport",
+        "type": "object"
+      },
+      "StudyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "end_time": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds, exclusive",
+                "maximum": 253402300799.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "features": {
+            "items": {
+              "$ref": "#/components/schemas/StudyFeature"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Features",
+            "type": "array"
+          },
+          "horizons": {
+            "items": {
+              "maximum": 100.0,
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Horizons",
+            "type": "array"
+          },
+          "interval": {
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "split_pct": {
+            "default": 70,
+            "maximum": 90.0,
+            "minimum": 50.0,
+            "title": "Split Pct",
+            "type": "integer"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds",
+                "maximum": 253402300799.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "symbols": {
+            "items": {
+              "enum": [
+                "BTCUSDT",
+                "ETHUSDT",
+                "BNBUSDT",
+                "SOLUSDT",
+                "XRPUSDT",
+                "DOGEUSDT",
+                "ADAUSDT",
+                "TRXUSDT",
+                "LINKUSDT",
+                "AVAXUSDT"
+              ],
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbols",
+          "interval",
+          "features",
+          "horizons"
+        ],
+        "title": "StudyRequest",
+        "type": "object"
+      },
+      "StudyRow": {
+        "properties": {
+          "feature": {
+            "enum": [
+              "momentum",
+              "volatility",
+              "vol_adj_momentum",
+              "ma_gap",
+              "rsi",
+              "range_position",
+              "volume_ratio",
+              "atr_share"
+            ],
+            "title": "Feature",
+            "type": "string"
+          },
+          "horizon": {
+            "title": "Horizon",
+            "type": "integer"
+          },
+          "in_sample": {
+            "$ref": "#/components/schemas/StudySegment"
+          },
+          "mode": {
+            "enum": [
+              "time_series",
+              "cross_section"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "out_of_sample": {
+            "$ref": "#/components/schemas/StudySegment"
+          },
+          "period": {
+            "title": "Period",
+            "type": "integer"
+          },
+          "q_value": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q Value"
+          },
+          "verdict": {
+            "enum": [
+              "confirmed",
+              "in_sample_only",
+              "none"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature",
+          "period",
+          "horizon",
+          "mode",
+          "in_sample",
+          "out_of_sample",
+          "q_value",
+          "verdict"
+        ],
+        "title": "StudyRow",
+        "type": "object"
+      },
+      "StudyRun": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/StudyRequest"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "created_at",
+          "request"
+        ],
+        "title": "StudyRun",
+        "type": "object"
+      },
+      "StudySegment": {
+        "properties": {
+          "hit_rate": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hit Rate"
+          },
+          "ic": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic"
+          },
+          "p_value": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "spread_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spread Pct"
+          },
+          "t_stat": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T Stat"
+          }
+        },
+        "required": [
+          "ic",
+          "t_stat",
+          "p_value",
+          "hit_rate",
+          "spread_pct",
+          "samples"
+        ],
+        "title": "StudySegment",
+        "type": "object"
+      },
       "TradingControls": {
         "properties": {
           "exchange_halt": {
@@ -8153,6 +8584,163 @@
         "summary": "Resume Paper Risk",
         "tags": [
           "paper"
+        ]
+      }
+    },
+    "/api/v1/studies": {
+      "get": {
+        "operationId": "list_studies_api_v1_studies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Studies",
+        "tags": [
+          "studies"
+        ]
+      },
+      "post": {
+        "operationId": "create_study_api_v1_studies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Study queue unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Study",
+        "tags": [
+          "studies"
+        ]
+      }
+    },
+    "/api/v1/studies/{id}": {
+      "get": {
+        "operationId": "get_study_api_v1_studies__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Study",
+        "tags": [
+          "studies"
         ]
       }
     },

@@ -12,12 +12,12 @@ from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
 
-from . import credentials, exchange, history, live, market, robustness, runs
+from . import alpha_study, credentials, exchange, history, live, market, robustness, runs, studies
 from .coin_backtest import simulate_coin
 from .database import candles, create_engine
 from .portfolio import align, simulate_portfolio
 from .metrics import BARS_PER_YEAR, compute_metrics
-from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
+from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage, StudyRequest
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
@@ -73,18 +73,18 @@ def coverage_of(rows, interval: str) -> HistoryCoverage | None:
     )
 
 
-async def load_bars(connection, request: BacktestRequest):
+async def load_symbol_bars(connection, symbol, interval, start_time=None, end_time=None):
     """Closed bars for a coin run and what they cover.
 
     A date range uses every stored bar inside it. Without one the run keeps the
     latest 1000 bars, cut back to the newest stretch that has no hole.
     """
-    query = closed_series(request.symbol, request.interval)
-    step = history.STEPS[request.interval]
-    if request.start_time is not None:
+    query = closed_series(symbol, interval)
+    step = history.STEPS[interval]
+    if start_time is not None:
         rows = list((await connection.execute(query.where(
-            candles.c.open_ts >= datetime.fromtimestamp(request.start_time, timezone.utc),
-            candles.c.open_ts < datetime.fromtimestamp(request.end_time, timezone.utc),
+            candles.c.open_ts >= datetime.fromtimestamp(start_time, timezone.utc),
+            candles.c.open_ts < datetime.fromtimestamp(end_time, timezone.utc),
         ).order_by(candles.c.open_ts).limit(RANGE_MAX_BARS))).mappings().all())
     else:
         rows = list((await connection.execute(
@@ -95,7 +95,13 @@ async def load_bars(connection, request: BacktestRequest):
         while segment_start > 0 and rows[segment_start]["open_ts"] - rows[segment_start - 1]["open_ts"] == step:
             segment_start -= 1
         rows = rows[segment_start:]
-    return rows, coverage_of(rows, request.interval)
+    return rows, coverage_of(rows, interval)
+
+
+async def load_bars(connection, request: BacktestRequest):
+    return await load_symbol_bars(
+        connection, request.symbol, request.interval, request.start_time, request.end_time,
+    )
 
 
 async def run_backtest(ctx, run_id: str) -> None:
@@ -189,8 +195,38 @@ async def run_backtest(ctx, run_id: str) -> None:
         await runs.finish_run(engine, rid, result=result.model_dump(mode="json"))
 
 
+async def run_study(ctx, study_id: str) -> None:
+    engine = ctx["engine"]
+    sid = UUID(study_id)
+    request = await studies.claim_study(engine, sid)
+    if request is None:
+        return
+    try:
+        async with asyncio.timeout(studies.JOB_TIMEOUT):
+            series = {}
+            async with engine.connect() as connection:
+                for symbol in request.symbols:
+                    series[symbol], _ = await load_symbol_bars(
+                        connection, symbol, request.interval, request.start_time, request.end_time,
+                    )
+            series = align(series)
+            coverage = coverage_of(series[request.symbols[0]], request.interval) if series else None
+            if coverage is not None and coverage.missing_bars > 0:
+                await studies.finish_study(engine, sid, error="data_gap")
+                return
+            if not series or len(series[request.symbols[0]]) < 200:
+                await studies.finish_study(engine, sid, error="insufficient_data")
+                return
+            result = await asyncio.to_thread(alpha_study.study, series, request)
+    except TimeoutError:
+        await studies.finish_study(engine, sid, error="job_timeout")
+    else:
+        await studies.finish_study(engine, sid, result=result.model_dump(mode="json"))
+
+
 async def reconcile(ctx) -> None:
     await runs.reap_runs(ctx["engine"])
+    await studies.reap_studies(ctx["engine"])
 
 
 async def scheduled_market_tick(ctx) -> None:
