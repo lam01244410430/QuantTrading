@@ -30,6 +30,14 @@ composite on 10 symbols × 10,000 bars × 6 components at R=1 in 4.039s; largest
 single-coin grid (20 values, 10 folds, 900 train bars; 180,000 budget units) in
 6.294s. The UI is visually unverified; no live/order/production path was used.
 
+**2026-12-08 — Offline report assumptions.** The standalone backtest HTML
+report now discloses slippage (including the optimistic zero-slippage caveat),
+fee rounding, next-open execution, no forced liquidation and any unrealized
+final position. Summary/CSV output contracts and golden files remain unchanged.
+All 163 tests and Ruff 0.8.6 passed; `make demo` rendered
+`/home/ubuntu/pilot_check/out/report.html`; `git diff --check` passed. Push
+remains.
+
 **2026-12-08 — A2 review follow-ups.** Rotation rebalances reuse pre-trade
 drift, walk-forward decisions use the test window containing the decision bar,
 and periods without train feature history fail early. Reports now distinguish

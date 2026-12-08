@@ -56,6 +56,26 @@ def _metrics_section(metrics):
   </section>"""
 
 
+def _assumptions_section(summary):
+    slippage_bps = summary.get("execution", {}).get("slippage_bps", "0")
+    fee_rate = summary["parameters"]["fee_rate"]
+    note = " (fills at the exact next-bar open; optimistic)" if slippage_bps == "0" else ""
+    items = [
+        f"<li>Slippage: {escape(slippage_bps)} bps{note}.</li>",
+        f"<li>Fees: {escape(fee_rate)} of notional per fill, each side, rounded half up to cents.</li>",
+        "<li>Fills at the next bar's open only; the final bar's signal never executes.</li>",
+        "<li>No forced liquidation: remaining units are marked at the final close.</li>",
+    ]
+    units = summary["final_position_units"]
+    if units != "0":
+        items.append(f"<li>Final position of {escape(units)} units is unrealized.</li>")
+    return f"""
+  <section>
+    <h2>Assumptions</h2>
+    <ul>{"".join(items)}</ul>
+  </section>"""
+
+
 def render_report(summary, fills, equity, metrics=None):
     parameters = {**summary["parameters"], **summary.get("execution", {})}
     details = {**{key: value for key, value in summary.items()
@@ -91,6 +111,7 @@ def render_report(summary, fills, equity, metrics=None):
 <main>
   <h1>QuantTrading backtest · {escape(summary["symbol"])}</h1>
   <p>{escape(summary["disclaimer"])}</p>
+  {_assumptions_section(summary)}
   <section>{_equity_chart(equity)}
   </section>
   <section>

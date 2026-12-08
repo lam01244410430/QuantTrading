@@ -681,9 +681,30 @@ def test_html_is_optional_standalone_and_uses_calculated_results(tmp_path):
     assert "10199.77" in report
     assert "<td>BUY</td>" in report and "<td>SELL</td>" in report
     assert "Not trading or investment advice. No orders were placed." in report
+    assert "Slippage: 0 bps (fills at the exact next-bar open; optimistic)." in report
+    assert "rounded half up to cents" in report
+    assert "is unrealized" not in report
     assert all(term not in report for term in ("http://", "https://", "<script", "src="))
     for name, checksum in OUTPUT_SHA.items():
         assert sha((out / name).read_bytes()) == checksum
+
+
+def test_html_reports_configured_slippage_without_optimistic_note(tmp_path):
+    status, out = run(tmp_path, flags=("--html", "--slippage-bps", "5"))
+    assert status == 0
+    report = (out / "report.html").read_text(encoding="utf-8")
+    assert "Slippage: 5 bps." in report
+    assert "optimistic" not in report
+
+
+def test_html_reports_unrealized_final_position(tmp_path):
+    raw = edit((4, 7, "1"), (5, 7, "1"), (6, 7, "1"))
+    status, out = run(tmp_path, raw, flags=("--html",))
+    assert status == 0
+    summary = json.loads((out / "summary.json").read_bytes())
+    assert summary["final_position_units"] == "50"
+    report = (out / "report.html").read_text(encoding="utf-8")
+    assert "Final position of 50 units is unrealized." in report
 
 
 def test_no_fills_has_constant_equity_and_no_drawdown(tmp_path):

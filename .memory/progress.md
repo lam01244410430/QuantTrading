@@ -22,6 +22,11 @@
   single-coin 20-value grid, 10 folds, 900 train bars (180,000 budget units) in
   6.294s. OpenAPI and API/roadmap docs are updated; the UI is visually
   unverified.
+- Offline backtest HTML reports now disclose execution assumptions, the
+  optimistic exact-open caveat at zero slippage, and unrealized final positions.
+  PRD and working memory are updated; all 163 tests and Ruff 0.8.6 passed, and
+  `make demo` rendered `/home/ubuntu/pilot_check/out/report.html`. Diff check
+  passed; branch push remains.
 - A2 review follow-ups fix same-rebalance rotation buybacks, walk-forward
   decision boundaries and missing feature history. Reports distinguish
   rebalance fills from scheduled decision bars and accept older reports without
