@@ -86,3 +86,13 @@ def test_zero_range_and_zero_volume_mean_are_null():
     assert compute("range_position", 2, flat)[1:] == [None] * 4
     assert compute("volume_ratio", 2, flat)[2:] == [None] * 3
     assert compute("vol_adj_momentum", 2, flat)[2:] == [None] * 3
+
+
+def test_flat_price_returns_have_exactly_zero_volatility():
+    source = bars((100, 110, 90, 90, 90, 90, 90))
+
+    volatility = compute("volatility", 3, source)
+    vol_adj_momentum = compute("vol_adj_momentum", 3, source)
+
+    assert volatility[5:] == [0.0, 0.0]
+    assert vol_adj_momentum[5:] == [None, None]

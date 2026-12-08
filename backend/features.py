@@ -48,8 +48,16 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
         window = returns[:period]
         mean = math.fsum(window) / period
         squared_deviations = math.fsum((value - mean) ** 2 for value in window)
+        consecutive_equal = 1
+        for index in range(1, period):
+            consecutive_equal = consecutive_equal + 1 if returns[index] == returns[index - 1] else 1
         for index in range(period, count):
-            volatility = math.sqrt(max(0.0, squared_deviations) / (period - 1))
+            if consecutive_equal >= period:
+                volatility = 0.0
+                mean = returns[index - 1]
+                squared_deviations = 0.0
+            else:
+                volatility = math.sqrt(max(0.0, squared_deviations) / (period - 1))
             if name == "volatility":
                 values[index] = volatility
             elif volatility:
@@ -59,6 +67,7 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
                 next_mean = (period * mean - removed) / (period - 1)
                 squared_deviations -= (removed - mean) * (removed - next_mean)
                 added = returns[index]
+                consecutive_equal = consecutive_equal + 1 if added == returns[index - 1] else 1
                 delta = added - next_mean
                 mean = next_mean + delta / period
                 squared_deviations += delta * (added - mean)
