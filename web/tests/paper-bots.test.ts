@@ -9,11 +9,40 @@ const valid = {
   params: { fast: 7, slow: 25 },
   order_notional_usdt: "100",
 };
+const validComposite = {
+  name: "Composite bot",
+  symbol: "BTCUSDT",
+  interval: "1d",
+  strategy: "composite",
+  order_notional_usdt: "100",
+  research_run_id: "f6b4d7b1-46fc-4f83-9c38-fb5c30a4a71d",
+};
 
 describe("paper bot request contract", () => {
   it("accepts valid strategy-specific parameters", () => {
     expect(validatePaperBot(valid).valid).toBe(true);
     expect(validatePaperBot({ ...valid, strategy: "rsi_reversion", params: { period: 14, oversold: 30, overbought: 70 } }).valid).toBe(true);
+  });
+  it("accepts paper composite bots with a required research run and no parameter payload", () => {
+    const result = validatePaperBot(validComposite);
+    expect(result.valid && result.request).toMatchObject({
+      strategy: "composite",
+      research_run_id: validComposite.research_run_id,
+      order_notional_usdt: "100",
+    });
+    expect(result.valid && "params" in result.request).toBe(false);
+    expect(validatePaperBot({ ...validComposite, venue: "paper" }).valid).toBe(true);
+  });
+  it("returns the backend's exact composite request errors", () => {
+    for (const [body, message] of [
+      [{ ...validComposite, research_run_id: undefined }, "composite: research run is required"],
+      [{ ...validComposite, params: {} }, "composite: parameters come from the research run"],
+      [{ ...validComposite, risk_pct: "1" }, "composite: risk_pct is not supported"],
+      [{ ...validComposite, venue: "exchange" }, "composite: paper bots only"],
+      [{ ...validComposite, venue: "live" }, "composite: paper bots only"],
+    ] as const) {
+      expect(validatePaperBot(body)).toEqual({ valid: false, error: message });
+    }
   });
   it("accepts one-minute bots", () => {
     const oneMinute = validatePaperBot({ ...valid, interval: "1m" });

@@ -1,8 +1,9 @@
 import asyncio
+import random
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from os import environ
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import json
 
@@ -13,10 +14,14 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend import auth, bots, market, trading
+from backend.coin_backtest import simulate_coin
+from backend.composite import _decision, component_features, time_series_component_zscores, time_series_scores
 from backend.database import (
-    backtests, candles, create_engine, market_series_state, paper_balances, paper_bot_events, paper_bots,
-    paper_equity_snapshots, paper_risk_settings, paper_trade_orders, trading_controls,
+    admins, backtests, candles, create_engine, market_series_state, paper_balances,
+    paper_bot_events, paper_bots, paper_bot_intents, paper_equity_snapshots, paper_risk_settings,
+    paper_trade_orders, trading_controls,
 )
+from backend.schemas import CompositeComponent
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
 
@@ -2112,3 +2117,285 @@ def test_bot_records_the_walk_forward_run_behind_its_parameters(client, headers)
         async def cleanup(connection):
             await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
         database(cleanup)
+
+
+def _composite_research_request(zscore_bars=20):
+    return {
+        "score": {
+            "components": [
+                {"feature": "momentum", "period": 12, "direction": "high"},
+                {"feature": "volatility", "period": 10, "direction": "low"},
+                {"feature": "ma_gap", "period": 14, "direction": "high"},
+                {"feature": "taker_buy_ratio", "period": 4, "direction": "high"},
+            ],
+            "weighting": "equal",
+            "ic_horizon": 5,
+        },
+        "zscore_bars": zscore_bars,
+        "entry": "0.1",
+        "exit": "-0.1",
+    }
+
+
+def _insert_composite_research_run(
+    *, symbol="BTCUSDT", interval="1d", username=None, composite=True,
+    strategy=None, rotation=None, logistic=None, zscore_bars=20,
+    weights=None,
+):
+    run_id = uuid4()
+    username = username or environ["QT_ADMIN_USERNAME"]
+    now = datetime.now(timezone.utc)
+    request = {
+        "symbol": symbol,
+        "interval": interval,
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "walk_forward": {"grid": {"zscore_bars": [zscore_bars]}},
+    }
+    if composite:
+        request["composite"] = _composite_research_request(zscore_bars)
+    if strategy:
+        request["strategy"] = strategy
+    if rotation:
+        request["rotation"] = rotation
+    if logistic:
+        request["logistic"] = logistic
+    fold = {
+        "params": {"zscore_bars": zscore_bars},
+        "test_end": int(now.timestamp()),
+        "out_of_sample": {"fills": 10},
+    }
+    result = {
+        "walk_forward": {
+            "folds": [fold.copy() for _ in range(4)],
+            "out_of_sample_sharpe": "-0.1",
+            "efficiency": "0.2",
+            "profitable_folds": 0,
+        },
+    }
+    if composite:
+        result["composite"] = {
+            "weights": weights or ["0.1", "0.2", "0.3", "0.4"],
+        }
+
+    async def add(connection):
+        if username != environ["QT_ADMIN_USERNAME"]:
+            await connection.execute(insert(admins).values(username=username, password_hash="test"))
+        await connection.execute(insert(backtests).values(
+            id=run_id, username=username, status="succeeded", request=request,
+            result=result, created_at=now,
+        ))
+
+    database(add)
+    return run_id
+
+
+def _composite_bot_body(run_id, *, name="Composite bot", interval="1d", symbol="BTCUSDT"):
+    return {
+        "name": name,
+        "symbol": symbol,
+        "interval": interval,
+        "strategy": "composite",
+        "order_notional_usdt": "100",
+        "research_run_id": str(run_id),
+    }
+
+
+def test_composite_bot_freezes_signal_spec_and_has_no_paper_approval_gate(client, headers):
+    run_id = _insert_composite_research_run(weights=["0.11", "0.22", "0.33", "0.34"])
+    try:
+        created = client.post(
+            "/paper/bots", headers=headers, json=_composite_bot_body(run_id),
+        )
+        assert created.status_code == 201, created.text
+        bot = created.json()
+        frozen = bot["signal_spec"]
+        assert frozen == {
+            "components": _composite_research_request()["score"]["components"],
+            "weights": ["0.11", "0.22", "0.33", "0.34"],
+            "zscore_bars": 20,
+            "entry": "0.1",
+            "exit": "-0.1",
+        }
+        assert bot["research"]["approved"] is False
+        assert bot["params"] == {"zscore_bars": 20}
+
+        async def mutate_and_delete_run(connection):
+            await connection.execute(update(backtests).where(
+                backtests.c.id == run_id,
+            ).values(result={
+                "walk_forward": {
+                    "folds": [{"params": {"zscore_bars": 100}}],
+                    "out_of_sample_sharpe": "1.2",
+                    "efficiency": "0.8",
+                    "profitable_folds": 4,
+                },
+                "composite": {"weights": ["0.4", "0.3", "0.2", "0.1"]},
+            }))
+        database(mutate_and_delete_run)
+        listed = next(
+            item for item in client.get("/paper/bots", headers=headers).json()["bots"]
+            if item["id"] == bot["id"]
+        )
+        assert listed["signal_spec"] == frozen
+
+        database(lambda connection: connection.execute(
+            delete(backtests).where(backtests.c.id == run_id),
+        ))
+        listed = next(
+            item for item in client.get("/paper/bots", headers=headers).json()["bots"]
+            if item["id"] == bot["id"]
+        )
+        assert listed["research"] is None
+        assert listed["signal_spec"] == frozen
+        assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+        started = client.post(f"/paper/bots/{bot['id']}/start", headers=headers)
+        assert started.status_code == 200, started.text
+    finally:
+        database(lambda connection: connection.execute(
+            delete(backtests).where(backtests.c.id == run_id),
+        ))
+
+
+def test_composite_bot_requires_matching_single_coin_composite_run(client, headers):
+    valid = _insert_composite_research_run()
+    wrong_symbol = _insert_composite_research_run(symbol="ETHUSDT")
+    wrong_interval = _insert_composite_research_run(interval="15m")
+    rotation = _insert_composite_research_run(
+        composite=False, rotation={"symbols": ["BTCUSDT", "ETHUSDT"]},
+    )
+    logistic = _insert_composite_research_run(composite=False, logistic={"features": []})
+    plain_sma = _insert_composite_research_run(composite=False, strategy="sma_cross")
+    other_user = f"composite_other_{uuid4().hex}"
+    other_owner = _insert_composite_research_run(username=other_user)
+    run_ids = [valid, wrong_symbol, wrong_interval, rotation, logistic, plain_sma, other_owner]
+    try:
+        for run_id in run_ids[1:]:
+            refused = client.post(
+                "/paper/bots", headers=headers, json=_composite_bot_body(run_id),
+            )
+            expected = "research_not_found" if run_id == other_owner else "research_mismatch"
+            assert (refused.status_code, refused.json()["detail"]) == (409, expected)
+
+        refused_sma = client.post("/paper/bots", headers=headers, json={
+            "name": "SMA over composite", "symbol": "BTCUSDT", "interval": "1d",
+            "strategy": "sma_cross", "params": {"fast": 2, "slow": 3},
+            "order_notional_usdt": "100", "research_run_id": str(valid),
+        })
+        assert (refused_sma.status_code, refused_sma.json()["detail"]) == (409, "research_mismatch")
+    finally:
+        async def cleanup(connection):
+            await connection.execute(delete(backtests).where(backtests.c.id.in_(run_ids)))
+            await connection.execute(delete(admins).where(admins.c.username == other_user))
+        database(cleanup)
+
+
+def _seeded_composite_series():
+    generator = random.Random(68024)
+    close = 100.0
+    start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    start -= timedelta(days=400)
+    bars = []
+    for index in range(401):
+        opened = close
+        close = max(1.0, close * (1 + generator.uniform(-0.025, 0.025)))
+        volume = Decimal(str(1 + generator.random() * 100))
+        taker = volume * Decimal(str(0.1 + generator.random() * 0.8))
+        bars.append({
+            "open_ts": start + timedelta(days=index),
+            "open": Decimal(str(opened)),
+            "high": Decimal(str(max(opened, close) * 1.01)),
+            "low": Decimal(str(min(opened, close) * 0.99)),
+            "close": Decimal(str(close)),
+            "volume": volume,
+            "taker_buy_volume": taker,
+        })
+    return bars
+
+
+def test_composite_bot_decisions_match_backtest_when_candles_arrive_one_at_a_time(client, headers):
+    run_id = _insert_composite_research_run()
+    bars = _seeded_composite_series()
+    bot = client.post(
+        "/paper/bots", headers=headers, json=_composite_bot_body(run_id),
+    )
+    assert bot.status_code == 201, bot.text
+    bot_id = UUID(bot.json()["id"])
+    username = auth.admin_username()
+    start = bars[0]["open_ts"]
+    interval = timedelta(days=1)
+
+    async def reset_baseline(connection):
+        await connection.execute(update(paper_bots).where(
+            paper_bots.c.id == bot_id,
+        ).values(last_candle_open_ts=start - interval))
+        await connection.execute(delete(market_series_state).where(
+            market_series_state.c.exchange == market.EXCHANGE,
+            market_series_state.c.market == market.MARKET,
+            market_series_state.c.symbol == "BTCUSDT",
+            market_series_state.c.timeframe == "1d",
+        ))
+
+    database(reset_baseline)
+    set_balance(username, "BTC", "1000000")
+
+    decision_bars = bars[:-1]
+    components = [
+        CompositeComponent.model_validate(component)
+        for component in _composite_research_request()["score"]["components"]
+    ]
+    weights = [0.1, 0.2, 0.3, 0.4]
+    all_values = component_features({"coin": bars}, components)
+    zscores = time_series_component_zscores(all_values, components, "coin", 20)
+    scores = time_series_scores(zscores, components, weights)
+    expected = []
+
+    def decide_at(index, position_open):
+        action = _decision(scores[index], position_open, 0.1, -0.1)
+        if action:
+            expected.append((index, action))
+        return action
+
+    simulate_coin(
+        bars, strategy="composite", params={}, allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0"), starting_capital=Decimal("10000"),
+        source_label="test:1d", decide_at=decide_at,
+    )
+    actual = []
+    position_open = False
+    try:
+        for index, bar in enumerate(decision_bars):
+            row = {
+                "exchange": market.EXCHANGE,
+                "market": market.MARKET,
+                "symbol": "BTCUSDT",
+                "timeframe": "1d",
+                **bar,
+                "is_closed": True,
+                "signal": 0,
+            }
+            database(lambda connection, row=row: connection.execute(
+                pg_insert(candles).values(row).on_conflict_do_nothing(),
+            ))
+            now = bar["open_ts"] + interval
+            created = database(lambda connection, now=now: bots.decide(connection, bot_id, now))
+            if created:
+                action = database(lambda connection, opened=bar["open_ts"]: connection.scalar(
+                    select(paper_bot_intents.c.action).where(
+                        paper_bot_intents.c.bot_id == bot_id,
+                        paper_bot_intents.c.open_ts == opened,
+                    )
+                ))
+                actual.append((index, action))
+                position_open = action == "BUY"
+                database(lambda connection, position=Decimal("1") if position_open else Decimal("0"):
+                         connection.execute(update(paper_bots).where(
+                             paper_bots.c.id == bot_id,
+                         ).values(position_qty=position)))
+        assert sum(action == "BUY" for _, action in expected) >= 3
+        assert sum(action == "SELL" for _, action in expected) >= 3
+        assert actual == expected
+    finally:
+        database(lambda connection: connection.execute(
+            delete(backtests).where(backtests.c.id == run_id),
+        ))

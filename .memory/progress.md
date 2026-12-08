@@ -1,5 +1,12 @@
 # Progress
 
+- Alpha A6a composite paper bots are implemented per ADR 027: migration 0031,
+  paper-only request and frozen `signal_spec`, matching composite walk-forward
+  admission, shared A3 scoring, causal funding attachment and localized
+  creation/list UI. API, database and roadmap docs are updated. Target backend
+  suites passed (73 passed, 81 Compose-gated skips), as did Ruff, web typecheck,
+  38 Vitest tests and production build. A6b decay monitoring is next; rotation
+  and logistic bots remain out of scope.
 - Alpha roadmap A5 non-price data adds validated taker-buy volume persistence,
   NULL-only repair and resumable/gap-checked funding backfill sharing Q2's page
   budget. A1 features are exposed to requested studies and rotation/composite/

@@ -34,9 +34,10 @@ probability after six trials (production, Q3 check).
 | A3 | Multi-factor score | A composite score: features z-scored, weighted by their train-window IC (sign-constrained), frozen for the test window inside walk-forward. Usable as the A2 ranking feature and as a single-coin threshold strategy. | Weights depend only on train bars (test); one-feature composite equals that feature. |
 | A4 | Machine-learning signal | A regularised logistic model on A1 features predicting the sign of the forward return, trained in purged walk-forward folds with an embargo of the horizon; probability threshold to trade. A3 is its benchmark. | Deterministic with a fixed seed; purge and embargo covered by a test; every tried configuration counts in the deflated Sharpe. |
 | A5 | Non-price data | Binance public data beyond spot prices: taker buy volume from klines and USD-M funding-rate history as A1 features. Open interest is out of scope. | Each value is available to a bar only after its publication time (test); backfill is resumable and gap-checked like Q2. |
-| A6 | Alpha to paper bots and decay | Paper bots for A2/A3 signals behind the Q6 research gate, and monitoring that compares a bot's live results and its signal's rolling IC with the research run, flagging decay. | Paper bot and backtest make the same decisions on the same bars (parity test); no exchange/live venue for these strategies without a separate owner decision. |
+| A6a | Composite score paper bots | Paper-only bots for frozen A3 composite signals selected by a matching succeeded single-coin walk-forward run. | Bot and backtest decisions match on the same bars; rotation/logistic bots and exchange/live composite bots remain out of scope. |
+| A6b | Signal decay monitoring | Compare a bot's live results and its signal's rolling IC with the research run, flagging decay. | Monitoring is read-only and cannot change bot orders or frozen signal specs. |
 
-Order: A1 → A2 → A3 → A4 → A5 → A6. A1 comes first because every later phase
+Order: A1 → A2 → A3 → A4 → A5 → A6a → A6b. A1 comes first because every later phase
 needs a way to tell a predictive signal from noise; A3 comes before A4 so the
 model has a linear benchmark to beat; A5 adds data only once the lab can judge
 whether it helps.
@@ -111,3 +112,18 @@ whether it helps.
 - Open interest is explicitly out of scope: its historical endpoint is limited
   and does not provide the required durable history. Definitions and loading
   rules are in [ADR 026](../.adr/026-non-price-data.md).
+
+## Phase A6a — Composite-score paper bots (implemented)
+
+- Migration `0031_composite_bots` adds the composite strategy and nullable
+  `signal_spec`. A bot freezes the matching run's components, last-fold
+  weights, z-score window and entry/exit thresholds; changing or deleting the
+  run does not alter the frozen signal.
+- The bot and A3 backtest share the same score path. Composite bots use the
+  newest 1,500 contiguous closed candles and attach funding only when their
+  frozen components request `funding_rate`.
+- Composite bots require a succeeded, owner-scoped, single-coin composite
+  walk-forward run with matching symbol and interval, but paper approval is
+  informational. Composite is paper-only; rotation and logistic bots remain
+  out of scope. A6b decay monitoring is next.
+- Definitions are in [ADR 027](../.adr/027-composite-paper-bots.md).

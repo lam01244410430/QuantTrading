@@ -66,6 +66,12 @@ describe("server errors, exchange codes and dates", () => {
     expect(tError(vi, "toString")).toBe("toString");
     const en = translator("en");
     for (const [text, key] of Object.entries(SERVER_ERROR_KEYS)) expect(en(key)).toBe(text);
+    for (const text of [
+      "composite: parameters come from the research run",
+      "composite: risk_pct is not supported",
+      "composite: paper bots only",
+      "composite: research run is required",
+    ]) expect(SERVER_ERROR_KEYS[text]).toBeDefined();
   });
 
   it("translates exchange codes and keeps unknown codes visible", async () => {

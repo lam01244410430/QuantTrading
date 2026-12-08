@@ -11,7 +11,9 @@ import { CONSENSUS_DEFAULTS } from "@/lib/consensus";
 import { validRiskPct } from "@/lib/contract";
 import { LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT, validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
-import type { BacktestDetail, BacktestRun, PaperBot, PaperBotEvent } from "@/lib/types";
+import type {
+  BacktestDetail, BacktestRun, CompositeSignalSpec, PaperBot, PaperBotEvent, PaperBotStrategy,
+} from "@/lib/types";
 import { tStatus } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
 
@@ -27,7 +29,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [name, setName] = React.useState("");
   const [symbol, setSymbol] = React.useState(SYMBOLS[0]);
   const [interval, setInterval] = React.useState("15m");
-  const [strategy, setStrategy] = React.useState("sma_cross");
+  const [strategy, setStrategy] = React.useState<PaperBotStrategy>("sma_cross");
   const [fast, setFast] = React.useState("7");
   const [slow, setSlow] = React.useState("25");
   const [period, setPeriod] = React.useState("14");
@@ -38,7 +40,9 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [exitPct, setExitPct] = React.useState("0");
   const [stopPct, setStopPct] = React.useState("10");
   const [trend, setTrend] = React.useState<Record<string, string>>({});
-  const trendValue = (name: string) => trend[name] ?? String(trendDefaults(strategy)[name]);
+  const trendValue = (name: string) => trend[name] ?? String(
+    isTrendStrategy(strategy) ? trendDefaults(strategy)[name] : "",
+  );
   const [desk, setDesk] = React.useState<Record<keyof typeof CONSENSUS_DEFAULTS, string>>(
     { tier1_pct: "5", tier2_pct: "8", tier3_pct: "40", stop_loss_pct: "20", btc_drop_bps: "250" },
   );
@@ -49,7 +53,12 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [startResearchRuns, setStartResearchRuns] = React.useState<Record<string, string>>({});
   const [runs, setRuns] = React.useState<BacktestRun[]>([]);
   // The walk-forward run chosen in the form, with the parameters and sizing it stands for.
-  const [research, setResearch] = React.useState<{ id: string; params: Record<string, number>; riskPct: string } | null>(null);
+  const [research, setResearch] = React.useState<{
+    id: string;
+    params: Record<string, number>;
+    riskPct: string;
+    signalSpec?: CompositeSignalSpec;
+  } | null>(null);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const { t, locale } = useI18n();
@@ -92,6 +101,27 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     } catch { /* reported below */ } finally { setBusy(false); }
     const chosen = data.run?.result?.walk_forward?.folds.at(-1)?.params;
     if (!response?.ok || !chosen) { setError(t("research.err.notFound")); void loadRuns(); return; }
+    if (strategy === "composite") {
+      const composite = data.run?.request.composite;
+      const weights = data.run?.result?.composite?.weights;
+      const zscore = chosen.zscore_bars;
+      if (!composite || !weights?.length || typeof zscore !== "number") {
+        setError(t("research.err.notFound")); void loadRuns(); return;
+      }
+      setResearch({
+        id,
+        params: {},
+        riskPct: "",
+        signalSpec: {
+          components: composite.score.components,
+          weights,
+          zscore_bars: zscore,
+          entry: composite.entry,
+          exit: composite.exit,
+        },
+      });
+      return;
+    }
     const text = (key: string) => String(chosen[key]);
     if (strategy === "sma_cross") { setFast(text("fast")); setSlow(text("slow")); }
     else if (strategy === "ma_deviation") { setMaPeriod(text("period")); setEntryPct(text("entry_pct")); setExitPct(text("exit_pct")); setStopPct(text("stop_pct")); }
@@ -112,7 +142,8 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
       await refresh();
     } catch { setError(t("bots.err.network")); } finally { setBusy(false); }
   }
-  const params = strategy === "sma_cross"
+  const params = strategy === "composite" ? undefined
+    : strategy === "sma_cross"
     ? { fast: Number(fast), slow: Number(slow) }
     : strategy === "consensus"
     ? Object.fromEntries(Object.entries(desk).map(([key, value]) => [key, Number(value)]))
@@ -121,21 +152,28 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     : isTrendStrategy(strategy)
     ? Object.fromEntries(TREND_STRATEGIES[strategy].map((field) => [field.name, Number(trendValue(field.name))]))
     : { period: Number(period), oversold: Number(oversold), overbought: Number(overbought) };
-  const realMoney = venue === "live";
+  const compositeBot = strategy === "composite";
+  const createVenue = compositeBot ? "paper" : venue;
+  const realMoney = createVenue === "live";
   const entry = realMoney ? String(LIVE_BOT_ENTRY_NOTIONAL_USDT) : notional;
   const candidates = strategy === "consensus" ? [] : runs.filter((run) => run.status === "succeeded" && run.request.walk_forward
-    && run.request.symbol === symbol && run.request.interval === interval && run.request.strategy === strategy
+    && run.request.symbol === symbol && run.request.interval === interval
+    && (compositeBot
+      ? Boolean(run.request.composite) && !run.request.rotation && !run.request.logistic && !run.request.portfolio
+      : run.request.strategy === strategy)
     && (!realMoney || !run.request.risk_pct));
   const picked = research && candidates.some((run) => run.id === research.id) ? research : null;
-  const linked = picked !== null && Number(picked.riskPct || 0) === Number(realMoney ? 0 : riskPct.trim() || 0)
-    && Object.keys(params).length === Object.keys(picked.params).length
-    && Object.entries(params).every(([key, value]) => picked.params[key] === value);
-  const createVenue = venue;
-  const requiresResearch = createVenue === "exchange" || createVenue === "live";
+  const linked = picked !== null && (compositeBot
+    ? picked.signalSpec !== undefined
+    : Number(picked.riskPct || 0) === Number(realMoney ? 0 : riskPct.trim() || 0)
+      && Object.keys(params ?? {}).length === Object.keys(picked.params).length
+      && Object.entries(params ?? {}).every(([key, value]) => picked.params[key] === value));
+  const requiresResearch = compositeBot || createVenue === "exchange" || createVenue === "live";
   const missingResearch = requiresResearch && !linked;
   const createValidation = validatePaperBot({
-    name, symbol, interval, strategy, params, order_notional_usdt: entry, venue: createVenue,
-    ...(riskPct.trim() && strategy !== "consensus" && !realMoney ? { risk_pct: riskPct.trim() } : {}),
+    name, symbol, interval, strategy, ...(params ? { params } : {}),
+    order_notional_usdt: entry, venue: createVenue,
+    ...(riskPct.trim() && strategy !== "consensus" && !compositeBot && !realMoney ? { risk_pct: riskPct.trim() } : {}),
     ...(linked ? { research_run_id: picked.id } : {}),
     ...(realMoney && botPassword ? { password: botPassword } : {}),
   });
@@ -160,11 +198,16 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         </select>
       </label>
       <label className="space-y-1 text-xs text-text-muted">{t("common.strategy")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => { setStrategy(e.target.value); setTrend({}); setResearch(null); }}>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={strategy} onChange={(e) => {
+          const selectedStrategy = e.target.value as PaperBotStrategy;
+          setStrategy(selectedStrategy); setTrend({}); setResearch(null);
+          if (selectedStrategy === "composite") setVenue("paper");
+        }}>
           <option value="sma_cross">{t("strategy.sma_cross")}</option><option value="rsi_reversion">{t("strategy.rsi_reversion")}</option><option value="ma_deviation">{t("strategy.ma_deviation")}</option><option value="breakout">{t("strategy.breakout")}</option><option value="momentum">{t("strategy.momentum")}</option><option value="consensus">{t("strategy.consensus")}</option>
+          <option value="composite">{t("strategy.composite")}</option>
         </select>
       </label>
-      {strategy === "sma_cross" ? <>
+      {strategy === "composite" ? null : strategy === "sma_cross" ? <>
         <label className="space-y-1 text-xs text-text-muted">{t("common.fastSma")}
           <Input inputMode="numeric" value={fast} onChange={(e) => setFast(e.target.value)} />
         </label>
@@ -203,7 +246,7 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         <Input inputMode="decimal" value={entry} disabled={realMoney} onChange={(e) => setNotional(e.target.value)} />
         <span className="block text-[10px] text-text-muted">{t("bots.minimum")}</span>
       </label>
-      {strategy === "consensus" || realMoney ? null : <label className="space-y-1 text-xs text-text-muted">{t("sizing.riskPct")}
+      {strategy === "consensus" || compositeBot || realMoney ? null : <label className="space-y-1 text-xs text-text-muted">{t("sizing.riskPct")}
         <Input inputMode="decimal" value={riskPct} onChange={(e) => setRiskPct(e.target.value)} placeholder={t("sizing.off")} data-testid="bot-risk-pct" />
         {riskPct.trim() && !validRiskPct(riskPct.trim())
           ? <span className="block text-[10px] text-[var(--negative)]" role="alert">{t("srv.riskRange")}</span>
@@ -218,16 +261,27 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
         </select>
         {picked
           ? <span className={`block text-[10px] ${linked ? "text-text-muted" : "text-[var(--warning)]"}`} role={linked ? undefined : "alert"} data-testid="bot-research-note">{t(linked ? "research.linked" : "research.changed")}</span>
-          : <span className="block text-[10px] text-text-muted">{t(candidates.length ? "research.hint" : "research.empty")}</span>}
+          : <span className="block text-[10px] text-text-muted">{t(compositeBot
+            ? candidates.length ? "research.compositeHint" : "research.compositeEmpty"
+            : candidates.length ? "research.hint" : "research.empty")}</span>}
+        {compositeBot && picked?.signalSpec && <div className="space-y-1 rounded border p-2 text-[10px]" data-testid="bot-composite-signal-spec">
+          <p className="font-medium text-foreground">{t("bots.compositeFrozen")}</p>
+          <p>{t("bots.compositeComponents")}: {picked.signalSpec.components.map((component) =>
+            `${component.feature}/${component.period}/${component.direction}`).join(" · ")}</p>
+          <p>{t("bots.compositeWeights")}: {picked.signalSpec.weights.join(" / ")}</p>
+          <p>{t("bots.compositeZscore")}: {picked.signalSpec.zscore_bars}</p>
+          <p>{t("bots.compositeThresholds")}: {picked.signalSpec.entry} / {picked.signalSpec.exit}</p>
+        </div>}
       </label>}
       <label className="space-y-1 text-xs text-text-muted">{t("bots.venue")}
-        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={venue} onChange={(e) => setVenue(e.target.value)}>
-        <option value="paper">{t("bots.venuePaper")}</option><option value="exchange">{t("bots.venueExchange")}</option>
-        <option value="live">{t("bots.venueLive")}</option>
+        <select className="h-9 w-full rounded border bg-surface px-2 text-sm text-foreground" value={createVenue} disabled={compositeBot} onChange={(e) => setVenue(e.target.value)}>
+        <option value="paper">{t("bots.venuePaper")}</option>
+        {!compositeBot && <><option value="exchange">{t("bots.venueExchange")}</option>
+        <option value="live">{t("bots.venueLive")}</option></>}
         </select>
         {realMoney && <span className="block text-[10px] text-negative">{t("bots.liveWarning", { entry: LIVE_BOT_ENTRY_NOTIONAL_USDT, total: LIVE_BOT_CAPITAL_USDT })}</span>}
         {missingResearch && <span className="block text-[10px] text-[var(--warning)]" role="alert">
-          {t(strategy === "consensus" ? "bots.researchConsensus" : "bots.researchRequired")}
+          {t(strategy === "consensus" ? "bots.researchConsensus" : compositeBot ? "bots.compositeResearchRequired" : "bots.researchRequired")}
         </span>}
       </label>
       {realMoney && <label className="space-y-1 text-xs text-text-muted">{t("bots.livePassword")}
@@ -239,7 +293,11 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     {error && <p role="alert" className="text-sm text-negative">{error}</p>}
     <div className="space-y-2">
       {bots.map((bot) => {
-        const paramsSummary = bot.strategy === "sma_cross"
+        const paramsSummary = bot.strategy === "composite"
+          ? bot.signal_spec
+            ? `${bot.signal_spec.components.map((component) => `${component.feature}/${component.period}`).join(" ")} · ${bot.signal_spec.weights.join("/")} · Z${bot.signal_spec.zscore_bars} · ${bot.signal_spec.entry}/${bot.signal_spec.exit}`
+            : "Composite"
+          : bot.strategy === "sma_cross"
           ? `SMA ${bot.params.fast}/${bot.params.slow}`
           : bot.strategy === "consensus"
           ? `${bot.params.tier1_pct}/${bot.params.tier2_pct}/${bot.params.tier3_pct}% · −${bot.params.stop_loss_pct}% · BTC −${bot.params.btc_drop_bps / 100}%`

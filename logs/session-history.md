@@ -757,3 +757,16 @@ requested A1–A4 research paths. Plain backtests, SYNTH and bots remain
 unchanged. Regenerated OpenAPI, updated API/database/roadmap docs and localized
 feature selectors, and added non-price regression and worker integration tests.
 Open interest remains out of scope.
+
+## 2026-12-08 — Alpha roadmap A6a composite paper bots
+
+Implemented ADR 027's paper-only A3 composite bots: matching succeeded
+single-coin walk-forward runs freeze their components, last-fold weights,
+z-score window and thresholds; bot decisions reuse the A3 score path over up to
+1,500 contiguous bars, with funding attached only when selected. Added
+migration 0031, web request/UI/i18n support, OpenAPI and API/database/roadmap
+updates. A6b decay monitoring remains next; rotation/logistic bots remain out
+of scope. Target backend suites passed (73 passed, 81 skipped); Compose-gated
+database parity/migration tests were skipped because `QT_TEST_API_URL` is
+unset. Ruff, web typecheck, 38 Vitest tests and production build passed. UI is
+visually unverified.

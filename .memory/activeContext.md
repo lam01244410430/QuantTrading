@@ -1,5 +1,14 @@
 # Active context
 
+**2026-12-08 — Alpha A6a composite paper bots.** Implemented ADR 027's
+paper-only composite bot schema, frozen signal spec, matching research gate,
+1,500-bar decision path and shared A3 scoring. Added migration 0031, funding
+attachment reuse, localized creation/inspection UI and API/database/roadmap
+documentation. Verification passed: backend target suites 73 passed / 81
+skipped, Ruff, web typecheck, 38 Vitest tests and production build. The
+Compose-gated DB parity/migration tests were skipped because
+`QT_TEST_API_URL` is unset. The UI is visually unverified.
+
 **2026-12-08 — Alpha roadmap A5 non-price data.** Added taker-buy volume storage,
 NULL-only closed-candle repair, and resumable USD-M funding-rate history with
 gap retries on the shared backfill budget. The new A1 features are wired into

@@ -2,6 +2,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
+from typing import Literal
 
 import numpy as np
 from quanttrading import metrics as pure
@@ -13,7 +14,7 @@ from .coin_backtest import _timestamp, simulate_coin
 from .metrics import BARS_PER_YEAR
 from .schemas import (
     BacktestResult, CompositeComponent, CompositeFoldReport, CompositeReport,
-    CompositeScore, CompositeStrategy, WalkForwardFold, WalkForwardReport,
+    CompositeScore, CompositeSignalSpec, CompositeStrategy, WalkForwardFold, WalkForwardReport,
     WalkForwardRequest,
 )
 from .sizing import ATR_PERIOD
@@ -113,6 +114,19 @@ def time_series_scores(
             if value is not None
         )
     return result
+
+
+def _time_series_scores_for_bars(
+    bars: Sequence[Mapping],
+    components: Sequence[CompositeComponent],
+    weights: Sequence[float],
+    window: int,
+) -> list[float | None]:
+    values = component_features({"coin": bars}, components)
+    zscores = time_series_component_zscores(
+        values, components, "coin", window,
+    )
+    return time_series_scores(zscores, components, weights)
 
 
 def cross_section_component_zscores(
@@ -345,6 +359,26 @@ def _decision(score: float | None, position_open: bool, entry: float, exit: floa
     return "BUY" if score is not None and score > entry else None
 
 
+def composite_signal(
+    spec: CompositeSignalSpec | Mapping,
+    bars: Sequence[Mapping],
+    position_open: bool,
+) -> Literal["BUY", "SELL"] | None:
+    spec = spec if isinstance(spec, CompositeSignalSpec) else CompositeSignalSpec.model_validate(spec)
+    scores = _time_series_scores_for_bars(
+        bars,
+        spec.components,
+        [float(weight) for weight in spec.weights],
+        spec.zscore_bars,
+    )
+    return _decision(
+        scores[-1] if scores else None,
+        position_open,
+        float(Decimal(spec.entry)),
+        float(Decimal(spec.exit)),
+    )
+
+
 def simulate_composite(
     bars: Sequence[Mapping],
     *,
@@ -360,12 +394,10 @@ def simulate_composite(
     score = composite.score
     if score.weighting == "ic":
         raise ValueError("composite: IC weighting requires walk-forward")
-    values = component_features({"coin": bars}, score.components)
-    zscores = time_series_component_zscores(
-        values, score.components, "coin", composite.zscore_bars,
-    )
     weights = equal_weights(score.components)
-    scores = time_series_scores(zscores, score.components, weights)
+    scores = _time_series_scores_for_bars(
+        bars, score.components, weights, composite.zscore_bars,
+    )
     if not any(value is not None for value in scores[start:max(start, len(bars) - 1)]):
         raise ValueError("insufficient_data")
     entry, exit = float(Decimal(composite.entry)), float(Decimal(composite.exit))

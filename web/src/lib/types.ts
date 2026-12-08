@@ -41,6 +41,14 @@ export interface CompositeComponent {
   direction: "high" | "low";
 }
 
+export interface CompositeSignalSpec {
+  components: CompositeComponent[];
+  weights: string[];
+  zscore_bars: number;
+  entry: string;
+  exit: string;
+}
+
 export interface CompositeScore {
   components: CompositeComponent[];
   weighting: "equal" | "ic";
@@ -496,13 +504,13 @@ export interface PaperRiskSettingsUpdate {
 }
 
 export type PaperBotInterval = "1m" | "15m" | "1h" | "4h" | "1d";
-export type PaperBotStrategy = BacktestStrategy;
+export type PaperBotStrategy = BacktestStrategy | "composite";
 export interface PaperBotRequest {
   name: string;
   symbol: string;
   interval: PaperBotInterval;
   strategy: PaperBotStrategy;
-  params: Record<string, number>;
+  params?: Record<string, number>;
   order_notional_usdt: string;
   venue?: "paper" | "exchange" | "live";
   risk_pct?: string;
@@ -526,6 +534,7 @@ export interface PaperBot {
   interval: PaperBotInterval;
   strategy: PaperBotStrategy;
   params: Record<string, number>;
+  signal_spec: CompositeSignalSpec | null;
   order_notional_usdt: string;
   status: "running" | "stopped";
   position_qty: string;

@@ -341,7 +341,8 @@
                   "ma_deviation",
                   "breakout",
                   "momentum",
-                  "consensus"
+                  "consensus",
+                  "composite"
                 ],
                 "type": "string"
               },
@@ -534,7 +535,8 @@
                   "ma_deviation",
                   "breakout",
                   "momentum",
-                  "consensus"
+                  "consensus",
+                  "composite"
                 ],
                 "type": "string"
               },
@@ -1122,6 +1124,104 @@
         "title": "CandleList",
         "type": "object"
       },
+      "CompositeBotCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "enum": [
+              "1m",
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "research_run_id": {
+            "format": "uuid",
+            "title": "Research Run Id",
+            "type": "string"
+          },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
+          },
+          "strategy": {
+            "const": "composite",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange",
+              "live"
+            ],
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "research_run_id",
+          "strategy"
+        ],
+        "title": "CompositeBotCreate",
+        "type": "object"
+      },
       "CompositeComponent": {
         "additionalProperties": false,
         "properties": {
@@ -1298,6 +1398,55 @@
           "components"
         ],
         "title": "CompositeScore",
+        "type": "object"
+      },
+      "CompositeSignalSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/CompositeComponent"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Components",
+            "type": "array"
+          },
+          "entry": {
+            "pattern": "^-?[0-9](?:\\.[0-9]{1,2})?$",
+            "title": "Entry",
+            "type": "string"
+          },
+          "exit": {
+            "pattern": "^-?[0-9](?:\\.[0-9]{1,2})?$",
+            "title": "Exit",
+            "type": "string"
+          },
+          "weights": {
+            "items": {
+              "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Weights",
+            "type": "array"
+          },
+          "zscore_bars": {
+            "maximum": 500.0,
+            "minimum": 10.0,
+            "title": "Zscore Bars",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "components",
+          "weights",
+          "zscore_bars",
+          "entry",
+          "exit"
+        ],
+        "title": "CompositeSignalSpec",
         "type": "object"
       },
       "CompositeStrategy-Input": {
@@ -3743,6 +3892,16 @@
             ],
             "title": "Risk Pct"
           },
+          "signal_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompositeSignalSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "running",
@@ -3758,7 +3917,8 @@
               "ma_deviation",
               "breakout",
               "momentum",
-              "consensus"
+              "consensus",
+              "composite"
             ],
             "title": "Strategy",
             "type": "string"
@@ -8933,6 +9093,7 @@
                 "discriminator": {
                   "mapping": {
                     "breakout": "#/components/schemas/BreakoutBotCreate",
+                    "composite": "#/components/schemas/CompositeBotCreate",
                     "consensus": "#/components/schemas/ConsensusBotCreate",
                     "ma_deviation": "#/components/schemas/MaDeviationBotCreate",
                     "momentum": "#/components/schemas/MomentumBotCreate",
@@ -8959,6 +9120,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ConsensusBotCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CompositeBotCreate"
                   }
                 ],
                 "title": "Body"
