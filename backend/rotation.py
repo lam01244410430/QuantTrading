@@ -574,7 +574,7 @@ def walk_forward_rotation(
         first_test = starts[0] + search.train_bars
 
         def fold_for_decision(index: int) -> int:
-            return min((index + 1 - first_test) // search.test_bars, len(starts) - 1)
+            return min((index - first_test) // search.test_bars, len(starts) - 1)
 
         def params_at(index: int) -> Mapping[str, int]:
             return chosen[fold_for_decision(index)][1]

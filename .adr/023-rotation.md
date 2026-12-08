@@ -90,10 +90,11 @@ bars ≤ t only.
 - **Training.** Each training simulation runs on its window with anchor =
   the train start. Feature values still come from the full series.
 - **Testing.** One continuous simulation runs from the first test bar. A
-  decision at bar t uses the fold of bar t + 1. In test window j, rebalance
-  bars are `window_start_j + i × R_j`, so every window rebalances on its
-  first bar with its own parameters. `WalkForwardReport` is reused, and
-  `params` holds the chosen grid values.
+  decision at bar t uses the fold of the test window that contains t. In test
+  window j, rebalance bars are `window_start_j + i × R_j`, so every window
+  decides on its first bar with its own parameters, and with R = 1 every test
+  bar is a decision. `WalkForwardReport` is reused, and `params` holds the
+  chosen grid values.
 - Robustness (Q3) counts the combinations as trials.
 
 ## Consequences

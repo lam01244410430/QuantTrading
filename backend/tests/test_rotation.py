@@ -286,12 +286,14 @@ def test_walk_forward_training_is_causal_and_ties_choose_first_grid_point():
     assert report.combinations == 2
     assert [fold.params["top_k"] for fold in report.folds] == [1, 1, 1]
     starts = [fold.test_start for fold in report.folds]
-    expected_rebalances = sum(
-        len(range(0, request_model.walk_forward.test_bars - 1, fold.params["rebalance_bars"]))
-        for fold in report.folds
-    )
+    first_test = int((starts[0] - int(START.timestamp())) // 86400)
+    expected_rebalances = len(flat["BTCUSDT"]) - first_test - 1
     assert result.portfolio.rebalances == expected_rebalances
     assert result.fills[0].signal_time == starts[0]
+    assert all(
+        following.test_start == previous.test_end + 86400
+        for previous, following in zip(report.folds, report.folds[1:], strict=False)
+    )
 
     source = {
         symbol: bars(growing(rate, count=135, start=start))
