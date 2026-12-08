@@ -1,5 +1,16 @@
 # Progress
 
+- Alpha A6a composite paper bots are implemented per ADR 027: migration 0031,
+  paper-only request and frozen `signal_spec`, matching composite walk-forward
+  admission, shared A3 scoring, causal funding attachment and localized
+  creation/list UI. API, database and roadmap docs are updated. Initial backend
+  suites passed (73 passed, 81 Compose-gated skips); after rebuilding `qtq2` to
+  0031, all 93 targeted gated tests passed across the full run and migration
+  rerun, including one-bar parity. Ruff, web typecheck, 38 Vitest tests and
+  production build passed. ADR 027 notes stored weights' four-decimal
+  precision and possible differences near thresholds. A6b decay monitoring is
+  next; rotation and logistic bots remain out of scope.
+
 - Added the Vietnamese project documentation set in `docs/tai-lieu-du-an/`,
   linked it from the root README and beginner dashboard guide, and corrected
   stale consensus-only live-bot descriptions in that guide. Current UI/backend
@@ -8,6 +19,7 @@
   passed across 14 Markdown files, all five Mermaid diagrams parsed, and the
   docs tree has no TODO/XXX markers. The reported alpha result is roadmap
   evidence; raw output is not checked in for independent reproduction.
+
 - Alpha roadmap A5 non-price data adds validated taker-buy volume persistence,
   NULL-only repair and resumable/gap-checked funding backfill sharing Q2's page
   budget. A1 features are exposed to requested studies and rotation/composite/

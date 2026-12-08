@@ -5,9 +5,11 @@ import { SESSION_COOKIE_NAME } from "@/lib/backend";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isBotId(value: string) { return UUID_RE.test(value); }
 export function isResearchRunId(value: string) { return UUID_RE.test(value); }
-export async function readBotStatusInput(request: Request): Promise<{
+export type BotStatusInput = {
   valid: true; password?: string; research_run_id?: string;
-} | { valid: false }> {
+} | { valid: false };
+
+export async function readBotStatusInput(request: Request): Promise<BotStatusInput> {
   const raw = await request.text();
   if (!raw.trim()) return { valid: true };
   try {

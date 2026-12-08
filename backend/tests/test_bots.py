@@ -2,7 +2,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from backend.schemas import (
-    ConsensusBotCreate, MaDeviationBotCreate, PaperBotCreate, PaperBotStatusRequest,
+    CompositeBotCreate, ConsensusBotCreate, MaDeviationBotCreate, PaperBotCreate, PaperBotStatusRequest,
     RsiReversionBotCreate, SmaCrossBotCreate,
 )
 
@@ -84,3 +84,22 @@ def test_bot_contract_accepts_one_minute_interval():
 def test_bot_create_rejects_invalid_strategy_contract(body):
     with pytest.raises(ValidationError):
         BOT_REQUEST.validate_python(body)
+
+
+def test_composite_bot_request_requires_a_research_run_and_rejects_overrides():
+    body = {
+        "name": "Composite bot", "symbol": "BTCUSDT", "interval": "1d",
+        "strategy": "composite", "order_notional_usdt": "100",
+        "research_run_id": "f6b4d7b1-46fc-4f83-9c38-fb5c30a4a71d",
+    }
+    created = BOT_REQUEST.validate_python(body)
+    assert isinstance(created, CompositeBotCreate)
+    for payload, message in (
+        ({"research_run_id": None}, "composite: research run is required"),
+        ({"params": {"zscore_bars": 20}}, "composite: parameters come from the research run"),
+        ({"risk_pct": "1"}, "composite: risk_pct is not supported"),
+        ({"venue": "exchange"}, "composite: paper bots only"),
+        ({"venue": "live"}, "composite: paper bots only"),
+    ):
+        with pytest.raises(ValidationError, match=message):
+            BOT_REQUEST.validate_python({**body, **payload})

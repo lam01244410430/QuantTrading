@@ -24,15 +24,34 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   if (typeof body.symbol !== "string" || !SYMBOLS.has(body.symbol) || typeof body.interval !== "string" || !INTERVALS.has(body.interval)) {
     return { valid: false, error: "Invalid bot market" };
   }
-  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion" && body.strategy !== "ma_deviation" && body.strategy !== "consensus" && !isTrendStrategy(body.strategy)) return { valid: false, error: "Invalid strategy" };
+  if (body.strategy !== "sma_cross" && body.strategy !== "rsi_reversion" && body.strategy !== "ma_deviation" && body.strategy !== "consensus" && body.strategy !== "composite" && !isTrendStrategy(body.strategy)) return { valid: false, error: "Invalid strategy" };
+  const compositeBot = body.strategy === "composite";
+  if (compositeBot) {
+    if (Object.prototype.hasOwnProperty.call(body, "params")) {
+      return { valid: false, error: "composite: parameters come from the research run" };
+    }
+    if (Object.prototype.hasOwnProperty.call(body, "risk_pct")) {
+      return { valid: false, error: "composite: risk_pct is not supported" };
+    }
+    if (body.venue !== undefined && body.venue !== "paper") {
+      return { valid: false, error: "composite: paper bots only" };
+    }
+    if (body.research_run_id === undefined || body.research_run_id === null) {
+      return { valid: false, error: "composite: research run is required" };
+    }
+  }
   if (body.params !== undefined && (
     body.params === null || typeof body.params !== "object" || Array.isArray(body.params)
   )) return { valid: false, error: "Invalid strategy parameters" };
   const params = body.params === undefined ? {} : body.params as Record<string, unknown>;
   const parameter = (key: string, defaultValue: number) =>
     Object.prototype.hasOwnProperty.call(params, key) ? params[key] : defaultValue;
-  let normalized: Record<string, number>;
-  if (body.strategy === "sma_cross") {
+  let normalized: Record<string, number> = {};
+  if (compositeBot) {
+    if (typeof body.research_run_id !== "string" || !UUID_RE.test(body.research_run_id)) {
+      return { valid: false, error: "Invalid research run" };
+    }
+  } else if (body.strategy === "sma_cross") {
     if (Object.keys(params).some((key) => !["fast", "slow"].includes(key))) return { valid: false, error: "Invalid strategy parameters" };
     const fast = parameter("fast", 7); const slow = parameter("slow", 25);
     if (!Number.isInteger(fast) || Number(fast) < 2 || Number(fast) > 200 || !Number.isInteger(slow) || Number(slow) < 3 || Number(slow) > 400 || Number(fast) >= Number(slow)) {
@@ -87,7 +106,9 @@ export function validatePaperBot(input: unknown): { valid: true; request: PaperB
   }
   return { valid: true, request: {
     name: body.name, symbol: body.symbol, interval: body.interval as PaperBotInterval,
-    strategy: body.strategy as PaperBotStrategy, params: normalized, order_notional_usdt: amount,
+    strategy: body.strategy as PaperBotStrategy,
+    ...(!compositeBot ? { params: normalized } : {}),
+    order_notional_usdt: amount,
     ...(body.venue === "exchange" || body.venue === "live" ? { venue: body.venue } : {}),
     ...(body.risk_pct !== undefined ? { risk_pct: body.risk_pct } : {}),
     ...(body.research_run_id !== undefined ? { research_run_id: body.research_run_id } : {}),

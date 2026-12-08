@@ -303,7 +303,7 @@ STRATEGY_PARAMS = {
     "momentum": MomentumParams,
     "consensus": ConsensusParams,
 }
-Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus"]
+Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus", "composite"]
 
 
 # Real-money bots (ADR 017): constants, not configuration.
@@ -374,10 +374,29 @@ class ConsensusBotCreate(PaperBotBase):
     params: ConsensusParams = Field(default_factory=ConsensusParams)
 
 
+class CompositeBotCreate(PaperBotBase):
+    strategy: Literal["composite"]
+    research_run_id: UUID
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_composite_request(cls, value):
+        if isinstance(value, dict):
+            if "params" in value:
+                raise ValueError("composite: parameters come from the research run")
+            if "risk_pct" in value:
+                raise ValueError("composite: risk_pct is not supported")
+            if value.get("venue", "paper") != "paper":
+                raise ValueError("composite: paper bots only")
+            if value.get("research_run_id") is None:
+                raise ValueError("composite: research run is required")
+        return value
+
+
 PaperBotCreate = Annotated[
     Union[
         SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, BreakoutBotCreate, MomentumBotCreate,
-        ConsensusBotCreate,
+        ConsensusBotCreate, CompositeBotCreate,
     ],
     Field(discriminator="strategy"),
 ]
@@ -407,6 +426,7 @@ class PaperBot(BaseModel):
     position_qty: Price
     venue: Literal["paper", "exchange", "live"]
     risk_pct: SignedDecimal | None = None
+    signal_spec: "CompositeSignalSpec | None" = None
     # None: no walk-forward run backs the parameters (never linked, or the run was deleted).
     research: BotResearch | None = None
     last_candle_open_ts: datetime | None
@@ -716,6 +736,30 @@ class CompositeStrategy(BaseModel):
         if exit > entry:
             raise ValueError("composite: exit must be less than or equal to entry")
         return self
+
+
+class CompositeSignalSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    components: Annotated[list[CompositeComponent], Field(min_length=1, max_length=6)]
+    weights: Annotated[list[SignedDecimal], Field(min_length=1, max_length=6)]
+    zscore_bars: Annotated[StrictInt, Field(ge=10, le=500)]
+    entry: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")]
+    exit: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")]
+
+    @model_validator(mode="after")
+    def validate_weights(self) -> "CompositeSignalSpec":
+        if len(self.components) != len(self.weights):
+            raise ValueError("composite: signal weights must match components")
+        entry, exit = Decimal(self.entry), Decimal(self.exit)
+        if not -3 <= entry <= 3 or not -3 <= exit <= 3:
+            raise ValueError("composite: entry and exit must be between -3 and 3")
+        if exit > entry:
+            raise ValueError("composite: exit must be less than or equal to entry")
+        return self
+
+
+PaperBot.model_rebuild(_types_namespace={"CompositeSignalSpec": CompositeSignalSpec})
 
 
 class LogisticFeature(BaseModel):

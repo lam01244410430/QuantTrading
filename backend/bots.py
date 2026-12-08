@@ -9,8 +9,13 @@ from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from . import exchange, live, market, trading
+from .composite import composite_signal
 from .database import backtests, candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
-from .schemas import LIVE_BOT_ENTRY_NOTIONAL_USDT, LiveOrderRequest, PaperBot, PaperBotCreate, PaperBotEventList, PaperOrderRequest
+from .funding import attach_funding
+from .schemas import (
+    LIVE_BOT_ENTRY_NOTIONAL_USDT, CompositeSignalSpec, LiveOrderRequest, PaperBot,
+    PaperBotCreate, PaperBotEventList, PaperOrderRequest,
+)
 from .sizing import ATR_PERIOD, entry_budget
 from .walk_forward import research_approval, verdict
 from .strategies import (
@@ -174,7 +179,9 @@ async def decide(connection, bot_id, now: datetime) -> bool:
             candles.c.symbol == bot["symbol"],
             candles.c.timeframe == bot["interval"],
             candles.c.is_closed.is_(True),
-        ).order_by(candles.c.open_ts.desc()).limit(500)
+        ).order_by(candles.c.open_ts.desc()).limit(
+            1500 if bot["strategy"] == "composite" else 500
+        )
     )).mappings().all()
     rows = list(reversed(rows))
     if not rows:
@@ -223,6 +230,11 @@ async def decide(connection, bot_id, now: datetime) -> bool:
         elif not bot["state"].get("stopped") and not await _btc_drop(connection, bot["params"], now):
             action = "BUY"
             await _set_state(connection, bot, now, voters=voters)
+    elif bot["strategy"] == "composite":
+        spec = CompositeSignalSpec.model_validate(bot["signal_spec"])
+        if any(component.feature == "funding_rate" for component in spec.components):
+            rows = await attach_funding(connection, bot["symbol"], bot["interval"], rows)
+        action = composite_signal(spec, rows, position > 0)
     else:
         action = signal(bot["strategy"], bot["params"], closes, position > 0)
         if bot["venue"] != "paper":
@@ -646,12 +658,27 @@ async def _check_research(connection, username, body):
         backtests.c.status == "succeeded",
     ))).mappings().first()
     request = run and (run["request"] or {})
-    if run and (request.get("rotation") or request.get("composite") or request.get("logistic")):
+    composite_bot = _research_value(body, "strategy") == "composite"
+    if run and (
+        request.get("rotation")
+        or (not composite_bot and (request.get("composite") or request.get("logistic")))
+        or (composite_bot and not request.get("composite"))
+    ):
         raise HTTPException(409, detail="research_mismatch")
     report = run and (run["result"] or {}).get("walk_forward")
     if not report or not report["folds"]:
         raise HTTPException(409, detail="research_not_found")
     request = run["request"]
+    if composite_bot:
+        if not (run["result"] or {}).get("composite"):
+            raise HTTPException(409, detail="research_not_found")
+        same = all(
+            request.get(key) == _research_value(body, key)
+            for key in ("symbol", "interval")
+        )
+        if not same:
+            raise HTTPException(409, detail="research_mismatch")
+        return run
     same = all(request.get(key) == _research_value(body, key) for key in ("symbol", "interval", "strategy"))
     sized = Decimal(request["risk_pct"]) if request.get("risk_pct") else None
     risk_pct = _research_value(body, "risk_pct")
@@ -702,6 +729,19 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
             # A sandbox bot cannot run on mainnet, and a real-money bot runs only there.
             raise HTTPException(409, detail="live_bots_disabled")
         values = body.model_dump(exclude={"password"})
+        if body.strategy == "composite":
+            result = run["result"]
+            request = run["request"]
+            zscore_bars = result["walk_forward"]["folds"][-1]["params"]["zscore_bars"]
+            signal_spec = CompositeSignalSpec.model_validate({
+                "components": request["composite"]["score"]["components"],
+                "weights": result["composite"]["weights"],
+                "zscore_bars": zscore_bars,
+                "entry": request["composite"]["entry"],
+                "exit": request["composite"]["exit"],
+            })
+            values["params"] = {"zscore_bars": signal_spec.zscore_bars}
+            values["signal_spec"] = signal_spec.model_dump(mode="json")
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",
             position_qty=Decimal("0"),

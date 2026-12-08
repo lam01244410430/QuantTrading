@@ -58,7 +58,7 @@ describe("BFF route handlers security, auth, and contract parity", () => {
     });
   });
 
-  it("forwards optional password and research link when starting a bot", async () => {
+  it("allows paper starts without an approval password or research link", async () => {
     mockedCookieValue = "valid-token";
     const sent: (string | undefined)[] = [];
     globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {

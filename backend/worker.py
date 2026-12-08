@@ -11,16 +11,15 @@ import httpx
 from quanttrading.constants import EQUITY_COLUMNS, FILL_COLUMNS
 from quanttrading.engine import simulate
 from quanttrading.validation import Rejected, parameters, validate
-from sqlalchemy import select
-
 from . import alpha_study, credentials, exchange, history, live, market, robustness, runs, studies
 from .coin_backtest import simulate_coin
 from .composite import simulate_composite, walk_forward_composite
-from .database import candles, create_engine, funding_rates
+from .database import candles, create_engine
 from .logistic import walk_forward_logistic
 from .portfolio import align, simulate_portfolio
+from .funding import attach_funding
 from .metrics import BARS_PER_YEAR, compute_metrics
-from .schemas import INTERVAL_SECONDS, RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
+from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
@@ -75,40 +74,6 @@ def coverage_of(rows, interval: str) -> HistoryCoverage | None:
         first_time=int(first.timestamp()), last_time=int(last.timestamp()),
         bars=len(rows), missing_bars=(last - first) // history.STEPS[interval] + 1 - len(rows),
     )
-
-
-async def attach_funding(connection, symbol, interval, rows) -> list[dict]:
-    """Attach each bar's newly available funding prints without looking ahead."""
-    result = await connection.execute(
-        select(funding_rates.c.funding_time, funding_rates.c.rate)
-        .where(funding_rates.c.symbol == symbol)
-        .order_by(funding_rates.c.funding_time)
-    )
-    prints = [
-        (int(row.funding_time.timestamp() * 1000), row.rate)
-        for row in result
-    ]
-    first_ms = prints[0][0] if prints else None
-    step_ms = INTERVAL_SECONDS[interval] * 1000
-    attached = []
-    cursor = 0
-    previous_close_ms = None
-    for bar in rows:
-        close_ms = int(bar["open_ts"].timestamp() * 1000) + step_ms - 1
-        bucket = []
-        while cursor < len(prints) and prints[cursor][0] <= close_ms:
-            timestamp, rate = prints[cursor]
-            if previous_close_ms is not None and timestamp > previous_close_ms:
-                bucket.append((timestamp, rate))
-            cursor += 1
-        attached.append({
-            **bar,
-            "close_ms": close_ms,
-            "funding": bucket,
-            "funding_first_ms": first_ms,
-        })
-        previous_close_ms = close_ms
-    return attached
 
 
 def _needs_funding(request: BacktestRequest) -> bool:
