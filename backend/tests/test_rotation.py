@@ -60,6 +60,22 @@ def growing(rate, count=80, start=100):
     return values
 
 
+def _assert_sharpe_strings_have_four_decimal_places(report):
+    values = [
+        report.in_sample_sharpe,
+        report.out_of_sample_sharpe,
+        report.sharpe_variance,
+    ]
+    values.extend(
+        segment.sharpe
+        for fold in report.folds
+        for segment in (fold.in_sample, fold.out_of_sample)
+    )
+    for value in values:
+        if value is not None:
+            assert len(value.partition(".")[2]) <= 4
+
+
 def request(**overrides):
     return RotationRequest(
         symbols=overrides.pop("symbols", SYMBOLS),
@@ -445,6 +461,30 @@ def test_rotation_is_deterministic_and_feature_cache_covers_grid_periods():
     )
     assert first == second
     assert first.walk_forward.combinations == 2
+
+
+def test_rotation_walk_forward_sharpe_strings_have_at_most_four_decimals():
+    series = {}
+    for symbol, rate, phase in (
+        ("BTCUSDT", 0.004, 0),
+        ("ETHUSDT", 0.003, 2),
+        ("BNBUSDT", 0.002, 4),
+    ):
+        closes = [100.0]
+        for index in range(134):
+            movement = rate + (((index + phase) % 7) - 3) * 0.0015
+            closes.append(closes[-1] * (1 + movement))
+        series[symbol] = bars(closes)
+    request_model = _walk_request(series)
+    result = walk_forward_rotation(
+        series,
+        rotation=request_model.rotation,
+        search=request_model.walk_forward,
+        interval="1d",
+        **{key: value for key, value in COSTS.items() if key != "interval"},
+    )
+    assert result.walk_forward.out_of_sample_sharpe is not None
+    _assert_sharpe_strings_have_four_decimal_places(result.walk_forward)
 
 
 def test_rotation_request_validation_and_sorted_walk_forward_grid():
