@@ -195,7 +195,7 @@ export function SignalResearch() {
         <p className="mt-1 text-meta text-[var(--text-muted)]">{t("signalResearch.description")}</p>
       </div>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <aside className="space-y-4 xl:col-span-4">
+        <aside className="xl:col-span-4">
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="inline-flex items-center gap-2">
@@ -326,7 +326,9 @@ export function SignalResearch() {
               </form>
             </CardContent>
           </Card>
+        </aside>
 
+        <section className="space-y-4 xl:col-span-8">
           <Card>
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
@@ -370,9 +372,6 @@ export function SignalResearch() {
               )}
             </CardContent>
           </Card>
-        </aside>
-
-        <section className="space-y-4 xl:col-span-8">
           {active && selected ? (
             <div className="flex items-center justify-between rounded border border-[var(--warning)] bg-[var(--warning-bg)] px-4 py-3 text-meta text-[var(--warning)]">
               <span className="inline-flex items-center gap-2 font-medium">
@@ -384,6 +383,10 @@ export function SignalResearch() {
               </Button>
             </div>
           ) : null}
+        </section>
+      </div>
+      <section>
+        <div className="space-y-4">
           {result ? (
             <>
               <Card>
@@ -462,8 +465,8 @@ export function SignalResearch() {
               </CardContent>
             </Card>
           )}
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

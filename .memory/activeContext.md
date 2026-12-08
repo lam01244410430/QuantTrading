@@ -1,5 +1,16 @@
 # Active context
 
+**2026-12-08 — Alpha A1 follow-up.** Hardened study t-statistics against
+near-zero subsample variance, made volatility exactly zero for constant-return
+windows, and made volume-ratio null for zero-volume windows. Cross-sectional
+spread now allocates boundary ties equally per ADR 022, and the report uses a
+full-width row below the form/list grid with an internally scrolling table.
+Fixed the CI Ruff findings by explicitly re-exporting `JOB_TIMEOUT` and
+removing the unused `StudyRequest` import. Verification passed: 55 backend
+feature/study tests, targeted Ruff, web typecheck, and 198 web tests; the
+10×10,000×8×4 benchmark completed in 8.548s. The UI remains visually
+unverified, and CI was not monitored after push per scope.
+
 **2026-12-08 — Alpha roadmap A1 signal research.** Implemented the candle-only
 OHLCV feature library, pure ADR 022 study/statistics engine, bounded request
 schema, owner-scoped queued studies API and worker, migration `0029`, and the
