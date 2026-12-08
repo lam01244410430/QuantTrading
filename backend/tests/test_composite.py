@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from math import fsum, sqrt
 import random
+from time import perf_counter
 from pydantic import ValidationError
 import pytest
 
@@ -480,3 +481,60 @@ def test_cross_section_ic_weights_reject_a_train_fold_without_three_valid_symbol
         estimate_cross_section_ics(
             bars, values, [component], start=0, end=90, horizon=5,
         )
+
+
+def test_single_coin_composite_ic_walk_forward_largest_budget_benchmark():
+    bars = make_bars(10_000)
+    composite = CompositeStrategy(
+        score=CompositeScore(
+            components=[
+                CompositeComponent(feature="momentum", period=2),
+                CompositeComponent(feature="volatility", period=2, direction="low"),
+                CompositeComponent(feature="vol_adj_momentum", period=2),
+                CompositeComponent(feature="ma_gap", period=2),
+                CompositeComponent(feature="rsi", period=2),
+                CompositeComponent(feature="range_position", period=2),
+            ],
+            weighting="ic",
+            ic_horizon=5,
+        ),
+        zscore_bars=10,
+        entry="0",
+        exit="0",
+    )
+    grid = [10, 13, 16, 19, 21]
+    search = WalkForwardRequest(
+        train_bars=50,
+        test_bars=10,
+        objective="return",
+        grid={"zscore_bars": grid},
+    )
+    start_time = int(bars[0]["open_ts"].timestamp())
+    end_time = int((bars[0]["open_ts"] + timedelta(days=len(bars))).timestamp())
+    BacktestRequest(
+        symbol="BTCUSDT",
+        interval="1d",
+        start_time=start_time,
+        end_time=end_time,
+        composite=composite,
+        walk_forward=search,
+    )
+
+    started = perf_counter()
+    result = walk_forward_composite(
+        bars,
+        composite=composite,
+        search=search,
+        interval="1d",
+        allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0"),
+        starting_capital=Decimal("10000"),
+        source_label="benchmark:1d",
+    )
+    elapsed = perf_counter() - started
+    print(
+        f"single-coin composite WF: 10,000 bars, 6 components, "
+        f"{len(grid)} candidates, 995 folds, 248,750 budget units: {elapsed:.3f}s"
+    )
+    assert result.walk_forward.combinations == len(grid)
+    assert elapsed < 20

@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
+from time import perf_counter
 
 import pytest
 from pydantic import ValidationError
@@ -536,3 +537,73 @@ def test_rotation_walk_forward_rejects_invalid_grid_and_budget():
                 "grid": {"period": [2, 3], "top_k": list(range(1, 11))},
             },
         )
+
+
+def test_rotation_composite_ic_walk_forward_largest_budget_benchmark():
+    symbols = [
+        "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
+        "DOGEUSDT", "ADAUSDT", "TRXUSDT", "LINKUSDT", "AVAXUSDT",
+    ]
+    series = {}
+    for symbol_index, symbol in enumerate(symbols):
+        price = 100.0 + symbol_index * 5
+        closes = [price]
+        for index in range(1, 10_000):
+            rate = (((index * 17 + symbol_index * 23) % 101) - 50) * 0.0005
+            rate += (symbol_index - 4) * 0.0001
+            price *= 1 + rate
+            closes.append(price)
+        series[symbol] = bars(closes)
+
+    rotation = request(
+        symbols=symbols,
+        feature="composite",
+        period=None,
+        composite={
+            "components": [
+                {"feature": "momentum", "period": 2},
+                {"feature": "volatility", "period": 2, "direction": "low"},
+                {"feature": "vol_adj_momentum", "period": 2},
+                {"feature": "ma_gap", "period": 2},
+                {"feature": "rsi", "period": 2},
+                {"feature": "range_position", "period": 2},
+            ],
+            "weighting": "ic",
+            "ic_horizon": 5,
+        },
+        top_k=2,
+        rebalance_bars=1,
+    )
+    search = WalkForwardRequest(
+        train_bars=50,
+        test_bars=10,
+        objective="return",
+        grid={"top_k": [1, 2], "rebalance_bars": [1]},
+    )
+    BacktestRequest(
+        symbol=symbols[0],
+        interval="1d",
+        start_time=int(START.timestamp()),
+        end_time=int((START + timedelta(days=10_000)).timestamp()),
+        rotation=rotation,
+        walk_forward=search,
+    )
+
+    started = perf_counter()
+    result = walk_forward_rotation(
+        series,
+        rotation=rotation,
+        search=search,
+        interval="1d",
+        allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0"),
+        starting_capital=CAPITAL,
+        slippage_bps=Decimal("0"),
+    )
+    elapsed = perf_counter() - started
+    print(
+        f"rotation composite IC WF: 10 symbols x 10,000 bars, 6 components, "
+        f"2 combinations, 995 folds, 995,000 budget units: {elapsed:.3f}s"
+    )
+    assert result.walk_forward.combinations == 2
+    assert elapsed < 20

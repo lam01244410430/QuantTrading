@@ -617,6 +617,13 @@ def walk_forward_rotation(
     chosen = []
     variances = []
     composite_score = rotation.composite if rotation.feature == "composite" else None
+    ic_targets = None
+    signed_component_values = None
+    if composite_score is not None and composite_score.weighting == "ic":
+        ic_targets = composite_engine._targets(prepared.series, composite_score.ic_horizon)
+        signed_component_values = composite_engine._signed_component_values(
+            prepared.component_values, composite_score.components,
+        )
     with localcontext(ACCOUNTING):
         for start in starts:
             end = start + search.train_bars
@@ -631,6 +638,8 @@ def walk_forward_rotation(
                         start=start,
                         end=end,
                         horizon=composite_score.ic_horizon,
+                        targets=ic_targets,
+                        signed_values=signed_component_values,
                     )
                     composite_weights = composite_engine.weights_from_ics(ics)
                 else:

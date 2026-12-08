@@ -70,16 +70,21 @@ def time_series_scores(
     zscores: Sequence[Sequence[float | None]],
     components: Sequence[CompositeComponent],
     weights: Sequence[float],
+    *,
+    start: int = 0,
+    end: int | None = None,
 ) -> list[float | None]:
     length = len(zscores[0]) if zscores else 0
-    result: list[float | None] = [None] * length
+    start = max(0, start)
+    end = length if end is None else min(length, end)
+    result: list[float | None] = [None] * (end - start)
     if len(weights) != len(components) or math.fsum(weights) <= 0:
         return result
-    for index in range(length):
+    for index in range(start, end):
         values = [series[index] for series in zscores]
         if any(value is None for value in values):
             continue
-        result[index] = math.fsum(
+        result[index - start] = math.fsum(
             weights[offset] * (1 if component.direction == "high" else -1) * values[offset]
             for offset, (component, value) in enumerate(zip(components, values, strict=True))
             if value is not None
@@ -174,6 +179,24 @@ def _targets(series, horizon: int):
     return {symbol: _forward_returns(bars, horizon) for symbol, bars in series.items()}
 
 
+def _signed_component_values(
+    values: Mapping[tuple[str, int], Mapping[str, Sequence[float | None]]],
+    components: Sequence[CompositeComponent],
+) -> dict[tuple[str, int], dict[str, list[float | None]]]:
+    signed = {}
+    for component in components:
+        direction = 1 if component.direction == "high" else -1
+        key = (component.feature, component.period)
+        signed[key] = {
+            symbol: [
+                None if value is None else direction * value
+                for value in values[key][symbol]
+            ]
+            for symbol in values[key]
+        }
+    return signed
+
+
 def estimate_cross_section_ics(
     series,
     values,
@@ -182,21 +205,22 @@ def estimate_cross_section_ics(
     start: int,
     end: int,
     horizon: int,
+    targets: Mapping[str, Sequence[float | None]] | None = None,
+    signed_values: Mapping[
+        tuple[str, int], Mapping[str, Sequence[float | None]]
+    ] | None = None,
 ) -> list[float | None]:
-    targets = _targets(series, horizon)
+    targets = _targets(series, horizon) if targets is None else targets
+    signed_values = (
+        _signed_component_values(values, components)
+        if signed_values is None else signed_values
+    )
     pair_end = min(end - horizon - 1, len(next(iter(series.values()))) - horizon - 1)
     if pair_end <= start:
         raise ValueError("insufficient_data")
     ics: list[float | None] = []
     for component in components:
-        direction = 1 if component.direction == "high" else -1
-        signed = {
-            symbol: [
-                None if value is None else direction * value
-                for value in values[(component.feature, component.period)][symbol]
-            ]
-            for symbol in series
-        }
+        signed = signed_values[(component.feature, component.period)]
         has_pairs = any(
             sum(
                 signed[symbol][index] is not None and targets[symbol][index] is not None
@@ -219,8 +243,9 @@ def estimate_time_series_ics(
     start: int,
     end: int,
     horizon: int,
+    targets: Sequence[float | None] | None = None,
 ) -> list[float | None]:
-    targets = _forward_returns(bars, horizon)
+    targets = _forward_returns(bars, horizon) if targets is None else targets
     pair_end = min(end - horizon - 1, len(bars) - horizon - 1)
     if pair_end <= start:
         raise ValueError("insufficient_data")
@@ -228,9 +253,9 @@ def estimate_time_series_ics(
     for offset, component in enumerate(components):
         direction = 1 if component.direction == "high" else -1
         pairs = [
-            (direction * value, targets[index])
-            for index, value in enumerate(zscores[offset])
-            if start <= index < pair_end and value is not None and targets[index] is not None
+            (direction * zscores[offset][index], targets[index])
+            for index in range(start, pair_end)
+            if zscores[offset][index] is not None and targets[index] is not None
         ]
         if not pairs:
             raise ValueError("insufficient_data")
@@ -357,14 +382,18 @@ def walk_forward_composite(
         )
         for candidate in grid
     }
+    targets = (
+        _forward_returns(bars, score.ic_horizon)
+        if score.weighting == "ic" else None
+    )
     entry, exit = float(Decimal(composite.entry)), float(Decimal(composite.exit))
     bars_per_year = BARS_PER_YEAR[interval]
     capital = Decimal(starting_capital)
 
-    def run(scores, start, end, offset=0):
+    def run(scores, start, end, offset=0, score_start=0):
         def decide_at(index, position_open):
             actual = index + offset
-            return _decision(scores[actual], position_open, entry, exit)
+            return _decision(scores[actual - score_start], position_open, entry, exit)
 
         return simulate_coin(
             bars[offset:end],
@@ -395,16 +424,18 @@ def walk_forward_composite(
                     ics = estimate_time_series_ics(
                         bars, candidate_zscores, score.components,
                         start=start, end=end, horizon=score.ic_horizon,
+                        targets=targets,
                     )
                     weights = weights_from_ics(ics)
                 else:
                     ics = [None] * len(score.components)
                     weights = equal_weights(score.components)
+                offset = max(0, start - ATR_PERIOD)
                 candidate_scores = time_series_scores(
                     candidate_zscores, score.components, weights,
+                    start=offset, end=end,
                 )
-                offset = max(0, start - ATR_PERIOD)
-                result = run(candidate_scores, start, end, offset)
+                result = run(candidate_scores, start, end, offset, offset)
                 curve = equities(result)
                 gain = curve[-1] / curve[0]
                 sharpe = pure.sharpe(curve, bars_per_year)
@@ -416,7 +447,7 @@ def walk_forward_composite(
                 if best is None or objective > best[0]:
                     best = (
                         objective, candidate, _segment(curve, len(result.fills), bars_per_year),
-                        sharpe, ics, weights, candidate_scores,
+                        sharpe, ics, weights,
                     )
             chosen.append(best)
             mean = sum(tried, Decimal("0")) / len(tried)
@@ -427,12 +458,23 @@ def walk_forward_composite(
 
         first_test = starts[0] + search.train_bars
 
-        def fold_for_fill(index: int) -> int:
-            return min((index + 1 - first_test) // search.test_bars, len(chosen) - 1)
-
         test_scores: list[float | None] = [None] * len(bars)
-        for index in range(first_test, len(bars) - 1):
-            test_scores[index] = chosen[fold_for_fill(index)][6][index]
+        for fold, selected in enumerate(chosen):
+            _, candidate, _, _, _, weights = selected
+            score_start = max(first_test, first_test + fold * search.test_bars - 1)
+            score_end = min(
+                first_test + (fold + 1) * search.test_bars - 1,
+                len(bars) - 1,
+            )
+            if score_start < score_end:
+                fold_scores = time_series_scores(
+                    zscores[candidate],
+                    score.components,
+                    weights,
+                    start=score_start,
+                    end=score_end,
+                )
+                test_scores[score_start:score_end] = fold_scores
         result = run(
             test_scores,
             first_test,
@@ -443,7 +485,7 @@ def walk_forward_composite(
         walk_folds = []
         composite_folds = []
         for number, (start, selected) in enumerate(zip(starts, chosen, strict=True)):
-            _, candidate, in_sample, _, ics, weights, _ = selected
+            _, candidate, in_sample, _, ics, weights = selected
             low = number * search.test_bars
             high = low + search.test_bars - 1
             walk_folds.append(WalkForwardFold(
