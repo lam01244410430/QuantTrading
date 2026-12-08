@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-08 — Vietnamese project documentation.** On branch
+`devin/1796752525-project-docs-vi`, added the beginner-to-thesis documentation
+set under `docs/tai-lieu-du-an/`, linked it from the root README and dashboard
+guide, and corrected the guide's stale consensus-only mainnet text. Current
+code requires matching approved walk-forward research for exchange/live bots;
+consensus is refused. The reported SMA/BTCUSDT result is from
+`docs/roadmap-alpha.md`; raw results are not in the repo for independent
+reproduction. The relative-link/anchor checker passed on 14 Markdown files,
+all five Mermaid diagrams parsed, and no TODO/XXX markers were found.
+
 **2026-12-08 — Alpha roadmap A5 non-price data.** Added taker-buy volume storage,
 NULL-only closed-candle repair, and resumable USD-M funding-rate history with
 gap retries on the shared backfill budget. The new A1 features are wired into
