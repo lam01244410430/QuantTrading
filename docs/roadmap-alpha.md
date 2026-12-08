@@ -48,6 +48,9 @@ whether it helps.
 - `backend/alpha_study.py`: forward returns from the next bar's open, IC per
   symbol and per bar, non-overlapping t-stats, decay, quantile spread,
   in-sample/out-of-sample split and Benjamini–Hochberg q-values.
-- API: `study` on `POST /backtests` instead of a strategy, so studies share
-  the run queue, history checks and run list.
-- UI: a study form and a report card ranking features by out-of-sample IC.
+- Storage and API: own table `alpha_studies` (migration `0029`) and
+  `POST/GET /studies`, `GET /studies/{id}`, queued on the same ARQ worker as
+  backtests; a study has no equity curve, so it does not share
+  `backtest_runs`. Definitions in [ADR 022](../.adr/022-alpha-study.md).
+- UI: a "Signal research" view with a study form, a study list and a report
+  table ranking features by verdict and out-of-sample IC.
