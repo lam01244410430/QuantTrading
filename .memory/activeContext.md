@@ -5,9 +5,13 @@ paper-only composite bot schema, frozen signal spec, matching research gate,
 1,500-bar decision path and shared A3 scoring. Added migration 0031, funding
 attachment reuse, localized creation/inspection UI and API/database/roadmap
 documentation. Verification passed: backend target suites 73 passed / 81
-skipped, Ruff, web typecheck, 38 Vitest tests and production build. The
-Compose-gated DB parity/migration tests were skipped because
-`QT_TEST_API_URL` is unset. The UI is visually unverified.
+skipped, Ruff, web typecheck, 38 Vitest tests and production build. A review
+follow-up records that frozen weights use the stored report's four-decimal
+precision and can differ from full-precision backtest weights near thresholds.
+The `qtq2` test stack was rebuilt to migration 0031; all 93 targeted gated
+tests passed across the full run and a migration-test rerun, including the
+one-bar parity test. The separate `quanttrading` containers were untouched.
+The UI is visually unverified.
 
 **2026-12-08 — Alpha roadmap A5 non-price data.** Added taker-buy volume storage,
 NULL-only closed-candle repair, and resumable USD-M funding-rate history with

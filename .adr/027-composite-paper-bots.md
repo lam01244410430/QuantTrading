@@ -24,6 +24,9 @@ decisions can later be compared with the research (A6b: decay monitoring).
   by the request schema with `composite: paper bots only`. Rotation (A2,
   several coins) and logistic (A4) runs stay unattachable: rotation needs a
   multi-coin bot, and A4 did not beat its baseline on production data.
+- Weights are frozen at the 4-decimal precision of the stored report, so a
+  score within rounding of a threshold can differ from the backtest's
+  full-precision weights.
 - Request: `{strategy: "composite", name, symbol, interval,
   order_notional_usdt, research_run_id}`. `research_run_id` is required
   (`composite: research run is required`); `params` and `risk_pct` are not
@@ -39,7 +42,7 @@ decisions can later be compared with the research (A6b: decay monitoring).
   ```
   signal_spec = {
     components: request.composite.score.components,   # feature, period, direction
-    weights:    result.composite.weights,             # the last fold's weights
+    weights: result.composite.weights,  # the last fold's weights as reported (4 decimals)
     zscore_bars: walk_forward.folds[-1].params.zscore_bars,
     entry: request.composite.entry, exit: request.composite.exit,
   }

@@ -213,18 +213,22 @@ def test_composite_bot_migration_downgrade_deletes_rows_and_upgrade_restores_col
         async with engine.connect() as connection:
             await connection.execute(select(paper_bots.c.signal_spec).limit(1))
 
-    asyncio.run(insert_bot())
     env = {
         **environ,
         "QT_DATABASE_URL": replay_database.render_as_string(hide_password=False),
     }
-    run([
-        executable, "-m", "alembic", "-c", "backend/alembic.ini",
-        "downgrade", "0030_non_price_data",
-    ], env=env, check=True)
-    assert asyncio.run(bot_count()) is None
-    run([
-        executable, "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head",
-    ], env=env, check=True)
-    asyncio.run(signal_spec_column_exists())
-    asyncio.run(engine.dispose())
+
+    async def verify_migration_round_trip():
+        await insert_bot()
+        run([
+            executable, "-m", "alembic", "-c", "backend/alembic.ini",
+            "downgrade", "0030_non_price_data",
+        ], env=env, check=True)
+        assert await bot_count() is None
+        run([
+            executable, "-m", "alembic", "-c", "backend/alembic.ini", "upgrade", "head",
+        ], env=env, check=True)
+        await signal_spec_column_exists()
+        await engine.dispose()
+
+    asyncio.run(verify_migration_round_trip())

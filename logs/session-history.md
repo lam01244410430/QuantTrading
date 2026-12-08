@@ -770,3 +770,15 @@ of scope. Target backend suites passed (73 passed, 81 skipped); Compose-gated
 database parity/migration tests were skipped because `QT_TEST_API_URL` is
 unset. Ruff, web typecheck, 38 Vitest tests and production build passed. UI is
 visually unverified.
+
+## 2026-12-08 — A6a stored weight precision and gated tests
+
+Clarified ADR 027 that frozen weights retain the four-decimal precision of the
+stored report, including the possibility of a threshold-near difference from
+full-precision backtests. Rebuilt only `qtq2`; its migration service applied
+0031 and API/worker/web returned healthy. The gated run passed 92 tests,
+including one-bar-at-a-time parity; the migration downgrade/upgrade test first
+exposed an async-engine loop-reuse issue, fixed by keeping its DB operations on
+one event loop, and then passed on its targeted rerun. Overall 93 unique
+targeted tests passed with zero skips. `quanttrading-*` containers were left
+untouched.
