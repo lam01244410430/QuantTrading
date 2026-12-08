@@ -14,6 +14,7 @@ export interface BacktestRequest {
   slippage_bps?: string;
   strategy?: BacktestStrategy | null;
   params?: Record<string, number> | null;
+  composite?: CompositeStrategy | null;
   allocation_pct?: string;
   /** Percent of an entry's budget one average bar move (ATR) may cost; omitted for fixed sizing. */
   risk_pct?: string | null;
@@ -32,21 +33,41 @@ export interface PortfolioRequest {
   rebalance_bars?: number | null;
 }
 
-export interface RotationRequest {
-  symbols: BacktestCoinSymbol[];
+export interface CompositeComponent {
   feature: StudyFeatureName;
   period: number;
+  direction: "high" | "low";
+}
+
+export interface CompositeScore {
+  components: CompositeComponent[];
+  weighting: "equal" | "ic";
+  ic_horizon: number;
+}
+
+export interface CompositeStrategy {
+  score: CompositeScore;
+  zscore_bars: number;
+  entry: string;
+  exit: string;
+}
+
+export interface RotationRequest {
+  symbols: BacktestCoinSymbol[];
+  feature: StudyFeatureName | "composite";
+  period?: number | null;
   direction: "high" | "low";
   top_k: number;
   rebalance_bars: number;
   weighting: "equal" | "inverse_volatility";
   absolute_filter: boolean;
   regime_sma?: number | null;
+  composite?: CompositeScore | null;
 }
 
 export interface RotationReport {
-  feature: StudyFeatureName;
-  period: number;
+  feature: StudyFeatureName | "composite";
+  period?: number | null;
   direction: "high" | "low";
   top_k: number;
   absolute_filter: boolean;
@@ -116,6 +137,21 @@ export interface WalkForwardReport {
   sharpe_variance?: string | null;
 }
 
+export interface CompositeFoldReport {
+  test_start: number;
+  ics: (string | null)[];
+  weights: string[];
+}
+
+export interface CompositeReport {
+  mode: "cross_section" | "time_series";
+  components: CompositeComponent[];
+  weighting: "equal" | "ic";
+  ic_horizon: number;
+  weights: string[];
+  folds?: CompositeFoldReport[] | null;
+}
+
 export interface BacktestSummary {
   bars: number;
   contract_id: string;
@@ -168,6 +204,7 @@ export interface BacktestResult {
   robustness?: Robustness | null;
   portfolio?: PortfolioReport | null;
   rotation?: RotationReport | null;
+  composite?: CompositeReport | null;
 }
 
 /** Resampling statistics of a coin run; intervals are 5th to 95th percentile. */
