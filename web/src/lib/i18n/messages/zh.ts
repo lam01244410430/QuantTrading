@@ -198,6 +198,7 @@ export const zh: Record<MessageKey, string> = {
   "composite.validation.synth": "SYNTH 样本不支持综合评分。",
   "composite.validation.icRequiresWalkForward": "IC 加权需要启用滚动前推。",
   "composite.validation.rotationScoreRequired": "综合轮动必须提供评分。",
+  "composite.validation.scoreRequired": "必须提供综合评分。",
   "composite.validation.rotationPeriod": "综合特征不使用周期。",
   "composite.validation.rotationDirection": "综合评分始终按最高方向排序。",
   "composite.validation.rotationFilter": "综合评分不支持绝对值筛选。",

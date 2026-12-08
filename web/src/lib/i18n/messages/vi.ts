@@ -198,6 +198,7 @@ export const vi: Record<MessageKey, string> = {
   "composite.validation.synth": "Không hỗ trợ điểm tổng hợp với dữ liệu SYNTH.",
   "composite.validation.icRequiresWalkForward": "Trọng số IC cần bật kiểm định cuốn chiếu.",
   "composite.validation.rotationScoreRequired": "Luân phiên tổng hợp cần có điểm số.",
+  "composite.validation.scoreRequired": "Điểm tổng hợp là bắt buộc.",
   "composite.validation.rotationPeriod": "Đặc trưng tổng hợp không dùng chu kỳ.",
   "composite.validation.rotationDirection": "Điểm tổng hợp luôn được xếp theo hướng cao nhất.",
   "composite.validation.rotationFilter": "Không dùng bộ lọc giá trị tuyệt đối cho điểm tổng hợp.",

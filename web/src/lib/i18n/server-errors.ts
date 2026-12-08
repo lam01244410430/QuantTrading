@@ -108,7 +108,7 @@ export const SERVER_ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   "Composite exit must be less than or equal to entry.": "composite.validation.exitOrder",
   "Composite cannot be combined with this field.": "composite.validation.forbidden",
   "Composite rotation grids accept top_k and rebalance_bars only.": "composite.validation.rotationGridKeys",
-  "Composite score is required.": "composite.validation.rotationScoreRequired",
+  "Composite score is required.": "composite.validation.scoreRequired",
   "Composite rotation requires a score.": "composite.validation.rotationScoreRequired",
   "Composite rotation does not use a period.": "composite.validation.rotationPeriod",
   "Composite rotation direction must be high.": "composite.validation.rotationDirection",
