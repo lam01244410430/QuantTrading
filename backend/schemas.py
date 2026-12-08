@@ -716,6 +716,46 @@ class CompositeStrategy(BaseModel):
         return self
 
 
+class LogisticFeature(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    feature: StudyFeatureName
+    period: Annotated[StrictInt, Field(ge=1, le=500)]
+
+    @model_validator(mode="after")
+    def validate_period(self) -> "LogisticFeature":
+        minimum, maximum = STUDY_FEATURE_PERIODS[self.feature]
+        if not minimum <= self.period <= maximum:
+            raise ValueError("logistic: feature period is outside the feature range")
+        return self
+
+
+class LogisticStrategy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    features: Annotated[list[LogisticFeature], Field(min_length=1, max_length=6)]
+    horizon: Annotated[StrictInt, Field(ge=1, le=100)] = 5
+    zscore_bars: Annotated[StrictInt, Field(ge=10, le=500)] = 100
+    l2: Annotated[str, Field(pattern=r"^[0-9]+(?:\.[0-9]{1,4})?$")] = "0.1"
+    entry: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")] = "0.55"
+    exit: Annotated[str, Field(pattern=r"^-?[0-9](?:\.[0-9]{1,2})?$")] = "0.50"
+
+    @model_validator(mode="after")
+    def validate_logistic(self) -> "LogisticStrategy":
+        pairs = [(feature.feature, feature.period) for feature in self.features]
+        if len(set(pairs)) != len(pairs):
+            raise ValueError("logistic: feature and period pairs must be distinct")
+        if not Decimal("0.0001") <= Decimal(self.l2) <= Decimal("100"):
+            raise ValueError("logistic: l2 must be between 0.0001 and 100")
+        if not Decimal("0.50") <= Decimal(self.entry) <= Decimal("0.99"):
+            raise ValueError("logistic: entry must be between 0.50 and 0.99")
+        if not Decimal("0.01") <= Decimal(self.exit) <= Decimal("0.99"):
+            raise ValueError("logistic: exit must be between 0.01 and 0.99")
+        if Decimal(self.exit) > Decimal(self.entry):
+            raise ValueError("logistic: exit must be less than or equal to entry")
+        return self
+
+
 class RotationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -807,6 +847,7 @@ class BacktestRequest(BaseModel):
     strategy: Strategy | None = None
     params: dict[str, object] | None = None
     composite: CompositeStrategy | None = None
+    logistic: LogisticStrategy | None = None
     allocation_pct: Annotated[str, Field(pattern=r"^[0-9]{1,3}(?:\.[0-9]{1,2})?$")] = "100"
     slippage_bps: Annotated[str, Field(pattern=r"^[0-9]{1,4}(?:\.[0-9]{1,2})?$")] = "0"
     walk_forward: WalkForwardRequest | None = None
@@ -833,6 +874,8 @@ class BacktestRequest(BaseModel):
         if Decimal(self.slippage_bps) > 1000:
             raise ValueError("slippage must be at most 1000 bps")
         if self.symbol == "SYNTH":
+            if self.logistic is not None:
+                raise ValueError("logistic: SYNTH does not accept logistic models")
             if Decimal(self.slippage_bps):
                 raise ValueError("SYNTH does not accept slippage")
             if self.interval not in ("15m", "1d"):
@@ -852,9 +895,50 @@ class BacktestRequest(BaseModel):
             if self.composite is not None:
                 raise ValueError("composite: SYNTH does not accept composite scores")
             return self
+        if self.logistic is not None:
+            forbidden = {
+                key for key in ("strategy", "params", "portfolio", "rotation", "risk_pct", "composite")
+                if getattr(self, key) is not None
+            }
+            if forbidden:
+                raise ValueError("logistic: cannot be combined with other strategy fields")
+            search = self.walk_forward
+            if search is None:
+                raise ValueError("logistic: walk-forward is required")
+            history = WALK_FORWARD_MAX_BARS
+            if self.start_time is not None or self.end_time is not None:
+                if self.start_time is None or self.end_time is None:
+                    raise ValueError("a date range needs both a start and an end")
+                step = INTERVAL_SECONDS[self.interval]
+                history = -(-self.end_time // step) - -(-self.start_time // step)
+                if history < 2:
+                    raise ValueError("date range must cover at least two bars")
+                if history > RANGE_MAX_BARS:
+                    raise ValueError(f"date range must cover at most {RANGE_MAX_BARS} bars")
+            if search.train_bars + search.test_bars > history:
+                raise ValueError(
+                    f"train and test bars together must be at most {history}"
+                    if self.start_time is None else "train and test bars together must fit in the date range"
+                )
+            unknown = sorted(set(search.grid) - {"zscore_bars"})
+            if unknown:
+                raise ValueError("logistic: walk-forward grid accepts zscore_bars only")
+            candidates = sorted(set(search.grid["zscore_bars"]))
+            if any(not 10 <= value <= 500 for value in candidates):
+                raise ValueError("logistic: zscore_bars grid values must be between 10 and 500")
+            longest = max(feature.period for feature in self.logistic.features) + max(candidates) - 1
+            if search.train_bars < 2 * longest + 2 * self.logistic.horizon + 2:
+                raise ValueError(
+                    "logistic: train bars must cover twice the longest feature and z-score warm-up "
+                    "plus the horizon purge and embargo"
+                )
+            folds = (history - search.train_bars) // search.test_bars
+            if len(candidates) * folds * search.train_bars > COMPOSITE_WALK_FORWARD_BUDGET:
+                raise ValueError("logistic: walk-forward search exceeds the 125,000 simulation budget")
+            return self
         if self.composite is not None:
             forbidden = {
-                key for key in ("strategy", "params", "portfolio", "rotation", "risk_pct")
+                key for key in ("strategy", "params", "portfolio", "rotation", "risk_pct", "logistic")
                 if getattr(self, key) is not None
             }
             if forbidden:
@@ -1302,6 +1386,28 @@ class CompositeReport(BaseModel):
     folds: list[CompositeFoldReport] | None = None
 
 
+class LogisticFoldReport(BaseModel):
+    test_start: ChartTime
+    train_samples: int
+    positive_rate: SignedDecimal | None
+    intercept: SignedDecimal | None
+    coefficients: list[SignedDecimal] | None
+    test_samples: int
+    test_accuracy: SignedDecimal | None
+    test_log_loss: SignedDecimal | None
+
+
+class LogisticReport(BaseModel):
+    features: list[LogisticFeature]
+    horizon: int
+    l2: SignedDecimal
+    folds: list[LogisticFoldReport]
+    test_samples: int
+    test_accuracy: SignedDecimal | None
+    test_log_loss: SignedDecimal | None
+    baseline_log_loss: SignedDecimal | None
+
+
 class BacktestResult(BaseModel):
     summary: BacktestSummary
     equity_curve: list[EquityPoint]
@@ -1313,6 +1419,7 @@ class BacktestResult(BaseModel):
     portfolio: PortfolioReport | None = None
     rotation: RotationReport | None = None
     composite: CompositeReport | None = None
+    logistic: LogisticReport | None = None
 
 
 class BacktestDetail(BacktestRun):
