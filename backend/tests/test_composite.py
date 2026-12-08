@@ -62,6 +62,38 @@ def predictive_bars(count, seed=27):
     return make_bars(count, returns, volumes)
 
 
+def _reference_rolling_zscores(values, window):
+    scores = [None] * len(values)
+    for index in range(window - 1, len(values)):
+        defined = values[index - window + 1:index + 1]
+        if any(value is None for value in defined):
+            continue
+        if all(value == defined[0] for value in defined):
+            scores[index] = 0.0
+            continue
+        mean = fsum(defined) / window
+        deviation = sqrt(fsum((value - mean) ** 2 for value in defined) / (window - 1))
+        scores[index] = 0.0 if deviation == 0 else (defined[-1] - mean) / deviation
+    return scores
+
+
+def test_rolling_zscores_matches_python_reference_with_gaps_and_constant_runs():
+    generator = random.Random(84017)
+    values = [generator.uniform(-10, 10) for _ in range(1400)]
+    values[100:620] = [7.25] * 520
+    for index in (21, 45, 704, 899, 1207):
+        values[index] = None
+
+    for window in (10, 37, 500):
+        expected = _reference_rolling_zscores(values, window)
+        actual = rolling_zscores(values, window)
+        assert [value is None for value in actual] == [value is None for value in expected]
+        assert [value == 0.0 for value in actual] == [value == 0.0 for value in expected]
+        for actual_value, expected_value in zip(actual, expected, strict=True):
+            if expected_value is not None and expected_value != 0.0:
+                assert abs(actual_value - expected_value) <= 1e-12
+
+
 def single(**overrides):
     return BacktestRequest(
         symbol="BTCUSDT",

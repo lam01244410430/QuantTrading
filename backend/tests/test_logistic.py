@@ -536,3 +536,33 @@ def test_logistic_walk_forward_budget_benchmark_under_eight_seconds():
     print(f"logistic walk-forward benchmark: {elapsed:.3f}s (2 candidates, 99,500 budget units)")
     assert len(result.logistic.folds) == 995
     assert elapsed < 8
+
+
+def test_logistic_worst_valid_grid_benchmark_under_ten_seconds():
+    grid = [round(10 + index * (440 - 10) / 19) for index in range(20)]
+    features = [
+        {"feature": feature, "period": STUDY_FEATURE_PERIODS[feature][0]}
+        for feature in list(STUDY_FEATURE_PERIODS)[:6]
+    ]
+    strategy = make_strategy(features=features, horizon=1)
+    search = make_search(train=892, test=500, grid=grid)
+    size = search.train_bars + 7 * search.test_bars
+    bars = make_bars(size)
+    request = make_request(
+        logistic=strategy,
+        walk_forward=search,
+        start_time=0,
+        end_time=size * 86_400,
+    )
+    assert len(grid) == 20 and grid[0] == 10 and grid[-1] == 440
+    assert request
+
+    started = time.perf_counter()
+    result = run_logistic(bars, strategy, search)
+    elapsed = time.perf_counter() - started
+    print(
+        f"logistic worst-grid WF: {size} bars, train=892, test=500, 20 candidates "
+        f"(10–440), 6 features, 7 folds, 124,880 budget units: {elapsed:.3f}s"
+    )
+    assert len(result.logistic.folds) == 7
+    assert elapsed < 10

@@ -3,6 +3,7 @@ import math
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, ROUND_HALF_EVEN, localcontext
 
+import numpy as np
 from quanttrading import metrics as pure
 from quanttrading.engine import ACCOUNTING
 
@@ -39,19 +40,40 @@ def equal_weights(components: Sequence[CompositeComponent]) -> list[float]:
 
 def rolling_zscores(values: Sequence[float | None], window: int) -> list[float | None]:
     scores: list[float | None] = [None] * len(values)
-    for index in range(window - 1, len(values)):
-        sample = values[index - window + 1:index + 1]
-        if any(value is None for value in sample):
-            continue
-        defined = [value for value in sample if value is not None]
-        if all(value == defined[0] for value in defined):
-            scores[index] = 0.0
-            continue
-        mean = math.fsum(defined) / window
-        deviation = math.sqrt(
-            math.fsum((value - mean) ** 2 for value in defined) / (window - 1)
-        )
-        scores[index] = 0.0 if deviation == 0 else (defined[-1] - mean) / deviation
+    if window > len(values):
+        return scores
+    if window == 1:
+        return [
+            None if value is None else 0.0 if math.isfinite(float(value)) else float("nan")
+            for value in values
+        ]
+
+    defined_values = np.fromiter(
+        (value is not None for value in values),
+        dtype=np.bool_,
+        count=len(values),
+    )
+    values_array = np.asarray(
+        [0.0 if value is None else value for value in values],
+        dtype=np.float64,
+    )
+    windows = np.lib.stride_tricks.sliding_window_view(values_array, window)
+    defined = np.lib.stride_tricks.sliding_window_view(defined_values, window).all(axis=1)
+    if not defined.any():
+        return scores
+
+    samples = windows[defined]
+    minimum = samples.min(axis=1)
+    maximum = samples.max(axis=1)
+    mean = samples.mean(axis=1)
+    deviation = samples.std(axis=1, ddof=1)
+    latest = samples[:, -1]
+    zero = (minimum == maximum) | (deviation == 0)
+    scores_for_windows = np.zeros(len(samples), dtype=np.float64)
+    usable = ~zero
+    scores_for_windows[usable] = (latest[usable] - mean[usable]) / deviation[usable]
+    for index, score in zip(np.flatnonzero(defined) + window - 1, scores_for_windows, strict=True):
+        scores[int(index)] = float(score)
     return scores
 
 

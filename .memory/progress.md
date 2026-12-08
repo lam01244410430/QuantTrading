@@ -1,5 +1,6 @@
 # Progress
 
+- Vectorized composite rolling z-scores with NumPy while preserving undefined-window, constant-window, and sample-standard-deviation semantics; removed the ignored logistic strategy z-score field so its window comes only from the walk-forward grid.
 - A4 review follow-up formats logistic walk-forward report Sharpe values with
   the shared four-place half-even formatter while preserving six-place
   LogisticReport diagnostics; `test_logistic.py` passed (28 tests).

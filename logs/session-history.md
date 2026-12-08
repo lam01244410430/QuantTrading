@@ -745,3 +745,4 @@ visually verified. The unit-test import required a local test-only
 A4 review follow-up routed `WalkForwardReport` Sharpe fields through the
 four-place half-even formatter while retaining six-place logistic diagnostics.
 `backend/tests/test_logistic.py` passed: 28 tests.
+A4 review follow-up: vectorized composite rolling z-scores and removed the unused logistic strategy z-score field; logistic z-score windows now come only from the walk-forward grid.
