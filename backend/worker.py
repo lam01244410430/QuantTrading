@@ -16,10 +16,11 @@ from .coin_backtest import simulate_coin
 from .composite import simulate_composite, walk_forward_composite
 from .database import candles, create_engine
 from .logistic import walk_forward_logistic
+from .manifest import build_manifest
 from .portfolio import align, simulate_portfolio
 from .funding import attach_funding
 from .metrics import BARS_PER_YEAR, compute_metrics
-from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
+from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage, Manifest
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
@@ -299,6 +300,11 @@ async def run_backtest(ctx, run_id: str) -> None:
     except TimeoutError:
         await runs.finish_run(engine, rid, error="job_timeout")
     else:
+        manifest = await asyncio.to_thread(
+            build_manifest, config=request.model_dump(mode="json"),
+            data_sha256=getattr(result.summary, "input_sha256", None) or "unknown",
+        )
+        result = result.model_copy(update={"manifest": Manifest(**manifest)})
         await runs.finish_run(engine, rid, result=result.model_dump(mode="json"))
 
 

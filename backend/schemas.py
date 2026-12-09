@@ -1260,6 +1260,38 @@ class WalkForwardReport(BaseModel):
     sharpe_variance: SignedDecimal | None = None
 
 
+class ResearchLabHoldout(WalkForwardSegment):
+    bars: int
+    start_time: ChartTime
+    end_time: ChartTime
+
+
+class ResearchLabCostScenario(WalkForwardSegment):
+    fee_rate: Price
+    slippage_bps: Price
+
+
+class ResearchLabReport(BaseModel):
+    walk_forward: WalkForwardReport
+    holdout: ResearchLabHoldout
+    frozen_params: dict[str, int]
+    frozen_data_sha256: str
+    frozen_at: str
+    cost_scenarios: list[ResearchLabCostScenario]
+    break_even_fee_rate: str | None
+    break_even_slippage_bps: str | None
+
+
+class Manifest(BaseModel):
+    manifest_version: Literal[1]
+    created_at: str
+    config: dict
+    config_sha256: str
+    data_sha256: str
+    code_version: str
+    extra: dict
+
+
 class Robustness(BaseModel):
     """Resampling statistics of a coin run; intervals are 5th to 95th percentile."""
     samples: int
@@ -1465,6 +1497,8 @@ class BacktestResult(BaseModel):
     rotation: RotationReport | None = None
     composite: CompositeReport | None = None
     logistic: LogisticReport | None = None
+    research_lab: ResearchLabReport | None = None
+    manifest: Manifest | None = None
 
 
 class BacktestDetail(BacktestRun):

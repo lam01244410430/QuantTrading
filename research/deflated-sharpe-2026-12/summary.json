@@ -1,0 +1,2674 @@
+[
+  {
+    "candidate": "C0",
+    "config": {
+      "candidate": "C0",
+      "strategy": "sma_cross",
+      "grid": {
+        "fast": [
+          7,
+          14
+        ],
+        "slow": [
+          25,
+          50,
+          100
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 0,
+    "trials_cumulative": 6,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:23:55.289780+00:00",
+      "config": {
+        "candidate": "C0",
+        "fee_rate": "0.001",
+        "grid": {
+          "fast": [
+            7,
+            14
+          ],
+          "slow": [
+            25,
+            50,
+            100
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "sma_cross",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "8d189a5b2458ac05f031b6fee95a102cc896d9ca6ff16e120f5e41e70ba2cd32",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "ea4a59a03bc265bb2925bb2bc84d7cc338a8a33e",
+      "extra": {}
+    },
+    "oos_sharpe": "0.6492",
+    "in_sample_sharpe": "1.0559",
+    "efficiency": "0.6149",
+    "profitable_folds": 6,
+    "folds": 15,
+    "fills_oos": 32,
+    "combinations": 6,
+    "sharpe_variance": "0.2834",
+    "frozen_params": {
+      "fast": 7,
+      "slow": 100
+    },
+    "frozen_data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+    "holdout": {
+      "sharpe": "-0.7629",
+      "return_pct": "-16.2288",
+      "fills": 4,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "break_even_fee_rate": "0.002",
+    "break_even_slippage_bps": "10",
+    "cost_scenarios": [
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "0",
+        "sharpe": "0.8349",
+        "return_pct": "217.0788",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "5",
+        "sharpe": "0.8281",
+        "return_pct": "213.2966",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "10",
+        "sharpe": "0.8212",
+        "return_pct": "209.5595",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "0",
+        "sharpe": "0.8281",
+        "return_pct": "213.2966",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "sharpe": "0.8212",
+        "return_pct": "209.5595",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "10",
+        "sharpe": "0.8144",
+        "return_pct": "205.8670",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "0",
+        "sharpe": "0.8144",
+        "return_pct": "205.8670",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "5",
+        "sharpe": "0.8076",
+        "return_pct": "202.2185",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "10",
+        "sharpe": "0.8007",
+        "return_pct": "198.6136",
+        "fills": 24
+      }
+    ],
+    "robustness": {
+      "deflated_sharpe": "0.4650",
+      "trades": 16,
+      "sharpe_low": "-0.1878",
+      "sharpe_high": "1.5042"
+    },
+    "passes_gate": false,
+    "seconds": 1.5
+  },
+  {
+    "candidate": "C1",
+    "config": {
+      "candidate": "C1",
+      "strategy": "rsi_reversion",
+      "grid": {
+        "period": [
+          7,
+          14
+        ],
+        "oversold": [
+          30
+        ],
+        "overbought": [
+          70
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 2,
+    "trials_cumulative": 8,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:18:50.988924+00:00",
+      "config": {
+        "candidate": "C1",
+        "fee_rate": "0.001",
+        "grid": {
+          "overbought": [
+            70
+          ],
+          "oversold": [
+            30
+          ],
+          "period": [
+            7,
+            14
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "rsi_reversion",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "78bc402589a1ceb899e24278289635e3239a48fdd583c2e074809ca479644e36",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+      "extra": {}
+    },
+    "oos_sharpe": "-0.2300",
+    "in_sample_sharpe": "0.7498",
+    "efficiency": "-0.3067",
+    "profitable_folds": 5,
+    "folds": 15,
+    "fills_oos": 21,
+    "combinations": 2,
+    "sharpe_variance": "0.2821",
+    "frozen_params": {
+      "overbought": 70,
+      "oversold": 30,
+      "period": 7
+    },
+    "frozen_data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+    "holdout": {
+      "sharpe": "-1.9387",
+      "return_pct": "-56.3021",
+      "fills": 5,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "cost_scenarios": [
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "0",
+        "sharpe": "0.1576",
+        "return_pct": "-11.2650",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "5",
+        "sharpe": "0.1465",
+        "return_pct": "-13.3259",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "10",
+        "sharpe": "0.1354",
+        "return_pct": "-15.3390",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "0",
+        "sharpe": "0.1465",
+        "return_pct": "-13.3259",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "sharpe": "0.1354",
+        "return_pct": "-15.3390",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "10",
+        "sharpe": "0.1243",
+        "return_pct": "-17.3053",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "0",
+        "sharpe": "0.1243",
+        "return_pct": "-17.3052",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "5",
+        "sharpe": "0.1132",
+        "return_pct": "-19.2259",
+        "fills": 47
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "10",
+        "sharpe": "0.1021",
+        "return_pct": "-21.1019",
+        "fills": 47
+      }
+    ],
+    "robustness": {
+      "deflated_sharpe": "0.0207",
+      "trades": 10,
+      "sharpe_low": "-0.9049",
+      "sharpe_high": "0.5035"
+    },
+    "passes_gate": false,
+    "seconds": 1.0
+  },
+  {
+    "candidate": "C10",
+    "config": {
+      "candidate": "C10",
+      "strategy": "consensus",
+      "params": "defaults (tier1 5, tier2 8, tier3 40, stop 20%, btc_drop 250 bps)",
+      "symbol": "BTCUSDT",
+      "interval": "1h",
+      "holdout_bars": 8760,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "note": "no walk-forward exists for consensus in the repo; fixed theory params, so the full period is out of sample (nothing fitted)"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 25768,
+      "first_bar": "2024-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-09T15:00:00+00:00",
+      "data_sha256": "84b808025c199369b4787640d42cd8042ea9ac2fcc4c2b265a49d7cade511556"
+    },
+    "trials_new": 1,
+    "trials_cumulative": 32,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:21:51.276538+00:00",
+      "config": {
+        "candidate": "C10",
+        "fee_rate": "0.001",
+        "holdout_bars": 8760,
+        "interval": "1h",
+        "note": "no walk-forward exists for consensus in the repo; fixed theory params, so the full period is out of sample (nothing fitted)",
+        "params": "defaults (tier1 5, tier2 8, tier3 40, stop 20%, btc_drop 250 bps)",
+        "slippage_bps": "5",
+        "strategy": "consensus",
+        "symbol": "BTCUSDT"
+      },
+      "config_sha256": "1514649076b8efcd685c42e47ce3f0e8bca73509d0b48f31c1aaccaeab19388a",
+      "data_sha256": "84b808025c199369b4787640d42cd8042ea9ac2fcc4c2b265a49d7cade511556",
+      "code_version": "ea4a59a03bc265bb2925bb2bc84d7cc338a8a33e",
+      "extra": {}
+    },
+    "oos_sharpe": "-0.4455",
+    "oos_note": "full-period Sharpe (no walk-forward; params fixed, nothing fitted)",
+    "in_sample_sharpe": null,
+    "efficiency": null,
+    "profitable_folds": null,
+    "folds": null,
+    "fills_oos": 772,
+    "combinations": 1,
+    "sharpe_variance": "0",
+    "frozen_params": {},
+    "holdout": {
+      "sharpe": "-0.5652",
+      "return_pct": "-1.0335",
+      "fills": 247,
+      "bars": 8760,
+      "start_time": 1765296000,
+      "end_time": 1796828400
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.2225",
+      "trades": 370,
+      "sharpe_low": "-1.4424",
+      "sharpe_high": "0.5729"
+    },
+    "robustness_caveat": "trial_variance is 0 (one fixed parameter set), so the benchmark is 0 and the cumulative trial count has no effect here; treat this deflated figure as an upper bound, not comparable with the walk-forward candidates",
+    "passes_gate": false,
+    "seconds": 13.1
+  },
+  {
+    "candidate": "C2",
+    "config": {
+      "candidate": "C2",
+      "strategy": "sma_cross",
+      "grid": {
+        "fast": [
+          7,
+          14
+        ],
+        "slow": [
+          25,
+          50,
+          100
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "risk_pct": "1"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 6,
+    "trials_cumulative": 14,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:18:51.942703+00:00",
+      "config": {
+        "candidate": "C2",
+        "fee_rate": "0.001",
+        "grid": {
+          "fast": [
+            7,
+            14
+          ],
+          "slow": [
+            25,
+            50,
+            100
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "risk_pct": "1",
+        "slippage_bps": "5",
+        "strategy": "sma_cross",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "033978de00ed6f765baeb5509c316bba628fa3d0fed4f93d17d18959b8f1f8db",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+      "extra": {}
+    },
+    "oos_sharpe": "0.7405",
+    "in_sample_sharpe": "1.0321",
+    "efficiency": "0.7175",
+    "profitable_folds": 7,
+    "folds": 15,
+    "fills_oos": 32,
+    "combinations": 6,
+    "sharpe_variance": "0.1905",
+    "frozen_params": {
+      "fast": 7,
+      "slow": 100
+    },
+    "frozen_data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+    "holdout": {
+      "sharpe": "-0.6901",
+      "return_pct": "-5.2525",
+      "fills": 4,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "break_even_fee_rate": "0.002",
+    "break_even_slippage_bps": "10",
+    "cost_scenarios": [
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "0",
+        "sharpe": "0.8124",
+        "return_pct": "71.9616",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "5",
+        "sharpe": "0.8067",
+        "return_pct": "71.2100",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "10",
+        "sharpe": "0.8009",
+        "return_pct": "70.4620",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "0",
+        "sharpe": "0.8067",
+        "return_pct": "71.2100",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "sharpe": "0.8009",
+        "return_pct": "70.4620",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "10",
+        "sharpe": "0.7952",
+        "return_pct": "69.7178",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "0",
+        "sharpe": "0.7952",
+        "return_pct": "69.7178",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "5",
+        "sharpe": "0.7894",
+        "return_pct": "68.9772",
+        "fills": 24
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "10",
+        "sharpe": "0.7836",
+        "return_pct": "68.2404",
+        "fills": 24
+      }
+    ],
+    "robustness": {
+      "deflated_sharpe": "0.4851",
+      "trades": 16,
+      "sharpe_low": "-0.1060",
+      "sharpe_high": "1.4759"
+    },
+    "passes_gate": false,
+    "seconds": 1.5
+  },
+  {
+    "candidate": "C3",
+    "config": {
+      "candidate": "C3",
+      "strategy": "momentum",
+      "grid": {
+        "period": [
+          10,
+          20
+        ],
+        "entry_pct": [
+          5
+        ],
+        "exit_pct": [
+          0
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 2,
+    "trials_cumulative": 16,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:18:53.394962+00:00",
+      "config": {
+        "candidate": "C3",
+        "fee_rate": "0.001",
+        "grid": {
+          "entry_pct": [
+            5
+          ],
+          "exit_pct": [
+            0
+          ],
+          "period": [
+            10,
+            20
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "momentum",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "278d14ebd3866673b2ea665396e5bf684831ab8e20704dc76318ab589d725425",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+      "extra": {}
+    },
+    "oos_sharpe": "-0.0059",
+    "in_sample_sharpe": "0.7041",
+    "efficiency": "-0.0084",
+    "profitable_folds": 8,
+    "folds": 15,
+    "fills_oos": 102,
+    "combinations": 2,
+    "sharpe_variance": "0.1617",
+    "frozen_params": {
+      "entry_pct": 5,
+      "exit_pct": 0,
+      "period": 10
+    },
+    "frozen_data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+    "holdout": {
+      "sharpe": "-0.3279",
+      "return_pct": "-8.2500",
+      "fills": 22,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "break_even_fee_rate": "0.002",
+    "break_even_slippage_bps": "10",
+    "cost_scenarios": [
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "0",
+        "sharpe": "0.5954",
+        "return_pct": "108.5100",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "5",
+        "sharpe": "0.5571",
+        "return_pct": "94.9976",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "10",
+        "sharpe": "0.5187",
+        "return_pct": "82.3608",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "0",
+        "sharpe": "0.5571",
+        "return_pct": "94.9976",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "sharpe": "0.5187",
+        "return_pct": "82.3608",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "10",
+        "sharpe": "0.4803",
+        "return_pct": "70.5429",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "0",
+        "sharpe": "0.4803",
+        "return_pct": "70.5429",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "5",
+        "sharpe": "0.4420",
+        "return_pct": "59.4909",
+        "fills": 134
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "10",
+        "sharpe": "0.4036",
+        "return_pct": "49.1551",
+        "fills": 134
+      }
+    ],
+    "robustness": {
+      "deflated_sharpe": "0.0696",
+      "trades": 51,
+      "sharpe_low": "-0.9709",
+      "sharpe_high": "0.8957"
+    },
+    "passes_gate": false,
+    "seconds": 1.0
+  },
+  {
+    "candidate": "C4",
+    "config": {
+      "candidate": "C4",
+      "strategy": "breakout",
+      "grid": {
+        "period": [
+          20,
+          40
+        ],
+        "exit_period": [
+          10
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 2,
+    "trials_cumulative": 18,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:18:54.355357+00:00",
+      "config": {
+        "candidate": "C4",
+        "fee_rate": "0.001",
+        "grid": {
+          "exit_period": [
+            10
+          ],
+          "period": [
+            20,
+            40
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "breakout",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "5215900133dadf9f2232fb773420f2451819a19ef975e235c145bbc21641b688",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+      "extra": {}
+    },
+    "oos_sharpe": "0.5275",
+    "in_sample_sharpe": "1.0037",
+    "efficiency": "0.5256",
+    "profitable_folds": 6,
+    "folds": 15,
+    "fills_oos": 58,
+    "combinations": 2,
+    "sharpe_variance": "0.2207",
+    "frozen_params": {
+      "exit_period": 10,
+      "period": 40
+    },
+    "frozen_data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+    "holdout": {
+      "sharpe": "-0.7442",
+      "return_pct": "-13.4496",
+      "fills": 14,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "break_even_fee_rate": "0.002",
+    "break_even_slippage_bps": "10",
+    "cost_scenarios": [
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "0",
+        "sharpe": "0.6612",
+        "return_pct": "109.9657",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "5",
+        "sharpe": "0.6417",
+        "return_pct": "104.1682",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "10",
+        "sharpe": "0.6223",
+        "return_pct": "98.5308",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "0",
+        "sharpe": "0.6417",
+        "return_pct": "104.1682",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "sharpe": "0.6223",
+        "return_pct": "98.5308",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "10",
+        "sharpe": "0.6028",
+        "return_pct": "93.0491",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "0",
+        "sharpe": "0.6028",
+        "return_pct": "93.0490",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "5",
+        "sharpe": "0.5834",
+        "return_pct": "87.7186",
+        "fills": 56
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "10",
+        "sharpe": "0.5639",
+        "return_pct": "82.5354",
+        "fills": 56
+      }
+    ],
+    "robustness": {
+      "deflated_sharpe": "0.2420",
+      "trades": 29,
+      "sharpe_low": "-0.3851",
+      "sharpe_high": "1.4074"
+    },
+    "passes_gate": false,
+    "seconds": 1.0
+  },
+  {
+    "candidate": "C5",
+    "config": {
+      "candidate": "C5",
+      "strategy": "ma_deviation",
+      "grid": {
+        "period": [
+          25
+        ],
+        "entry_pct": [
+          5
+        ],
+        "exit_pct": [
+          0
+        ],
+        "stop_pct": [
+          10
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 1,
+    "trials_cumulative": 19,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:18:55.308480+00:00",
+      "config": {
+        "candidate": "C5",
+        "fee_rate": "0.001",
+        "grid": {
+          "entry_pct": [
+            5
+          ],
+          "exit_pct": [
+            0
+          ],
+          "period": [
+            25
+          ],
+          "stop_pct": [
+            10
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "ma_deviation",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "42420da223eb4d37967620b0d9ba260d72004a534f9351b02b7122cb5658355f",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+      "extra": {}
+    },
+    "oos_sharpe": "-0.0447",
+    "in_sample_sharpe": "-0.0096",
+    "efficiency": null,
+    "profitable_folds": 6,
+    "folds": 15,
+    "fills_oos": 98,
+    "combinations": 1,
+    "sharpe_variance": "0.0000",
+    "frozen_params": {
+      "entry_pct": 5,
+      "exit_pct": 0,
+      "period": 25,
+      "stop_pct": 10
+    },
+    "frozen_data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+    "holdout": {
+      "sharpe": "-1.7161",
+      "return_pct": "-34.2082",
+      "fills": 16,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "cost_scenarios": [
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "0",
+        "sharpe": "0.0590",
+        "return_pct": "-11.4129",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "5",
+        "sharpe": "0.0126",
+        "return_pct": "-17.0709",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "10",
+        "sharpe": "-0.0338",
+        "return_pct": "-22.3675",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "0",
+        "sharpe": "0.0126",
+        "return_pct": "-17.0709",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "sharpe": "-0.0338",
+        "return_pct": "-22.3675",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "10",
+        "sharpe": "-0.0802",
+        "return_pct": "-27.3258",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "0",
+        "sharpe": "-0.0802",
+        "return_pct": "-27.3258",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "5",
+        "sharpe": "-0.1266",
+        "return_pct": "-31.9675",
+        "fills": 132
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "10",
+        "sharpe": "-0.1729",
+        "return_pct": "-36.3126",
+        "fills": 132
+      }
+    ],
+    "robustness": {
+      "deflated_sharpe": "0.4639",
+      "trades": 49,
+      "sharpe_low": "-0.7414",
+      "sharpe_high": "0.7940"
+    },
+    "passes_gate": false,
+    "seconds": 0.8
+  },
+  {
+    "candidate": "C6",
+    "config": {
+      "candidate": "C6",
+      "strategy": "sma_cross",
+      "grid": {
+        "fast": [
+          7,
+          14
+        ],
+        "slow": [
+          25,
+          50,
+          100
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "4h",
+      "holdout_bars": 2190,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 13012,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-09T12:00:00+00:00",
+      "data_sha256": "b1551fc9873fe9df533c0ae03088c3db7c1cba43ff25a4d7ee071e6dfa5483c4"
+    },
+    "trials_new": 6,
+    "trials_cumulative": 25,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:18:59.522550+00:00",
+      "config": {
+        "candidate": "C6",
+        "fee_rate": "0.001",
+        "grid": {
+          "fast": [
+            7,
+            14
+          ],
+          "slow": [
+            25,
+            50,
+            100
+          ]
+        },
+        "holdout_bars": 2190,
+        "interval": "4h",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "sma_cross",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "20e9e5bc463a2222add5edba280fd930be3b96110bb3e17ffd0b29816e24a25e",
+      "data_sha256": "b1551fc9873fe9df533c0ae03088c3db7c1cba43ff25a4d7ee071e6dfa5483c4",
+      "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+      "extra": {}
+    },
+    "oos_sharpe": "0.5597",
+    "in_sample_sharpe": "1.6092",
+    "efficiency": "0.3478",
+    "profitable_folds": 43,
+    "folds": 105,
+    "fills_oos": 301,
+    "combinations": 6,
+    "sharpe_variance": "1.9310",
+    "frozen_params": {
+      "fast": 7,
+      "slow": 100
+    },
+    "frozen_data_sha256": "566c1e5966d384ed1139ec61dc5ce064931f52d11ecb46b164dc7b513917fe58",
+    "holdout": {
+      "sharpe": "0.1715",
+      "return_pct": "1.1895",
+      "fills": 36,
+      "bars": 2190,
+      "start_time": 1765296000,
+      "end_time": 1796817600
+    },
+    "break_even_fee_rate": "0.002",
+    "break_even_slippage_bps": "10",
+    "cost_scenarios": [
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "0",
+        "sharpe": "0.7151",
+        "return_pct": "165.9141",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "5",
+        "sharpe": "0.6566",
+        "return_pct": "138.5725",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.0005",
+        "slippage_bps": "10",
+        "sharpe": "0.5980",
+        "return_pct": "114.0423",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "0",
+        "sharpe": "0.6566",
+        "return_pct": "138.5726",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "5",
+        "sharpe": "0.5980",
+        "return_pct": "114.0423",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.001",
+        "slippage_bps": "10",
+        "sharpe": "0.5394",
+        "return_pct": "92.0343",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "0",
+        "sharpe": "0.5394",
+        "return_pct": "92.0344",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "5",
+        "sharpe": "0.4809",
+        "return_pct": "72.2892",
+        "fills": 217
+      },
+      {
+        "fee_rate": "0.002",
+        "slippage_bps": "10",
+        "sharpe": "0.4223",
+        "return_pct": "54.5743",
+        "fills": 217
+      }
+    ],
+    "robustness": {
+      "deflated_sharpe": "0.0000",
+      "trades": 150,
+      "sharpe_low": "-0.1913",
+      "sharpe_high": "1.4044"
+    },
+    "passes_gate": false,
+    "seconds": 13.1
+  },
+  {
+    "candidate": "C7",
+    "config": {
+      "candidate": "C7",
+      "strategy": "composite",
+      "score": {
+        "components": [
+          {
+            "feature": "momentum",
+            "period": 20,
+            "direction": "high"
+          },
+          {
+            "feature": "rsi",
+            "period": 14,
+            "direction": "low"
+          }
+        ],
+        "weighting": "equal",
+        "ic_horizon": 5
+      },
+      "entry": "0.5",
+      "exit": "0",
+      "grid": {
+        "zscore_bars": [
+          50,
+          100
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 2,
+    "trials_cumulative": 27,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:19:09.222003+00:00",
+      "config": {
+        "candidate": "C7",
+        "entry": "0.5",
+        "exit": "0",
+        "fee_rate": "0.001",
+        "grid": {
+          "zscore_bars": [
+            50,
+            100
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "score": {
+          "components": [
+            {
+              "direction": "high",
+              "feature": "momentum",
+              "period": 20
+            },
+            {
+              "direction": "low",
+              "feature": "rsi",
+              "period": 14
+            }
+          ],
+          "ic_horizon": 5,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "composite",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "cfd9ae25316eed3092155b384f5345386a1c06b00df4768d92178640104810de",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+      "extra": {}
+    },
+    "oos_sharpe": "-0.5607",
+    "in_sample_sharpe": "0.1926",
+    "efficiency": "-2.9107",
+    "profitable_folds": 4,
+    "folds": 15,
+    "fills_oos": 60,
+    "combinations": 2,
+    "sharpe_variance": "0.2436",
+    "frozen_params": {
+      "zscore_bars": 100
+    },
+    "holdout": {
+      "sharpe": "-0.5203",
+      "return_pct": "-8.7105",
+      "fills": 8,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.0006",
+      "trades": 30,
+      "sharpe_low": "-1.0926",
+      "sharpe_high": "0.1086"
+    },
+    "passes_gate": false,
+    "seconds": 0.6
+  },
+  {
+    "candidate": "C8",
+    "config": {
+      "candidate": "C8",
+      "strategy": "logistic",
+      "features": {
+        "features": [
+          {
+            "feature": "momentum",
+            "period": 20
+          },
+          {
+            "feature": "rsi",
+            "period": 14
+          }
+        ],
+        "horizon": 5,
+        "l2": "0.1",
+        "entry": "0.55",
+        "exit": "0.50"
+      },
+      "grid": {
+        "zscore_bars": [
+          50,
+          100
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+    },
+    "trials_new": 2,
+    "trials_cumulative": 29,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:20:37.890826+00:00",
+      "config": {
+        "candidate": "C8",
+        "features": {
+          "entry": "0.55",
+          "exit": "0.50",
+          "features": [
+            {
+              "feature": "momentum",
+              "period": 20
+            },
+            {
+              "feature": "rsi",
+              "period": 14
+            }
+          ],
+          "horizon": 5,
+          "l2": "0.1"
+        },
+        "fee_rate": "0.001",
+        "grid": {
+          "zscore_bars": [
+            50,
+            100
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "logistic",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "b5c51edb3aa45dfdf652b7883bbdc603c8425453cfdb2ce2b0154db7766f0fd4",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "850198c7e8c5e9b1aed3b825e639f5fa3f537b9c",
+      "extra": {}
+    },
+    "oos_sharpe": "0.9198",
+    "in_sample_sharpe": "1.4717",
+    "efficiency": "0.6250",
+    "profitable_folds": 8,
+    "folds": 15,
+    "fills_oos": 17,
+    "combinations": 2,
+    "sharpe_variance": "0.3276",
+    "frozen_params": {
+      "zscore_bars": 50
+    },
+    "holdout": {
+      "sharpe": "-1.1239",
+      "return_pct": "-47.7813",
+      "fills": 0,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "holdout_method": "single-value walk-forward (train 900, test 365); last test window is the holdout",
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.2964",
+      "trades": 8,
+      "sharpe_low": "0.0463",
+      "sharpe_high": "1.7927"
+    },
+    "passes_gate": false,
+    "seconds": 0.8
+  },
+  {
+    "candidate": "C9",
+    "config": {
+      "candidate": "C9",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": false,
+        "regime_sma": null,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 31,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:21:44.548092+00:00",
+      "config": {
+        "candidate": "C9",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": false,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": null,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "6460ee902477c057a5522041d58159dbb80b378efccfbce6cc62d083b498a445",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "ea4a59a03bc265bb2925bb2bc84d7cc338a8a33e",
+      "extra": {}
+    },
+    "oos_sharpe": "0.8805",
+    "in_sample_sharpe": "1.2344",
+    "efficiency": "0.7133",
+    "profitable_folds": 9,
+    "folds": 15,
+    "fills_oos": 627,
+    "combinations": 2,
+    "sharpe_variance": "0.1694",
+    "frozen_params": {
+      "period": 20,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "-2.3222",
+      "return_pct": "-70.9392",
+      "fills": 156,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.5176",
+      "trades": 177,
+      "sharpe_low": "0.0040",
+      "sharpe_high": "1.7668"
+    },
+    "passes_gate": false,
+    "seconds": 1.1
+  },
+  {
+    "candidate": "R1",
+    "config": {
+      "candidate": "R1",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": true,
+        "regime_sma": null,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 34,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:33:38.295155+00:00",
+      "config": {
+        "candidate": "R1",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": null,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "f75b2f4b091f08c3bd39daaba43e43a2dbd96d23a65a76889f43557898369ca2",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "e097359170cf97a4780eaf998bbff9522237fe2a",
+      "extra": {}
+    },
+    "oos_sharpe": "0.6351",
+    "in_sample_sharpe": "1.1930",
+    "efficiency": "0.5324",
+    "profitable_folds": 7,
+    "folds": 15,
+    "fills_oos": 468,
+    "combinations": 2,
+    "sharpe_variance": "0.1882",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "-0.7955",
+      "return_pct": "-29.9347",
+      "fills": 81,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.2794",
+      "trades": 119,
+      "sharpe_low": "-0.2341",
+      "sharpe_high": "1.4631"
+    },
+    "passes_gate": false,
+    "seconds": 1.0
+  },
+  {
+    "candidate": "R2a",
+    "config": {
+      "candidate": "R2a",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": false,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 36,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:33:39.330142+00:00",
+      "config": {
+        "candidate": "R2a",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": false,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "0e5f14ef00f0f09ea087872ace559ddf16d49f0800b0fb3c04ef4ddea6f116fe",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "e097359170cf97a4780eaf998bbff9522237fe2a",
+      "extra": {}
+    },
+    "oos_sharpe": "1.0085",
+    "in_sample_sharpe": "1.3958",
+    "efficiency": "0.7226",
+    "profitable_folds": 7,
+    "folds": 15,
+    "fills_oos": 383,
+    "combinations": 2,
+    "sharpe_variance": "0.1262",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "-0.9767",
+      "return_pct": "-27.6315",
+      "fills": 32,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.6943",
+      "trades": 107,
+      "sharpe_low": "0.1699",
+      "sharpe_high": "1.9247"
+    },
+    "passes_gate": true,
+    "seconds": 1.0
+  },
+  {
+    "candidate": "R2b",
+    "config": {
+      "candidate": "R2b",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 38,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:33:40.276340+00:00",
+      "config": {
+        "candidate": "R2b",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "1c54247d153c3a384a290cb555e20f86b948a38ebd96f7938bd7283a48d47569",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "e097359170cf97a4780eaf998bbff9522237fe2a",
+      "extra": {}
+    },
+    "oos_sharpe": "1.0328",
+    "in_sample_sharpe": "1.3606",
+    "efficiency": "0.7591",
+    "profitable_folds": 7,
+    "folds": 15,
+    "fills_oos": 351,
+    "combinations": 2,
+    "sharpe_variance": "0.1081",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "-0.7331",
+      "return_pct": "-20.6689",
+      "fills": 29,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.7456",
+      "trades": 101,
+      "sharpe_low": "0.1316",
+      "sharpe_high": "1.9451"
+    },
+    "passes_gate": true,
+    "seconds": 0.9
+  },
+  {
+    "candidate": "R3",
+    "config": {
+      "candidate": "R3",
+      "strategy": "logistic",
+      "features": {
+        "features": [
+          {
+            "feature": "momentum",
+            "period": 20
+          },
+          {
+            "feature": "rsi",
+            "period": 14
+          },
+          {
+            "feature": "taker_buy_ratio",
+            "period": 20
+          },
+          {
+            "feature": "funding_rate",
+            "period": 7
+          }
+        ],
+        "horizon": 5,
+        "l2": "0.1",
+        "entry": "0.55",
+        "exit": "0.50"
+      },
+      "grid": {
+        "zscore_bars": [
+          50,
+          100
+        ]
+      },
+      "symbol": "BTCUSDT",
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "funding_source": "binance futures public data archive (data.binance.vision/data/futures/um, monthly zips + daily fallback; fapi.binance.com is geo-blocked from Oregon, HTTP 451)",
+      "funding_prints": 6480,
+      "funding_first": "2021-01-01T00:00:00.002000+00:00",
+      "funding_last": "2026-11-30T16:00:00+00:00",
+      "funding_sha256": "91633865b6166e9197ab6c7cc732b41021041d749bf73bce925865f624f6ee00",
+      "taker_sha256": "cfd91a0ca2ffbc8d5ea988b7b3ed83f0151a29d84e1b4d87a14eeb004a8e835c",
+      "taker_missing_bars": 0
+    },
+    "trials_new": 2,
+    "trials_cumulative": 40,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:37:52.653111+00:00",
+      "config": {
+        "candidate": "R3",
+        "features": {
+          "entry": "0.55",
+          "exit": "0.50",
+          "features": [
+            {
+              "feature": "momentum",
+              "period": 20
+            },
+            {
+              "feature": "rsi",
+              "period": 14
+            },
+            {
+              "feature": "taker_buy_ratio",
+              "period": 20
+            },
+            {
+              "feature": "funding_rate",
+              "period": 7
+            }
+          ],
+          "horizon": 5,
+          "l2": "0.1"
+        },
+        "fee_rate": "0.001",
+        "grid": {
+          "zscore_bars": [
+            50,
+            100
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "slippage_bps": "5",
+        "strategy": "logistic",
+        "symbol": "BTCUSDT",
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "eb1d8e4264eb41d3ee2853ffeb0d24e0dc34c4bce8ce37caf9e7139b2acce93e",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "3617894d995104692dae69ce8c99971fab9f58d4",
+      "extra": {}
+    },
+    "oos_sharpe": "0.4270",
+    "in_sample_sharpe": "1.7069",
+    "efficiency": "0.2502",
+    "profitable_folds": 5,
+    "folds": 15,
+    "fills_oos": 29,
+    "combinations": 2,
+    "sharpe_variance": "0.3354",
+    "frozen_params": {
+      "zscore_bars": 50
+    },
+    "holdout": {
+      "sharpe": "-0.0868",
+      "return_pct": "-6.8171",
+      "fills": 8,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "holdout_method": "single-value walk-forward (train 900, test 365); last test window is the holdout",
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.0430",
+      "trades": 14,
+      "sharpe_low": "-0.4768",
+      "sharpe_high": "1.3372"
+    },
+    "passes_gate": false,
+    "seconds": 0.8
+  },
+  {
+    "candidate": "R4-2024",
+    "config": {
+      "candidate": "R4-2024",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2024-12-09",
+      "selected_from": {
+        "rule": "highest deflated prob among R1/R2a/R2b (main protocol); ties by OOS Sharpe, then holdout Sharpe",
+        "candidate": "R2b",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "deflated_sharpe": "0.7456",
+        "oos_sharpe": "1.0328",
+        "holdout_sharpe": "-0.7331"
+      }
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 1438,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2024-12-08T00:00:00+00:00",
+      "data_sha256": "0d749868876b6964276709cc3fd60d6c7aab8f28cfdf91f1d08fa0f43bc4722a",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 42,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:37:19.495036+00:00",
+      "config": {
+        "candidate": "R4-2024",
+        "data_end": "2024-12-09",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "equal"
+        },
+        "selected_from": {
+          "absolute_filter": true,
+          "candidate": "R2b",
+          "deflated_sharpe": "0.7456",
+          "holdout_sharpe": "-0.7331",
+          "oos_sharpe": "1.0328",
+          "regime_sma": 200,
+          "rule": "highest deflated prob among R1/R2a/R2b (main protocol); ties by OOS Sharpe, then holdout Sharpe"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "b6c6d1f9bba7f5f44e86453d96c7955d20be728904f624ae851b965490d5e110",
+      "data_sha256": "4003f11bea716b20ad5a4c103164d7aeb3067544910b3d6e1a6e54527ae0e6ef",
+      "code_version": "3617894d995104692dae69ce8c99971fab9f58d4",
+      "extra": {}
+    },
+    "oos_sharpe": "1.2002",
+    "in_sample_sharpe": "0.7362",
+    "efficiency": "1.6304",
+    "profitable_folds": 1,
+    "folds": 7,
+    "fills_oos": 98,
+    "combinations": 2,
+    "sharpe_variance": "0.0968",
+    "frozen_params": {
+      "period": 20,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "1.6784",
+      "return_pct": "152.4039",
+      "fills": 111,
+      "bars": 365,
+      "start_time": 1702166400,
+      "end_time": 1733616000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.7706",
+      "trades": 25,
+      "sharpe_low": "-0.0475",
+      "sharpe_high": "2.4302"
+    },
+    "passes_gate": true,
+    "seconds": 9.0
+  },
+  {
+    "candidate": "R4-2025",
+    "config": {
+      "candidate": "R4-2025",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2025-12-09",
+      "selected_from": {
+        "rule": "highest deflated prob among R1/R2a/R2b (main protocol); ties by OOS Sharpe, then holdout Sharpe",
+        "candidate": "R2b",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "deflated_sharpe": "0.7456",
+        "oos_sharpe": "1.0328",
+        "holdout_sharpe": "-0.7331"
+      }
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 1803,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2025-12-08T00:00:00+00:00",
+      "data_sha256": "a52eca3a2033a3d70cd699acff5f8ecb40cadf9dbd26776e5319fcc7224b62ec",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 44,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-09T16:37:54.060503+00:00",
+      "config": {
+        "candidate": "R4-2025",
+        "data_end": "2025-12-09",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "equal"
+        },
+        "selected_from": {
+          "absolute_filter": true,
+          "candidate": "R2b",
+          "deflated_sharpe": "0.7456",
+          "holdout_sharpe": "-0.7331",
+          "oos_sharpe": "1.0328",
+          "regime_sma": 200,
+          "rule": "highest deflated prob among R1/R2a/R2b (main protocol); ties by OOS Sharpe, then holdout Sharpe"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "b1112df4ac6a8331f71ce536c016d1bb0f1257d3dba62b8e496f720ebe9271bb",
+      "data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+      "code_version": "3617894d995104692dae69ce8c99971fab9f58d4",
+      "extra": {}
+    },
+    "oos_sharpe": "0.9899",
+    "in_sample_sharpe": "1.3567",
+    "efficiency": "0.7297",
+    "profitable_folds": 4,
+    "folds": 11,
+    "fills_oos": 225,
+    "combinations": 2,
+    "sharpe_variance": "0.1282",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "0.3276",
+      "return_pct": "0.3707",
+      "fills": 97,
+      "bars": 365,
+      "start_time": 1733702400,
+      "end_time": 1765152000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.6338",
+      "trades": 62,
+      "sharpe_low": "0.0987",
+      "sharpe_high": "1.9232"
+    },
+    "passes_gate": true,
+    "seconds": 0.7
+  }
+]

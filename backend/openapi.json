@@ -631,6 +631,16 @@
               }
             ]
           },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Manifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metrics": {
             "anyOf": [
               {
@@ -645,6 +655,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PortfolioReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "research_lab": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResearchLabReport"
               },
               {
                 "type": "null"
@@ -3328,6 +3348,52 @@
         "title": "MaDeviationParams",
         "type": "object"
       },
+      "Manifest": {
+        "properties": {
+          "code_version": {
+            "title": "Code Version",
+            "type": "string"
+          },
+          "config": {
+            "additionalProperties": true,
+            "title": "Config",
+            "type": "object"
+          },
+          "config_sha256": {
+            "title": "Config Sha256",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "data_sha256": {
+            "title": "Data Sha256",
+            "type": "string"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "title": "Extra",
+            "type": "object"
+          },
+          "manifest_version": {
+            "const": 1,
+            "title": "Manifest Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "manifest_version",
+          "created_at",
+          "config",
+          "config_sha256",
+          "data_sha256",
+          "code_version",
+          "extra"
+        ],
+        "title": "Manifest",
+        "type": "object"
+      },
       "MarketDepth": {
         "properties": {
           "asks": {
@@ -4838,6 +4904,177 @@
           "breaks"
         ],
         "title": "ReconciliationBreakList",
+        "type": "object"
+      },
+      "ResearchLabCostScenario": {
+        "properties": {
+          "fee_rate": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Fee Rate",
+            "type": "string"
+          },
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "max_drawdown_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Drawdown Pct",
+            "type": "string"
+          },
+          "return_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Return Pct",
+            "type": "string"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          },
+          "slippage_bps": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Slippage Bps",
+            "type": "string"
+          }
+        },
+        "required": [
+          "return_pct",
+          "sharpe",
+          "max_drawdown_pct",
+          "fills",
+          "fee_rate",
+          "slippage_bps"
+        ],
+        "title": "ResearchLabCostScenario",
+        "type": "object"
+      },
+      "ResearchLabHoldout": {
+        "properties": {
+          "bars": {
+            "title": "Bars",
+            "type": "integer"
+          },
+          "end_time": {
+            "description": "UTC Unix seconds",
+            "title": "End Time",
+            "type": "integer"
+          },
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "max_drawdown_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Drawdown Pct",
+            "type": "string"
+          },
+          "return_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Return Pct",
+            "type": "string"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          },
+          "start_time": {
+            "description": "UTC Unix seconds",
+            "title": "Start Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "return_pct",
+          "sharpe",
+          "max_drawdown_pct",
+          "fills",
+          "bars",
+          "start_time",
+          "end_time"
+        ],
+        "title": "ResearchLabHoldout",
+        "type": "object"
+      },
+      "ResearchLabReport": {
+        "properties": {
+          "break_even_fee_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Even Fee Rate"
+          },
+          "break_even_slippage_bps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Even Slippage Bps"
+          },
+          "cost_scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchLabCostScenario"
+            },
+            "title": "Cost Scenarios",
+            "type": "array"
+          },
+          "frozen_at": {
+            "title": "Frozen At",
+            "type": "string"
+          },
+          "frozen_data_sha256": {
+            "title": "Frozen Data Sha256",
+            "type": "string"
+          },
+          "frozen_params": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Frozen Params",
+            "type": "object"
+          },
+          "holdout": {
+            "$ref": "#/components/schemas/ResearchLabHoldout"
+          },
+          "walk_forward": {
+            "$ref": "#/components/schemas/WalkForwardReport"
+          }
+        },
+        "required": [
+          "walk_forward",
+          "holdout",
+          "frozen_params",
+          "frozen_data_sha256",
+          "frozen_at",
+          "cost_scenarios",
+          "break_even_fee_rate",
+          "break_even_slippage_bps"
+        ],
+        "title": "ResearchLabReport",
         "type": "object"
       },
       "Robustness": {
