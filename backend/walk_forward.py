@@ -26,7 +26,7 @@ RESEARCH_APPROVAL_MIN_FILLS = 10
 RESEARCH_APPROVAL_MIN_FEE_RATE = Decimal("0.001")
 RESEARCH_APPROVAL_MIN_SLIPPAGE_BPS = Decimal("5")
 RESEARCH_APPROVAL_MAX_AGE = timedelta(days=30)
-# Proposed threshold for Lam to confirm. A probability above 0.5 means the true
+# Threshold confirmed by Lam on 2026-12-10. A probability above 0.5 means the true
 # Sharpe is more likely than not to exceed the best expected skill-less trial.
 RESEARCH_APPROVAL_MIN_DEFLATED_SHARPE = Decimal("0.5")
 

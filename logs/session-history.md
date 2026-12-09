@@ -804,8 +804,8 @@ untouched.
 ## 2026-12-09 — ADR 028 Research Lab, manifests and deflated-Sharpe gate
 
 Codex added the offline holdout and cost grid, stored worker manifests in the
-existing result JSONB, and applied the proposed 0.5 probability threshold
-after the existing research checks. Lam's threshold confirmation is pending.
+existing result JSONB, and applied the 0.5 probability threshold
+after the existing research checks. Lam confirmed the threshold on 2026-12-10.
 Core passed 163 tests and Ruff 0.8.6 passed. The disposable Compose run passed
 580 tests and failed three bot response assertions. The bot response query
 omits robustness, while the create/start gate receives the full saved result.

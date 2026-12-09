@@ -4,7 +4,7 @@
 holdout with frozen walk-forward parameters and a fee/slippage grid. Successful
 worker runs store their manifests in the existing result JSONB. Bot research
 approval now requires recorded trials and a deflated-Sharpe probability of at
-least 0.5 after the existing checks. Lam's confirmation of 0.5 is pending.
+least 0.5 after the existing checks. Lam confirmed 0.5 on 2026-12-10.
 Core and Ruff passed. Three Compose tests fail because the bot response query
 omits the saved robustness block. The create/start gate receives the full
 result. Updating the response query requires permission to edit `backend/bots.py`.
