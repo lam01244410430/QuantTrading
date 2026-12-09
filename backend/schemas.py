@@ -1282,6 +1282,14 @@ class ResearchLabReport(BaseModel):
     break_even_slippage_bps: str | None
 
 
+class Manifest(BaseModel):
+    manifest_version: Literal[1]
+    created_at: str
+    config: dict
+    config_sha256: str
+    data_sha256: str
+    code_version: str
+    extra: dict
 
 
 class Robustness(BaseModel):
@@ -1490,6 +1498,7 @@ class BacktestResult(BaseModel):
     composite: CompositeReport | None = None
     logistic: LogisticReport | None = None
     research_lab: ResearchLabReport | None = None
+    manifest: Manifest | None = None
 
 
 class BacktestDetail(BacktestRun):

@@ -19,6 +19,7 @@ from backend import history, market, worker
 from backend.candle_store import repair_taker_buy_volume
 from backend.database import candles, funding_rates
 from backend.features import compute
+from backend.manifest import verify_manifest
 from backend.schemas import (
     BacktestRequest,
     CompositeComponent,
@@ -680,5 +681,9 @@ def test_plain_sma_worker_output_matches_pre_a5_bytes(monkeypatch):
 
     result, error = finished[0]
     assert error is None
+    assert verify_manifest(
+        result.pop("manifest"), config=request.model_dump(mode="json"), data_sha256=result["summary"]["input_sha256"],
+    ) == []
+    assert result.pop("research_lab") is None
     encoded = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(encoded).hexdigest() == "f3f0c6357589bc9ce73fd199b9b6490da742fbcdc900b3ea2a0bcca2603a3690"
