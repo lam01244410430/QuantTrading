@@ -26,6 +26,9 @@ RESEARCH_APPROVAL_MIN_FILLS = 10
 RESEARCH_APPROVAL_MIN_FEE_RATE = Decimal("0.001")
 RESEARCH_APPROVAL_MIN_SLIPPAGE_BPS = Decimal("5")
 RESEARCH_APPROVAL_MAX_AGE = timedelta(days=30)
+# Proposed threshold for Lam to confirm. A probability above 0.5 means the true
+# Sharpe is more likely than not to exceed the best expected skill-less trial.
+RESEARCH_APPROVAL_MIN_DEFLATED_SHARPE = Decimal("0.5")
 
 
 def _text(value: Decimal | None) -> str | None:
@@ -203,40 +206,92 @@ def _approval_time(value):
 
 
 def research_approval(run_row, now: datetime) -> str | None:
-    report = (run_row.get("result") or {}).get("walk_forward")
+    return research_approval_detail(run_row, now)["reason"]
+
+
+def research_approval_detail(run_row, now: datetime) -> dict:
+    """Report gate inputs and the first rejection in approval order."""
+    result = run_row.get("result") or {}
+    report = result.get("walk_forward")
+    robustness = result.get("robustness")
+    if not isinstance(robustness, Mapping):
+        robustness = {}
+    trials = robustness.get("trials")
+    deflated = robustness.get("deflated_sharpe")
+    checks = {
+        "verdict": None,
+        "data_gap": None,
+        "folds": None,
+        "fills": None,
+        "costs": None,
+        "freshness": None,
+        "trials": trials if type(trials) is int else None,
+        "deflated_sharpe": str(deflated) if deflated is not None else None,
+        "min_deflated_sharpe": str(RESEARCH_APPROVAL_MIN_DEFLATED_SHARPE),
+    }
+
+    def decision(reason: str | None = None) -> dict:
+        return {"approved": reason is None, "reason": reason, "checks": checks}
+
     try:
-        if not report or verdict(report) != "good":
-            return "research_not_approved"
+        if report:
+            checks["verdict"] = verdict(report)
     except (KeyError, TypeError, ValueError, InvalidOperation):
-        return "research_not_approved"
-    history = (run_row.get("result") or {}).get("history") or {}
-    if int(history.get("missing_bars") or 0) > 0:
-        return "research_data_gap"
+        pass
+    if checks["verdict"] != "good":
+        return decision("research_not_approved")
+    history = result.get("history") or {}
+    checks["data_gap"] = int(history.get("missing_bars") or 0) > 0
+    if checks["data_gap"]:
+        return decision("research_data_gap")
     folds = report.get("folds")
+    checks["folds"] = len(folds) if isinstance(folds, list) else None
     if not isinstance(folds, list) or len(folds) < RESEARCH_APPROVAL_MIN_FOLDS:
-        return "research_too_few_folds"
+        return decision("research_too_few_folds")
     try:
         fills = sum(int(fold["out_of_sample"]["fills"]) for fold in folds)
     except (KeyError, TypeError, ValueError):
         fills = 0
+    checks["fills"] = fills
     if fills < RESEARCH_APPROVAL_MIN_FILLS:
-        return "research_too_few_trades"
+        return decision("research_too_few_trades")
     request = run_row.get("request") or {}
+    fee_rate = str(request.get("fee_rate", "0"))
+    slippage_bps = str(request.get("slippage_bps", "0"))
     try:
-        if (
-            Decimal(str(request.get("fee_rate", "0"))) < RESEARCH_APPROVAL_MIN_FEE_RATE
-            or Decimal(str(request.get("slippage_bps", "0"))) < RESEARCH_APPROVAL_MIN_SLIPPAGE_BPS
-        ):
-            return "research_no_costs"
+        costs_pass = (
+            Decimal(fee_rate) >= RESEARCH_APPROVAL_MIN_FEE_RATE
+            and Decimal(slippage_bps) >= RESEARCH_APPROVAL_MIN_SLIPPAGE_BPS
+        )
     except (InvalidOperation, TypeError, ValueError):
-        return "research_no_costs"
+        costs_pass = False
+    checks["costs"] = {"fee_rate": fee_rate, "slippage_bps": slippage_bps, "passed": costs_pass}
+    if not costs_pass:
+        return decision("research_no_costs")
     created_at = _approval_time(run_row.get("created_at"))
     last_test_end = _approval_time(folds[-1].get("test_end"))
     now = _approval_time(now)
-    if (
-        created_at is None or last_test_end is None or now is None
-        or not now - RESEARCH_APPROVAL_MAX_AGE <= created_at <= now
-        or not now - RESEARCH_APPROVAL_MAX_AGE <= last_test_end <= now
-    ):
-        return "research_stale"
-    return None
+    fresh = (
+        created_at is not None and last_test_end is not None and now is not None
+        and now - RESEARCH_APPROVAL_MAX_AGE <= created_at <= now
+        and now - RESEARCH_APPROVAL_MAX_AGE <= last_test_end <= now
+    )
+    checks["freshness"] = {
+        "created_at": created_at.isoformat() if created_at is not None else None,
+        "last_test_end": last_test_end.isoformat() if last_test_end is not None else None,
+        "passed": fresh,
+    }
+    if not fresh:
+        return decision("research_stale")
+
+    if checks["trials"] is None or trials < 1 or deflated is None:
+        return decision("research_no_deflated_sharpe")
+    try:
+        probability = Decimal(checks["deflated_sharpe"])
+    except InvalidOperation:
+        return decision("research_no_deflated_sharpe")
+    if not probability.is_finite():
+        return decision("research_no_deflated_sharpe")
+    if probability < RESEARCH_APPROVAL_MIN_DEFLATED_SHARPE:
+        return decision("research_deflated_sharpe_low")
+    return decision()

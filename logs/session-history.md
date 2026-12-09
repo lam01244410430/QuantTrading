@@ -800,3 +800,14 @@ exposed an async-engine loop-reuse issue, fixed by keeping its DB operations on
 one event loop, and then passed on its targeted rerun. Overall 93 unique
 targeted tests passed with zero skips. `quanttrading-*` containers were left
 untouched.
+
+## 2026-12-09 — ADR 028 Research Lab, manifests and deflated-Sharpe gate
+
+Codex added the offline holdout and cost grid, stored worker manifests in the
+existing result JSONB, and applied the proposed 0.5 probability threshold
+after the existing research checks. Lam's threshold confirmation is pending.
+Core passed 163 tests and Ruff 0.8.6 passed. The disposable Compose run passed
+580 tests and failed three bot response assertions. The bot response query
+omits robustness, while the create/start gate receives the full saved result.
+Editing the response query requires approval under the task's restriction on
+`backend/bots.py`. The temporary Compose stack, volumes and `.env` were removed.

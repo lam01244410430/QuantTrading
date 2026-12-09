@@ -1,5 +1,11 @@
 # Progress
 
+- ADR 028 implements offline Research Lab, canonical configuration manifests
+  on worker backtests and trial-aware deflated-Sharpe approval. The proposed
+  0.5 probability threshold awaits Lam's confirmation. Core passed 163 tests
+  and Ruff passed. Compose passed 580 tests and failed three bot response
+  assertions because the query omits the stored robustness block.
+
 - Alpha A6a composite paper bots are implemented per ADR 027: migration 0031,
   paper-only request and frozen `signal_spec`, matching composite walk-forward
   admission, shared A3 scoring, causal funding attachment and localized

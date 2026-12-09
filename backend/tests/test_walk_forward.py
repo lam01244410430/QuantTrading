@@ -13,9 +13,10 @@ from sqlalchemy import delete, insert, select
 
 from backend.coin_backtest import simulate_coin
 from backend.database import backtests, candles, create_engine
+from backend.manifest import verify_manifest
 from backend.schemas import BacktestRequest, parameter_grid
 from backend.strategies import consensus_exit, consensus_votes, decide, indicators, signal
-from backend.walk_forward import _efficiency, research_approval, verdict, fold_starts, walk_forward
+from backend.walk_forward import _efficiency, fold_starts, research_approval, research_approval_detail, verdict, walk_forward
 from quanttrading.engine import ACCOUNTING
 
 STRATEGIES = {
@@ -241,14 +242,17 @@ def _approval_run(now, *, fold_count=4, fills=3, sharpe="1", efficiency="0.6", p
                   fee_rate="0.001", slippage_bps="5", created_at=None, test_end=None):
     return {
         "request": {"fee_rate": fee_rate, "slippage_bps": slippage_bps},
-        "result": {"walk_forward": {
-            "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
-            "profitable_folds": fold_count if profitable is None else profitable,
-            "folds": [
-                {"test_end": int((test_end or now).timestamp()), "out_of_sample": {"fills": fills}}
-                for _ in range(fold_count)
-            ],
-        }},
+        "result": {
+            "walk_forward": {
+                "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
+                "profitable_folds": fold_count if profitable is None else profitable,
+                "folds": [
+                    {"test_end": int((test_end or now).timestamp()), "out_of_sample": {"fills": fills}}
+                    for _ in range(fold_count)
+                ],
+            },
+            "robustness": {"trials": 6, "deflated_sharpe": "0.6000"},
+        },
         "created_at": created_at or now,
     }
 
@@ -295,6 +299,48 @@ def test_research_approval_rejects_a_run_with_missing_candles():
     run = _approval_run(now)
     run["result"]["history"] = {"missing_bars": 1}
     assert research_approval(run, now) == "research_data_gap"
+
+
+@pytest.mark.parametrize("robustness", [
+    None, {"trials": 6, "deflated_sharpe": None}, {"deflated_sharpe": "0.6000"},
+    {"trials": 0, "deflated_sharpe": "0.6000"}, {"trials": 6, "deflated_sharpe": "NaN"},
+])
+def test_research_approval_requires_deflated_sharpe_and_trials(robustness):
+    now = datetime.now(timezone.utc)
+    run = _approval_run(now)
+    if robustness is None:
+        del run["result"]["robustness"]
+    else:
+        run["result"]["robustness"] = robustness
+    assert research_approval(run, now) == "research_no_deflated_sharpe"
+
+
+@pytest.mark.parametrize(("probability", "reason"), [
+    ("0.3980", "research_deflated_sharpe_low"), ("0.5000", None), ("0.6000", None),
+])
+def test_research_approval_uses_the_deflated_sharpe_threshold(probability, reason):
+    now = datetime.now(timezone.utc)
+    run = _approval_run(now)
+    run["result"]["robustness"]["deflated_sharpe"] = probability
+
+    assert research_approval(run, now) == reason
+    detail = research_approval_detail(run, now)
+    assert detail["approved"] is (reason is None)
+    assert detail["reason"] == reason
+    checks = detail["checks"]
+    assert checks["trials"] == 6
+    assert checks["deflated_sharpe"] == probability
+    assert checks["min_deflated_sharpe"] == "0.5"
+    assert (checks["verdict"], checks["data_gap"], checks["folds"], checks["fills"]) == ("good", False, 4, 12)
+    assert checks["costs"]["passed"] and checks["freshness"]["passed"]
+
+
+def test_research_approval_checks_freshness_before_deflated_sharpe():
+    now = datetime.now(timezone.utc)
+    run = _approval_run(now, created_at=now - timedelta(days=31))
+    del run["result"]["robustness"]
+
+    assert research_approval(run, now) == "research_stale"
 
 
 def test_consensus_has_no_votes_or_exits_without_enough_closed_bars():
@@ -383,6 +429,10 @@ def test_compose_walk_forward_run():
                 assert detail["result"]["summary"]["bars"] == 40
                 assert len(detail["result"]["walk_forward"]["folds"]) == 2
                 assert detail["result"]["walk_forward"]["combinations"] == 4
+                assert verify_manifest(
+                    detail["result"]["manifest"], config=detail["request"],
+                    data_sha256=detail["result"]["summary"]["input_sha256"],
+                ) == []
             else:
                 assert detail["error"] == "insufficient_data"
         rejected = client.post("/backtests", headers=headers, json={
