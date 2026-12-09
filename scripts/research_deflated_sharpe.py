@@ -404,7 +404,7 @@ def run_rotation(cache_dir: Path, trials_cum: int) -> dict:
     holdout_result = simulate_rotation(
         series, rotation={**rotation.model_dump(mode="json"), "period": frozen["period"]},
         start=holdout_start, anchor=holdout_start,
-        params_at=lambda _index: {"period": frozen["period"]},
+        params_at=lambda _index: frozen,
         interval="1d", **rotation_costs,
     )
     record.update({
