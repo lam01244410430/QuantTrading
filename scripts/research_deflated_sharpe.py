@@ -506,7 +506,6 @@ def run_logistic(cache_dir: Path, candidate_id: str, *, features: list[dict],
         interval="1d", **simulation_kwargs("BTCUSDT", "1d"),
     )
     starts = fold_starts(len(bars), 900, 365)
-    first_test = starts[0] + 900
     low = (len(starts) - 1) * 365
     high = low + 364
     curve = [Decimal(point.equity) for point in trick.equity_curve]
