@@ -194,7 +194,10 @@ async def _switch_account(connection, username: str) -> None:
     # A bot's position was bought in the old account; its next sell would come out of the new one.
     if await connection.scalar(select(func.count()).select_from(paper_bots).where(
         paper_bots.c.username == username, paper_bots.c.venue != "paper",
-        (paper_bots.c.status == "running") | (paper_bots.c.position_qty > 0),
+        (paper_bots.c.status == "running") | (paper_bots.c.position_qty > 0) | (
+            (paper_bots.c.venue == "exchange") & (paper_bots.c.strategy == "rotation")
+            & (paper_bots.c.state["positions"] != {})
+        ),
     )):
         raise HTTPException(409, detail="exchange_bots_active")
     # Today's loss limit is measured against the old account; the next reconciliation takes a new baseline.
@@ -537,14 +540,16 @@ async def place_order(
         bot = None
         if bot_id is not None:
             bot = (await connection.execute(
-                select(paper_bots.c.venue, paper_bots.c.strategy, paper_bots.c.position_qty).where(
+                select(paper_bots.c.venue, paper_bots.c.strategy, paper_bots.c.position_qty, paper_bots.c.state).where(
                     paper_bots.c.id == bot_id, paper_bots.c.username == username,
                 )
             )).mappings().first()
-        reduce_only = (
-            bot is not None and bot["venue"] in ("exchange", "live") and body.side == "SELL"
-            and quantity <= Decimal(bot["position_qty"])
-        )
+        reduce_only = False
+        if bot is not None and bot["venue"] in ("exchange", "live") and body.side == "SELL":
+            position = bot["position_qty"]
+            if bot["venue"] == "exchange" and bot["strategy"] == "rotation":
+                position = bot["state"].get("positions", {}).get(body.symbol, "0")
+            reduce_only = quantity <= Decimal(position)
         active = [row for row in rows if row["status"] in ACTIVE]
         marks = await _prices(connection, {
             base_asset(row["symbol"]) for row in rows if row["side"] == "BUY" and row["limit_price"] is None

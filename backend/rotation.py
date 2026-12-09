@@ -13,7 +13,7 @@ from . import composite as composite_engine
 from .coin_backtest import _DISCLAIMER, _QUANTITY_QUANTUM, _text, _timestamp, canonical_csv_bytes
 from .features import compute
 from .metrics import BARS_PER_YEAR, compute_metrics
-from .portfolio import correlations
+from .portfolio import align, correlations
 from .robustness import trade_returns
 from .schemas import (
     BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
@@ -169,6 +169,71 @@ def rotation_anchor(series, rotation: RotationRequest | Mapping) -> int | None:
     return _first_anchor(prepared, rotation, rotation.period)
 
 
+def rotation_selection(spec, params, series_by_symbol, latest_open_ts, interval):
+    """Rank the latest aligned bars and report which symbols can be rebalanced."""
+    period = params["period"]
+    feature_bars = period if spec.feature in ("ma_gap", "range_position") else period + 1
+    minimum = max(feature_bars, spec.regime_sma or 0)
+    if spec.weighting == "inverse_volatility":
+        minimum = max(minimum, ATR_PERIOD + 1)
+    eligible = {}
+    bearish = False
+    for symbol in spec.symbols:
+        bars = [bar for bar in series_by_symbol.get(symbol, ()) if bar["open_ts"] <= latest_open_ts]
+        if not bars or bars[-1]["open_ts"] != latest_open_ts:
+            continue
+        start = len(bars) - 1
+        while start > 0 and bars[start]["open_ts"] - bars[start - 1]["open_ts"] == interval:
+            start -= 1
+        if symbol == "BTCUSDT" and spec.regime_sma is not None and len(bars) - start >= spec.regime_sma:
+            closes = [Decimal(bar["close"]) for bar in bars[-spec.regime_sma:]]
+            bearish = closes[-1] < sum(closes) / spec.regime_sma
+        if len(bars) - start >= minimum:
+            eligible[symbol] = bars[start:]
+    if not eligible:
+        return {}, set()
+
+    aligned = align(eligible)
+    usable, candidates, shares = set(), [], {}
+    for symbol, bars in aligned.items():
+        value = compute(spec.feature, period, bars)[-1]
+        if value is None:
+            continue
+        if spec.weighting == "inverse_volatility":
+            share = atr_share(bars)
+            if share is None or share <= 0:
+                continue
+            shares[symbol] = share
+        usable.add(symbol)
+        if _passes_absolute_filter(spec, value):
+            candidates.append((symbol, value))
+
+    if bearish:
+        return {}, usable
+    with localcontext(ACCOUNTING):
+        _, weights = _rank(spec, params["top_k"], candidates, shares)
+    return weights, usable
+
+
+def _passes_absolute_filter(rotation, value):
+    return not rotation.absolute_filter or (value > 0 if rotation.direction == "high" else value < 0)
+
+
+def _rank(rotation, top_k, candidates, shares):
+    candidates.sort(key=lambda item: item[1], reverse=rotation.direction == "high")
+    selected = [symbol for symbol, _ in candidates[:top_k]]
+    if rotation.weighting == "equal":
+        weights = {symbol: Decimal("1") / top_k for symbol in selected}
+    elif selected:
+        inverse = {symbol: Decimal("1") / shares[symbol] for symbol in selected}
+        total = sum(inverse.values(), Decimal("0"))
+        share = Decimal(len(selected)) / top_k
+        weights = {symbol: share * value / total for symbol, value in inverse.items()}
+    else:
+        weights = {}
+    return selected, weights
+
+
 def _select(
     prepared: _Prepared,
     rotation: RotationRequest,
@@ -214,24 +279,10 @@ def _select(
                 share = atrs[symbol][index]
                 if share is None or share <= 0:
                     continue
-            if rotation.absolute_filter:
-                if rotation.direction == "high" and value <= 0:
-                    continue
-                if rotation.direction == "low" and value >= 0:
-                    continue
-            candidates.append((symbol, value))
-    candidates.sort(key=lambda item: item[1], reverse=rotation.direction == "high")
-    selected = [symbol for symbol, _ in candidates[:params["top_k"]]]
-    if rotation.weighting == "equal":
-        weights = {symbol: Decimal("1") / params["top_k"] for symbol in selected}
-    elif selected:
-        inverse = {symbol: Decimal("1") / atrs[symbol][index] for symbol in selected}
-        total = sum(inverse.values(), Decimal("0"))
-        share = Decimal(len(selected)) / params["top_k"]
-        weights = {symbol: share * value / total for symbol, value in inverse.items()}
-    else:
-        weights = {}
-    return selected, weights
+            if _passes_absolute_filter(rotation, value):
+                candidates.append((symbol, value))
+    shares = {symbol: atrs[symbol][index] for symbol, _ in candidates} if atrs else {}
+    return _rank(rotation, params["top_k"], candidates, shares)
 
 
 def _simulate_core(
