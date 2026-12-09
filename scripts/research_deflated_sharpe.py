@@ -1,28 +1,32 @@
-"""Offline deflated-Sharpe study runner (pre-registered plan).
+"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1 and 2).
 
-See docs/research-deflated-sharpe-plan.md. Reads real Binance Spot public
-klines (no key, no live orders), runs each pre-registered candidate through
-the repo's own Research Lab / walk-forward pipeline, and records one JSON
-manifest per candidate under --out-dir.
+See docs/research-deflated-sharpe-plan.md (round 1, C0-C10) and
+docs/research-deflated-sharpe-plan-round2.md (round 2, R1-R4). Reads real
+Binance public market data (no key, no live orders), runs each pre-registered
+candidate through the repo's own Research Lab / walk-forward pipeline, and
+records one JSON manifest per candidate under --out-dir.
 
 Trial accounting: cumulative N starts at 6 (the published SMA baseline) and
 grows by each candidate's grid combinations in registration order, including
-failures. Deflated Sharpe is computed with robustness.analyse() on the
-walk-forward OUT-OF-SAMPLE equity curve, exactly as backend/worker.py does,
-except trials is the cumulative N instead of the single run's combinations.
+failures. Round 2 starts at N=32 and adds at most 12 (final N=44). Deflated
+Sharpe is computed with robustness.analyse() on the walk-forward
+OUT-OF-SAMPLE equity curve, exactly as backend/worker.py does, except trials
+is the cumulative N instead of the single run's combinations.
 
 Usage (from the repo root on Oregon):
-    .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12
-    .venv/bin/python scripts/research_deflated_sharpe.py --candidates C0 --out-dir research/deflated-sharpe-2026-12
+    .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 32 --candidates R1,R2a,R2b,R3
+    .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 40 --candidates R4-2024,R4-2025
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import subprocess
 import sys
 import time
+import zipfile
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -47,7 +51,9 @@ from backend.walk_forward import fold_starts  # noqa: E402
 from quanttrading import metrics as pure  # noqa: E402
 
 API_URL = "https://data-api.binance.vision/api/v3/klines"
+FUNDING_ARCHIVE = "https://data.binance.vision/data/futures/um"
 BASELINE_TRIALS = 6
+ROUND2_TRIALS_START = 32
 GATE = 0.6
 CAPITAL = Decimal("10000")
 FEE = Decimal("0.001")
@@ -61,15 +67,28 @@ ROTATION_SYMBOLS = (
 )
 
 
-def fetch_bars(cache_dir: Path, symbol: str, interval: str, start: datetime) -> list[dict]:
-    """Closed Binance Spot klines from `start` (inclusive) to END (exclusive)."""
-    cache = cache_dir / f"{symbol}-{interval}-{start.date()}-2026-12-09.json"
+def fetch_bars(cache_dir: Path, symbol: str, interval: str, start: datetime,
+               end: datetime | None = None, include_taker: bool = False) -> list[dict]:
+    """Closed Binance Spot klines from `start` (inclusive) to `end` (exclusive).
+
+    Default `end` is END (2026-12-10 exclusive). The cache file keeps the
+    round-1 name for the default range without taker data, so round-1 caches
+    stay valid; any other range / taker fetch gets its own cache file.
+    """
+    end = END if end is None else end
+    if end == END and not include_taker:
+        cache = cache_dir / f"{symbol}-{interval}-{start.date()}-2026-12-09.json"
+    else:
+        suffix = "-taker" if include_taker else ""
+        cache = cache_dir / (
+            f"{symbol}-{interval}-{start.date()}-to-{end.date()}{suffix}.json"
+        )
     if cache.exists():
         rows = json.loads(cache.read_text())
         return [_bar(row) for row in rows]
     rows: list[dict] = []
     start_ms = int(start.timestamp() * 1000)
-    end_ms = int(END.timestamp() * 1000)
+    end_ms = int(end.timestamp() * 1000)
     with httpx.Client(timeout=30) as client:
         while start_ms < end_ms:
             response = client.get(API_URL, params={
@@ -78,7 +97,7 @@ def fetch_bars(cache_dir: Path, symbol: str, interval: str, start: datetime) -> 
             })
             response.raise_for_status()
             parsed, _skipped = parse_klines(response.json(), symbol, interval)
-            closed = [row for row in parsed if row["is_closed"] and row["open_ts"] < END]
+            closed = [row for row in parsed if row["is_closed"] and row["open_ts"] < end]
             if not closed:
                 break
             rows.extend(closed)
@@ -92,19 +111,139 @@ def fetch_bars(cache_dir: Path, symbol: str, interval: str, start: datetime) -> 
     return rows
 
 
+def _funding_rows_from_zip(content: bytes) -> list[tuple[int, str]]:
+    """Parse one Binance funding-rate archive zip.
+
+    Monthly/daily archive CSVs have header
+    ``calc_time,funding_interval_hours,last_funding_rate``.
+    """
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        name = archive.namelist()[0]
+        lines = archive.read(name).decode().splitlines()
+    rows = []
+    for line in lines[1:]:
+        parts = line.split(",")
+        if len(parts) < 3:
+            continue
+        rows.append((int(parts[0]), parts[2].strip()))
+    return rows
+
+
+def fetch_funding(cache_dir: Path, symbol: str, start: datetime,
+                  end: datetime | None = None) -> list[tuple[int, str]]:
+    """Public Binance Futures funding prints (no key).
+
+    Source: the official Binance public data archive
+    (data.binance.vision/data/futures/um), monthly zips, with daily zips as
+    fallback for a month whose monthly file is not published yet (e.g. the
+    current partial month). The live ``fapi.binance.com`` endpoint is
+    geo-blocked from the Oregon host (HTTP 451, "restricted location"), so it
+    cannot be used here; the archive carries the same underlying prints.
+    Returns [(calc_time_ms, rate)] sorted by time.
+    """
+    end = END if end is None else end
+    cache = cache_dir / f"funding-{symbol}-{start.date()}-to-{end.date()}.json"
+    if cache.exists():
+        return [(int(ts), rate) for ts, rate in json.loads(cache.read_text())]
+    end_ms = int(end.timestamp() * 1000)
+    prints: list[tuple[int, str]] = []
+    with httpx.Client(timeout=60) as client:
+        year, month = start.year, start.month
+        while (year, month) <= (end.year, end.month):
+            monthly_url = (
+                f"{FUNDING_ARCHIVE}/monthly/fundingRate/{symbol}/"
+                f"{symbol}-fundingRate-{year}-{month:02d}.zip"
+            )
+            response = client.get(monthly_url)
+            if response.status_code == 200:
+                rows = _funding_rows_from_zip(response.content)
+            elif response.status_code == 404:
+                # Current partial month: fall back to one daily zip per day.
+                rows = []
+                day = datetime(year, month, 1, tzinfo=timezone.utc)
+                while day.month == month and day < end:
+                    daily_url = (
+                        f"{FUNDING_ARCHIVE}/daily/fundingRate/{symbol}/"
+                        f"{symbol}-fundingRate-{day.year}-{day.month:02d}-{day.day:02d}.zip"
+                    )
+                    daily = client.get(daily_url)
+                    if daily.status_code == 200:
+                        rows.extend(_funding_rows_from_zip(daily.content))
+                    elif daily.status_code != 404:
+                        daily.raise_for_status()
+                    day += timedelta(days=1)
+                    time.sleep(0.05)
+            else:
+                response.raise_for_status()
+                rows = []
+            prints.extend(
+                (ts, rate) for ts, rate in rows
+                if int(start.timestamp() * 1000) <= ts < end_ms
+            )
+            time.sleep(0.05)
+            month += 1
+            if month == 13:
+                year, month = year + 1, 1
+    prints.sort()
+    # Deduplicate (keep the first row per timestamp).
+    seen: set[int] = set()
+    unique: list[tuple[int, str]] = []
+    for ts, rate in prints:
+        if ts not in seen:
+            seen.add(ts)
+            unique.append((ts, rate))
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(unique))
+    return unique
+
+
+def attach_funding_offline(bars: list[dict], prints: list[tuple[int, str]]) -> list[dict]:
+    """Mirror backend/funding.py::attach_funding (same no-look-ahead buckets).
+
+    Each bar gets the funding prints with timestamp <= its close and > the
+    previous bar's close, plus ``close_ms`` / ``funding_first_ms`` exactly as
+    the backend's feature code expects.
+    """
+    first_ms = prints[0][0] if prints else None
+    step_ms = 86400 * 1000  # round-2 funding runs are 1d bars only
+    attached = []
+    cursor = 0
+    previous_close_ms = None
+    for bar in bars:
+        close_ms = int(bar["open_ts"].timestamp() * 1000) + step_ms - 1
+        bucket = []
+        while cursor < len(prints) and prints[cursor][0] <= close_ms:
+            timestamp, rate = prints[cursor]
+            if previous_close_ms is not None and timestamp > previous_close_ms:
+                bucket.append((timestamp, rate))
+            cursor += 1
+        attached.append({
+            **bar,
+            "close_ms": close_ms,
+            "funding": bucket,
+            "funding_first_ms": first_ms,
+        })
+        previous_close_ms = close_ms
+    return attached
+
+
 def _dump(row: dict) -> dict:
+    taker = row.get("taker_buy_volume")
     return {
         "open_ts": row["open_ts"].isoformat(),
         "open": str(row["open"]), "high": str(row["high"]), "low": str(row["low"]),
         "close": str(row["close"]), "volume": str(row["volume"]),
+        "taker_buy_volume": None if taker is None else str(taker),
     }
 
 
 def _bar(row: dict) -> dict:
+    taker = row.get("taker_buy_volume")
     return {
         "open_ts": datetime.fromisoformat(row["open_ts"]),
         "open": Decimal(row["open"]), "high": Decimal(row["high"]), "low": Decimal(row["low"]),
         "close": Decimal(row["close"]), "volume": Decimal(row["volume"]),
+        "taker_buy_volume": None if taker is None else Decimal(taker),
     }
 
 
@@ -294,22 +433,63 @@ def run_composite(cache_dir: Path, trials_cum: int) -> dict:
     return record
 
 
-def run_logistic(cache_dir: Path, trials_cum: int) -> dict:
-    bars = fetch_bars(cache_dir, "BTCUSDT", "1d", datetime(2021, 1, 1, tzinfo=timezone.utc))
+def run_logistic(cache_dir: Path, candidate_id: str, *, features: list[dict],
+                  trials_new: int, trials_cum: int,
+                  include_taker: bool = False, funding: bool = False) -> dict:
+    bars = fetch_bars(
+        cache_dir, "BTCUSDT", "1d", datetime(2021, 1, 1, tzinfo=timezone.utc),
+        include_taker=include_taker,
+    )
+    funding_prints: list[tuple[int, str]] = []
+    if funding:
+        funding_prints = fetch_funding(
+            cache_dir, "BTCUSDT", datetime(2021, 1, 1, tzinfo=timezone.utc),
+        )
+        bars = attach_funding_offline(bars, funding_prints)
     holdout = HOLDOUT_DAYS
     strategy = LogisticStrategy.model_validate({
-        "features": [{"feature": "momentum", "period": 20}, {"feature": "rsi", "period": 14}],
+        "features": features,
         "horizon": 5, "l2": "0.1", "entry": "0.55", "exit": "0.50",
     })
     config = {
-        "candidate": "C8", "strategy": "logistic",
+        "candidate": candidate_id, "strategy": "logistic",
         "features": strategy.model_dump(mode="json"),
         "grid": {"zscore_bars": [50, 100]},
         "symbol": "BTCUSDT", "interval": "1d", "holdout_bars": holdout,
         "fee_rate": str(FEE), "slippage_bps": str(SLIPPAGE),
         "train_bars": 300, "test_bars": 100, "objective": "sharpe",
     }
-    record = base_record("C8", config, bars, 2, trials_cum)
+    record = base_record(candidate_id, config, bars, trials_new, trials_cum)
+    if funding:
+        # canonical_csv_bytes hashes OHLCV only, so record the non-price
+        # inputs separately for reproducibility.
+        record["data"]["funding_source"] = (
+            "binance futures public data archive "
+            "(data.binance.vision/data/futures/um, monthly zips + daily "
+            "fallback; fapi.binance.com is geo-blocked from Oregon, HTTP 451)"
+        )
+        record["data"]["funding_prints"] = len(funding_prints)
+        record["data"]["funding_first"] = (
+            datetime.fromtimestamp(funding_prints[0][0] / 1000, tz=timezone.utc).isoformat()
+            if funding_prints else None
+        )
+        record["data"]["funding_last"] = (
+            datetime.fromtimestamp(funding_prints[-1][0] / 1000, tz=timezone.utc).isoformat()
+            if funding_prints else None
+        )
+        record["data"]["funding_sha256"] = sha256(
+            json.dumps(funding_prints).encode(),
+        ).hexdigest()
+    if include_taker:
+        record["data"]["taker_sha256"] = sha256(
+            ",".join(
+                "" if bar.get("taker_buy_volume") is None else str(bar["taker_buy_volume"])
+                for bar in bars
+            ).encode(),
+        ).hexdigest()
+        record["data"]["taker_missing_bars"] = sum(
+            1 for bar in bars if bar.get("taker_buy_volume") is None
+        )
     pre = bars[:-holdout]
     result = walk_forward_logistic(
         pre, logistic=strategy, search=wf_search({"zscore_bars": [50, 100]}),
@@ -368,23 +548,35 @@ def run_logistic(cache_dir: Path, trials_cum: int) -> dict:
     return record
 
 
-def run_rotation(cache_dir: Path, trials_cum: int) -> dict:
+def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
+                         absolute_filter: bool, regime_sma: int | None,
+                         trials_new: int, trials_cum: int,
+                         end: datetime | None = None,
+                         selected_from: dict | None = None) -> dict:
     start = datetime(2021, 1, 1, tzinfo=timezone.utc)
-    series = {symbol: fetch_bars(cache_dir, symbol, "1d", start) for symbol in ROTATION_SYMBOLS}
+    end = END if end is None else end
+    series = {
+        symbol: fetch_bars(cache_dir, symbol, "1d", start, end=end)
+        for symbol in ROTATION_SYMBOLS
+    }
     holdout = HOLDOUT_DAYS
     rotation = RotationRequest.model_validate({
         "symbols": list(ROTATION_SYMBOLS), "feature": "momentum", "period": 20,
         "direction": "high", "top_k": 2, "rebalance_bars": 7, "weighting": "equal",
+        "absolute_filter": absolute_filter, "regime_sma": regime_sma,
     })
     config = {
-        "candidate": "C9", "strategy": "rotation",
+        "candidate": candidate_id, "strategy": "rotation",
         "rotation": rotation.model_dump(mode="json"),
         "grid": {"period": [20, 60]},
         "symbols": list(ROTATION_SYMBOLS), "interval": "1d", "holdout_bars": holdout,
         "fee_rate": str(FEE), "slippage_bps": str(SLIPPAGE),
         "train_bars": 300, "test_bars": 100, "objective": "sharpe",
+        "data_end": end.date().isoformat(),
     }
-    record = base_record("C9", config, series["BTCUSDT"], 2, trials_cum)
+    if selected_from is not None:
+        config["selected_from"] = selected_from
+    record = base_record(candidate_id, config, series["BTCUSDT"], trials_new, trials_cum)
     record["data"]["symbols"] = list(ROTATION_SYMBOLS)
     record["data"]["data_sha256"] = sha256(
         b"".join(canonical_csv_bytes(series[symbol]) for symbol in ROTATION_SYMBOLS),
@@ -502,7 +694,39 @@ def run_consensus(cache_dir: Path, trials_cum: int) -> dict:
     return record
 
 
-CANDIDATES = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10")
+def select_r4_variant(out_dir: Path) -> dict:
+    """Pre-registered R4 selection rule (see the round-2 plan).
+
+    Best rotation variant = highest deflated prob among R1/R2a/R2b on the
+    main protocol; ties break by OOS Sharpe, then holdout Sharpe. Only the
+    filter configuration is carried over; `period` is re-searched per window.
+    """
+    best = None
+    for candidate_id in ("R1", "R2a", "R2b"):
+        path = out_dir / f"{candidate_id}.json"
+        record = json.loads(path.read_text())
+        key = (
+            float(record["robustness"]["deflated_sharpe"]),
+            float(record["oos_sharpe"]),
+            float(record["holdout"]["sharpe"] or -9999),
+        )
+        if best is None or key > best[0]:
+            best = (key, candidate_id, record)
+    _, candidate_id, record = best
+    rotation = record["config"]["rotation"]
+    return {
+        "rule": "highest deflated prob among R1/R2a/R2b (main protocol); "
+                "ties by OOS Sharpe, then holdout Sharpe",
+        "candidate": candidate_id,
+        "absolute_filter": rotation["absolute_filter"],
+        "regime_sma": rotation["regime_sma"],
+        "deflated_sharpe": record["robustness"]["deflated_sharpe"],
+        "oos_sharpe": record["oos_sharpe"],
+        "holdout_sharpe": record["holdout"]["sharpe"],
+    }
+
+
+CANDIDATES = ("R1", "R2a", "R2b", "R3", "R4-2024", "R4-2025")
 
 
 def main() -> int:
@@ -511,9 +735,10 @@ def main() -> int:
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--candidates", default=",".join(CANDIDATES))
     parser.add_argument(
-        "--trials-start", type=int, default=BASELINE_TRIALS,
+        "--trials-start", type=int, default=ROUND2_TRIALS_START,
         help="Cumulative trial count BEFORE the first candidate in this run "
-             "(6 = the published baseline; use 29 to resume at C9 after C0-C8).",
+             "(6 = the published baseline; 32 = round 2 start; use 29 to "
+             "resume at C9 after C0-C8; 40 to resume at R4 after R1-R3).",
     )
     args = parser.parse_args()
     cache_dir = Path(args.cache_dir)
@@ -591,13 +816,62 @@ def main() -> int:
             record = run_composite(cache_dir, trials)
         elif candidate_id == "C8":
             trials += 2
-            record = run_logistic(cache_dir, trials)
+            record = run_logistic(
+                cache_dir, "C8",
+                features=[{"feature": "momentum", "period": 20},
+                          {"feature": "rsi", "period": 14}],
+                trials_new=2, trials_cum=trials,
+            )
         elif candidate_id == "C9":
             trials += 2
-            record = run_rotation(cache_dir, trials)
+            record = run_rotation_variant(
+                cache_dir, "C9", absolute_filter=False, regime_sma=None,
+                trials_new=2, trials_cum=trials,
+            )
         elif candidate_id == "C10":
             trials += 1
             record = run_consensus(cache_dir, trials)
+        elif candidate_id == "R1":
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R1", absolute_filter=True, regime_sma=None,
+                trials_new=2, trials_cum=trials,
+            )
+        elif candidate_id == "R2a":
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R2a", absolute_filter=False, regime_sma=200,
+                trials_new=2, trials_cum=trials,
+            )
+        elif candidate_id == "R2b":
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R2b", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials,
+            )
+        elif candidate_id == "R3":
+            trials += 2
+            record = run_logistic(
+                cache_dir, "R3",
+                features=[{"feature": "momentum", "period": 20},
+                          {"feature": "rsi", "period": 14},
+                          {"feature": "taker_buy_ratio", "period": 20},
+                          {"feature": "funding_rate", "period": 7}],
+                trials_new=2, trials_cum=trials,
+                include_taker=True, funding=True,
+            )
+        elif candidate_id in ("R4-2024", "R4-2025"):
+            trials += 2
+            selection = select_r4_variant(out_dir)
+            year = int(candidate_id.split("-")[1])
+            cutoff = datetime(year, 12, 9, tzinfo=timezone.utc)
+            record = run_rotation_variant(
+                cache_dir, candidate_id,
+                absolute_filter=selection["absolute_filter"],
+                regime_sma=selection["regime_sma"],
+                trials_new=2, trials_cum=trials,
+                end=cutoff, selected_from=selection,
+            )
         else:
             raise ValueError(f"unknown candidate {candidate_id}")
         record["seconds"] = round(time.time() - started, 1)
@@ -615,7 +889,9 @@ def main() -> int:
     # Merge with per-candidate files already in the out dir (a resumed run
     # must not drop earlier candidates from the summary).
     merged = {}
-    for path in sorted(out_dir.glob("C*.json")):
+    for path in sorted(out_dir.glob("*.json")):
+        if path.name == "summary.json":
+            continue
         try:
             record = json.loads(path.read_text())
         except (OSError, ValueError):

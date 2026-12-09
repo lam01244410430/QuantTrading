@@ -76,11 +76,15 @@ gate vẫn dựa trên deflated prob của giao thức chính.
   `scripts/research_deflated_sharpe.py`, không sửa `backend/`:
   - `taker_buy_volume`: giữ lại trường kline thứ 10 (hiện runner bỏ đi khi
     cache); cache riêng có hậu tố `-taker` để không lẫn cache đợt 1.
-  - `funding_rate`: fetch public `https://fapi.binance.com/fapi/v1/fundingRate`
-    (BTCUSDT, từ 2021-01-01, phân trang theo `fundingTime`, không key), gắn
-    vào bar theo đúng logic `backend/funding.py::attach_funding` (bucket mỗi
-    bar = các print có timestamp ≤ close của bar và > close của bar trước —
-    không look-ahead).
+  - `funding_rate`: fetch public từ **Binance public data archive**
+    `https://data.binance.vision/data/futures/um` (monthly zip, fallback daily
+    zip cho tháng hiện tại chưa publish), **không phải** `fapi.binance.com`
+    như đăng ký ban đầu — endpoint fapi bị geo-block từ host Oregon (HTTP
+    451 "restricted location", kiểm chứng 2026-12-10 cả trên Oregon lẫn VM
+    local; `fapi1/2/3` redirect về trang chủ). Archive chứa cùng các print
+    funding gốc của Binance, không key. Sửa đổi này được ghi vào plan và
+    commit TRƯỚC khi R3 chạy; dữ liệu và hash (`funding_sha256`) vẫn ghi
+    đầy đủ trong `R3.json` như đăng ký.
   - `canonical_csv_bytes` chỉ hash OHLCV, nên R3 ghi thêm `funding_sha256`
     (hash các print funding) và `taker_sha256` (hash chuỗi taker-buy volume)
     vào JSON để tái hiện được.
