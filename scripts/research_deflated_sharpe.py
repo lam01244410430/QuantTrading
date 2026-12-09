@@ -345,8 +345,10 @@ def run_logistic(cache_dir: Path, trials_cum: int) -> dict:
         "sharpe_variance": report.sharpe_variance,
         "frozen_params": frozen,
         "holdout": {
-            "sharpe": None if holdout_sharpe is None else format(holdout_sharpe, "f"),
-            "return_pct": format((segment[-1] / segment[0] - 1) * 100, "f"),
+            "sharpe": None if holdout_sharpe is None else format(
+                holdout_sharpe.quantize(Decimal("0.0001")), "f"),
+            "return_pct": format(
+                ((segment[-1] / segment[0] - 1) * 100).quantize(Decimal("0.0001")), "f"),
             "fills": holdout_fills, "bars": holdout,
             "start_time": trick.equity_curve[low].time,
             "end_time": trick.equity_curve[high].time,
@@ -387,10 +389,14 @@ def run_rotation(cache_dir: Path, trials_cum: int) -> dict:
     record["data"]["data_sha256"] = sha256(
         b"".join(canonical_csv_bytes(series[symbol]) for symbol in ROTATION_SYMBOLS),
     ).hexdigest()
+    rotation_costs = {
+        "allocation_pct": ALLOCATION, "fee_rate": FEE,
+        "starting_capital": CAPITAL, "slippage_bps": SLIPPAGE,
+    }
     pre = {symbol: rows[:-holdout] for symbol, rows in series.items()}
     result = walk_forward_rotation(
         pre, rotation=rotation, search=wf_search({"period": [20, 60]}),
-        interval="1d", **simulation_kwargs("BTCUSDT", "1d"),
+        interval="1d", **rotation_costs,
     )
     report = result.walk_forward
     frozen = frozen_params(report)
@@ -399,7 +405,7 @@ def run_rotation(cache_dir: Path, trials_cum: int) -> dict:
         series, rotation={**rotation.model_dump(mode="json"), "period": frozen["period"]},
         start=holdout_start, anchor=holdout_start,
         params_at=lambda _index: {"period": frozen["period"]},
-        interval="1d", **simulation_kwargs("BTCUSDT", "1d"),
+        interval="1d", **rotation_costs,
     )
     record.update({
         "oos_sharpe": report.out_of_sample_sharpe,
@@ -504,6 +510,11 @@ def main() -> int:
     parser.add_argument("--cache-dir", default="/tmp/quanttrade-deflated-sharpe")
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--candidates", default=",".join(CANDIDATES))
+    parser.add_argument(
+        "--trials-start", type=int, default=BASELINE_TRIALS,
+        help="Cumulative trial count BEFORE the first candidate in this run "
+             "(6 = the published baseline; use 29 to resume at C9 after C0-C8).",
+    )
     args = parser.parse_args()
     cache_dir = Path(args.cache_dir)
     out_dir = Path(args.out_dir)
@@ -512,7 +523,7 @@ def main() -> int:
 
     daily = fetch_bars(cache_dir, "BTCUSDT", "1d", datetime(2021, 1, 1, tzinfo=timezone.utc))
     four_hour = None
-    trials = BASELINE_TRIALS
+    trials = args.trials_start
     results: list[dict] = []
     for candidate_id in wanted:
         started = time.time()
