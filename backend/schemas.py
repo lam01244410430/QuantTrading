@@ -15,6 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from quanttrading.validation import Rejected, parameters
 
@@ -303,7 +304,8 @@ STRATEGY_PARAMS = {
     "momentum": MomentumParams,
     "consensus": ConsensusParams,
 }
-Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus", "composite"]
+BacktestStrategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus", "composite"]
+Strategy = Literal[BacktestStrategy, "rotation"]
 
 
 # Real-money bots (ADR 017): constants, not configuration.
@@ -393,15 +395,6 @@ class CompositeBotCreate(PaperBotBase):
         return value
 
 
-PaperBotCreate = Annotated[
-    Union[
-        SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, BreakoutBotCreate, MomentumBotCreate,
-        ConsensusBotCreate, CompositeBotCreate,
-    ],
-    Field(discriminator="strategy"),
-]
-
-
 class BotResearch(BaseModel):
     """Out-of-sample result of the walk-forward run a bot's parameters come from."""
     run_id: UUID
@@ -427,6 +420,7 @@ class PaperBot(BaseModel):
     venue: Literal["paper", "exchange", "live"]
     risk_pct: SignedDecimal | None = None
     signal_spec: "CompositeSignalSpec | None" = None
+    rotation_spec: "RotationRequest | None" = None
     # None: no walk-forward run backs the parameters (never linked, or the run was deleted).
     research: BotResearch | None = None
     last_candle_open_ts: datetime | None
@@ -759,9 +753,6 @@ class CompositeSignalSpec(BaseModel):
         return self
 
 
-PaperBot.model_rebuild(_types_namespace={"CompositeSignalSpec": CompositeSignalSpec})
-
-
 class LogisticFeature(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -845,6 +836,51 @@ class RotationRequest(BaseModel):
         return self
 
 
+PaperBot.model_rebuild()
+
+
+class RotationBotCreate(PaperBotBase):
+    strategy: Literal["rotation"]
+    rotation: RotationRequest
+    research_run_id: UUID
+    venue: Literal["paper", "exchange"] = "paper"
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_rotation_request(cls, value):
+        if isinstance(value, dict):
+            if "params" in value:
+                raise PydanticCustomError("rotation_bot_request", "rotation: parameters come from the research run")
+            if "risk_pct" in value:
+                raise PydanticCustomError("rotation_bot_request", "rotation: risk_pct is not supported")
+            if value.get("venue") == "live":
+                raise PydanticCustomError("rotation_bot_request", "rotation: paper and testnet bots only")
+            rotation = value.get("rotation")
+            feature = rotation.get("feature") if isinstance(rotation, dict) else getattr(rotation, "feature", None)
+            if feature == "composite":
+                raise PydanticCustomError("rotation_bot_request", "rotation: composite features are not supported")
+            if feature in ("funding_rate", "taker_buy_ratio"):
+                raise PydanticCustomError("rotation_bot_request", f"rotation: {feature} is not supported")
+            if value.get("research_run_id") is None:
+                raise PydanticCustomError("rotation_bot_request", "rotation: research run is required")
+        return value
+
+    @model_validator(mode="after")
+    def validate_clock_symbol(self):
+        if self.rotation.symbols[0] != self.symbol:
+            raise PydanticCustomError("rotation_bot_request", "rotation: symbols must start with the bot symbol")
+        return self
+
+
+PaperBotCreate = Annotated[
+    Union[
+        SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, BreakoutBotCreate, MomentumBotCreate,
+        ConsensusBotCreate, CompositeBotCreate, RotationBotCreate,
+    ],
+    Field(discriminator="strategy"),
+]
+
+
 def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]]) -> list[dict[str, int]]:
     """Sorted rotation parameter combinations, with unsearched values fixed to the request."""
     names = sorted(grid)
@@ -889,7 +925,7 @@ class BacktestRequest(BaseModel):
     starting_capital: Annotated[str, Field(pattern=r"^[0-9]{1,10}(?:\.[0-9]{1,2})?$")] = "10000.00"
     position_size: str = "50"
     fee_rate: Annotated[str, Field(pattern=r"^[0-9]{1,2}(?:\.[0-9]{1,8})?$")] = "0.001"
-    strategy: Strategy | None = None
+    strategy: BacktestStrategy | None = None
     params: dict[str, object] | None = None
     composite: CompositeStrategy | None = None
     logistic: LogisticStrategy | None = None

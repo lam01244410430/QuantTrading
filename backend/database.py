@@ -179,6 +179,7 @@ paper_bots = Table(
     Column("strategy", String(32), nullable=False),
     Column("params", JSONB, nullable=False),
     Column("signal_spec", JSONB),
+    Column("rotation_spec", JSONB),
     Column("order_notional_usdt", Numeric, nullable=False),
     Column("status", String(12), nullable=False),
     Column("position_qty", Numeric, nullable=False, server_default="0"),
@@ -192,7 +193,8 @@ paper_bots = Table(
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     CheckConstraint("interval IN ('1m', '15m', '1h', '4h', '1d')", name="ck_paper_bots_interval"),
     CheckConstraint(
-        "strategy IN ('sma_cross', 'rsi_reversion', 'ma_deviation', 'consensus', 'breakout', 'momentum', 'composite')",
+        "strategy IN ('sma_cross', 'rsi_reversion', 'ma_deviation', 'consensus', 'breakout', 'momentum', "
+        "'composite', 'rotation')",
         name="ck_paper_bots_strategy",
     ),
     CheckConstraint("order_notional_usdt > 0"),
