@@ -2,7 +2,7 @@
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability
-  threshold was confirmed by Lam on 2026-12-10. Core passed 163 tests
+  threshold was confirmed by Lam on 2026-12-10, then raised to 0.6 the same day. Core passed 163 tests
   and Ruff passed. Compose passed 580 tests and failed three bot response
   assertions because the query omits the stored robustness block.
 

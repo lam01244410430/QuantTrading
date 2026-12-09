@@ -316,7 +316,8 @@ def test_research_approval_requires_deflated_sharpe_and_trials(robustness):
 
 
 @pytest.mark.parametrize(("probability", "reason"), [
-    ("0.3980", "research_deflated_sharpe_low"), ("0.5000", None), ("0.6000", None),
+    ("0.3980", "research_deflated_sharpe_low"), ("0.5000", "research_deflated_sharpe_low"),
+    ("0.5999", "research_deflated_sharpe_low"), ("0.6000", None),
 ])
 def test_research_approval_uses_the_deflated_sharpe_threshold(probability, reason):
     now = datetime.now(timezone.utc)
@@ -330,7 +331,7 @@ def test_research_approval_uses_the_deflated_sharpe_threshold(probability, reaso
     checks = detail["checks"]
     assert checks["trials"] == 6
     assert checks["deflated_sharpe"] == probability
-    assert checks["min_deflated_sharpe"] == "0.5"
+    assert checks["min_deflated_sharpe"] == "0.6"
     assert (checks["verdict"], checks["data_gap"], checks["folds"], checks["fills"]) == ("good", False, 4, 12)
     assert checks["costs"]["passed"] and checks["freshness"]["passed"]
 

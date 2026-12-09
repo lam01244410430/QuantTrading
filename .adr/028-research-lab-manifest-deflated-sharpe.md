@@ -2,7 +2,8 @@
 
 ## Status
 
-Implemented with an approval threshold of 0.5 confirmed by Lam on 2026-12-10.
+Implemented with an approval threshold of 0.6. Lam confirmed 0.5 on 2026-12-10
+and raised it to 0.6 the same day for a stricter gate.
 
 ## Context
 
@@ -29,18 +30,20 @@ use the deflated-Sharpe probability that the worker already reports.
 - The research gate keeps the existing verdict, gap, fold, fill, cost and
   freshness order. It then requires at least one recorded trial and a valid
   deflated-Sharpe probability. Missing statistics return
-  `research_no_deflated_sharpe`. Values below 0.5 return
-  `research_deflated_sharpe_low`. The threshold of 0.5 was confirmed by Lam on
-  2026-12-10. A value above 0.5 means the true Sharpe has a greater than 50%
-  probability of exceeding the benchmark for the best expected skill-less
-  trial. The confirmed comparison includes equality at the boundary.
+  `research_no_deflated_sharpe`. Values below 0.6 return
+  `research_deflated_sharpe_low`. The threshold was 0.5 when Lam confirmed it on
+  2026-12-10, then raised to 0.6 the same day for a stricter gate. A value at
+  or above 0.6 means the true Sharpe has at least a 60% probability of
+  exceeding the benchmark for the best expected skill-less trial. The
+  confirmed comparison includes equality at the boundary.
 
 ## Consequences
 
 - The recorded SMA-cross evaluation on BTCUSDT daily bars for 2021–2026 had
   out-of-sample Sharpe 0.33, a 5th–95th percentile interval of −0.37 to 1.10,
   and 39.8% deflated-Sharpe probability after six trials. It would fail the
-  confirmed statistical check. [Alpha research baseline](../docs/roadmap-alpha.md#baseline-main-at-bac8d66)
+  confirmed statistical check, and fails the raised 0.6 threshold by a wider
+  margin. [Alpha research baseline](../docs/roadmap-alpha.md#baseline-main-at-bac8d66)
 - Existing bot admission calls apply the gate to saved research at creation
   and start. Runs without the required statistics fail approval. Order
   execution, trading signals, sizing, default costs and paper admission are

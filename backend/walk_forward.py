@@ -26,9 +26,11 @@ RESEARCH_APPROVAL_MIN_FILLS = 10
 RESEARCH_APPROVAL_MIN_FEE_RATE = Decimal("0.001")
 RESEARCH_APPROVAL_MIN_SLIPPAGE_BPS = Decimal("5")
 RESEARCH_APPROVAL_MAX_AGE = timedelta(days=30)
-# Threshold confirmed by Lam on 2026-12-10. A probability above 0.5 means the true
-# Sharpe is more likely than not to exceed the best expected skill-less trial.
-RESEARCH_APPROVAL_MIN_DEFLATED_SHARPE = Decimal("0.5")
+# Threshold raised by Lam from 0.5 to 0.6 on 2026-12-10 (0.5 was confirmed the
+# same day, then raised for a stricter gate). A probability at or above 0.6
+# means the true Sharpe has at least a 60% chance of exceeding the best
+# expected skill-less trial.
+RESEARCH_APPROVAL_MIN_DEFLATED_SHARPE = Decimal("0.6")
 
 
 def _text(value: Decimal | None) -> str | None:
