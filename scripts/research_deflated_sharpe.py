@@ -612,6 +612,18 @@ def main() -> int:
             flush=True,
         )
     (out_dir / "summary.json").write_text(json.dumps(results, indent=2, default=str))
+    # Merge with per-candidate files already in the out dir (a resumed run
+    # must not drop earlier candidates from the summary).
+    merged = {}
+    for path in sorted(out_dir.glob("C*.json")):
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        merged[record.get("candidate", path.stem)] = record
+    (out_dir / "summary.json").write_text(json.dumps(
+        [merged[key] for key in sorted(merged)], indent=2, default=str,
+    ))
     return 0
 
 

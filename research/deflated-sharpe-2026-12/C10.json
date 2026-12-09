@@ -1,0 +1,73 @@
+{
+  "candidate": "C10",
+  "config": {
+    "candidate": "C10",
+    "strategy": "consensus",
+    "params": "defaults (tier1 5, tier2 8, tier3 40, stop 20%, btc_drop 250 bps)",
+    "symbol": "BTCUSDT",
+    "interval": "1h",
+    "holdout_bars": 8760,
+    "fee_rate": "0.001",
+    "slippage_bps": "5",
+    "note": "no walk-forward exists for consensus in the repo; fixed theory params, so the full period is out of sample (nothing fitted)"
+  },
+  "data": {
+    "source": "binance-spot public klines (data-api.binance.vision, no key)",
+    "bars": 25768,
+    "first_bar": "2024-01-01T00:00:00+00:00",
+    "last_bar": "2026-12-09T15:00:00+00:00",
+    "data_sha256": "84b808025c199369b4787640d42cd8042ea9ac2fcc4c2b265a49d7cade511556"
+  },
+  "trials_new": 1,
+  "trials_cumulative": 32,
+  "gate": 0.6,
+  "manifest": {
+    "manifest_version": 1,
+    "created_at": "2026-12-09T16:21:51.276538+00:00",
+    "config": {
+      "candidate": "C10",
+      "fee_rate": "0.001",
+      "holdout_bars": 8760,
+      "interval": "1h",
+      "note": "no walk-forward exists for consensus in the repo; fixed theory params, so the full period is out of sample (nothing fitted)",
+      "params": "defaults (tier1 5, tier2 8, tier3 40, stop 20%, btc_drop 250 bps)",
+      "slippage_bps": "5",
+      "strategy": "consensus",
+      "symbol": "BTCUSDT"
+    },
+    "config_sha256": "1514649076b8efcd685c42e47ce3f0e8bca73509d0b48f31c1aaccaeab19388a",
+    "data_sha256": "84b808025c199369b4787640d42cd8042ea9ac2fcc4c2b265a49d7cade511556",
+    "code_version": "ea4a59a03bc265bb2925bb2bc84d7cc338a8a33e",
+    "extra": {}
+  },
+  "oos_sharpe": "-0.4455",
+  "oos_note": "full-period Sharpe (no walk-forward; params fixed, nothing fitted)",
+  "in_sample_sharpe": null,
+  "efficiency": null,
+  "profitable_folds": null,
+  "folds": null,
+  "fills_oos": 772,
+  "combinations": 1,
+  "sharpe_variance": "0",
+  "frozen_params": {},
+  "holdout": {
+    "sharpe": "-0.5652",
+    "return_pct": "-1.0335",
+    "fills": 247,
+    "bars": 8760,
+    "start_time": 1765296000,
+    "end_time": 1796828400
+  },
+  "cost_scenarios": "not_run",
+  "break_even_fee_rate": null,
+  "break_even_slippage_bps": null,
+  "robustness": {
+    "deflated_sharpe": "0.2225",
+    "trades": 370,
+    "sharpe_low": "-1.4424",
+    "sharpe_high": "0.5729"
+  },
+  "robustness_caveat": "trial_variance is 0 (one fixed parameter set), so the benchmark is 0 and the cumulative trial count has no effect here; treat this deflated figure as an upper bound, not comparable with the walk-forward candidates",
+  "passes_gate": false,
+  "seconds": 13.1
+}
