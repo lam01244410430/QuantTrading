@@ -800,6 +800,15 @@ class HedgeConfig(BaseModel):
     regime with no longs open, closed on a stop or a regime reclaim.
     `futures_fee_rate` is the real Binance USDⓈ-M taker fee for a regular
     (VIP0) account: 0.0005, verified 2026-12-10.
+
+    Round-5 exit options (docs/research-deflated-sharpe-plan-round5.md),
+    all optional and off by default so earlier configs run unchanged:
+    `hedge_trailing_pct` closes the short when the BTC daily close rises
+    that far above the lowest close since the position opened (the trough);
+    `hedge_partial_pct` closes only that fraction on the trailing trigger
+    (one-shot per position; the rest waits for stop/reclaim);
+    `hedge_allow_longs` lets the rotation select longs while a hedge is
+    open (overlay; the regime gate is bypassed only while hedge_qty > 0).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -810,6 +819,9 @@ class HedgeConfig(BaseModel):
     hedge_stop_pct: Decimal = Decimal("0.10")
     hedge_symbol: Literal["BTCUSDT"] = "BTCUSDT"
     futures_fee_rate: Decimal = Decimal("0.0005")
+    hedge_trailing_pct: Decimal | None = None
+    hedge_partial_pct: Decimal | None = None
+    hedge_allow_longs: StrictBool = False
 
     @model_validator(mode="after")
     def validate_hedge(self) -> "HedgeConfig":
@@ -819,6 +831,13 @@ class HedgeConfig(BaseModel):
             raise ValueError("hedge_stop_pct must be positive")
         if self.futures_fee_rate < 0:
             raise ValueError("futures_fee_rate must not be negative")
+        if self.hedge_trailing_pct is not None and self.hedge_trailing_pct <= 0:
+            raise ValueError("hedge_trailing_pct must be positive")
+        if self.hedge_partial_pct is not None:
+            if self.hedge_trailing_pct is None:
+                raise ValueError("hedge_partial_pct requires hedge_trailing_pct")
+            if not Decimal("0") < self.hedge_partial_pct < 1:
+                raise ValueError("hedge_partial_pct must be between 0 and 1")
         return self
 
 

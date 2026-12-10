@@ -311,3 +311,170 @@ def test_walk_forward_bull_run_is_unchanged_by_the_hedge():
     assert hedged.rotation.hedge_fills == 0
     assert hedged.walk_forward.out_of_sample_sharpe == control.walk_forward.out_of_sample_sharpe
     assert hedged.summary.final_equity == control.summary.final_equity
+
+
+# ---------------------------------------------------------------------------
+# Round 5: revised hedge exits (trailing stop, partial close, overlay,
+# tighter stop). See docs/research-deflated-sharpe-plan-round5.md.
+# ---------------------------------------------------------------------------
+
+
+def exit_request(**hedge_overrides):
+    """Hedge request with regime_sma=20 and confirm 1, so a rally stays
+    below the slow SMA and only the exit rule under test can close the
+    short."""
+    base = {
+        "enabled": True,
+        "hedge_pct": "0.25",
+        "hedge_confirm_bars": 1,
+        "hedge_stop_pct": "0.10",
+        "hedge_symbol": "BTCUSDT",
+        "futures_fee_rate": "0.0005",
+    }
+    base.update(hedge_overrides)
+    return request(hedge=base, regime_sma=20)
+
+
+def _fall_rally_series(rally):
+    """Flat 100 top, then a 10-bar fall 97..70, then `rally` closes."""
+    closes = [100] * 30 + [97, 94, 91, 88, 85, 82, 79, 76, 73, 70] + rally
+    return bearish_series(closes)
+
+
+def test_trailing_stop_closes_whole_short_on_bounce_from_trough():
+    # Trough 70; +10% = 77. The rally reaches 77 while SMA20 is still
+    # ~82.65, so reclaim cannot fire first — the close must be trailing.
+    series = _fall_rally_series([71, 72, 73, 74, 75, 76, 77, 85, 95, 105])
+    result = simulate(
+        series,
+        exit_request(hedge_trailing_pct="0.10"),
+        funding_btc=funding(len(series["BTCUSDT"]), "0"),
+    )
+    fills = hedge_fills(result)
+    # Entry 97 (filled at the open after the first bearish close), first
+    # exit filled at the open after the 77 close. A reclaim close could not
+    # fill at 77 (SMA20 is ~82.65 there) and the stop is far away, so this
+    # close is the trailing exit. A new short may re-open at the same bar
+    # (the round-4 open rule is unchanged) — the test pins the exit itself,
+    # not the later re-open.
+    assert fills[0].kind == "hedge_open"
+    assert fills[1].kind == "hedge_close"
+    assert Decimal(fills[0].price) == Decimal("97")
+    assert Decimal(fills[1].price) == Decimal("77")
+
+
+def test_trailing_stop_does_not_fire_below_the_threshold():
+    # Rally tops at 76 < 70 x 1.10 = 77 and stays below SMA20: the short
+    # must stay open.
+    series = _fall_rally_series([71, 72, 73, 74, 75, 76] + [76] * 3)
+    result = simulate(
+        series,
+        exit_request(hedge_trailing_pct="0.10"),
+        funding_btc=funding(len(series["BTCUSDT"]), "0"),
+    )
+    assert [fill.kind for fill in hedge_fills(result)] == ["hedge_open"]
+    assert result.rotation.hedge_bars_open > 0
+
+
+def test_trailing_partial_close_keeps_half_for_reclaim():
+    # Trough 70; +5% = 73.5, first reached at close 74. Half closes there
+    # (filled at the next open, 74); the other half must NOT re-fire on the
+    # spent trigger — it closes on reclaim at 85 (filled at the next open).
+    series = _fall_rally_series([71, 72, 73, 74, 75, 76, 77, 85, 95, 105])
+    result = simulate(
+        series,
+        exit_request(hedge_trailing_pct="0.05", hedge_partial_pct="0.5"),
+        funding_btc=funding(len(series["BTCUSDT"]), "0"),
+    )
+    fills = hedge_fills(result)
+    assert [fill.kind for fill in fills] == [
+        "hedge_open", "hedge_close", "hedge_close",
+    ]
+    opened = Decimal(fills[0].units)
+    assert Decimal(fills[1].units) == pytest.approx(opened / 2, rel=Decimal("0.000001"))
+    assert Decimal(fills[2].units) == pytest.approx(opened / 2, rel=Decimal("0.000001"))
+    assert Decimal(fills[1].price) == Decimal("74")
+    assert Decimal(fills[2].price) == Decimal("85")
+    assert Decimal(result.rotation.hedge_realized_pnl) > 0
+
+
+def test_overlay_longs_open_while_hedge_is_open():
+    # BTC falls 100 -> 80 and stays there, below SMA20 the whole time.
+    # ETH is flat, then rises while BTC is still bearish.
+    btc_closes = [100] * 25 + [98, 96, 94, 92, 90, 88, 86, 84, 82, 80] + [80] * 16
+    eth_closes = [50] * 35 + [51, 52, 53, 54, 55, 56, 57, 58] + [58] * 8
+    series = {
+        "BTCUSDT": ohlc(closes_to_rows(btc_closes)),
+        "ETHUSDT": ohlc(closes_to_rows(eth_closes)),
+        "BNBUSDT": ohlc(closes_to_rows([50] * len(btc_closes))),
+    }
+    funding_btc = funding(len(btc_closes), "0")
+    control = simulate(series, exit_request(), funding_btc=funding_btc)
+    assert not [
+        fill for fill in control.fills if fill.kind in ("signal", "rebalance")
+    ]
+    overlay = simulate(
+        series,
+        exit_request(hedge_allow_longs=True),
+        funding_btc=funding_btc,
+    )
+    opened = [fill for fill in hedge_fills(overlay) if fill.kind == "hedge_open"]
+    assert opened
+    buys = [
+        fill for fill in overlay.fills
+        if fill.kind in ("signal", "rebalance") and fill.side == "BUY"
+    ]
+    assert buys
+    # A long was bought while the short was still open, and the short had
+    # not closed before that buy.
+    assert min(fill.fill_time for fill in buys) > opened[0].fill_time
+    closes = [fill for fill in hedge_fills(overlay) if fill.kind == "hedge_close"]
+    assert all(fill.fill_time > min(f.fill_time for f in buys) for fill in closes)
+
+
+def test_stop_five_percent_cuts_where_ten_percent_does_not():
+    rows = closes_to_rows([100] * 6 + [99, 98, 97, 96, 95, 94, 93, 92])
+    # Spike bar: high 103 clears a 5% stop on the ~97 entry (101.85) but
+    # not a 10% stop (106.70); the close comes back to 93, below SMA5, so
+    # no reclaim fires either.
+    rows.append((92, 103, 90, 93))
+    rows.append((93, 94, 92, 93))
+    series = {
+        "BTCUSDT": ohlc(rows),
+        "ETHUSDT": ohlc(closes_to_rows([50] * len(rows))),
+        "BNBUSDT": ohlc(closes_to_rows([50] * len(rows))),
+    }
+    funding_btc = funding(len(rows), "0")
+    tight = simulate(
+        series, hedge_request(hedge_stop_pct="0.05"), funding_btc=funding_btc,
+    )
+    tight_fills = hedge_fills(tight)
+    # The 5% stop fires on the spike bar (filled at the next open, 93).
+    # Reclaim cannot explain this close (93 < SMA5 ~93.4), and a new short
+    # may re-open at the same bar under the unchanged round-4 open rule.
+    assert tight_fills[0].kind == "hedge_open"
+    assert tight_fills[1].kind == "hedge_close"
+    assert Decimal(tight.rotation.hedge_max_adverse_excursion_pct) >= Decimal("5")
+    assert Decimal(tight_fills[1].price) == Decimal("93")
+    wide = simulate(series, hedge_request(), funding_btc=funding_btc)
+    assert [fill.kind for fill in hedge_fills(wide)] == ["hedge_open"]
+
+
+def test_hedge_exit_schema_validation():
+    with pytest.raises(ValidationError):
+        hedge_request(hedge_partial_pct="0.5")
+    with pytest.raises(ValidationError):
+        hedge_request(hedge_trailing_pct="0")
+    with pytest.raises(ValidationError):
+        hedge_request(hedge_trailing_pct="-0.05")
+    with pytest.raises(ValidationError):
+        hedge_request(hedge_trailing_pct="0.05", hedge_partial_pct="1")
+    with pytest.raises(ValidationError):
+        hedge_request(hedge_trailing_pct="0.05", hedge_partial_pct="0")
+    assert hedge_request(hedge_trailing_pct="0.10").hedge.hedge_trailing_pct == Decimal(
+        "0.10"
+    )
+    assert hedge_request(
+        hedge_trailing_pct="0.05", hedge_partial_pct="0.5"
+    ).hedge.hedge_partial_pct == Decimal("0.5")
+    assert hedge_request(hedge_allow_longs=True).hedge.hedge_allow_longs is True

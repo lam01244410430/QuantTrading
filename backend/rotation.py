@@ -257,8 +257,14 @@ def _select(
     params: Mapping[str, int],
     index: int,
     composite_weights: Sequence[float] | None = None,
+    *,
+    regime_bypass: bool = False,
 ) -> tuple[list[str], dict[str, Decimal]]:
-    if rotation.regime_sma is not None:
+    # Round-5 overlay (I3): when a hedge is open and hedge_allow_longs is
+    # set, longs may be selected in a bad regime (hedged by the short). The
+    # absolute filter and momentum ranking still apply; only the regime gate
+    # is bypassed, and only while a hedge position is actually open.
+    if rotation.regime_sma is not None and not regime_bypass:
         average = prepared.regime_smas[index]
         if average is None or prepared.closes["BTCUSDT"][index] < average:
             return [], {}
@@ -364,6 +370,11 @@ def _simulate_core(
         hedge_fill_count = 0
         hedge_mae = Decimal("0")
         hedge_bars_open = 0
+        # Round 5: lowest BTC close since the current short opened (the
+        # trailing-stop reference) and whether its one-shot partial close
+        # already fired for this position.
+        hedge_trough = Decimal("0")
+        hedge_partial_done = False
 
         def hedge_unrealized(index: int) -> Decimal:
             if hedge_qty <= 0:
@@ -469,6 +480,7 @@ def _simulate_core(
             """Open the single short at the next open; notional is fixed at open."""
             nonlocal cash, total_fees, fill_count
             nonlocal hedge_qty, hedge_entry, hedge_notional, hedge_fill_count
+            nonlocal hedge_trough, hedge_partial_done
             equity = cash + invested(index)
             price = fill_price(hedge.hedge_symbol, "SELL", index)
             quantity = (
@@ -481,6 +493,10 @@ def _simulate_core(
             hedge_qty = quantity
             hedge_entry = price
             hedge_notional = notional
+            # Trailing reference starts at the signal bar's close; it only
+            # ever moves down while the position is open.
+            hedge_trough = prepared.closes["BTCUSDT"][index]
+            hedge_partial_done = False
             total_fees += fee
             fill_count += 1
             hedge_fill_count += 1
@@ -499,13 +515,26 @@ def _simulate_core(
                     kind="hedge_open",
                 ))
 
-        def close_hedge(index: int) -> None:
-            """Close the whole short at the next open; realised P&L flows to cash."""
+        def close_hedge(index: int, fraction: Decimal = Decimal("1")) -> None:
+            """Close the short (whole, or `fraction` of it) at the next open.
+
+            Realised P&L flows to cash. A partial close shrinks the position
+            and its notional; funding keeps accruing on what remains, and the
+            entry price (hence the stop) is unchanged for the remainder.
+            """
             nonlocal cash, total_fees, fill_count
             nonlocal hedge_qty, hedge_entry, hedge_notional, hedge_realized, hedge_fill_count
+            if fraction >= 1:
+                quantity = hedge_qty
+            else:
+                quantity = (hedge_qty * fraction).quantize(
+                    _QUANTITY_QUANTUM, rounding=ROUND_DOWN,
+                )
+            if quantity <= 0:
+                return
             price = fill_price(hedge.hedge_symbol, "BUY", index)
-            _, notional, fee = totals(bar_fill("BUY", hedge_qty, price), futures_fees)
-            realised = hedge_qty * (hedge_entry - price) - fee
+            _, notional, fee = totals(bar_fill("BUY", quantity, price), futures_fees)
+            realised = quantity * (hedge_entry - price) - fee
             cash += realised
             hedge_realized += realised
             total_fees += fee
@@ -517,7 +546,7 @@ def _simulate_core(
                     signal_time=_timestamp(clock[index]["open_ts"]),
                     fill_time=_timestamp(clock[index + 1]["open_ts"]),
                     side="BUY",
-                    units=_text(hedge_qty),
+                    units=_text(quantity),
                     price=_text(price),
                     notional=_text(notional),
                     fee=_text(fee),
@@ -525,9 +554,13 @@ def _simulate_core(
                     symbol=hedge.hedge_symbol,
                     kind="hedge_close",
                 ))
-            hedge_qty = Decimal("0")
-            hedge_entry = Decimal("0")
-            hedge_notional = Decimal("0")
+            hedge_qty -= quantity
+            if hedge_qty <= 0:
+                hedge_qty = Decimal("0")
+                hedge_entry = Decimal("0")
+                hedge_notional = Decimal("0")
+            else:
+                hedge_notional -= notional
 
         record_equity(start)
         for index in range(start, end - 1):
@@ -540,18 +573,41 @@ def _simulate_core(
                     cash += amount
                     hedge_funding += amount
                 hedge_bars_open += 1
+                close = prepared.closes["BTCUSDT"][index]
+                if hedge_trough <= 0 or close < hedge_trough:
+                    hedge_trough = close
                 high = Decimal(prepared.series["BTCUSDT"][index]["high"])
                 excursion = (high - hedge_entry) / hedge_entry * 100
                 if excursion > hedge_mae:
                     hedge_mae = excursion
                 average = prepared.regime_smas[index]
-                # Stop first (design §4.3 priority), then reclaim. The stop
-                # uses the bar high as the mark-price proxy: the backtest
-                # only has daily candles, and the high is the closest
-                # intra-day evidence that the stop level traded.
+                # Stop first (design §4.3 priority), then trailing, then
+                # reclaim. The stop uses the bar high as the mark-price
+                # proxy: the backtest only has daily candles, and the high
+                # is the closest intra-day evidence that the stop level
+                # traded. The trailing exit (round 5) fires on the daily
+                # close rising above the position's trough; a partial
+                # trailing close is one-shot per position, and the remainder
+                # then waits for stop/reclaim — so reclaim is checked in its
+                # own `if`, never swallowed by a spent trailing trigger.
                 if high >= hedge_entry * (Decimal("1") + hedge.hedge_stop_pct):
                     close_hedge(index)
-                elif average is not None and prepared.closes["BTCUSDT"][index] >= average:
+                elif (
+                    hedge.hedge_trailing_pct is not None
+                    and hedge_trough > 0
+                    and close
+                    >= hedge_trough * (Decimal("1") + hedge.hedge_trailing_pct)
+                ):
+                    if hedge.hedge_partial_pct is None:
+                        close_hedge(index)
+                    elif not hedge_partial_done:
+                        close_hedge(index, hedge.hedge_partial_pct)
+                        hedge_partial_done = True
+                if (
+                    hedge_qty > 0
+                    and average is not None
+                    and close >= average
+                ):
                     close_hedge(index)
             params = params_at(index) if params_at is not None else {
                 "period": rotation.period,
@@ -568,6 +624,12 @@ def _simulate_core(
             )
             selected, weights = _select(
                 prepared, rotation, params, index, composite_weights,
+                regime_bypass=bool(
+                    hedge_enabled
+                    and hedge is not None
+                    and hedge.hedge_allow_longs
+                    and hedge_qty > 0
+                ),
             )
             rebalances += 1
             if not selected:

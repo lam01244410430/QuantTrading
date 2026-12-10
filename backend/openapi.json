@@ -1814,7 +1814,7 @@
       },
       "HedgeConfig-Input": {
         "additionalProperties": false,
-        "description": "Short-BTC hedge overlay for a rotation backtest (design/short-hedge \u00a76).\n\nDisabled unless `enabled` is true. One short BTCUSDT USD\u24c8-M perpetual,\n1x isolated, notional capped at 50% of equity; opened only in a bad\nregime with no longs open, closed on a stop or a regime reclaim.\n`futures_fee_rate` is the real Binance USD\u24c8-M taker fee for a regular\n(VIP0) account: 0.0005, verified 2026-12-10.",
+        "description": "Short-BTC hedge overlay for a rotation backtest (design/short-hedge \u00a76).\n\nDisabled unless `enabled` is true. One short BTCUSDT USD\u24c8-M perpetual,\n1x isolated, notional capped at 50% of equity; opened only in a bad\nregime with no longs open, closed on a stop or a regime reclaim.\n`futures_fee_rate` is the real Binance USD\u24c8-M taker fee for a regular\n(VIP0) account: 0.0005, verified 2026-12-10.\n\nRound-5 exit options (docs/research-deflated-sharpe-plan-round5.md),\nall optional and off by default so earlier configs run unchanged:\n`hedge_trailing_pct` closes the short when the BTC daily close rises\nthat far above the lowest close since the position opened (the trough);\n`hedge_partial_pct` closes only that fraction on the trailing trigger\n(one-shot per position; the rest waits for stop/reclaim);\n`hedge_allow_longs` lets the rotation select longs while a hedge is\nopen (overlay; the regime gate is bypassed only while hedge_qty > 0).",
         "properties": {
           "enabled": {
             "default": false,
@@ -1833,12 +1833,31 @@
             "default": "0.0005",
             "title": "Futures Fee Rate"
           },
+          "hedge_allow_longs": {
+            "default": false,
+            "title": "Hedge Allow Longs",
+            "type": "boolean"
+          },
           "hedge_confirm_bars": {
             "default": 3,
             "maximum": 500.0,
             "minimum": 1.0,
             "title": "Hedge Confirm Bars",
             "type": "integer"
+          },
+          "hedge_partial_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Partial Pct"
           },
           "hedge_pct": {
             "anyOf": [
@@ -1869,6 +1888,20 @@
             "default": "BTCUSDT",
             "title": "Hedge Symbol",
             "type": "string"
+          },
+          "hedge_trailing_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Trailing Pct"
           }
         },
         "title": "HedgeConfig",
@@ -1876,7 +1909,7 @@
       },
       "HedgeConfig-Output": {
         "additionalProperties": false,
-        "description": "Short-BTC hedge overlay for a rotation backtest (design/short-hedge \u00a76).\n\nDisabled unless `enabled` is true. One short BTCUSDT USD\u24c8-M perpetual,\n1x isolated, notional capped at 50% of equity; opened only in a bad\nregime with no longs open, closed on a stop or a regime reclaim.\n`futures_fee_rate` is the real Binance USD\u24c8-M taker fee for a regular\n(VIP0) account: 0.0005, verified 2026-12-10.",
+        "description": "Short-BTC hedge overlay for a rotation backtest (design/short-hedge \u00a76).\n\nDisabled unless `enabled` is true. One short BTCUSDT USD\u24c8-M perpetual,\n1x isolated, notional capped at 50% of equity; opened only in a bad\nregime with no longs open, closed on a stop or a regime reclaim.\n`futures_fee_rate` is the real Binance USD\u24c8-M taker fee for a regular\n(VIP0) account: 0.0005, verified 2026-12-10.\n\nRound-5 exit options (docs/research-deflated-sharpe-plan-round5.md),\nall optional and off by default so earlier configs run unchanged:\n`hedge_trailing_pct` closes the short when the BTC daily close rises\nthat far above the lowest close since the position opened (the trough);\n`hedge_partial_pct` closes only that fraction on the trailing trigger\n(one-shot per position; the rest waits for stop/reclaim);\n`hedge_allow_longs` lets the rotation select longs while a hedge is\nopen (overlay; the regime gate is bypassed only while hedge_qty > 0).",
         "properties": {
           "enabled": {
             "default": false,
@@ -1888,12 +1921,28 @@
             "title": "Futures Fee Rate",
             "type": "string"
           },
+          "hedge_allow_longs": {
+            "default": false,
+            "title": "Hedge Allow Longs",
+            "type": "boolean"
+          },
           "hedge_confirm_bars": {
             "default": 3,
             "maximum": 500.0,
             "minimum": 1.0,
             "title": "Hedge Confirm Bars",
             "type": "integer"
+          },
+          "hedge_partial_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Partial Pct"
           },
           "hedge_pct": {
             "default": "0.25",
@@ -1910,6 +1959,17 @@
             "default": "BTCUSDT",
             "title": "Hedge Symbol",
             "type": "string"
+          },
+          "hedge_trailing_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Trailing Pct"
           }
         },
         "title": "HedgeConfig",

@@ -1,9 +1,10 @@
-"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1, 2, 3 and 4).
+"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1-5).
 
 See docs/research-deflated-sharpe-plan.md (round 1, C0-C10),
 docs/research-deflated-sharpe-plan-round2.md (round 2, R1-R4),
-docs/research-deflated-sharpe-plan-round3.md (round 3, R5-R10) and
-docs/research-deflated-sharpe-plan-round4.md (round 4, H1-H4, hedge).
+docs/research-deflated-sharpe-plan-round3.md (round 3, R5-R10),
+docs/research-deflated-sharpe-plan-round4.md (round 4, H1-H4, hedge) and
+docs/research-deflated-sharpe-plan-round5.md (round 5, I1-I4, hedge exit).
 Reads real Binance public market data (no key, no live orders), runs each
 pre-registered candidate through the repo's own Research Lab / walk-forward
 pipeline, and records one JSON manifest per candidate under --out-dir.
@@ -13,7 +14,9 @@ grows by each candidate's grid combinations in registration order, including
 failures. Round 2 starts at N=32 and adds at most 12 (final N=44). Round 3
 starts at N=44 and adds at most 12 (final N=56). Round 4 starts at N=56 and
 adds 4 (final N=60); each hedge candidate freezes period at 60, so it costs
-exactly 1 trial. Deflated
+exactly 1 trial. Round 5 starts at N=60 and adds 4 (final N=64); each
+hedge-exit candidate also freezes period at 60, so it costs exactly 1 trial.
+Deflated
 Sharpe is computed with robustness.analyse() on the walk-forward
 OUT-OF-SAMPLE equity curve, exactly as backend/worker.py does, except trials
 is the cumulative N instead of the single run's combinations.
@@ -889,7 +892,8 @@ def select_r4_variant(out_dir: Path) -> dict:
 
 CANDIDATES = ("R1", "R2a", "R2b", "R3", "R4-2024", "R4-2025",
               "R5", "R6", "R7", "R8", "R9", "R10",
-              "H1", "H2", "H3", "H4")
+              "H1", "H2", "H3", "H4",
+              "I1", "I2", "I3", "I4")
 
 
 def main() -> int:
@@ -902,7 +906,8 @@ def main() -> int:
         help="Cumulative trial count BEFORE the first candidate in this run "
              "(6 = the published baseline; 32 = round 2 start; use 29 to "
              "resume at C9 after C0-C8; 40 to resume at R4 after R1-R3; "
-             "44 to resume at R5 for round 3; 56 to resume at H1 for round 4).",
+             "44 to resume at R5 for round 3; 56 to resume at H1 for round 4; "
+             "60 to resume at I1 for round 5).",
     )
     args = parser.parse_args()
     cache_dir = Path(args.cache_dir)
@@ -1090,6 +1095,28 @@ def main() -> int:
                 "H2": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 3},
                 "H3": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 1},
                 "H4": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 3},
+            }[candidate_id]
+            record = run_rotation_variant(
+                cache_dir, candidate_id, absolute_filter=True, regime_sma=200,
+                trials_new=1, trials_cum=trials, hedge=hedge,
+            )
+        elif candidate_id in ("I1", "I2", "I3", "I4"):
+            # Round 5: H1 base (R2b + hedge 25%, confirm 1, stop 10%) with a
+            # revised hedge EXIT only (1 trial each, period frozen at 60).
+            # I1 trailing stop 10% (full close), I2 trailing 5% partial 50%
+            # (one-shot), I3 overlay (longs allowed while a hedge is open),
+            # I4 tighter stop 5%. Real futures taker fee 0.0005, real
+            # funding prints — same protocol as round 4.
+            trials += 1
+            hedge = {
+                "I1": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_trailing_pct": "0.10"},
+                "I2": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_trailing_pct": "0.05", "hedge_partial_pct": "0.5"},
+                "I3": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_allow_longs": True},
+                "I4": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_stop_pct": "0.05"},
             }[candidate_id]
             record = run_rotation_variant(
                 cache_dir, candidate_id, absolute_filter=True, regime_sma=200,
