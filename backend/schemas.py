@@ -792,6 +792,36 @@ class LogisticStrategy(BaseModel):
         return self
 
 
+class HedgeConfig(BaseModel):
+    """Short-BTC hedge overlay for a rotation backtest (design/short-hedge §6).
+
+    Disabled unless `enabled` is true. One short BTCUSDT USDⓈ-M perpetual,
+    1x isolated, notional capped at 50% of equity; opened only in a bad
+    regime with no longs open, closed on a stop or a regime reclaim.
+    `futures_fee_rate` is the real Binance USDⓈ-M taker fee for a regular
+    (VIP0) account: 0.0005, verified 2026-12-10.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool = False
+    hedge_pct: Decimal = Decimal("0.25")
+    hedge_confirm_bars: Annotated[StrictInt, Field(ge=1, le=500)] = 3
+    hedge_stop_pct: Decimal = Decimal("0.10")
+    hedge_symbol: Literal["BTCUSDT"] = "BTCUSDT"
+    futures_fee_rate: Decimal = Decimal("0.0005")
+
+    @model_validator(mode="after")
+    def validate_hedge(self) -> "HedgeConfig":
+        if not Decimal("0") < self.hedge_pct <= Decimal("0.5"):
+            raise ValueError("hedge_pct must be between 0 (exclusive) and 0.5")
+        if self.hedge_stop_pct <= 0:
+            raise ValueError("hedge_stop_pct must be positive")
+        if self.futures_fee_rate < 0:
+            raise ValueError("futures_fee_rate must not be negative")
+        return self
+
+
 class RotationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -805,6 +835,7 @@ class RotationRequest(BaseModel):
     absolute_filter: StrictBool = False
     regime_sma: Annotated[StrictInt, Field(ge=2, le=500)] | None = None
     composite: CompositeScore | None = None
+    hedge: HedgeConfig | None = None
 
     @model_validator(mode="after")
     def validate_rotation(self) -> "RotationRequest":
@@ -833,6 +864,11 @@ class RotationRequest(BaseModel):
             raise ValueError("absolute_filter requires a signed feature")
         if self.regime_sma is not None and "BTCUSDT" not in self.symbols:
             raise ValueError("regime_sma requires BTCUSDT in the rotation symbols")
+        if self.hedge is not None and self.hedge.enabled:
+            if self.regime_sma is None:
+                raise ValueError("hedge requires regime_sma")
+            if self.hedge.hedge_symbol not in self.symbols:
+                raise ValueError("hedge symbol must be in the rotation symbols")
         return self
 
 
@@ -1263,7 +1299,7 @@ class SimulatedFill(BaseModel):
     cash_after: Price
     # Portfolio runs only: the coin traded, and whether its signal or a rebalance caused the fill.
     symbol: str | None = None
-    kind: Literal["signal", "rebalance"] | None = None
+    kind: Literal["signal", "rebalance", "hedge_open", "hedge_close"] | None = None
 
 
 class WalkForwardSegment(BaseModel):
@@ -1482,6 +1518,12 @@ class RotationReport(BaseModel):
     cash_rebalances: int
     held_rebalances: dict[str, int]
     last_selection: list[str]
+    # Hedge overlay (design/short-hedge §6); None when the hedge is disabled.
+    hedge_fills: int | None = None
+    hedge_realized_pnl: SignedDecimal | None = None
+    hedge_funding_pnl: SignedDecimal | None = None
+    hedge_max_adverse_excursion_pct: SignedDecimal | None = None
+    hedge_bars_open: int | None = None
 
 
 class CompositeFoldReport(BaseModel):

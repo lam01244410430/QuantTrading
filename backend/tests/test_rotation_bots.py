@@ -25,6 +25,7 @@ ROTATION = {
                 "LINKUSDT", "AVAXUSDT"],
     "feature": "momentum", "period": 20, "direction": "high", "top_k": 2, "rebalance_bars": 7,
     "weighting": "equal", "absolute_filter": True, "regime_sma": 200, "composite": None,
+    "hedge": None,
 }
 FROZEN_PARAMS = {"period": 60, "top_k": 2, "rebalance_bars": 7}
 PASSING_SHARPE = "0.7456"

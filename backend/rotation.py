@@ -38,6 +38,9 @@ class _Prepared:
     composite_scores: dict[str, list[float | None]]
     atr_shares: dict[str, list[Decimal | None]]
     regime_smas: list[Decimal | None]
+    # Per-bar BTC funding buckets [(calc_time_ms, rate)] aligned with the
+    # series; None when no funding data was supplied (hedge requires it).
+    funding: list[list[tuple[int, Decimal]]] | None
 
 
 @dataclass
@@ -58,6 +61,11 @@ class _Simulation:
     held_rebalances: dict[str, int]
     last_selection: list[str]
     selected_count: int
+    hedge_fills: int
+    hedge_realized_pnl: Decimal
+    hedge_funding_pnl: Decimal
+    hedge_max_adverse_excursion_pct: Decimal
+    hedge_bars_open: int
 
 
 def _rounded(value: Decimal) -> str:
@@ -72,6 +80,7 @@ def _prepare(
     series: Mapping[str, Sequence[Mapping]],
     rotation: RotationRequest,
     periods: set[int],
+    funding_btc: Sequence[Sequence[tuple[int, str | Decimal]]] | None = None,
 ) -> _Prepared:
     symbols = list(rotation.symbols)
     if set(series) != set(symbols):
@@ -134,9 +143,17 @@ def _prepare(
                 running -= btc[index - rotation.regime_sma]
             if index >= rotation.regime_sma - 1:
                 regime_smas[index] = running / rotation.regime_sma
+    funding: list[list[tuple[int, Decimal]]] | None = None
+    if funding_btc is not None:
+        if len(funding_btc) != length:
+            raise ValueError("funding series must match the rotation series length")
+        funding = [
+            [(int(timestamp), Decimal(rate)) for timestamp, rate in bucket]
+            for bucket in funding_btc
+        ]
     return _Prepared(
         symbols, ordered, closes, features, component_values, composite_zscores,
-        composite_scores, atr_shares, regime_smas,
+        composite_scores, atr_shares, regime_smas, funding,
     )
 
 
@@ -329,6 +346,38 @@ def _simulate_core(
         held_rebalances = {symbol: 0 for symbol in symbols}
         last_selection: list[str] = []
         firsts = {symbol: prepared.closes[symbol][start] for symbol in symbols}
+        # Hedge overlay (design/short-hedge §6): one short BTCUSDT perpetual,
+        # 1x isolated, its own ledger — never mixed into the long ledger.
+        hedge = rotation.hedge if rotation.hedge is not None else None
+        hedge_enabled = bool(hedge and hedge.enabled)
+        if hedge_enabled and prepared.funding is None:
+            raise ValueError("hedge requires funding data")
+        futures_fees = (
+            FeeModel(hedge.futures_fee_rate, hedge.futures_fee_rate)
+            if hedge_enabled else None
+        )
+        hedge_qty = Decimal("0")
+        hedge_entry = Decimal("0")
+        hedge_notional = Decimal("0")
+        hedge_realized = Decimal("0")
+        hedge_funding = Decimal("0")
+        hedge_fill_count = 0
+        hedge_mae = Decimal("0")
+        hedge_bars_open = 0
+
+        def hedge_unrealized(index: int) -> Decimal:
+            if hedge_qty <= 0:
+                return Decimal("0")
+            return hedge_qty * (hedge_entry - prepared.closes["BTCUSDT"][index])
+
+        def bearish_streak(index: int) -> int:
+            count = 0
+            for position in range(index, -1, -1):
+                average = prepared.regime_smas[position]
+                if average is None or prepared.closes["BTCUSDT"][position] >= average:
+                    break
+                count += 1
+            return count
 
         def invested(index: int) -> Decimal:
             return sum(
@@ -339,7 +388,7 @@ def _simulate_core(
         def record_equity(index: int) -> None:
             nonlocal peak, peak_time, max_drawdown, max_peak_time, max_trough_time
             held = invested(index)
-            equity = cash + held
+            equity = cash + held + hedge_unrealized(index)
             rounded_equity = Decimal(_text(equity))
             time = _timestamp(clock[index]["open_ts"])
             if equity > peak:
@@ -416,8 +465,94 @@ def _simulate_core(
                     kind=kind,
                 ))
 
+        def open_hedge(index: int) -> None:
+            """Open the single short at the next open; notional is fixed at open."""
+            nonlocal cash, total_fees, fill_count
+            nonlocal hedge_qty, hedge_entry, hedge_notional, hedge_fill_count
+            equity = cash + invested(index)
+            price = fill_price(hedge.hedge_symbol, "SELL", index)
+            quantity = (
+                equity * hedge.hedge_pct / price
+            ).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN)
+            if quantity <= 0:
+                return
+            _, notional, fee = totals(bar_fill("SELL", quantity, price), futures_fees)
+            cash -= fee
+            hedge_qty = quantity
+            hedge_entry = price
+            hedge_notional = notional
+            total_fees += fee
+            fill_count += 1
+            hedge_fill_count += 1
+            if detailed:
+                fills.append(SimulatedFill(
+                    id=fill_count,
+                    signal_time=_timestamp(clock[index]["open_ts"]),
+                    fill_time=_timestamp(clock[index + 1]["open_ts"]),
+                    side="SELL",
+                    units=_text(quantity),
+                    price=_text(price),
+                    notional=_text(notional),
+                    fee=_text(fee),
+                    cash_after=_text(cash),
+                    symbol=hedge.hedge_symbol,
+                    kind="hedge_open",
+                ))
+
+        def close_hedge(index: int) -> None:
+            """Close the whole short at the next open; realised P&L flows to cash."""
+            nonlocal cash, total_fees, fill_count
+            nonlocal hedge_qty, hedge_entry, hedge_notional, hedge_realized, hedge_fill_count
+            price = fill_price(hedge.hedge_symbol, "BUY", index)
+            _, notional, fee = totals(bar_fill("BUY", hedge_qty, price), futures_fees)
+            realised = hedge_qty * (hedge_entry - price) - fee
+            cash += realised
+            hedge_realized += realised
+            total_fees += fee
+            fill_count += 1
+            hedge_fill_count += 1
+            if detailed:
+                fills.append(SimulatedFill(
+                    id=fill_count,
+                    signal_time=_timestamp(clock[index]["open_ts"]),
+                    fill_time=_timestamp(clock[index + 1]["open_ts"]),
+                    side="BUY",
+                    units=_text(hedge_qty),
+                    price=_text(price),
+                    notional=_text(notional),
+                    fee=_text(fee),
+                    cash_after=_text(cash),
+                    symbol=hedge.hedge_symbol,
+                    kind="hedge_close",
+                ))
+            hedge_qty = Decimal("0")
+            hedge_entry = Decimal("0")
+            hedge_notional = Decimal("0")
+
         record_equity(start)
         for index in range(start, end - 1):
+            if hedge_enabled and hedge_qty > 0:
+                # Funding accrues on every bar the short is open, print by
+                # print: a positive rate pays the short, a negative rate
+                # charges it. Checked every bar, like the stop.
+                for _timestamp_ms, rate in prepared.funding[index]:
+                    amount = hedge_notional * rate
+                    cash += amount
+                    hedge_funding += amount
+                hedge_bars_open += 1
+                high = Decimal(prepared.series["BTCUSDT"][index]["high"])
+                excursion = (high - hedge_entry) / hedge_entry * 100
+                if excursion > hedge_mae:
+                    hedge_mae = excursion
+                average = prepared.regime_smas[index]
+                # Stop first (design §4.3 priority), then reclaim. The stop
+                # uses the bar high as the mark-price proxy: the backtest
+                # only has daily candles, and the high is the closest
+                # intra-day evidence that the stop level traded.
+                if high >= hedge_entry * (Decimal("1") + hedge.hedge_stop_pct):
+                    close_hedge(index)
+                elif average is not None and prepared.closes["BTCUSDT"][index] >= average:
+                    close_hedge(index)
             params = params_at(index) if params_at is not None else {
                 "period": rotation.period,
                 "top_k": rotation.top_k,
@@ -474,12 +609,19 @@ def _simulate_core(
                     quantity = quantity_for(min(cash, gap), price)
                     if quantity > 0:
                         trade(symbol, "BUY", quantity, price, index)
+            if hedge_enabled and hedge_qty <= 0:
+                # Open only at a rebalance bar, only with no longs left
+                # (the sells above already closed them in a bad regime),
+                # and only after enough consecutive bearish closes.
+                longs_open = any(positions[symbol] > 0 for symbol in symbols)
+                if not longs_open and bearish_streak(index) >= hedge.hedge_confirm_bars:
+                    open_hedge(index)
             record_equity(index + 1)
 
     return _Simulation(
         curve, equities, fills, fill_count, total_fees, max_drawdown, max_peak_time, max_trough_time,
         net, positions, weight_sums, rebalances, cash_rebalances, held_rebalances, last_selection,
-        selected_count,
+        selected_count, hedge_fill_count, hedge_realized, hedge_funding, hedge_mae, hedge_bars_open,
     )
 
 
@@ -497,6 +639,14 @@ def _result(
     symbols = prepared.symbols
     final_equity = Decimal(simulation.curve[-1].equity)
     total_fees = simulation.total_fees
+    # Hedge fills are a separate short ledger: pairing a hedge SELL-open
+    # with a later long BUY would corrupt the long round trips, so the
+    # long-only metrics use long fills only. Hedge fills stay in
+    # `simulation.fills` (and in `fills`) for the audit trail.
+    long_fills = [
+        fill for fill in simulation.fills
+        if fill.kind not in ("hedge_open", "hedge_close")
+    ]
     summary = BacktestSummary(
         contract_id="coin-rotation/v1",
         disclaimer=_DISCLAIMER,
@@ -518,8 +668,8 @@ def _result(
             "next_open" + (f"+fixed_bps:{_text(slippage_bps.normalize())}" if slippage_bps else "")
         ),
     )
-    metrics = compute_metrics(simulation.curve, simulation.fills, interval, starting_capital)
-    returns = trade_returns(simulation.fills)
+    metrics = compute_metrics(simulation.curve, long_fills, interval, starting_capital)
+    returns = trade_returns(long_fills)
     metrics = metrics.model_copy(update={
         "round_trips": len(returns),
         "win_rate": (
@@ -567,6 +717,26 @@ def _result(
         cash_rebalances=simulation.cash_rebalances,
         held_rebalances=simulation.held_rebalances,
         last_selection=simulation.last_selection,
+        hedge_fills=(
+            simulation.hedge_fills
+            if rotation.hedge is not None and rotation.hedge.enabled else None
+        ),
+        hedge_realized_pnl=(
+            _text(simulation.hedge_realized_pnl)
+            if rotation.hedge is not None and rotation.hedge.enabled else None
+        ),
+        hedge_funding_pnl=(
+            _text(simulation.hedge_funding_pnl)
+            if rotation.hedge is not None and rotation.hedge.enabled else None
+        ),
+        hedge_max_adverse_excursion_pct=(
+            _text(simulation.hedge_max_adverse_excursion_pct)
+            if rotation.hedge is not None and rotation.hedge.enabled else None
+        ),
+        hedge_bars_open=(
+            simulation.hedge_bars_open
+            if rotation.hedge is not None and rotation.hedge.enabled else None
+        ),
     )
     return BacktestResult(
         summary=summary,
@@ -590,6 +760,7 @@ def simulate_rotation(
     start=0,
     anchor=None,
     params_at=None,
+    funding_btc=None,
 ) -> BacktestResult:
     rotation = _rotation_request(rotation)
     periods = {rotation.period} if rotation.period is not None else set()
@@ -599,7 +770,7 @@ def simulate_rotation(
             params = params_at(index)
             if "period" in params:
                 periods.add(params["period"])
-    prepared = _prepare(series, rotation, periods)
+    prepared = _prepare(series, rotation, periods, funding_btc)
     with localcontext(ACCOUNTING):
         if anchor is None:
             anchor = _first_anchor(prepared, rotation, rotation.period)
@@ -644,6 +815,7 @@ def walk_forward_rotation(
     rotation,
     search: WalkForwardRequest,
     interval: str,
+    funding_btc=None,
     **costs,
 ) -> BacktestResult:
     rotation = _rotation_request(rotation)
@@ -653,7 +825,7 @@ def walk_forward_rotation(
         raise ValueError("insufficient_data")
     grid = rotation_parameter_grid(rotation, search.grid)
     periods = {candidate["period"] for candidate in grid if "period" in candidate}
-    prepared = _prepare(series, rotation, periods)
+    prepared = _prepare(series, rotation, periods, funding_btc)
     first_test = starts[0] + search.train_bars
     if rotation.feature == "composite":
         first_anchor = _first_anchor(prepared, rotation, None)
