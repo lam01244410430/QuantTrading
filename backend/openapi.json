@@ -3958,6 +3958,16 @@
             ],
             "title": "Risk Pct"
           },
+          "rotation_spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RotationRequest-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "signal_spec": {
             "anyOf": [
               {
@@ -3984,7 +3994,8 @@
               "breakout",
               "momentum",
               "consensus",
-              "composite"
+              "composite",
+              "rotation"
             ],
             "title": "Strategy",
             "type": "string"
@@ -5168,6 +5179,107 @@
           "deflated_sharpe"
         ],
         "title": "Robustness",
+        "type": "object"
+      },
+      "RotationBotCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "enum": [
+              "1m",
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order_notional_usdt": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Order Notional Usdt",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "research_run_id": {
+            "format": "uuid",
+            "title": "Research Run Id",
+            "type": "string"
+          },
+          "risk_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,3}(?:\\.[0-9]{1,2})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Pct"
+          },
+          "rotation": {
+            "$ref": "#/components/schemas/RotationRequest-Input"
+          },
+          "strategy": {
+            "const": "rotation",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "enum": [
+              "BTCUSDT",
+              "ETHUSDT",
+              "BNBUSDT",
+              "SOLUSDT",
+              "XRPUSDT",
+              "DOGEUSDT",
+              "ADAUSDT",
+              "TRXUSDT",
+              "LINKUSDT",
+              "AVAXUSDT"
+            ],
+            "title": "Symbol",
+            "type": "string"
+          },
+          "venue": {
+            "default": "paper",
+            "enum": [
+              "paper",
+              "exchange"
+            ],
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "symbol",
+          "interval",
+          "order_notional_usdt",
+          "research_run_id",
+          "strategy",
+          "rotation"
+        ],
+        "title": "RotationBotCreate",
         "type": "object"
       },
       "RotationReport": {
@@ -9334,6 +9446,7 @@
                     "consensus": "#/components/schemas/ConsensusBotCreate",
                     "ma_deviation": "#/components/schemas/MaDeviationBotCreate",
                     "momentum": "#/components/schemas/MomentumBotCreate",
+                    "rotation": "#/components/schemas/RotationBotCreate",
                     "rsi_reversion": "#/components/schemas/RsiReversionBotCreate",
                     "sma_cross": "#/components/schemas/SmaCrossBotCreate"
                   },
@@ -9360,6 +9473,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/CompositeBotCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RotationBotCreate"
                   }
                 ],
                 "title": "Body"
