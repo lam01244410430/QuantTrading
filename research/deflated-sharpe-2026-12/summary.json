@@ -1809,6 +1809,177 @@
     "seconds": 1.0
   },
   {
+    "candidate": "R10",
+    "config": {
+      "candidate": "R10",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "ma_gap",
+        "period": 20,
+        "direction": "high",
+        "top_k": 3,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 56,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-10T07:03:50.557997+00:00",
+      "config": {
+        "candidate": "R10",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "ma_gap",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 3,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "7fbe9627f07e2da239758dc332f7fec27ab24e4a3a27b338641f18a68836b520",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "27546ea8cddca04cc778af1b4c8059285f9d3442",
+      "extra": {}
+    },
+    "oos_sharpe": "0.7344",
+    "in_sample_sharpe": "1.1778",
+    "efficiency": "0.6236",
+    "profitable_folds": 7,
+    "folds": 15,
+    "fills_oos": 500,
+    "combinations": 2,
+    "sharpe_variance": "0.0885",
+    "frozen_params": {
+      "period": 20,
+      "rebalance_bars": 7,
+      "top_k": 3
+    },
+    "holdout": {
+      "sharpe": "-1.1833",
+      "return_pct": "-23.1802",
+      "fills": 34,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.5361",
+      "trades": 157,
+      "sharpe_low": "-0.1988",
+      "sharpe_high": "1.5447"
+    },
+    "passes_gate": false,
+    "seconds": 0.9
+  },
+  {
     "candidate": "R2a",
     "config": {
       "candidate": "R2a",
@@ -2670,5 +2841,860 @@
     },
     "passes_gate": true,
     "seconds": 0.7
+  },
+  {
+    "candidate": "R5",
+    "config": {
+      "candidate": "R5",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "inverse_volatility",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 46,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-10T07:03:44.247420+00:00",
+      "config": {
+        "candidate": "R5",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "inverse_volatility"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "93e21fbeed94ca0299b6250b56253480c6227d62f28f4d7a26f75d03684fa8a8",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "27546ea8cddca04cc778af1b4c8059285f9d3442",
+      "extra": {}
+    },
+    "oos_sharpe": "0.9768",
+    "in_sample_sharpe": "1.3694",
+    "efficiency": "0.7133",
+    "profitable_folds": 7,
+    "folds": 15,
+    "fills_oos": 348,
+    "combinations": 2,
+    "sharpe_variance": "0.1375",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "-0.7810",
+      "return_pct": "-21.2100",
+      "fills": 29,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.6173",
+      "trades": 98,
+      "sharpe_low": "0.0144",
+      "sharpe_high": "1.8607"
+    },
+    "passes_gate": true,
+    "seconds": 1.6
+  },
+  {
+    "candidate": "R6",
+    "config": {
+      "candidate": "R6",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 3,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 48,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-10T07:03:45.825725+00:00",
+      "config": {
+        "candidate": "R6",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 3,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "51f7683ea361371f56cd28babc5a043aa70709780f0e2f1d1974a209a5cd6321",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "27546ea8cddca04cc778af1b4c8059285f9d3442",
+      "extra": {}
+    },
+    "oos_sharpe": "0.7743",
+    "in_sample_sharpe": "1.3647",
+    "efficiency": "0.5673",
+    "profitable_folds": 4,
+    "folds": 15,
+    "fills_oos": 483,
+    "combinations": 2,
+    "sharpe_variance": "0.1192",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 3
+    },
+    "holdout": {
+      "sharpe": "-0.4355",
+      "return_pct": "-12.6262",
+      "fills": 40,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.4949",
+      "trades": 120,
+      "sharpe_low": "-0.1269",
+      "sharpe_high": "1.6439"
+    },
+    "passes_gate": false,
+    "seconds": 1.1
+  },
+  {
+    "candidate": "R7",
+    "config": {
+      "candidate": "R7",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "ma_gap",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "equal",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 50,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-10T07:03:46.889924+00:00",
+      "config": {
+        "candidate": "R7",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "ma_gap",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "equal"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "498f1a556225a29f65ea1c248b06fb4fe1d556f7c4b5becdea6a8061a4038f81",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "27546ea8cddca04cc778af1b4c8059285f9d3442",
+      "extra": {}
+    },
+    "oos_sharpe": "0.8170",
+    "in_sample_sharpe": "1.2851",
+    "efficiency": "0.6358",
+    "profitable_folds": 6,
+    "folds": 15,
+    "fills_oos": 363,
+    "combinations": 2,
+    "sharpe_variance": "0.2507",
+    "frozen_params": {
+      "period": 20,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "-1.2562",
+      "return_pct": "-27.1631",
+      "fills": 25,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.2534",
+      "trades": 118,
+      "sharpe_low": "-0.1194",
+      "sharpe_high": "1.7087"
+    },
+    "passes_gate": false,
+    "seconds": 1.1
+  },
+  {
+    "candidate": "R8",
+    "config": {
+      "candidate": "R8",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "momentum",
+        "period": 20,
+        "direction": "high",
+        "top_k": 3,
+        "rebalance_bars": 7,
+        "weighting": "inverse_volatility",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 52,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-10T07:03:47.976287+00:00",
+      "config": {
+        "candidate": "R8",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "momentum",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 3,
+          "weighting": "inverse_volatility"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "4787025a1cad8535b0e3370766171d9b4d98471dc67f3235a80cad6daa41ab42",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "27546ea8cddca04cc778af1b4c8059285f9d3442",
+      "extra": {}
+    },
+    "oos_sharpe": "0.7608",
+    "in_sample_sharpe": "1.3417",
+    "efficiency": "0.5670",
+    "profitable_folds": 4,
+    "folds": 15,
+    "fills_oos": 483,
+    "combinations": 2,
+    "sharpe_variance": "0.1414",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 3
+    },
+    "holdout": {
+      "sharpe": "-0.4104",
+      "return_pct": "-11.6418",
+      "fills": 40,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.4180",
+      "trades": 120,
+      "sharpe_low": "-0.1218",
+      "sharpe_high": "1.6247"
+    },
+    "passes_gate": false,
+    "seconds": 1.3
+  },
+  {
+    "candidate": "R9",
+    "config": {
+      "candidate": "R9",
+      "strategy": "rotation",
+      "rotation": {
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "feature": "ma_gap",
+        "period": 20,
+        "direction": "high",
+        "top_k": 2,
+        "rebalance_bars": 7,
+        "weighting": "inverse_volatility",
+        "absolute_filter": true,
+        "regime_sma": 200,
+        "composite": null
+      },
+      "grid": {
+        "period": [
+          20,
+          60
+        ]
+      },
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "interval": "1d",
+      "holdout_bars": 365,
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "train_bars": 300,
+      "test_bars": 100,
+      "objective": "sharpe",
+      "data_end": "2026-12-10"
+    },
+    "data": {
+      "source": "binance-spot public klines (data-api.binance.vision, no key)",
+      "bars": 2168,
+      "first_bar": "2021-01-01T00:00:00+00:00",
+      "last_bar": "2026-12-08T00:00:00+00:00",
+      "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ]
+    },
+    "trials_new": 2,
+    "trials_cumulative": 54,
+    "gate": 0.6,
+    "manifest": {
+      "manifest_version": 1,
+      "created_at": "2026-12-10T07:03:49.270907+00:00",
+      "config": {
+        "candidate": "R9",
+        "data_end": "2026-12-10",
+        "fee_rate": "0.001",
+        "grid": {
+          "period": [
+            20,
+            60
+          ]
+        },
+        "holdout_bars": 365,
+        "interval": "1d",
+        "objective": "sharpe",
+        "rotation": {
+          "absolute_filter": true,
+          "composite": null,
+          "direction": "high",
+          "feature": "ma_gap",
+          "period": 20,
+          "rebalance_bars": 7,
+          "regime_sma": 200,
+          "symbols": [
+            "BTCUSDT",
+            "ETHUSDT",
+            "BNBUSDT",
+            "SOLUSDT",
+            "XRPUSDT",
+            "DOGEUSDT",
+            "ADAUSDT",
+            "TRXUSDT",
+            "LINKUSDT",
+            "AVAXUSDT"
+          ],
+          "top_k": 2,
+          "weighting": "inverse_volatility"
+        },
+        "slippage_bps": "5",
+        "strategy": "rotation",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "test_bars": 100,
+        "train_bars": 300
+      },
+      "config_sha256": "7b6b205db84d20063b1fea086604e97b7b6fc9b36bc47c42f15e103ed3c1912c",
+      "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+      "code_version": "27546ea8cddca04cc778af1b4c8059285f9d3442",
+      "extra": {}
+    },
+    "oos_sharpe": "0.6082",
+    "in_sample_sharpe": "1.2605",
+    "efficiency": "0.4826",
+    "profitable_folds": 5,
+    "folds": 15,
+    "fills_oos": 362,
+    "combinations": 2,
+    "sharpe_variance": "0.2726",
+    "frozen_params": {
+      "period": 60,
+      "rebalance_bars": 7,
+      "top_k": 2
+    },
+    "holdout": {
+      "sharpe": "-0.5073",
+      "return_pct": "-15.2115",
+      "fills": 28,
+      "bars": 365,
+      "start_time": 1765238400,
+      "end_time": 1796688000
+    },
+    "cost_scenarios": "not_run",
+    "break_even_fee_rate": null,
+    "break_even_slippage_bps": null,
+    "robustness": {
+      "deflated_sharpe": "0.1114",
+      "trades": 118,
+      "sharpe_low": "-0.3305",
+      "sharpe_high": "1.5061"
+    },
+    "passes_gate": false,
+    "seconds": 1.3
   }
 ]
