@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from . import exchange, live, market, trading
 from .composite import composite_signal
-from .database import backtests, candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import backtests, candles, funding_rates, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
 from .funding import attach_funding
 from .rotation import rotation_selection
 from .schemas import (
@@ -28,6 +28,15 @@ INTERVALS = {"1m": timedelta(minutes=1), "15m": timedelta(minutes=15), "1h": tim
              "4h": timedelta(hours=4), "1d": timedelta(days=1)}
 GUARD_SYMBOL = "BTCUSDT"
 GUARD_WINDOW = timedelta(hours=1)
+# Hedge execution (design/short-hedge §7.1): a paper short-BTC perpetual is
+# simulated, never sent to an exchange. Its intents carry market="futures"
+# (the market column has no check constraint) and detail hedge_open /
+# hedge_close; the position lives in bot state under "hedge", never in
+# state.positions. No futures adapter, no futures keys, no live venue.
+HEDGE_MARKET = "futures"
+HEDGE_OPEN_DETAIL = "hedge_open"
+HEDGE_CLOSE_DETAIL = "hedge_close"
+HEDGE_DETAILS = (HEDGE_OPEN_DETAIL, HEDGE_CLOSE_DETAIL)
 logger = logging.getLogger(__name__)
 
 
@@ -181,18 +190,215 @@ async def _closed_bars(connection, symbol, timeframe, limit, *, end=None):
     return list(reversed(rows))
 
 
+def _hedge_state(bot) -> dict:
+    """The bot's hedge ledger from state, or {} when it never hedged.
+
+    Open shape: {"status": "open", "symbol", "side": "SHORT", "entry_price",
+    "qty", "notional", "margin", "opened_ts", "funding_pnl",
+    "funding_last_ms"}. Flat shape: {"status": "flat", "symbol", "side",
+    "funding_pnl", "funding_last_ms", "last_close_reason",
+    "last_close_price", "last_close_ts", "last_realised_pnl",
+    "confirm_bars"}. Amounts are decimal strings, like positions.
+    """
+    hedge = bot["state"].get("hedge")
+    return dict(hedge) if isinstance(hedge, dict) else {}
+
+
+def _hedge_is_open(hedge) -> bool:
+    return hedge.get("status") == "open" and Decimal(hedge.get("qty", "0")) > 0
+
+
+def _tail(rows, interval):
+    """The trailing stretch of `rows` with no gap (the decide clock)."""
+    start = len(rows) - 1
+    while start > 0 and rows[start]["open_ts"] - rows[start - 1]["open_ts"] == interval:
+        start -= 1
+    return rows[start:]
+
+
+def _sma_series(closes, period):
+    """SMA ending at each bar, None where the window is incomplete."""
+    out = []
+    running = Decimal("0")
+    for index, close in enumerate(closes):
+        running += close
+        if index >= period:
+            running -= closes[index - period]
+        out.append(running / period if index >= period - 1 else None)
+    return out
+
+
+def _bearish_streak(closes, smas, index) -> int:
+    """Consecutive closes below their SMA ending at `index` (engine rule)."""
+    count = 0
+    for position in range(index, -1, -1):
+        average = smas[position]
+        if average is None or closes[position] >= average:
+            break
+        count += 1
+    return count
+
+
+async def _pending_hedge_intent(connection, bot_id) -> bool:
+    return bool(await connection.scalar(select(func.count()).select_from(paper_bot_intents).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+        paper_bot_intents.c.detail.in_(HEDGE_DETAILS),
+    )))
+
+
+async def _pending_rotation_sell(connection, bot_id) -> bool:
+    return bool(await connection.scalar(select(func.count()).select_from(paper_bot_intents).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+        paper_bot_intents.c.detail == "rotation", paper_bot_intents.c.action == "SELL",
+    )))
+
+
+async def _accrue_hedge_funding(connection, bot, hedge, up_to_ms, now):
+    """Settle funding prints since the watermark into the paper USDT balance.
+
+    One print per 8h: a positive rate pays the short, a negative rate
+    charges it, on the notional fixed at open. The charge is floored at
+    the free balance so a funding print can never push the paper account
+    negative; `funding_pnl` records what actually moved. The watermark
+    advances only past prints actually seen, so a late-arriving print is
+    still settled on the next call instead of being skipped.
+    """
+    last_ms = int(hedge.get("funding_last_ms") or 0)
+    if up_to_ms <= last_ms:
+        return hedge
+    rows = (await connection.execute(
+        select(funding_rates.c.funding_time, funding_rates.c.rate).where(
+            funding_rates.c.symbol == hedge["symbol"],
+            funding_rates.c.funding_time > datetime.fromtimestamp(last_ms / 1000, timezone.utc),
+            funding_rates.c.funding_time <= datetime.fromtimestamp(up_to_ms / 1000, timezone.utc),
+        ).order_by(funding_rates.c.funding_time)
+    )).mappings().all()
+    if not rows:
+        return hedge
+    notional = Decimal(hedge["notional"])
+    amount = sum((notional * Decimal(row["rate"]) for row in rows), Decimal("0"))
+    await trading._ensure_balances(connection, bot["username"], set())
+    free = await connection.scalar(select(paper_balances.c.free).where(
+        paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
+    )) or Decimal("0")
+    applied = max(-Decimal(free), amount)
+    if applied != amount:
+        logger.warning(
+            "Hedge funding charge clamped to the free balance bot_id=%s amount=%s applied=%s",
+            bot["id"], amount, applied,
+        )
+    if applied:
+        await connection.execute(update(paper_balances).where(
+            paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
+        ).values(free=Decimal(free) + applied))
+    total = Decimal(hedge.get("funding_pnl", "0")) + applied
+    last = max(int(row["funding_time"].timestamp() * 1000) for row in rows)
+    return {**hedge, "funding_pnl": format(total, "f"), "funding_last_ms": last}
+
+
+async def _hedge_tick(connection, bot, spec, bars, latest, interval, now):
+    """Funding accrual plus the stop/reclaim exits for an open hedge.
+
+    Runs on every new candle, like the backtest checks the stop on every
+    bar. Returns (hedge dict, whether a hedge_close intent was created).
+    The caller persists the returned dict: funding moves even on bars
+    where no exit fires.
+    """
+    hedge = _hedge_state(bot)
+    if not _hedge_is_open(hedge):
+        return hedge, False
+    config = spec.hedge
+    btc_rows = _tail(bars[config.hedge_symbol], interval)
+    if not btc_rows:
+        return hedge, False
+    close_ms = (
+        int(btc_rows[-1]["open_ts"].timestamp() * 1000) + int(interval.total_seconds() * 1000) - 1
+    )
+    hedge = await _accrue_hedge_funding(connection, bot, hedge, close_ms, now)
+    closes = [Decimal(bar["close"]) for bar in btc_rows]
+    smas = _sma_series(closes, spec.regime_sma)
+    index = len(closes) - 1
+    if smas[index] is None:
+        return hedge, False
+    entry = Decimal(hedge["entry_price"])
+    # Stop first (design §4.3 priority), then reclaim. The stop uses the
+    # closed bar's high as the mark-price proxy, like the backtest: the bot
+    # only decides on closed candles, so an intra-day squeeze is seen at
+    # the next close, not live. The reason sticks in state once decided:
+    # if the close intent is cancelled before it settles (stale candle),
+    # the next tick recreates it instead of silently dropping the stop.
+    reason = hedge.get("close_reason")
+    if reason is None:
+        if Decimal(btc_rows[index]["high"]) >= entry * (Decimal("1") + config.hedge_stop_pct):
+            reason = "hedge_stop"
+        elif closes[index] >= smas[index]:
+            reason = "hedge_reclaim"
+    if reason is None:
+        return hedge, False
+    hedge = {**hedge, "close_reason": reason}
+    if await _pending_hedge_intent(connection, bot["id"]):
+        return hedge, False
+    created = await connection.scalar(insert(paper_bot_intents).values(
+        id=uuid4(), bot_id=bot["id"], exchange=market.EXCHANGE, market=HEDGE_MARKET,
+        symbol=config.hedge_symbol, timeframe=bot["interval"], open_ts=latest,
+        action="BUY", status="pending", detail=HEDGE_CLOSE_DETAIL, created_at=now,
+    ).on_conflict_do_nothing().returning(paper_bot_intents.c.id))
+    return hedge, created is not None
+
+
+async def _hedge_open_tick(connection, bot, spec, bars, latest, interval, now, remaining_longs) -> bool:
+    """Open the single short at a rebalance bar (the backtest's open rule).
+
+    Only with no longs left after this rebalance, no hedge open, no hedge
+    intent already waiting, and enough consecutive bearish closes. The
+    execution still re-checks the no-longs rule when the intent settles,
+    because the rebalance sells only land after decide returns.
+    """
+    if remaining_longs:
+        return False
+    if await _pending_hedge_intent(connection, bot["id"]):
+        return False
+    config = spec.hedge
+    btc_rows = _tail(bars[config.hedge_symbol], interval)
+    if not btc_rows:
+        return False
+    closes = [Decimal(bar["close"]) for bar in btc_rows]
+    smas = _sma_series(closes, spec.regime_sma)
+    index = len(closes) - 1
+    if smas[index] is None:
+        return False
+    if _bearish_streak(closes, smas, index) < config.hedge_confirm_bars:
+        return False
+    created = await connection.scalar(insert(paper_bot_intents).values(
+        id=uuid4(), bot_id=bot["id"], exchange=market.EXCHANGE, market=HEDGE_MARKET,
+        symbol=config.hedge_symbol, timeframe=bot["interval"], open_ts=latest,
+        action="SELL", status="pending", detail=HEDGE_OPEN_DETAIL, created_at=now,
+    ).on_conflict_do_nothing().returning(paper_bot_intents.c.id))
+    return created is not None
+
+
 async def _decide_rotation(connection, bot, rows, interval, now):
     latest = rows[-1]["open_ts"]
-    last = bot["state"].get("last_rebalance_open_ts")
-    if last and latest - datetime.fromisoformat(last) < bot["params"]["rebalance_bars"] * interval:
-        return False
     spec = RotationRequest.model_validate(bot["rotation_spec"])
     bars = {bot["symbol"]: rows}
     for symbol in spec.symbols[1:]:
         bars[symbol] = await _closed_bars(connection, symbol, bot["interval"], 1500, end=latest)
+    hedge = _hedge_state(bot)
+    hedge_created = False
+    hedge_enabled = (
+        bot["venue"] == "paper" and spec.hedge is not None and spec.hedge.enabled
+    )
+    if hedge_enabled:
+        hedge, hedge_created = await _hedge_tick(connection, bot, spec, bars, latest, interval, now)
+        if hedge != _hedge_state(bot):
+            await _set_state(connection, bot, now, hedge=hedge)
+            bot = {**bot, "state": {**bot["state"], "hedge": hedge}}
+    last = bot["state"].get("last_rebalance_open_ts")
+    if last and latest - datetime.fromisoformat(last) < bot["params"]["rebalance_bars"] * interval:
+        return hedge_created
     weights, usable = rotation_selection(spec, bot["params"], bars, latest, interval)
     if not usable:
-        return False
+        return hedge_created
 
     held = {symbol for symbol, qty in bot["state"].get("positions", {}).items() if Decimal(qty) > 0}
     sells = sorted((held - weights.keys()) & usable)
@@ -213,9 +419,19 @@ async def _decide_rotation(connection, bot, rows, interval, now):
     if intents:
         created = await connection.scalar(insert(paper_bot_intents).values(intents)
                                           .on_conflict_do_nothing().returning(paper_bot_intents.c.id))
-    await _set_state(connection, bot, now, target={symbol: format(weight, "f") for symbol, weight in weights.items()},
-                     last_rebalance_open_ts=latest.isoformat())
-    return created is not None
+    state = await _set_state(connection, bot, now, target={symbol: format(weight, "f") for symbol, weight in weights.items()},
+                     last_rebalance_open_ts=latest.isoformat(), hedge=hedge)
+    bot = {**bot, "state": state}
+    if hedge_enabled and not _hedge_is_open(hedge):
+        # The hedge opens only once this rebalance leaves no longs: the
+        # sells above are intents until they settle, so the check counts
+        # what this rebalance sells as already gone.
+        remaining = held - set(sells)
+        if not remaining and not buys:
+            hedge_created = await _hedge_open_tick(
+                connection, bot, spec, bars, latest, interval, now, remaining,
+            ) or hedge_created
+    return created is not None or hedge_created
 
 
 async def decide(connection, bot_id, now: datetime) -> bool:
@@ -388,6 +604,163 @@ async def execute_intents(engine, now: datetime | None = None, books=None, adapt
                     return placed
 
 
+async def _close_hedge_position(connection, bot, hedge, price, now, reason) -> dict | None:
+    """Settle an open paper short at `price` (1x isolated margin).
+
+    Funding is accrued through now first, then the margin is released and
+    the realised P&L (entry minus exit, less the futures taker fee on the
+    close) is booked to the free USDT balance. Returns the flat hedge dict
+    to persist, or None when no hedge was open. The caller owns the event
+    and intent bookkeeping; the balance move and the state update commit
+    with the caller's transaction.
+    """
+    if not _hedge_is_open(hedge):
+        return None
+    hedge = await _accrue_hedge_funding(connection, bot, hedge, int(now.timestamp() * 1000), now)
+    quantity = Decimal(hedge["qty"])
+    entry = Decimal(hedge["entry_price"])
+    notional = Decimal(hedge["notional"])
+    config = RotationRequest.model_validate(bot["rotation_spec"]).hedge
+    fee = quantity * price * config.futures_fee_rate
+    realised = quantity * (entry - price) - fee
+    await trading._ensure_balances(connection, bot["username"], set())
+    balances = await trading._lock_balances(connection, bot["username"])
+    usdt = balances[market.QUOTE_ASSET]
+    release = min(notional, Decimal(usdt["locked"]))
+    free_delta = release + realised
+    if Decimal(usdt["free"]) + free_delta < 0:
+        # Unreachable at 1x with a 10% stop (the loss is bounded by the
+        # margin), but never let a settlement push the balance negative.
+        logger.warning(
+            "Hedge close settlement clamped to the free balance bot_id=%s realised=%s",
+            bot["id"], realised,
+        )
+        free_delta = -Decimal(usdt["free"])
+    await trading._move(connection, bot["username"], balances, market.QUOTE_ASSET, free_delta, -release)
+    return {
+        "status": "flat", "symbol": hedge["symbol"], "side": "SHORT",
+        "funding_pnl": hedge.get("funding_pnl", "0"),
+        "funding_last_ms": hedge.get("funding_last_ms"),
+        "last_close_reason": reason,
+        "last_close_price": format(price, "f"),
+        "last_close_ts": now.isoformat(),
+        "last_realised_pnl": format(realised, "f"),
+        "confirm_bars": 0,
+    }
+
+
+async def _settle_open_hedge(connection, bot, now, reason) -> bool:
+    """Close an open paper hedge when its bot stops or is deleted.
+
+    Best effort: without any price at all the hedge stays open in state
+    (a made-up fill would be worse) and the caller decides what to do.
+    The price is the latest 1m close, falling back to the latest closed
+    bar at the bot's interval.
+    """
+    hedge = _hedge_state(bot)
+    if not _hedge_is_open(hedge):
+        return True
+    if bot["venue"] != "paper":
+        return False
+    config = RotationRequest.model_validate(bot["rotation_spec"]).hedge
+    if config is None or not config.enabled:
+        return False
+    try:
+        price = await trading._required_price(connection, config.hedge_symbol, now)
+    except HTTPException:
+        latest = (await connection.execute(select(candles.c.close).where(
+            candles.c.exchange == market.EXCHANGE, candles.c.market == market.MARKET,
+            candles.c.symbol == config.hedge_symbol, candles.c.timeframe == bot["interval"],
+            candles.c.is_closed.is_(True),
+        ).order_by(candles.c.open_ts.desc()).limit(1))).scalar_one_or_none()
+        if latest is None:
+            logger.warning("Cannot settle open hedge without a price bot_id=%s", bot["id"])
+            return False
+        price = Decimal(latest)
+    flat = await _close_hedge_position(connection, bot, hedge, price, now, reason)
+    if flat is None:
+        return False
+    # No bot event: the event log keys one row per candle, and this close
+    # belongs to no candle; the flat state below is the audit trail.
+    await _set_state(connection, bot, now, hedge=flat)
+    return True
+
+
+async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | None:
+    """Simulate a paper short-perpetual fill for a hedge intent.
+
+    No spot order and no exchange call: the fill is booked straight into
+    the paper USDT balance and the bot's hedge state (design/short-hedge
+    §7.1). Returns None to leave the intent pending when the price is
+    unknown or the open cannot settle yet (the rebalance sells have not
+    landed, so the no-longs rule still holds).
+    """
+    if bot["venue"] != "paper":
+        return await reject("hedge_futures_unavailable")
+    config = RotationRequest.model_validate(bot["rotation_spec"]).hedge
+    if config is None or not config.enabled:
+        return await reject("hedge_disabled")
+    hedge = _hedge_state(bot)
+    symbol = config.hedge_symbol
+    try:
+        price = await trading._required_price(connection, symbol, now)
+    except HTTPException:
+        return None
+    if intent["detail"] == HEDGE_OPEN_DETAIL:
+        if _hedge_is_open(hedge):
+            await close("cancelled", "hedge_open")
+            return 0
+        if await _pending_rotation_sell(connection, bot["id"]):
+            return None
+        if any(Decimal(qty) > 0 for qty in bot["state"].get("positions", {}).values()):
+            return None
+        await trading._ensure_balances(connection, bot["username"], set())
+        balances = await trading._lock_balances(connection, bot["username"])
+        usdt = balances[market.QUOTE_ASSET]
+        # The hedge sizes on the bot's equity: the shared paper USDT plus
+        # its own spot holdings (zero here — the open rule already checked
+        # that no longs are held).
+        equity = Decimal(usdt["free"]) + Decimal(usdt["locked"])
+        notional = equity * config.hedge_pct
+        quantity = _floor8(notional / price)
+        fee = notional * config.futures_fee_rate
+        if quantity <= 0 or equity <= 0 or Decimal(usdt["free"]) < notional + fee:
+            return await reject("insufficient_balance")
+        await trading._move(
+            connection, bot["username"], balances, market.QUOTE_ASSET,
+            -(notional + fee), notional,
+        )
+        close_ms = (
+            int(intent["open_ts"].timestamp() * 1000)
+            + int(INTERVALS[intent["timeframe"]].total_seconds() * 1000) - 1
+        )
+        await _set_state(connection, bot, now, hedge={
+            "status": "open", "symbol": symbol, "side": "SHORT",
+            "entry_price": format(price, "f"), "qty": format(quantity, "f"),
+            "notional": format(notional, "f"), "margin": format(notional, "f"),
+            "opened_ts": intent["open_ts"].isoformat(),
+            "funding_pnl": "0", "funding_last_ms": close_ms,
+        })
+        await _event(connection, bot, intent["open_ts"], "SELL", detail=HEDGE_OPEN_DETAIL, now=now)
+        await close("placed", HEDGE_OPEN_DETAIL)
+        return 1
+    if intent["detail"] == HEDGE_CLOSE_DETAIL:
+        if not _hedge_is_open(hedge):
+            await close("cancelled", "hedge_closed")
+            return 0
+        flat = await _close_hedge_position(
+            connection, bot, hedge, price, now, hedge.get("close_reason") or "hedge_close",
+        )
+        if flat is None:
+            await close("cancelled", "hedge_closed")
+            return 0
+        await _set_state(connection, bot, now, hedge=flat)
+        await _event(connection, bot, intent["open_ts"], "BUY", detail=HEDGE_CLOSE_DETAIL, now=now)
+        await close("placed", HEDGE_CLOSE_DETAIL)
+        return 1
+    return await reject("hedge_unknown_intent")
+
+
 async def _execute(engine, connection, intent, now, books, adapter) -> int | None:
     async def close(status, detail=None, order_id=None):
         await connection.execute(update(paper_bot_intents).where(
@@ -421,6 +794,9 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
     if intent["open_ts"] + interval < now - interval * 2:
         await close("expired", "stale_candle")
         return 0
+    if intent["detail"] in HEDGE_DETAILS:
+        # Simulated futures leg: never a spot order, never an exchange call.
+        return await _execute_hedge(connection, intent, bot, now, close, reject)
     action = intent["action"]
     if action == "BUY" and bot["strategy"] == "consensus" and await _btc_drop(connection, bot["params"], now):
         # Bitcoin started falling while the entry waited.
@@ -930,6 +1306,11 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             )}
                if status == "running" else {}),
         ))
+        if status == "stopped" and bot["strategy"] == "rotation":
+            # Design §4.3: a stopped bot must not leave an orphan short
+            # behind. The close settles at the current price; without any
+            # price it stays open in state and resumes on restart.
+            await _settle_open_hedge(connection, bot, now, "bot_stopped")
         # Decisions made before a stop or restart must not trade afterwards.
         await connection.execute(update(paper_bot_intents).where(
             paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
@@ -954,6 +1335,7 @@ async def _holds_position(bot, adapter) -> bool:
 
 
 async def remove_bot(engine, username, bot_id, adapter=None):
+    now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
             paper_bots.c.id == bot_id, paper_bots.c.username == username,
@@ -962,6 +1344,12 @@ async def remove_bot(engine, username, bot_id, adapter=None):
             raise HTTPException(404, detail="Not found")
         if bot["status"] == "running":
             raise HTTPException(409, detail="bot_running")
+        if bot["strategy"] == "rotation" and _hedge_is_open(_hedge_state(bot)):
+            # Deleting the row would strand the locked margin in the paper
+            # account. Settle the short first; without any price the bot
+            # cannot be deleted until it can be closed.
+            if not await _settle_open_hedge(connection, bot, now, "bot_deleted"):
+                raise HTTPException(409, detail="hedge_open")
         if bot["venue"] == "live" and Decimal(bot["position_qty"]) > 0 and await _holds_position(bot, adapter):
             # Its position counts toward the real-money ceiling until the bot sells it,
             # or until the account no longer holds the coin (sold by hand).
