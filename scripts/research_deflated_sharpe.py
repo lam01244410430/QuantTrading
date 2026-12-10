@@ -1,10 +1,12 @@
-"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1-5).
+"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1-6).
 
 See docs/research-deflated-sharpe-plan.md (round 1, C0-C10),
 docs/research-deflated-sharpe-plan-round2.md (round 2, R1-R4),
 docs/research-deflated-sharpe-plan-round3.md (round 3, R5-R10),
-docs/research-deflated-sharpe-plan-round4.md (round 4, H1-H4, hedge) and
-docs/research-deflated-sharpe-plan-round5.md (round 5, I1-I4, hedge exit).
+docs/research-deflated-sharpe-plan-round4.md (round 4, H1-H4, hedge),
+docs/research-deflated-sharpe-plan-round5.md (round 5, I1-I4, hedge exit) and
+docs/research-deflated-sharpe-plan-round6.md (round 6, J1-J4, hedge with the
+long-leg period grid [20, 60] reopened).
 Reads real Binance public market data (no key, no live orders), runs each
 pre-registered candidate through the repo's own Research Lab / walk-forward
 pipeline, and records one JSON manifest per candidate under --out-dir.
@@ -16,6 +18,10 @@ starts at N=44 and adds at most 12 (final N=56). Round 4 starts at N=56 and
 adds 4 (final N=60); each hedge candidate freezes period at 60, so it costs
 exactly 1 trial. Round 5 starts at N=60 and adds 4 (final N=64); each
 hedge-exit candidate also freezes period at 60, so it costs exactly 1 trial.
+Round 6 starts at N=64 and adds 8 (final N=72); each hedge candidate
+reopens the long-leg period grid [20, 60], so it costs exactly 2 trials and
+its deflated figure uses its own grid trial variance (see the round-6 plan),
+not the R2b proxy.
 Deflated
 Sharpe is computed with robustness.analyse() on the walk-forward
 OUT-OF-SAMPLE equity curve, exactly as backend/worker.py does, except trials
@@ -575,7 +581,9 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
                          weighting: str = "equal",
                          top_k: int = 2,
                          rebalance_bars: int = 7,
-                         hedge: dict | None = None) -> dict:
+                         hedge: dict | None = None,
+                         grid_periods: tuple[int, ...] | None = None,
+                         use_own_variance: bool = False) -> dict:
     """Rotation variant; round 3 generalises feature/weighting/top_k/rebalance.
 
     Only the runner sets these per candidate (pre-registered in the round-3
@@ -588,6 +596,15 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
     Binance public archive and plumbed into the engine, the deflated figure
     uses the pre-registered R2b trial variance (see R2B_TRIAL_VARIANCE),
     and a futures-fee cost scan runs on top (not new trials).
+
+    Round 6 (pre-registered in the round-6 plan) reopens the long-leg
+    period grid for hedge candidates: `grid_periods=(20, 60)` (2 trials per
+    candidate) and `use_own_variance=True`, so the deflated figure uses the
+    run's own `report.sharpe_variance` — the mean over folds of the sample
+    variance of in-sample Sharpe across the two grid values — instead of
+    the R2b proxy. The engine needs no change: `walk_forward_rotation`
+    already prepares every grid period, picks the best per fold, and
+    computes `sharpe_variance` from the grid.
     """
     start = datetime(2021, 1, 1, tzinfo=timezone.utc)
     end = END if end is None else end
@@ -596,7 +613,10 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
         for symbol in ROTATION_SYMBOLS
     }
     holdout = HOLDOUT_DAYS
-    grid = {"period": [60]} if hedge is not None else {"period": [20, 60]}
+    if grid_periods is not None:
+        grid = {"period": list(grid_periods)}
+    else:
+        grid = {"period": [60]} if hedge is not None else {"period": [20, 60]}
     rotation_spec = {
         "symbols": list(ROTATION_SYMBOLS), "feature": feature, "period": 20,
         "direction": "high", "top_k": top_k, "rebalance_bars": rebalance_bars,
@@ -765,19 +785,43 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
         if fill.kind not in ("hedge_open", "hedge_close")
     ]
     if hedge is not None:
-        record["trial_variance_used"] = str(R2B_TRIAL_VARIANCE)
-        record["trial_variance_note"] = (
-            "Pre-registered in the round-4 plan: the frozen period grid has "
-            "one combination, so this run's own sharpe_variance is 0 by "
-            "construction; the primary deflated figure uses R2b's "
-            "sharpe_variance (0.1081, same strategy family, same data, same "
-            "walk-forward protocol). robustness_variance0 is the upper bound "
-            "with trial variance 0."
-        )
-        record["robustness"] = deflated(
-            [float(point.equity) for point in result.equity_curve], long_fills,
-            "1d", trials_cum, R2B_TRIAL_VARIANCE,
-        )
+        if use_own_variance:
+            # Round 6 (pre-registered in the round-6 plan): the grid has two
+            # period values, so this run's own sharpe_variance is computed
+            # from the real grid — the mean over folds of the sample variance
+            # (n-1) of in-sample Sharpe across period 20 and 60 on each
+            # fold's train window, the same definition that produced R2b's
+            # 0.1081. No R2b proxy.
+            own_variance = Decimal(report.sharpe_variance)
+            record["trial_variance_used"] = str(own_variance)
+            record["trial_variance_note"] = (
+                "Pre-registered in the round-6 plan: the period grid has two "
+                "values [20, 60], so the primary deflated figure uses this "
+                "run's own sharpe_variance — the mean over folds of the "
+                "sample variance of in-sample Sharpe across the two grid "
+                "values on each fold's train window (same definition as "
+                "R2b's 0.1081), not the R2b proxy. "
+                "robustness_variance0 is the upper bound with trial "
+                "variance 0."
+            )
+            record["robustness"] = deflated(
+                [float(point.equity) for point in result.equity_curve], long_fills,
+                "1d", trials_cum, own_variance,
+            )
+        else:
+            record["trial_variance_used"] = str(R2B_TRIAL_VARIANCE)
+            record["trial_variance_note"] = (
+                "Pre-registered in the round-4 plan: the frozen period grid has "
+                "one combination, so this run's own sharpe_variance is 0 by "
+                "construction; the primary deflated figure uses R2b's "
+                "sharpe_variance (0.1081, same strategy family, same data, same "
+                "walk-forward protocol). robustness_variance0 is the upper bound "
+                "with trial variance 0."
+            )
+            record["robustness"] = deflated(
+                [float(point.equity) for point in result.equity_curve], long_fills,
+                "1d", trials_cum, R2B_TRIAL_VARIANCE,
+            )
         record["robustness_variance0"] = deflated(
             [float(point.equity) for point in result.equity_curve], long_fills,
             "1d", trials_cum, 0,
@@ -893,7 +937,8 @@ def select_r4_variant(out_dir: Path) -> dict:
 CANDIDATES = ("R1", "R2a", "R2b", "R3", "R4-2024", "R4-2025",
               "R5", "R6", "R7", "R8", "R9", "R10",
               "H1", "H2", "H3", "H4",
-              "I1", "I2", "I3", "I4")
+              "I1", "I2", "I3", "I4",
+              "J1", "J2", "J3", "J4")
 
 
 def main() -> int:
@@ -907,7 +952,7 @@ def main() -> int:
              "(6 = the published baseline; 32 = round 2 start; use 29 to "
              "resume at C9 after C0-C8; 40 to resume at R4 after R1-R3; "
              "44 to resume at R5 for round 3; 56 to resume at H1 for round 4; "
-             "60 to resume at I1 for round 5).",
+             "60 to resume at I1 for round 5; 64 to resume at J1 for round 6).",
     )
     args = parser.parse_args()
     cache_dir = Path(args.cache_dir)
@@ -1121,6 +1166,24 @@ def main() -> int:
             record = run_rotation_variant(
                 cache_dir, candidate_id, absolute_filter=True, regime_sma=200,
                 trials_new=1, trials_cum=trials, hedge=hedge,
+            )
+        elif candidate_id in ("J1", "J2", "J3", "J4"):
+            # Round 6: H1-H4 hedge configs (R2b + short-BTC hedge, stop 10%,
+            # no trailing / overlay / tighter stop — round 5 measured those
+            # exits already) with the long-leg period grid reopened to
+            # [20, 60] like R2b (2 trials each). The deflated figure uses
+            # each run's own grid trial variance, not the R2b proxy.
+            trials += 2
+            hedge = {
+                "J1": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1},
+                "J2": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 3},
+                "J3": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 1},
+                "J4": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 3},
+            }[candidate_id]
+            record = run_rotation_variant(
+                cache_dir, candidate_id, absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, hedge=hedge,
+                grid_periods=(20, 60), use_own_variance=True,
             )
         else:
             raise ValueError(f"unknown candidate {candidate_id}")

@@ -255,12 +255,13 @@ def _trend_series(start_price, end_price, count=600):
     }
 
 
-def _walk_forward(series, rotation):
+def _walk_forward(series, rotation, grid=None):
     return walk_forward_rotation(
         series,
         rotation=rotation,
         search=WalkForwardRequest(
-            train_bars=300, test_bars=100, objective="sharpe", grid={"period": [60]},
+            train_bars=300, test_bars=100, objective="sharpe",
+            grid=grid if grid is not None else {"period": [60]},
         ),
         interval="1d",
         funding_btc=funding(len(series["BTCUSDT"]), "0"),
@@ -517,3 +518,116 @@ def test_overlay_never_drives_cash_negative():
     assert all(Decimal(fill.cash_after) >= 0 for fill in result.fills)
     assert all(Decimal(point.cash) >= 0 for point in result.equity_curve)
     assert Decimal(result.summary.final_equity) > 0
+
+
+# ---------------------------------------------------------------------------
+# Round 6: long-leg period grid [20, 60] reopened for hedge candidates.
+# See docs/research-deflated-sharpe-plan-round6.md. The engine already
+# supports a multi-value period grid with a hedge (it prepares every grid
+# period, picks the best per fold, and computes sharpe_variance from the
+# grid); these tests pin that behaviour so the runner's grid change cannot
+# silently collapse back to a frozen period.
+# ---------------------------------------------------------------------------
+
+
+def _rise_then_fall_series():
+    """BTC rises 70 -> 130 over 300 bars, then falls 130 -> 70 over 300
+    bars. The two grid periods give different in-sample Sharpes on this
+    series, so the run's sharpe_variance is genuinely non-zero."""
+    up = [70 + 60 * index / 299 for index in range(300)]
+    down = [130 - 60 * index / 299 for index in range(300)]
+    closes = [round(value, 4) for value in up + down]
+    return {
+        "BTCUSDT": ohlc(closes_to_rows(closes)),
+        "ETHUSDT": ohlc(closes_to_rows([50] * 600)),
+        "BNBUSDT": ohlc(closes_to_rows([50] * 600)),
+    }
+
+
+def _hedged_rotation():
+    return RotationRequest(
+        symbols=SYMBOLS, feature="momentum", period=60, direction="high",
+        top_k=2, rebalance_bars=7, absolute_filter=True, regime_sma=200,
+        hedge=HedgeConfig(
+            enabled=True, hedge_pct=Decimal("0.25"), hedge_confirm_bars=1,
+            hedge_stop_pct=Decimal("0.10"), hedge_symbol="BTCUSDT",
+            futures_fee_rate=Decimal("0.0005"),
+        ),
+    )
+
+
+def test_walk_forward_hedge_with_period_grid():
+    """Round 6: a hedge candidate on grid [20, 60] runs the full
+    walk-forward, tries both combinations, and records a trial variance
+    computed from the real grid (not 0, not a proxy)."""
+    result = _walk_forward(
+        _rise_then_fall_series(), _hedged_rotation(), grid={"period": [20, 60]},
+    )
+    report = result.walk_forward
+    assert report.combinations == 2
+    assert Decimal(report.sharpe_variance) > 0
+    assert all(fold.params["period"] in (20, 60) for fold in report.folds)
+    # The hedge still opens while the grid is searched (it stays open to
+    # the end of this falling series, so realized P&L is 0 — the position
+    # is unrealized — but bars_open proves it was held).
+    assert result.rotation.hedge_fills > 0
+    assert result.rotation.hedge_bars_open > 0
+    assert Decimal(report.out_of_sample_sharpe) > 0
+
+
+def test_walk_forward_hedge_frozen_period_has_zero_grid_variance():
+    """Control for the test above: the round-4/5 frozen grid [60] has one
+    combination, so its own sharpe_variance is 0 by construction — the
+    reason rounds 4-5 needed the R2b proxy, and round 6 does not."""
+    result = _walk_forward(
+        _rise_then_fall_series(), _hedged_rotation(), grid={"period": [60]},
+    )
+    assert result.walk_forward.combinations == 1
+    assert Decimal(result.walk_forward.sharpe_variance) == 0
+
+
+def test_period_switch_mid_run_with_hedge_open():
+    """Round 6: the OOS run switches the long-leg period per fold while
+    hedge state carries across the switch. Switching the period mid-run
+    must not corrupt the hedge ledger or the cash pool, and the switch
+    must actually be honoured (different fills/equity from a fixed
+    period-2 run). The series has BTC falling then recovering while ETH
+    spikes and fades in the recovery, so period 2 and period 5 select
+    different symbols at different bars. (A hedge cannot stay open past
+    a reclaim — it closes on the reclaim bar — so the fold-boundary
+    carry is exercised by the walk-forward test above, where the short
+    opened in the fall stays open across fold boundaries.)"""
+    btc = (
+        [100] * 10 + [99 - index for index in range(30)]
+        + [71 + index for index in range(5)] + [76 + index for index in range(2)]
+        + [78 + index for index in range(20)] + [98] * 3 + [100] * 20
+    )
+    eth = (
+        [50] * 10 + [50 + index for index in range(30)] + [80] * 5 + [88, 96]
+        + [96 - 1.3 * index for index in range(1, 21)] + [70] * 3 + [70] * 20
+    )
+    series = {
+        "BTCUSDT": ohlc(closes_to_rows([round(value, 4) for value in btc])),
+        "ETHUSDT": ohlc(closes_to_rows([round(value, 4) for value in eth])),
+        "BNBUSDT": ohlc(closes_to_rows([50] * 90)),
+    }
+    short = {"period": 2, "rebalance_bars": 1, "top_k": 1}
+    long = {"period": 5, "rebalance_bars": 1, "top_k": 1}
+    switched = simulate(
+        series, hedge_request(hedge_confirm_bars=1),
+        funding_btc=funding(90, "0"),
+        params_at=lambda index: short if index < 48 else long,
+    )
+    assert [fill.kind for fill in hedge_fills(switched)] == [
+        "hedge_open", "hedge_close",
+    ]
+    assert all(Decimal(fill.cash_after) >= 0 for fill in switched.fills)
+    assert all(Decimal(point.cash) >= 0 for point in switched.equity_curve)
+    assert Decimal(switched.summary.final_equity) > 0
+    # The switch has a real effect: the same run with a fixed period 2
+    # ends at a different equity with different long fills.
+    fixed = simulate(
+        series, hedge_request(hedge_confirm_bars=1),
+        funding_btc=funding(90, "0"),
+    )
+    assert switched.summary.final_equity != fixed.summary.final_equity
