@@ -664,11 +664,21 @@ def _simulate_core(
                     )
                     if quantity > 0:
                         trade(symbol, "SELL", quantity, price, index)
+            # Round 5 (overlay): a short posted at 1x isolated margin ties
+            # up its full notional — that cash is not available for spot
+            # longs. Without this reserve, fully-invested longs leave no
+            # cash for the hedge's funding prints or close loss, and the
+            # shared cash pool goes negative (I3 crashed on its first run:
+            # cash -0.07 tipped by a funding print, then -58.96 at a hedge
+            # close). The reserve never binds without an open hedge, so
+            # H1-H4 and the non-overlay candidates are unaffected.
+            hedge_reserve = hedge_notional if hedge_qty > 0 else Decimal("0")
             for symbol in selected:
                 price = fill_price(symbol, "BUY", index)
                 gap = drift[symbol]
-                if gap > 0 and cash > 0:
-                    quantity = quantity_for(min(cash, gap), price)
+                spendable = cash - hedge_reserve
+                if gap > 0 and spendable > 0:
+                    quantity = quantity_for(min(spendable, gap), price)
                     if quantity > 0:
                         trade(symbol, "BUY", quantity, price, index)
             if hedge_enabled and hedge_qty <= 0:

@@ -478,3 +478,42 @@ def test_hedge_exit_schema_validation():
         hedge_trailing_pct="0.05", hedge_partial_pct="0.5"
     ).hedge.hedge_partial_pct == Decimal("0.5")
     assert hedge_request(hedge_allow_longs=True).hedge.hedge_allow_longs is True
+
+
+def test_overlay_never_drives_cash_negative():
+    """Regression test for the I3 crash (2026-12-10): with the overlay, longs
+    can be fully invested while a hedge is open, and the hedge's funding
+    prints / close loss then drove the shared cash pool negative (cash
+    -0.07, then -58.96 at a hedge close). The engine reserves the open
+    hedge's notional (1x isolated margin) from long-buy budgets, so cash
+    never goes below zero."""
+    btc_rows = closes_to_rows(
+        [100] * 25 + [98, 96, 94, 92, 90, 88, 86, 84, 82, 80] + [80] * 10
+    )
+    # Spike bar: high 110 clears the 10% stop on the ~98 entry; the close
+    # comes back to 105, so the short closes at a loss.
+    btc_rows.append((80, 110, 79, 105))
+    btc_rows.append((105, 106, 104, 105))
+    btc_rows.append((105, 106, 104, 105))
+    eth_closes = [50] * 35 + [51, 52, 53, 54, 55, 56, 57, 58, 59, 60] + [60] * 3
+    series = {
+        "BTCUSDT": ohlc(btc_rows),
+        "ETHUSDT": ohlc(closes_to_rows(eth_closes)),
+        "BNBUSDT": ohlc(closes_to_rows([50] * len(btc_rows))),
+    }
+    result = simulate(
+        series,
+        exit_request(hedge_allow_longs=True),
+        funding_btc=funding(len(btc_rows), "-0.001"),
+    )
+    # The overlay really bought longs while the short was open, and the
+    # short closed at a loss on the spike — the exact path that crashed.
+    buys = [
+        fill for fill in result.fills
+        if fill.kind in ("signal", "rebalance") and fill.side == "BUY"
+    ]
+    assert buys
+    assert Decimal(result.rotation.hedge_realized_pnl) < 0
+    assert all(Decimal(fill.cash_after) >= 0 for fill in result.fills)
+    assert all(Decimal(point.cash) >= 0 for point in result.equity_curve)
+    assert Decimal(result.summary.final_equity) > 0
