@@ -441,3 +441,18 @@ def test_stream_health_requires_auth_and_reports_lag_percentiles(client, headers
     assert set(body["lag_seconds"]) == {"close_to_persisted", "relay", "consumer"}
     assert set(body["lag_seconds"]["relay"]) == {"p50", "p95", "p99", "samples"}
     assert set(body["series"]) == {"live", "backfilling", "gap", "not_live"}
+
+
+def test_caddy_routes_public_api_v1_to_backend():
+    caddyfile = (Path(__file__).resolve().parents[2] / "deploy" / "caddy" / "Caddyfile").read_text()
+    assert "handle /api/v1/*" in caddyfile
+    api_block = caddyfile.split("handle /api/v1/*", 1)[1].split("}", 1)[0]
+    assert "reverse_proxy api:8000" in api_block
+    assert "reverse_proxy web:3000" in caddyfile
+
+
+def test_api_trusts_bff_and_caddy_forwarding_hops():
+    compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text())
+    trusted = compose["services"]["api"]["environment"]["QT_TRUSTED_PROXY_CIDRS"]
+    assert "${QT_WEB_BFF_IP:-172.30.0.10}/32" in trusted
+    assert "${QT_CADDY_BFF_IP:-172.30.0.11}/32" in trusted

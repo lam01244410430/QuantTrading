@@ -9,5 +9,15 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
 
-	reverse_proxy web:3000
+	# Public API: FastAPI owns the /api/v1 prefix. Proxy it straight to
+	# the api service so it is not swallowed by the Next.js BFF (which
+	# has no /api/v1/* route and answers 404). The path is preserved:
+	# the backend already serves /api/v1.
+	handle /api/v1/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
 }
