@@ -1,0 +1,342 @@
+{
+  "candidate": "H1",
+  "config": {
+    "candidate": "H1",
+    "strategy": "rotation",
+    "rotation": {
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "feature": "momentum",
+      "period": 20,
+      "direction": "high",
+      "top_k": 2,
+      "rebalance_bars": 7,
+      "weighting": "equal",
+      "absolute_filter": true,
+      "regime_sma": 200,
+      "composite": null,
+      "hedge": {
+        "enabled": true,
+        "hedge_pct": "0.25",
+        "hedge_confirm_bars": 1,
+        "hedge_stop_pct": "0.10",
+        "hedge_symbol": "BTCUSDT",
+        "futures_fee_rate": "0.0005"
+      }
+    },
+    "grid": {
+      "period": [
+        60
+      ]
+    },
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "BNBUSDT",
+      "SOLUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "ADAUSDT",
+      "TRXUSDT",
+      "LINKUSDT",
+      "AVAXUSDT"
+    ],
+    "interval": "1d",
+    "holdout_bars": 365,
+    "fee_rate": "0.001",
+    "slippage_bps": "5",
+    "train_bars": 300,
+    "test_bars": 100,
+    "objective": "sharpe",
+    "data_end": "2026-12-10"
+  },
+  "data": {
+    "source": "binance-spot public klines (data-api.binance.vision, no key)",
+    "bars": 2168,
+    "first_bar": "2021-01-01T00:00:00+00:00",
+    "last_bar": "2026-12-08T00:00:00+00:00",
+    "data_sha256": "86b575eaa9e670f9576b92d48e09d77cdc29f11fbccb143f5e14ab77e6ea788e",
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT",
+      "BNBUSDT",
+      "SOLUSDT",
+      "XRPUSDT",
+      "DOGEUSDT",
+      "ADAUSDT",
+      "TRXUSDT",
+      "LINKUSDT",
+      "AVAXUSDT"
+    ],
+    "funding_source": "binance futures public data archive (data.binance.vision/data/futures/um, monthly zips + daily fallback; fapi.binance.com is geo-blocked from Oregon, HTTP 451)",
+    "funding_prints": 6480,
+    "funding_first": "2021-01-01T00:00:00.002000+00:00",
+    "funding_last": "2026-11-30T16:00:00+00:00",
+    "funding_sha256": "91633865b6166e9197ab6c7cc732b41021041d749bf73bce925865f624f6ee00"
+  },
+  "trials_new": 1,
+  "trials_cumulative": 57,
+  "gate": 0.6,
+  "manifest": {
+    "manifest_version": 1,
+    "created_at": "2026-12-10T15:20:15.334661+00:00",
+    "config": {
+      "candidate": "H1",
+      "data_end": "2026-12-10",
+      "fee_rate": "0.001",
+      "grid": {
+        "period": [
+          60
+        ]
+      },
+      "holdout_bars": 365,
+      "interval": "1d",
+      "objective": "sharpe",
+      "rotation": {
+        "absolute_filter": true,
+        "composite": null,
+        "direction": "high",
+        "feature": "momentum",
+        "hedge": {
+          "enabled": true,
+          "futures_fee_rate": "0.0005",
+          "hedge_confirm_bars": 1,
+          "hedge_pct": "0.25",
+          "hedge_stop_pct": "0.10",
+          "hedge_symbol": "BTCUSDT"
+        },
+        "period": 20,
+        "rebalance_bars": 7,
+        "regime_sma": 200,
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "BNBUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "ADAUSDT",
+          "TRXUSDT",
+          "LINKUSDT",
+          "AVAXUSDT"
+        ],
+        "top_k": 2,
+        "weighting": "equal"
+      },
+      "slippage_bps": "5",
+      "strategy": "rotation",
+      "symbols": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "BNBUSDT",
+        "SOLUSDT",
+        "XRPUSDT",
+        "DOGEUSDT",
+        "ADAUSDT",
+        "TRXUSDT",
+        "LINKUSDT",
+        "AVAXUSDT"
+      ],
+      "test_bars": 100,
+      "train_bars": 300
+    },
+    "config_sha256": "1f1eebe18e35e86d15c8b495e2aa64008c7f646a0d98256b5c1a3a3f40bf54a0",
+    "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+    "code_version": "52fe78cf05d8929d5a64eb2a6b3cbdd0e696c0f6",
+    "extra": {}
+  },
+  "oos_sharpe": "0.9853",
+  "in_sample_sharpe": "1.2912",
+  "efficiency": "0.7631",
+  "profitable_folds": 9,
+  "folds": 15,
+  "fills_oos": 355,
+  "combinations": 1,
+  "sharpe_variance": "0.0000",
+  "frozen_params": {
+    "period": 60,
+    "rebalance_bars": 7,
+    "top_k": 2
+  },
+  "fold_returns": [
+    {
+      "test_start": 1635638400,
+      "test_end": 1644192000,
+      "return_pct": "19.0078",
+      "sharpe": "1.2169",
+      "fills": 26
+    },
+    {
+      "test_start": 1644278400,
+      "test_end": 1652832000,
+      "return_pct": "8.1353",
+      "sharpe": "2.1808",
+      "fills": 0
+    },
+    {
+      "test_start": 1652918400,
+      "test_end": 1661472000,
+      "return_pct": "4.3737",
+      "sharpe": "1.9814",
+      "fills": 0
+    },
+    {
+      "test_start": 1661558400,
+      "test_end": 1670112000,
+      "return_pct": "1.5934",
+      "sharpe": "1.1264",
+      "fills": 0
+    },
+    {
+      "test_start": 1670198400,
+      "test_end": 1678752000,
+      "return_pct": "-8.7931",
+      "sharpe": "-0.1500",
+      "fills": 21
+    },
+    {
+      "test_start": 1678838400,
+      "test_end": 1687392000,
+      "return_pct": "-16.8905",
+      "sharpe": "-1.3359",
+      "fills": 39
+    },
+    {
+      "test_start": 1687478400,
+      "test_end": 1696032000,
+      "return_pct": "-23.0377",
+      "sharpe": "-2.6794",
+      "fills": 25
+    },
+    {
+      "test_start": 1696118400,
+      "test_end": 1704672000,
+      "return_pct": "185.2418",
+      "sharpe": "4.6199",
+      "fills": 28
+    },
+    {
+      "test_start": 1704758400,
+      "test_end": 1713312000,
+      "return_pct": "27.1061",
+      "sharpe": "1.4635",
+      "fills": 40
+    },
+    {
+      "test_start": 1713398400,
+      "test_end": 1721952000,
+      "return_pct": "-22.2968",
+      "sharpe": "-1.9964",
+      "fills": 35
+    },
+    {
+      "test_start": 1722038400,
+      "test_end": 1730592000,
+      "return_pct": "-26.5739",
+      "sharpe": "-3.2144",
+      "fills": 25
+    },
+    {
+      "test_start": 1730678400,
+      "test_end": 1739232000,
+      "return_pct": "194.6542",
+      "sharpe": "4.1896",
+      "fills": 35
+    },
+    {
+      "test_start": 1739318400,
+      "test_end": 1747872000,
+      "return_pct": "11.5062",
+      "sharpe": "1.0075",
+      "fills": 20
+    },
+    {
+      "test_start": 1747958400,
+      "test_end": 1756512000,
+      "return_pct": "14.2124",
+      "sharpe": "1.0502",
+      "fills": 36
+    },
+    {
+      "test_start": 1756598400,
+      "test_end": 1765152000,
+      "return_pct": "-11.0990",
+      "sharpe": "-0.5522",
+      "fills": 25
+    }
+  ],
+  "holdout": {
+    "sharpe": "-0.2211",
+    "return_pct": "-9.5944",
+    "fills": 32,
+    "bars": 365,
+    "start_time": 1765238400,
+    "end_time": 1796688000
+  },
+  "break_even_fee_rate": null,
+  "break_even_slippage_bps": null,
+  "hedge_fills_oos": 21,
+  "hedge": {
+    "fills": 21,
+    "realized_pnl": "-1605.16462457767553350000",
+    "funding_pnl": "222.818845266611739771451500",
+    "max_adverse_excursion_pct": "13.83810259471448656612699199107554",
+    "bars_open": 538,
+    "holdout_fills": 3,
+    "holdout_realized_pnl": "626.89499341869742285000",
+    "holdout_funding_pnl": "48.054065462274897401258500",
+    "holdout_bars_open": 273
+  },
+  "cost_scenarios": [
+    {
+      "futures_fee_rate": "0",
+      "oos_sharpe": "0.9864",
+      "oos_return_pct": "450.8096",
+      "holdout_sharpe": "-0.2200",
+      "holdout_return_pct": "-9.5653",
+      "fills_oos": 355
+    },
+    {
+      "futures_fee_rate": "0.0005",
+      "oos_sharpe": "0.9853",
+      "oos_return_pct": "449.3592",
+      "holdout_sharpe": "-0.2211",
+      "holdout_return_pct": "-9.5944",
+      "fills_oos": 355
+    },
+    {
+      "futures_fee_rate": "0.001",
+      "oos_sharpe": "0.9843",
+      "oos_return_pct": "447.9122",
+      "holdout_sharpe": "-0.2223",
+      "holdout_return_pct": "-9.6235",
+      "fills_oos": 355
+    }
+  ],
+  "trial_variance_used": "0.1081",
+  "trial_variance_note": "Pre-registered in the round-4 plan: the frozen period grid has one combination, so this run's own sharpe_variance is 0 by construction; the primary deflated figure uses R2b's sharpe_variance (0.1081, same strategy family, same data, same walk-forward protocol). robustness_variance0 is the upper bound with trial variance 0.",
+  "robustness": {
+    "deflated_sharpe": "0.6754",
+    "trades": 77,
+    "sharpe_low": "0.1489",
+    "sharpe_high": "1.8367"
+  },
+  "robustness_variance0": {
+    "deflated_sharpe": "0.9789",
+    "trades": 77,
+    "sharpe_low": "0.1489",
+    "sharpe_high": "1.8367"
+  },
+  "passes_gate": true,
+  "seconds": 2.2
+}
