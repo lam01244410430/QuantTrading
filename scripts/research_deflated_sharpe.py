@@ -1,14 +1,16 @@
-"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1 and 2).
+"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1, 2 and 3).
 
-See docs/research-deflated-sharpe-plan.md (round 1, C0-C10) and
-docs/research-deflated-sharpe-plan-round2.md (round 2, R1-R4). Reads real
+See docs/research-deflated-sharpe-plan.md (round 1, C0-C10),
+docs/research-deflated-sharpe-plan-round2.md (round 2, R1-R4) and
+docs/research-deflated-sharpe-plan-round3.md (round 3, R5-R10). Reads real
 Binance public market data (no key, no live orders), runs each pre-registered
 candidate through the repo's own Research Lab / walk-forward pipeline, and
 records one JSON manifest per candidate under --out-dir.
 
 Trial accounting: cumulative N starts at 6 (the published SMA baseline) and
 grows by each candidate's grid combinations in registration order, including
-failures. Round 2 starts at N=32 and adds at most 12 (final N=44). Deflated
+failures. Round 2 starts at N=32 and adds at most 12 (final N=44). Round 3
+starts at N=44 and adds at most 12 (final N=56). Deflated
 Sharpe is computed with robustness.analyse() on the walk-forward
 OUT-OF-SAMPLE equity curve, exactly as backend/worker.py does, except trials
 is the cumulative N instead of the single run's combinations.
@@ -16,6 +18,7 @@ is the cumulative N instead of the single run's combinations.
 Usage (from the repo root on Oregon):
     .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 32 --candidates R1,R2a,R2b,R3
     .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 40 --candidates R4-2024,R4-2025
+    .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 44 --candidates R5,R6,R7,R8,R9,R10
 """
 
 from __future__ import annotations
@@ -551,7 +554,17 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
                          absolute_filter: bool, regime_sma: int | None,
                          trials_new: int, trials_cum: int,
                          end: datetime | None = None,
-                         selected_from: dict | None = None) -> dict:
+                         selected_from: dict | None = None,
+                         feature: str = "momentum",
+                         weighting: str = "equal",
+                         top_k: int = 2,
+                         rebalance_bars: int = 7) -> dict:
+    """Rotation variant; round 3 generalises feature/weighting/top_k/rebalance.
+
+    Only the runner sets these per candidate (pre-registered in the round-3
+    plan); the backend rotation engine and its validation are unchanged.
+    The grid stays period [20, 60] for every round-3 candidate.
+    """
     start = datetime(2021, 1, 1, tzinfo=timezone.utc)
     end = END if end is None else end
     series = {
@@ -560,8 +573,9 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
     }
     holdout = HOLDOUT_DAYS
     rotation = RotationRequest.model_validate({
-        "symbols": list(ROTATION_SYMBOLS), "feature": "momentum", "period": 20,
-        "direction": "high", "top_k": 2, "rebalance_bars": 7, "weighting": "equal",
+        "symbols": list(ROTATION_SYMBOLS), "feature": feature, "period": 20,
+        "direction": "high", "top_k": top_k, "rebalance_bars": rebalance_bars,
+        "weighting": weighting,
         "absolute_filter": absolute_filter, "regime_sma": regime_sma,
     })
     config = {
@@ -725,7 +739,8 @@ def select_r4_variant(out_dir: Path) -> dict:
     }
 
 
-CANDIDATES = ("R1", "R2a", "R2b", "R3", "R4-2024", "R4-2025")
+CANDIDATES = ("R1", "R2a", "R2b", "R3", "R4-2024", "R4-2025",
+              "R5", "R6", "R7", "R8", "R9", "R10")
 
 
 def main() -> int:
@@ -737,7 +752,8 @@ def main() -> int:
         "--trials-start", type=int, default=ROUND2_TRIALS_START,
         help="Cumulative trial count BEFORE the first candidate in this run "
              "(6 = the published baseline; 32 = round 2 start; use 29 to "
-             "resume at C9 after C0-C8; 40 to resume at R4 after R1-R3).",
+             "resume at C9 after C0-C8; 40 to resume at R4 after R1-R3; "
+             "44 to resume at R5 for round 3).",
     )
     args = parser.parse_args()
     cache_dir = Path(args.cache_dir)
@@ -870,6 +886,50 @@ def main() -> int:
                 regime_sma=selection["regime_sma"],
                 trials_new=2, trials_cum=trials,
                 end=cutoff, selected_from=selection,
+            )
+        elif candidate_id == "R5":
+            # Round 3: inverse-volatility weighting (rest = R2b).
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R5", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, weighting="inverse_volatility",
+            )
+        elif candidate_id == "R6":
+            # Round 3: top_k 3 (rest = R2b).
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R6", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, top_k=3,
+            )
+        elif candidate_id == "R7":
+            # Round 3: ma_gap feature (rest = R2b).
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R7", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, feature="ma_gap",
+            )
+        elif candidate_id == "R8":
+            # Round 3: top_k 3 + inverse-volatility weighting.
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R8", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials,
+                weighting="inverse_volatility", top_k=3,
+            )
+        elif candidate_id == "R9":
+            # Round 3: ma_gap feature + inverse-volatility weighting.
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R9", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials,
+                feature="ma_gap", weighting="inverse_volatility",
+            )
+        elif candidate_id == "R10":
+            # Round 3: ma_gap feature + top_k 3.
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R10", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, feature="ma_gap", top_k=3,
             )
         else:
             raise ValueError(f"unknown candidate {candidate_id}")
