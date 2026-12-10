@@ -1,14 +1,28 @@
-"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1 and 2).
+"""Offline deflated-Sharpe study runner (pre-registered plans, rounds 1-6).
 
-See docs/research-deflated-sharpe-plan.md (round 1, C0-C10) and
-docs/research-deflated-sharpe-plan-round2.md (round 2, R1-R4). Reads real
-Binance public market data (no key, no live orders), runs each pre-registered
-candidate through the repo's own Research Lab / walk-forward pipeline, and
-records one JSON manifest per candidate under --out-dir.
+See docs/research-deflated-sharpe-plan.md (round 1, C0-C10),
+docs/research-deflated-sharpe-plan-round2.md (round 2, R1-R4),
+docs/research-deflated-sharpe-plan-round3.md (round 3, R5-R10),
+docs/research-deflated-sharpe-plan-round4.md (round 4, H1-H4, hedge),
+docs/research-deflated-sharpe-plan-round5.md (round 5, I1-I4, hedge exit) and
+docs/research-deflated-sharpe-plan-round6.md (round 6, J1-J4, hedge with the
+long-leg period grid [20, 60] reopened).
+Reads real Binance public market data (no key, no live orders), runs each
+pre-registered candidate through the repo's own Research Lab / walk-forward
+pipeline, and records one JSON manifest per candidate under --out-dir.
 
 Trial accounting: cumulative N starts at 6 (the published SMA baseline) and
 grows by each candidate's grid combinations in registration order, including
-failures. Round 2 starts at N=32 and adds at most 12 (final N=44). Deflated
+failures. Round 2 starts at N=32 and adds at most 12 (final N=44). Round 3
+starts at N=44 and adds at most 12 (final N=56). Round 4 starts at N=56 and
+adds 4 (final N=60); each hedge candidate freezes period at 60, so it costs
+exactly 1 trial. Round 5 starts at N=60 and adds 4 (final N=64); each
+hedge-exit candidate also freezes period at 60, so it costs exactly 1 trial.
+Round 6 starts at N=64 and adds 8 (final N=72); each hedge candidate
+reopens the long-leg period grid [20, 60], so it costs exactly 2 trials and
+its deflated figure uses its own grid trial variance (see the round-6 plan),
+not the R2b proxy.
+Deflated
 Sharpe is computed with robustness.analyse() on the walk-forward
 OUT-OF-SAMPLE equity curve, exactly as backend/worker.py does, except trials
 is the cumulative N instead of the single run's combinations.
@@ -16,6 +30,7 @@ is the cumulative N instead of the single run's combinations.
 Usage (from the repo root on Oregon):
     .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 32 --candidates R1,R2a,R2b,R3
     .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 40 --candidates R4-2024,R4-2025
+    .venv/bin/python scripts/research_deflated_sharpe.py --out-dir research/deflated-sharpe-2026-12 --trials-start 44 --candidates R5,R6,R7,R8,R9,R10
 """
 
 from __future__ import annotations
@@ -60,6 +75,16 @@ FEE = Decimal("0.001")
 SLIPPAGE = Decimal("5")
 ALLOCATION = Decimal("100")
 HOLDOUT_DAYS = 365
+# Round-4 trial variance (pre-registered in the round-4 plan): each hedge
+# candidate freezes period at 60, so its own walk-forward grid has a single
+# combination and its own sharpe_variance is 0 by construction. Using 0
+# would make the deflated figure an upper bound (the C10 precedent) and the
+# 0.6 gate meaningless, so the primary deflated figure uses the trial
+# variance of the strategy family the hedge overlays — R2b's 0.1081, same
+# data, same walk-forward protocol, and the period trials are counted in N.
+# The variance-0 upper bound is recorded alongside for transparency.
+R2B_TRIAL_VARIANCE = Decimal("0.1081")
+FUTURES_FEE_SCENARIOS = (Decimal("0"), Decimal("0.0005"), Decimal("0.001"))
 END = datetime(2026, 12, 10, tzinfo=timezone.utc)  # exclusive; last closed bar opens 2026-12-09
 ROTATION_SYMBOLS = (
     "BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT",
@@ -551,7 +576,36 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
                          absolute_filter: bool, regime_sma: int | None,
                          trials_new: int, trials_cum: int,
                          end: datetime | None = None,
-                         selected_from: dict | None = None) -> dict:
+                         selected_from: dict | None = None,
+                         feature: str = "momentum",
+                         weighting: str = "equal",
+                         top_k: int = 2,
+                         rebalance_bars: int = 7,
+                         hedge: dict | None = None,
+                         grid_periods: tuple[int, ...] | None = None,
+                         use_own_variance: bool = False) -> dict:
+    """Rotation variant; round 3 generalises feature/weighting/top_k/rebalance.
+
+    Only the runner sets these per candidate (pre-registered in the round-3
+    plan); the backend rotation engine and its validation are unchanged.
+    The grid stays period [20, 60] for every round-3 candidate.
+
+    Round 4 adds `hedge` (pre-registered in the round-4 plan): the R2b base
+    plus a short-BTC hedge overlay. The period grid is frozen to [60]
+    (1 trial per candidate), real BTC funding prints are fetched from the
+    Binance public archive and plumbed into the engine, the deflated figure
+    uses the pre-registered R2b trial variance (see R2B_TRIAL_VARIANCE),
+    and a futures-fee cost scan runs on top (not new trials).
+
+    Round 6 (pre-registered in the round-6 plan) reopens the long-leg
+    period grid for hedge candidates: `grid_periods=(20, 60)` (2 trials per
+    candidate) and `use_own_variance=True`, so the deflated figure uses the
+    run's own `report.sharpe_variance` — the mean over folds of the sample
+    variance of in-sample Sharpe across the two grid values — instead of
+    the R2b proxy. The engine needs no change: `walk_forward_rotation`
+    already prepares every grid period, picks the best per fold, and
+    computes `sharpe_variance` from the grid.
+    """
     start = datetime(2021, 1, 1, tzinfo=timezone.utc)
     end = END if end is None else end
     series = {
@@ -559,15 +613,23 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
         for symbol in ROTATION_SYMBOLS
     }
     holdout = HOLDOUT_DAYS
-    rotation = RotationRequest.model_validate({
-        "symbols": list(ROTATION_SYMBOLS), "feature": "momentum", "period": 20,
-        "direction": "high", "top_k": 2, "rebalance_bars": 7, "weighting": "equal",
+    if grid_periods is not None:
+        grid = {"period": list(grid_periods)}
+    else:
+        grid = {"period": [60]} if hedge is not None else {"period": [20, 60]}
+    rotation_spec = {
+        "symbols": list(ROTATION_SYMBOLS), "feature": feature, "period": 20,
+        "direction": "high", "top_k": top_k, "rebalance_bars": rebalance_bars,
+        "weighting": weighting,
         "absolute_filter": absolute_filter, "regime_sma": regime_sma,
-    })
+    }
+    if hedge is not None:
+        rotation_spec["hedge"] = hedge
+    rotation = RotationRequest.model_validate(rotation_spec)
     config = {
         "candidate": candidate_id, "strategy": "rotation",
         "rotation": rotation.model_dump(mode="json"),
-        "grid": {"period": [20, 60]},
+        "grid": grid,
         "symbols": list(ROTATION_SYMBOLS), "interval": "1d", "holdout_bars": holdout,
         "fee_rate": str(FEE), "slippage_bps": str(SLIPPAGE),
         "train_bars": 300, "test_bars": 100, "objective": "sharpe",
@@ -584,19 +646,58 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
         "allocation_pct": ALLOCATION, "fee_rate": FEE,
         "starting_capital": CAPITAL, "slippage_bps": SLIPPAGE,
     }
-    pre = {symbol: rows[:-holdout] for symbol, rows in series.items()}
-    result = walk_forward_rotation(
-        pre, rotation=rotation, search=wf_search({"period": [20, 60]}),
-        interval="1d", **rotation_costs,
-    )
-    report = result.walk_forward
-    frozen = frozen_params(report)
-    holdout_start = len(series["BTCUSDT"]) - holdout
-    holdout_result = simulate_rotation(
-        series, rotation={**rotation.model_dump(mode="json"), "period": frozen["period"]},
-        start=holdout_start, anchor=holdout_start,
-        params_at=lambda _index: frozen,
-        interval="1d", **rotation_costs,
+    funding_prints: list[tuple[int, str]] = []
+    funding_btc = None
+    if hedge is not None:
+        funding_prints = fetch_funding(cache_dir, "BTCUSDT", start, end=end)
+        attached = attach_funding_offline(series["BTCUSDT"], funding_prints)
+        series["BTCUSDT"] = attached
+        funding_btc = [bar["funding"] for bar in attached]
+        record["data"]["funding_source"] = (
+            "binance futures public data archive "
+            "(data.binance.vision/data/futures/um, monthly zips + daily "
+            "fallback; fapi.binance.com is geo-blocked from Oregon, HTTP 451)"
+        )
+        record["data"]["funding_prints"] = len(funding_prints)
+        record["data"]["funding_first"] = (
+            datetime.fromtimestamp(funding_prints[0][0] / 1000, tz=timezone.utc).isoformat()
+            if funding_prints else None
+        )
+        record["data"]["funding_last"] = (
+            datetime.fromtimestamp(funding_prints[-1][0] / 1000, tz=timezone.utc).isoformat()
+            if funding_prints else None
+        )
+        record["data"]["funding_sha256"] = sha256(
+            json.dumps(funding_prints).encode(),
+        ).hexdigest()
+
+    def run_once(futures_fee_rate: Decimal):
+        """One walk-forward + frozen holdout at a given hedge futures fee."""
+        spec = dict(rotation_spec)
+        if hedge is not None:
+            spec["hedge"] = {**hedge, "futures_fee_rate": str(futures_fee_rate)}
+        candidate_rotation = RotationRequest.model_validate(spec)
+        pre = {symbol: rows[:-holdout] for symbol, rows in series.items()}
+        result = walk_forward_rotation(
+            pre, rotation=candidate_rotation, search=wf_search(grid),
+            interval="1d",
+            funding_btc=funding_btc[:-holdout] if funding_btc is not None else None,
+            **rotation_costs,
+        )
+        report = result.walk_forward
+        frozen = frozen_params(report)
+        holdout_start = len(series["BTCUSDT"]) - holdout
+        holdout_result = simulate_rotation(
+            series, rotation={**spec, "period": frozen["period"]},
+            start=holdout_start, anchor=holdout_start,
+            params_at=lambda _index: frozen,
+            interval="1d", funding_btc=funding_btc, **rotation_costs,
+        )
+        return result, report, frozen, holdout_result
+
+    result, report, frozen, holdout_result = run_once(
+        rotation.hedge.futures_fee_rate if hedge is not None
+        else Decimal("0.0005"),
     )
     record.update({
         "oos_sharpe": report.out_of_sample_sharpe,
@@ -608,6 +709,16 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
         "combinations": report.combinations,
         "sharpe_variance": report.sharpe_variance,
         "frozen_params": frozen,
+        "fold_returns": [
+            {
+                "test_start": fold.test_start,
+                "test_end": fold.test_end,
+                "return_pct": fold.out_of_sample.return_pct,
+                "sharpe": fold.out_of_sample.sharpe,
+                "fills": fold.out_of_sample.fills,
+            }
+            for fold in report.folds
+        ],
         "holdout": {
             "sharpe": holdout_result.metrics.sharpe,
             "return_pct": holdout_result.metrics.return_pct,
@@ -615,13 +726,111 @@ def run_rotation_variant(cache_dir: Path, candidate_id: str, *,
             "start_time": holdout_result.equity_curve[0].time,
             "end_time": holdout_result.equity_curve[-1].time,
         },
-        "cost_scenarios": "not_run",
         "break_even_fee_rate": None, "break_even_slippage_bps": None,
     })
-    record["robustness"] = deflated(
-        [float(point.equity) for point in result.equity_curve], result.fills,
-        "1d", trials_cum, report.sharpe_variance,
-    )
+    if hedge is not None:
+        hedge_fills = [
+            fill for fill in result.fills
+            if fill.kind in ("hedge_open", "hedge_close")
+        ]
+        record["hedge_fills_oos"] = len(hedge_fills)
+        record["hedge"] = {
+            "fills": result.rotation.hedge_fills,
+            "realized_pnl": result.rotation.hedge_realized_pnl,
+            "funding_pnl": result.rotation.hedge_funding_pnl,
+            "max_adverse_excursion_pct": result.rotation.hedge_max_adverse_excursion_pct,
+            "bars_open": result.rotation.hedge_bars_open,
+            "holdout_fills": sum(
+                1 for fill in holdout_result.fills
+                if fill.kind in ("hedge_open", "hedge_close")
+            ),
+            "holdout_realized_pnl": holdout_result.rotation.hedge_realized_pnl,
+            "holdout_funding_pnl": holdout_result.rotation.hedge_funding_pnl,
+            "holdout_bars_open": holdout_result.rotation.hedge_bars_open,
+        }
+        # Futures-fee cost scan (same config, re-run — not new trials).
+        # The base fee (0.0005) is the main run above; only the other two
+        # scenarios need a re-run.
+        base_fee = rotation.hedge.futures_fee_rate
+        scenarios = []
+        for fee in FUTURES_FEE_SCENARIOS:
+            if fee == base_fee:
+                scanned, scanned_report, _, scanned_holdout = (
+                    result, report, frozen, holdout_result,
+                )
+            else:
+                scanned, scanned_report, _, scanned_holdout = run_once(fee)
+            oos_equities = [Decimal(point.equity) for point in scanned.equity_curve]
+            scenarios.append({
+                "futures_fee_rate": str(fee),
+                "oos_sharpe": scanned_report.out_of_sample_sharpe,
+                "oos_return_pct": format(
+                    (oos_equities[-1] / oos_equities[0] - 1) * 100, ".4f",
+                ),
+                "holdout_sharpe": scanned_holdout.metrics.sharpe,
+                "holdout_return_pct": scanned_holdout.metrics.return_pct,
+                "fills_oos": sum(
+                    fold.out_of_sample.fills for fold in scanned_report.folds
+                ),
+            })
+        record["cost_scenarios"] = scenarios
+    else:
+        record["cost_scenarios"] = "not_run"
+    # Hedge fills are a separate short ledger; the long-only round-trip
+    # pairing in robustness.analyse would corrupt them, so they are
+    # excluded from the fills passed to the deflated computation (the
+    # equity curve, which carries the hedge P&L, is unchanged).
+    long_fills = [
+        fill for fill in result.fills
+        if fill.kind not in ("hedge_open", "hedge_close")
+    ]
+    if hedge is not None:
+        if use_own_variance:
+            # Round 6 (pre-registered in the round-6 plan): the grid has two
+            # period values, so this run's own sharpe_variance is computed
+            # from the real grid — the mean over folds of the sample variance
+            # (n-1) of in-sample Sharpe across period 20 and 60 on each
+            # fold's train window, the same definition that produced R2b's
+            # 0.1081. No R2b proxy.
+            own_variance = Decimal(report.sharpe_variance)
+            record["trial_variance_used"] = str(own_variance)
+            record["trial_variance_note"] = (
+                "Pre-registered in the round-6 plan: the period grid has two "
+                "values [20, 60], so the primary deflated figure uses this "
+                "run's own sharpe_variance — the mean over folds of the "
+                "sample variance of in-sample Sharpe across the two grid "
+                "values on each fold's train window (same definition as "
+                "R2b's 0.1081), not the R2b proxy. "
+                "robustness_variance0 is the upper bound with trial "
+                "variance 0."
+            )
+            record["robustness"] = deflated(
+                [float(point.equity) for point in result.equity_curve], long_fills,
+                "1d", trials_cum, own_variance,
+            )
+        else:
+            record["trial_variance_used"] = str(R2B_TRIAL_VARIANCE)
+            record["trial_variance_note"] = (
+                "Pre-registered in the round-4 plan: the frozen period grid has "
+                "one combination, so this run's own sharpe_variance is 0 by "
+                "construction; the primary deflated figure uses R2b's "
+                "sharpe_variance (0.1081, same strategy family, same data, same "
+                "walk-forward protocol). robustness_variance0 is the upper bound "
+                "with trial variance 0."
+            )
+            record["robustness"] = deflated(
+                [float(point.equity) for point in result.equity_curve], long_fills,
+                "1d", trials_cum, R2B_TRIAL_VARIANCE,
+            )
+        record["robustness_variance0"] = deflated(
+            [float(point.equity) for point in result.equity_curve], long_fills,
+            "1d", trials_cum, 0,
+        )
+    else:
+        record["robustness"] = deflated(
+            [float(point.equity) for point in result.equity_curve], result.fills,
+            "1d", trials_cum, report.sharpe_variance,
+        )
     record["passes_gate"] = (
         record["robustness"]["deflated_sharpe"] is not None
         and float(record["robustness"]["deflated_sharpe"]) >= GATE
@@ -725,7 +934,11 @@ def select_r4_variant(out_dir: Path) -> dict:
     }
 
 
-CANDIDATES = ("R1", "R2a", "R2b", "R3", "R4-2024", "R4-2025")
+CANDIDATES = ("R1", "R2a", "R2b", "R3", "R4-2024", "R4-2025",
+              "R5", "R6", "R7", "R8", "R9", "R10",
+              "H1", "H2", "H3", "H4",
+              "I1", "I2", "I3", "I4",
+              "J1", "J2", "J3", "J4")
 
 
 def main() -> int:
@@ -737,7 +950,9 @@ def main() -> int:
         "--trials-start", type=int, default=ROUND2_TRIALS_START,
         help="Cumulative trial count BEFORE the first candidate in this run "
              "(6 = the published baseline; 32 = round 2 start; use 29 to "
-             "resume at C9 after C0-C8; 40 to resume at R4 after R1-R3).",
+             "resume at C9 after C0-C8; 40 to resume at R4 after R1-R3; "
+             "44 to resume at R5 for round 3; 56 to resume at H1 for round 4; "
+             "60 to resume at I1 for round 5; 64 to resume at J1 for round 6).",
     )
     args = parser.parse_args()
     cache_dir = Path(args.cache_dir)
@@ -870,6 +1085,105 @@ def main() -> int:
                 regime_sma=selection["regime_sma"],
                 trials_new=2, trials_cum=trials,
                 end=cutoff, selected_from=selection,
+            )
+        elif candidate_id == "R5":
+            # Round 3: inverse-volatility weighting (rest = R2b).
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R5", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, weighting="inverse_volatility",
+            )
+        elif candidate_id == "R6":
+            # Round 3: top_k 3 (rest = R2b).
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R6", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, top_k=3,
+            )
+        elif candidate_id == "R7":
+            # Round 3: ma_gap feature (rest = R2b).
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R7", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, feature="ma_gap",
+            )
+        elif candidate_id == "R8":
+            # Round 3: top_k 3 + inverse-volatility weighting.
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R8", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials,
+                weighting="inverse_volatility", top_k=3,
+            )
+        elif candidate_id == "R9":
+            # Round 3: ma_gap feature + inverse-volatility weighting.
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R9", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials,
+                feature="ma_gap", weighting="inverse_volatility",
+            )
+        elif candidate_id == "R10":
+            # Round 3: ma_gap feature + top_k 3.
+            trials += 2
+            record = run_rotation_variant(
+                cache_dir, "R10", absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, feature="ma_gap", top_k=3,
+            )
+        elif candidate_id in ("H1", "H2", "H3", "H4"):
+            # Round 4: R2b base + short-BTC hedge (1 trial each, period frozen
+            # at 60). Hedge size x confirm bars, stop 10% fixed, real
+            # futures taker fee 0.0005, real funding prints.
+            trials += 1
+            hedge = {
+                "H1": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1},
+                "H2": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 3},
+                "H3": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 1},
+                "H4": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 3},
+            }[candidate_id]
+            record = run_rotation_variant(
+                cache_dir, candidate_id, absolute_filter=True, regime_sma=200,
+                trials_new=1, trials_cum=trials, hedge=hedge,
+            )
+        elif candidate_id in ("I1", "I2", "I3", "I4"):
+            # Round 5: H1 base (R2b + hedge 25%, confirm 1, stop 10%) with a
+            # revised hedge EXIT only (1 trial each, period frozen at 60).
+            # I1 trailing stop 10% (full close), I2 trailing 5% partial 50%
+            # (one-shot), I3 overlay (longs allowed while a hedge is open),
+            # I4 tighter stop 5%. Real futures taker fee 0.0005, real
+            # funding prints — same protocol as round 4.
+            trials += 1
+            hedge = {
+                "I1": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_trailing_pct": "0.10"},
+                "I2": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_trailing_pct": "0.05", "hedge_partial_pct": "0.5"},
+                "I3": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_allow_longs": True},
+                "I4": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1,
+                       "hedge_stop_pct": "0.05"},
+            }[candidate_id]
+            record = run_rotation_variant(
+                cache_dir, candidate_id, absolute_filter=True, regime_sma=200,
+                trials_new=1, trials_cum=trials, hedge=hedge,
+            )
+        elif candidate_id in ("J1", "J2", "J3", "J4"):
+            # Round 6: H1-H4 hedge configs (R2b + short-BTC hedge, stop 10%,
+            # no trailing / overlay / tighter stop — round 5 measured those
+            # exits already) with the long-leg period grid reopened to
+            # [20, 60] like R2b (2 trials each). The deflated figure uses
+            # each run's own grid trial variance, not the R2b proxy.
+            trials += 2
+            hedge = {
+                "J1": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 1},
+                "J2": {"enabled": True, "hedge_pct": "0.25", "hedge_confirm_bars": 3},
+                "J3": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 1},
+                "J4": {"enabled": True, "hedge_pct": "0.5", "hedge_confirm_bars": 3},
+            }[candidate_id]
+            record = run_rotation_variant(
+                cache_dir, candidate_id, absolute_filter=True, regime_sma=200,
+                trials_new=2, trials_cum=trials, hedge=hedge,
+                grid_periods=(20, 60), use_own_variance=True,
             )
         else:
             raise ValueError(f"unknown candidate {candidate_id}")
