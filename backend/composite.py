@@ -30,8 +30,9 @@ def component_features(series, components: Sequence[CompositeComponent]):
     for component in components:
         key = (component.feature, component.period)
         if component.feature in features.CROSS_SECTION_FEATURES:
-            # Cross-section features (e.g. btc_lag_response) need the whole
-            # series; panel and rotation share this one computation.
+            # Cross-section features (e.g. btc_lag_response,
+            # entry_weekday_relative_return) need the whole series;
+            # panel and rotation share this one computation.
             values[key] = features.compute_cross_section(
                 component.feature, component.period, series,
             )

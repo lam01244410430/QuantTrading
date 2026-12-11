@@ -20,12 +20,19 @@ FEATURES = {
     "funding_rate": (1, 500),
     "dollar_turnover_median": (2, 500),
     "btc_lag_response": (2, 500),
+    "sell_pressure_absorption": (1, 500),
+    "entry_weekday_relative_return": (7, 500),
 }
 
-# Features that cannot be computed from one symbol alone: btc_lag_response
-# needs the BTC reference series, so it is only available through
-# compute_cross_section (panel and rotation share that one path).
-CROSS_SECTION_FEATURES = frozenset({"btc_lag_response"})
+# Features that cannot be computed from one symbol alone:
+# btc_lag_response needs the BTC reference series, and
+# entry_weekday_relative_return needs the whole aligned universe
+# (its weekly entry returns are de-medianed cross-sectionally), so
+# both are only available through compute_cross_section (panel and
+# rotation share that one path). The reference-symbol requirement
+# applies ONLY to btc_lag_response; entry_weekday_relative_return
+# needs no reference symbol (the universe itself is the reference).
+CROSS_SECTION_FEATURES = frozenset({"btc_lag_response", "entry_weekday_relative_return"})
 REFERENCE_SYMBOL = "BTCUSDT"
 _SVD_TOLERANCE = 1e-12
 
@@ -90,6 +97,75 @@ def _fit_lag_coefficient(
     return lag if math.isfinite(lag) else None
 
 
+def _median(values: Sequence[float]) -> float:
+    """Median of a non-empty sequence; an even count averages the middle two."""
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def _entry_weekday_relative_return(
+    series: Mapping[str, Sequence[Mapping]], period: int, length: int
+) -> dict[str, list[float | None]]:
+    """F17 entry_weekday_relative_return for every symbol in `series`.
+
+    `period` is the lookback in days and must be a whole number of weeks
+    (the registered period is 56 = 8 weeks). For k = 1..weeks,
+    e = t + 1 - 7k is the entry bar on the UTC daily grid and
+    r[i, e] = O[i, e+3] / O[i, e] - 1 is the 3-day open-to-open return.
+    Each r is de-medianed against the finite r values of the universe at
+    that entry (needs >= 8 symbols, including the scored one); the score
+    is the median of the symbol's de-medianed returns. The earliest bar
+    read is t + 1 - period (t - 55 at period 56) and the latest open read
+    is t - 3, so no information after close t is used. A week with a
+    missing price for the symbol, or with fewer than 8 finite universe
+    returns, makes the score at t None for that symbol. No earlier week
+    is searched to fill a gap.
+    """
+    weeks = period // 7
+    opens: dict[str, list[float | None]] = {}
+    for symbol, bars in series.items():
+        parsed: list[float | None] = []
+        for bar in bars:
+            try:
+                value = float(bar["open"])
+            except (KeyError, TypeError, ValueError):
+                parsed.append(None)
+                continue
+            parsed.append(value if math.isfinite(value) and value > 0 else None)
+        opens[symbol] = parsed
+    symbols = list(series)
+    result: dict[str, list[float | None]] = {
+        symbol: [None] * length for symbol in symbols
+    }
+    for index in range(period - 1, length):
+        diffs: dict[str, list[float]] = {symbol: [] for symbol in symbols}
+        usable = True
+        for k in range(1, weeks + 1):
+            entry = index + 1 - 7 * k
+            returns: dict[str, float] = {}
+            for symbol in symbols:
+                start = opens[symbol][entry]
+                end = opens[symbol][entry + 3]
+                if start is None or end is None:
+                    continue
+                returns[symbol] = end / start - 1
+            if len(returns) < 8:
+                usable = False
+                break
+            centre = _median(list(returns.values()))
+            for symbol, value in returns.items():
+                diffs[symbol].append(value - centre)
+        if not usable:
+            continue
+        for symbol in symbols:
+            if len(diffs[symbol]) != weeks:
+                continue
+            result[symbol][index] = _median(diffs[symbol])
+    return result
+
 def compute_cross_section(
     name: str,
     period: int,
@@ -99,12 +175,15 @@ def compute_cross_section(
 ) -> dict[str, list[float | None]]:
     """Cross-section feature values for every symbol in `series`.
 
-    Single source of truth shared by the factor panel and rotation: F14
-    delegates to :func:`compute` per symbol, F15 fits the lagged-BTC OLS
-    against the reference series supplied here. All series must be aligned
-    (same length; ``open_ts`` must match where present). Raises
-    ``ValueError`` when the reference symbol is absent or the series are
-    misaligned.
+    Single source of truth shared by the factor panel and rotation:
+    F14 delegates to :func:`compute` per symbol, F15 fits the
+    lagged-BTC OLS against the reference series supplied here, and
+    F17 is de-medianed against the whole aligned universe on the UTC
+    daily grid. All series must be aligned (same length; ``open_ts``
+    must match where present). Raises ``ValueError`` when the series
+    are misaligned, when the reference symbol is absent for
+    btc_lag_response (the ONLY feature that needs a reference
+    symbol), or when the period is out of range.
     """
     if name not in FEATURES:
         raise ValueError(f"unknown feature: {name}")
@@ -113,16 +192,21 @@ def compute_cross_section(
         raise ValueError(f"{name} period must be between {minimum} and {maximum}")
     if name not in CROSS_SECTION_FEATURES and name != "dollar_turnover_median":
         raise ValueError(f"{name} is a single-symbol feature: use compute")
-    if reference_symbol not in series:
+    if name == "btc_lag_response" and reference_symbol not in series:
         raise ValueError(
             f"cross-section feature {name} requires reference symbol {reference_symbol}"
+        )
+    if name == "entry_weekday_relative_return" and period % 7:
+        raise ValueError(
+            "entry_weekday_relative_return period must be a whole number of weeks"
         )
     symbols = list(series)
     lengths = {len(series[symbol]) for symbol in symbols}
     if len(lengths) != 1:
         raise ValueError("cross-section series must be aligned")
     length = lengths.pop() if lengths else 0
-    reference_bars = series[reference_symbol]
+    anchor_symbol = reference_symbol if name == "btc_lag_response" else symbols[0]
+    reference_bars = series[anchor_symbol]
     for symbol in symbols:
         bars = series[symbol]
         for index in range(length):
@@ -140,6 +224,8 @@ def compute_cross_section(
         return {
             symbol: compute(name, period, series[symbol]) for symbol in symbols
         }
+    if name == "entry_weekday_relative_return":
+        return _entry_weekday_relative_return(series, period, length)
     closes: dict[str, list[float]] = {}
     for symbol in symbols:
         parsed: list[float] = []
@@ -173,6 +259,7 @@ def compute_cross_section(
     return result
 
 
+
 def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | None]:
     if name not in FEATURES:
         raise ValueError(f"unknown feature: {name}")
@@ -184,6 +271,55 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
             "btc_lag_response is a cross-section feature: "
             "use compute_cross_section with the BTC reference series"
         )
+
+    if name == "entry_weekday_relative_return":
+        raise ValueError(
+            "entry_weekday_relative_return is a cross-section feature: "
+            "use compute_cross_section with the aligned universe series"
+        )
+
+    # F16 is placed before the closes parse below on purpose: a missing or
+    # invalid open/close in the window must yield None, not raise.
+    if name == "sell_pressure_absorption":
+        # Mean over the last `period` closed bars of the per-bar absorption
+        # s[j] = max(0, 1 - 2*T[j]/V[j]) when C[j] > O[j], else 0, where T
+        # is taker-buy base volume and V is base volume. Valid input only:
+        # finite positive open/close, V > 0, 0 <= T <= V on every bar in
+        # the window; anything missing or invalid yields None. A score of
+        # 0.0 is a valid signal when the input is complete.
+        count = len(bars)
+        values: list[float | None] = [None] * count
+        for index in range(period - 1, count):
+            total = 0.0
+            valid = True
+            for offset in range(index - period + 1, index + 1):
+                bar = bars[offset]
+                try:
+                    open_price = float(bar["open"])
+                    close_price = float(bar["close"])
+                    volume = float(bar["volume"])
+                    taker = float(bar["taker_buy_volume"])
+                except (KeyError, TypeError, ValueError):
+                    valid = False
+                    break
+                if (
+                    not math.isfinite(open_price)
+                    or open_price <= 0
+                    or not math.isfinite(close_price)
+                    or close_price <= 0
+                    or not math.isfinite(volume)
+                    or volume <= 0
+                    or not math.isfinite(taker)
+                    or taker < 0
+                    or taker > volume
+                ):
+                    valid = False
+                    break
+                if close_price > open_price:
+                    total += max(0.0, 1.0 - 2.0 * taker / volume)
+            if valid:
+                values[index] = total / period
+        return values
 
     closes = [float(bar["close"]) for bar in bars]
     count = len(closes)
