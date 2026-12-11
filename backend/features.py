@@ -16,7 +16,132 @@ FEATURES = {
     "atr_share": (2, 100),
     "taker_buy_ratio": (1, 500),
     "funding_rate": (1, 500),
+    "sell_pressure_absorption": (1, 500),
+    "entry_weekday_relative_return": (7, 500),
 }
+
+# Features that cannot be computed from one symbol alone:
+# entry_weekday_relative_return needs the whole aligned universe (its
+# weekly entry returns are de-medianed cross-sectionally), so it is only
+# available through compute_cross_section (panel and rotation share that
+# one path).
+CROSS_SECTION_FEATURES = frozenset({"entry_weekday_relative_return"})
+
+
+def _median(values: Sequence[float]) -> float:
+    """Median of a non-empty sequence; an even count averages the middle two."""
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def _entry_weekday_relative_return(
+    series: Mapping[str, Sequence[Mapping]], period: int, length: int
+) -> dict[str, list[float | None]]:
+    """F17 entry_weekday_relative_return for every symbol in `series`.
+
+    `period` is the lookback in days and must be a whole number of weeks
+    (the registered period is 56 = 8 weeks). For k = 1..weeks,
+    e = t + 1 - 7k is the entry bar on the UTC daily grid and
+    r[i, e] = O[i, e+3] / O[i, e] - 1 is the 3-day open-to-open return.
+    Each r is de-medianed against the finite r values of the universe at
+    that entry (needs >= 8 symbols, including the scored one); the score
+    is the median of the symbol's de-medianed returns. The earliest bar
+    read is t + 1 - period (t - 55 at period 56) and the latest open read
+    is t - 3, so no information after close t is used. A week with a
+    missing price for the symbol, or with fewer than 8 finite universe
+    returns, makes the score at t None for that symbol. No earlier week
+    is searched to fill a gap.
+    """
+    weeks = period // 7
+    opens: dict[str, list[float | None]] = {}
+    for symbol, bars in series.items():
+        parsed: list[float | None] = []
+        for bar in bars:
+            try:
+                value = float(bar["open"])
+            except (KeyError, TypeError, ValueError):
+                parsed.append(None)
+                continue
+            parsed.append(value if math.isfinite(value) and value > 0 else None)
+        opens[symbol] = parsed
+    symbols = list(series)
+    result: dict[str, list[float | None]] = {
+        symbol: [None] * length for symbol in symbols
+    }
+    for index in range(period - 1, length):
+        diffs: dict[str, list[float]] = {symbol: [] for symbol in symbols}
+        usable = True
+        for k in range(1, weeks + 1):
+            entry = index + 1 - 7 * k
+            returns: dict[str, float] = {}
+            for symbol in symbols:
+                start = opens[symbol][entry]
+                end = opens[symbol][entry + 3]
+                if start is None or end is None:
+                    continue
+                returns[symbol] = end / start - 1
+            if len(returns) < 8:
+                usable = False
+                break
+            centre = _median(list(returns.values()))
+            for symbol, value in returns.items():
+                diffs[symbol].append(value - centre)
+        if not usable:
+            continue
+        for symbol in symbols:
+            if len(diffs[symbol]) != weeks:
+                continue
+            result[symbol][index] = _median(diffs[symbol])
+    return result
+
+
+def compute_cross_section(
+    name: str,
+    period: int,
+    series: Mapping[str, Sequence[Mapping]],
+) -> dict[str, list[float | None]]:
+    """Cross-section feature values for every symbol in `series`.
+
+    Single source of truth shared by the factor panel and rotation:
+    entry_weekday_relative_return is de-medianed against the whole
+    aligned universe on the UTC daily grid. All series must be aligned
+    (same length; ``open_ts`` must match where present). Raises
+    ``ValueError`` when the series are misaligned. This feature needs no
+    reference symbol: the universe itself is the reference.
+    """
+    if name not in FEATURES:
+        raise ValueError(f"unknown feature: {name}")
+    minimum, maximum = FEATURES[name]
+    if not minimum <= period <= maximum:
+        raise ValueError(f"{name} period must be between {minimum} and {maximum}")
+    if name not in CROSS_SECTION_FEATURES:
+        raise ValueError(f"{name} is a single-symbol feature: use compute")
+    if period % 7:
+        raise ValueError(
+            "entry_weekday_relative_return period must be a whole number of weeks"
+        )
+    symbols = list(series)
+    lengths = {len(series[symbol]) for symbol in symbols}
+    if len(lengths) != 1:
+        raise ValueError("cross-section series must be aligned")
+    length = lengths.pop() if lengths else 0
+    for symbol in symbols[1:]:
+        bars, reference_bars = series[symbol], series[symbols[0]]
+        for index in range(length):
+            reference_ts = reference_bars[index].get("open_ts")
+            timestamp = bars[index].get("open_ts")
+            if (
+                reference_ts is not None
+                and timestamp is not None
+                and reference_ts != timestamp
+            ):
+                raise ValueError(
+                    f"cross-section series misaligned at {symbol}[{index}]"
+                )
+    return _entry_weekday_relative_return(series, period, length)
 
 
 def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | None]:
@@ -25,6 +150,54 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
     minimum, maximum = FEATURES[name]
     if not minimum <= period <= maximum:
         raise ValueError(f"{name} period must be between {minimum} and {maximum}")
+    if name == "entry_weekday_relative_return":
+        raise ValueError(
+            "entry_weekday_relative_return is a cross-section feature: "
+            "use compute_cross_section with the aligned universe series"
+        )
+
+    # F16 is placed before the closes parse below on purpose: a missing or
+    # invalid open/close in the window must yield None, not raise.
+    if name == "sell_pressure_absorption":
+        # Mean over the last `period` closed bars of the per-bar absorption
+        # s[j] = max(0, 1 - 2*T[j]/V[j]) when C[j] > O[j], else 0, where T
+        # is taker-buy base volume and V is base volume. Valid input only:
+        # finite positive open/close, V > 0, 0 <= T <= V on every bar in
+        # the window; anything missing or invalid yields None. A score of
+        # 0.0 is a valid signal when the input is complete.
+        count = len(bars)
+        values: list[float | None] = [None] * count
+        for index in range(period - 1, count):
+            total = 0.0
+            valid = True
+            for offset in range(index - period + 1, index + 1):
+                bar = bars[offset]
+                try:
+                    open_price = float(bar["open"])
+                    close_price = float(bar["close"])
+                    volume = float(bar["volume"])
+                    taker = float(bar["taker_buy_volume"])
+                except (KeyError, TypeError, ValueError):
+                    valid = False
+                    break
+                if (
+                    not math.isfinite(open_price)
+                    or open_price <= 0
+                    or not math.isfinite(close_price)
+                    or close_price <= 0
+                    or not math.isfinite(volume)
+                    or volume <= 0
+                    or not math.isfinite(taker)
+                    or taker < 0
+                    or taker > volume
+                ):
+                    valid = False
+                    break
+                if close_price > open_price:
+                    total += max(0.0, 1.0 - 2.0 * taker / volume)
+            if valid:
+                values[index] = total / period
+        return values
 
     closes = [float(bar["close"]) for bar in bars]
     count = len(closes)

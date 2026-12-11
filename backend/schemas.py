@@ -623,6 +623,7 @@ StudyInterval = Literal["15m", "1h", "4h", "1d"]
 StudyFeatureName = Literal[
     "momentum", "volatility", "vol_adj_momentum", "ma_gap",
     "rsi", "range_position", "volume_ratio", "atr_share", "taker_buy_ratio", "funding_rate",
+    "sell_pressure_absorption", "entry_weekday_relative_return",
 ]
 RotationFeatureName = StudyFeatureName | Literal["composite"]
 STUDY_FEATURE_PERIODS = {
@@ -636,6 +637,8 @@ STUDY_FEATURE_PERIODS = {
     "atr_share": (2, 100),
     "taker_buy_ratio": (1, 500),
     "funding_rate": (1, 500),
+    "sell_pressure_absorption": (1, 500),
+    "entry_weekday_relative_return": (7, 500),
 }
 SIGNED_STUDY_FEATURES = {"momentum", "vol_adj_momentum", "ma_gap"}
 

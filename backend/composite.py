@@ -26,13 +26,22 @@ _IC_EPSILON = 1e-12
 
 def component_features(series, components: Sequence[CompositeComponent]):
     symbols = list(series)
-    return {
-        (component.feature, component.period): {
-            symbol: features.compute(component.feature, component.period, series[symbol])
-            for symbol in symbols
-        }
-        for component in components
-    }
+    values: dict[tuple[str, int], dict[str, list[float | None]]] = {}
+    for component in components:
+        key = (component.feature, component.period)
+        if component.feature in features.CROSS_SECTION_FEATURES:
+            # Cross-section features (e.g. entry_weekday_relative_return)
+            # need the whole series; panel and rotation share this one
+            # computation.
+            values[key] = features.compute_cross_section(
+                component.feature, component.period, series,
+            )
+        else:
+            values[key] = {
+                symbol: features.compute(component.feature, component.period, series[symbol])
+                for symbol in symbols
+            }
+    return values
 
 
 def equal_weights(components: Sequence[CompositeComponent]) -> list[float]:
