@@ -10,9 +10,11 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    SerializerFunctionWrapHandler,
     StrictBool,
     StrictInt,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -841,6 +843,20 @@ class HedgeConfig(BaseModel):
         return self
 
 
+class RiskGateConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    var_limit: float = 0.03
+    cvar_limit: float = 0.03
+    stress_limit: float = 0.12
+
+    @model_validator(mode="after")
+    def validate_limits(self) -> "RiskGateConfig":
+        if self.var_limit != 0.03 or self.cvar_limit not in (0.03, 0.04) or self.stress_limit != 0.12:
+            raise ValueError("risk gate requires VaR 0.03, CVaR 0.03 or 0.04, and stress 0.12")
+        return self
+
+
 class RotationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -862,6 +878,18 @@ class RotationRequest(BaseModel):
     # callers; the quant-upgrade research path (Q7-B and the R2b-60
     # comparator) opts in through the same code path.
     enforce_policy_caps: StrictBool = False
+    allocation: Literal["equal", "mean_variance"] = "equal"
+    risk_aversion: float | None = None
+    risk_gate: RiskGateConfig | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_rotation(self, handler: SerializerFunctionWrapHandler):
+        """Preserve the stored and API representation of legacy rotation requests."""
+        data = handler(self)
+        if self.allocation == "equal":
+            for name in ("allocation", "risk_aversion", "risk_gate"):
+                data.pop(name, None)
+        return data
 
     @model_validator(mode="after")
     def validate_rotation(self) -> "RotationRequest":
@@ -897,6 +925,13 @@ class RotationRequest(BaseModel):
                 raise ValueError("hedge symbol must be in the rotation symbols")
         if self.enforce_policy_caps and len(self.symbols) < 8:
             raise ValueError("policy caps require at least 8 symbols")
+        if self.allocation == "mean_variance":
+            if self.risk_aversion not in (5, 15):
+                raise ValueError("mean_variance requires risk_aversion of 5 or 15")
+            if not self.enforce_policy_caps:
+                raise ValueError("mean_variance requires enforce_policy_caps=True")
+        elif self.risk_aversion is not None or self.risk_gate is not None:
+            raise ValueError("risk_aversion and risk_gate require mean_variance allocation")
         return self
 
 
@@ -1565,6 +1600,21 @@ class RotationReport(BaseModel):
     max_pre_fill_drift_pct: SignedDecimal | None = None
     post_fill_reconciliation_sells: int = 0
     gate_eligible: bool | None = None
+    allocation: str | None = None
+    allocation_solver_failures: int | None = None
+    allocation_fallback_rebalances: int | None = None
+    risk_halt_latched: bool | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_rotation(self, handler: SerializerFunctionWrapHandler):
+        """Emit allocator diagnostics only for opt-in reports."""
+        data = handler(self)
+        if self.allocation is None:
+            for name in (
+                "allocation", "allocation_solver_failures", "allocation_fallback_rebalances", "risk_halt_latched",
+            ):
+                data.pop(name, None)
+        return data
 
 
 class CompositeFoldReport(BaseModel):

@@ -6,18 +6,20 @@ from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_EVEN, loca
 from hashlib import sha256
 import math
 
+import numpy as np
+
 from quanttrading import metrics as pure
 from quanttrading.engine import ACCOUNTING
 from quanttrading.execution import FeeModel, SlippageModel, bar_fill, totals
 
-from . import composite as composite_engine
+from . import allocation as allocator, composite as composite_engine, portfolio_risk
 from .coin_backtest import _DISCLAIMER, _QUANTITY_QUANTUM, _text, _timestamp, canonical_csv_bytes
 from .features import compute
 from .metrics import BARS_PER_YEAR, compute_metrics
 from .portfolio import align, correlations
 from .robustness import trade_returns
 from .schemas import (
-    BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
+    INTERVAL_SECONDS, BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
     RotationReport, RotationRequest, SimulatedFill, WalkForwardFold, WalkForwardReport, WalkForwardRequest,
     rotation_parameter_grid,
 )
@@ -40,6 +42,7 @@ _MAX_POLICY_TURNOVER = Decimal("0.50")
 # A residual post-fill excess at or below this notional is rounding dust
 # (quantity quantum), not a breach.
 _POLICY_BREACH_DUST = Decimal("0.01")
+_HISTORICAL_STRESS_DATES = ("2021-05-19", "2022-06-13", "2022-11-09")
 
 
 @dataclass
@@ -94,6 +97,9 @@ class _Simulation:
     post_fill_reconciliation_sells: int = 0
     gate_eligible: bool | None = None
     policy_notes: list[str] | None = None
+    allocation_solver_failures: int = 0
+    allocation_fallback_rebalances: int = 0
+    risk_halt_latched: bool = False
 
 
 def _rounded(value: Decimal) -> str:
@@ -234,7 +240,9 @@ def _iso_date(open_ts) -> str:
     return datetime.fromtimestamp(_timestamp(open_ts), timezone.utc).strftime("%Y-%m-%d")
 
 
-def _next_open_marks(prepared: _Prepared, index: int) -> dict[str, Decimal | None]:
+def _next_open_marks(
+    prepared: _Prepared, index: int, *, finite_first: bool = False,
+) -> dict[str, Decimal | None]:
     """Next-open marks O[t+1] for the post-fill reconciliation (draft step-1b §5).
 
     A mark is None when the next open is missing or not a positive finite
@@ -246,8 +254,30 @@ def _next_open_marks(prepared: _Prepared, index: int) -> dict[str, Decimal | Non
             price = Decimal(prepared.series[symbol][index + 1]["open"])
         except (IndexError, InvalidOperation, KeyError, TypeError, ValueError):
             price = None
+        if finite_first and price is not None and not price.is_finite():
+            price = None
         marks[symbol] = price if price is not None and price > 0 and price.is_finite() else None
     return marks
+
+
+def _close_returns(
+    prepared: _Prepared, index: int, count: int, interval_seconds: int,
+) -> np.ndarray | None:
+    """Use a contiguous, aligned window ending at the decision close."""
+    if index < count:
+        return None
+    start = index - count
+    clock = prepared.series[prepared.symbols[0]]
+    times = [_timestamp(bar["open_ts"]) for bar in clock[start:index + 1]]
+    if any(after - before != interval_seconds for before, after in zip(times, times[1:])):
+        return None
+    columns = []
+    for symbol in prepared.symbols:
+        closes = prepared.closes[symbol][start:index + 1]
+        if any(not close.is_finite() or close <= 0 for close in closes):
+            return None
+        columns.append([float(after / before - 1) for before, after in zip(closes, closes[1:])])
+    return np.column_stack(columns)
 
 
 def _first_anchor(prepared: _Prepared, rotation: RotationRequest, period: int | None) -> int | None:
@@ -358,7 +388,7 @@ def _select(
     composite_weights: Sequence[float] | None = None,
     *,
     regime_bypass: bool = False,
-) -> tuple[list[str], dict[str, Decimal]]:
+) -> tuple[list[str], dict[str, Decimal], dict[str, float]]:
     # Round-5 overlay (I3): when a hedge is open and hedge_allow_longs is
     # set, longs may be selected in a bad regime (hedged by the short). The
     # absolute filter and momentum ranking still apply; only the regime gate
@@ -366,13 +396,13 @@ def _select(
     if rotation.regime_sma is not None and not regime_bypass:
         average = prepared.regime_smas[index]
         if average is None or prepared.closes["BTCUSDT"][index] < average:
-            return [], {}
+            return [], {}, {}
     atrs = prepared.atr_shares
     if rotation.feature == "composite":
         components = rotation.composite.components
         weights = composite_weights or composite_engine.equal_weights(components)
         if math.fsum(weights) <= 0:
-            return [], {}
+            return [], {}, {}
         equal = composite_engine.equal_weights(components)
         candidates = []
         for symbol in prepared.symbols:
@@ -404,7 +434,15 @@ def _select(
             if _passes_absolute_filter(rotation, value):
                 candidates.append((symbol, value))
     shares = {symbol: atrs[symbol][index] for symbol, _ in candidates} if atrs else {}
-    return _rank(rotation, params["top_k"], candidates, shares)
+    scores = {}
+    if rotation.allocation == "mean_variance":
+        candidates = sorted(
+            ((symbol, value) for symbol, value in candidates if math.isfinite(value)),
+            key=lambda candidate: candidate[0],
+        )
+        scores = dict(candidates)
+    selected, weights = _rank(rotation, params["top_k"], candidates, shares)
+    return selected, weights, scores
 
 
 def _simulate_core(
@@ -415,6 +453,7 @@ def _simulate_core(
     fee_rate: Decimal,
     starting_capital: Decimal,
     slippage_bps: Decimal,
+    interval: str,
     start: int,
     end: int,
     anchor: int | Callable[[int], int],
@@ -460,6 +499,17 @@ def _simulate_core(
         max_pre_fill_drift: Decimal | None = None
         reconciliation_sells = 0
         gate_eligible: bool | None = True if policy else None
+        mean_variance = rotation.allocation == "mean_variance"
+        risk_gate = rotation.risk_gate if mean_variance else None
+        risk_state = portfolio_risk.RiskState(float(capital)) if risk_gate else None
+        interval_seconds = INTERVAL_SECONDS[interval] if mean_variance else 0
+        allocation_solver_failures = allocation_fallback_rebalances = 0
+        stress_indices = {}
+        if risk_gate and interval == "1d":
+            for bar_index, bar in enumerate(clock[:end]):
+                date = _iso_date(bar["open_ts"])
+                if date in _HISTORICAL_STRESS_DATES:
+                    stress_indices.setdefault(date, bar_index)
         firsts = {symbol: prepared.closes[symbol][start] for symbol in symbols}
         # Hedge overlay (design/short-hedge §6): one short BTCUSDT perpetual,
         # 1x isolated, its own ledger — never mixed into the long ledger.
@@ -597,6 +647,10 @@ def _simulate_core(
                 price = fill_price(symbol, side, index)
             except ValueError:
                 return None
+            except (InvalidOperation, KeyError, TypeError):
+                if mean_variance:
+                    return None
+                raise
             return price if price.is_finite() and price > 0 else None
 
         def policy_values(marks: Mapping[str, Decimal | None]) -> dict[str, Decimal]:
@@ -610,6 +664,36 @@ def _simulate_core(
         def policy_equity(marks: Mapping[str, Decimal | None]) -> Decimal:
             """Cash plus positions at next-open marks (policy v2 equity)."""
             return cash + sum(policy_values(marks).values(), Decimal("0"))
+
+        def stress_scenarios(index: int) -> dict[str, np.ndarray]:
+            scenarios = {}
+            omitted = []
+            for date in _HISTORICAL_STRESS_DATES:
+                event = stress_indices.get(date)
+                vector = (
+                    _close_returns(prepared, event, 1, interval_seconds)
+                    if event is not None and event <= index else None
+                )
+                if vector is None:
+                    omitted.append(date)
+                else:
+                    scenarios[date] = vector[0]
+            if omitted:
+                policy_notes.append(f"{_iso_date(clock[index]['open_ts'])}: stress events omitted: {', '.join(omitted)}")
+            return scenarios
+
+        def forecast_decision(
+            weights: Mapping[str, float], history: np.ndarray | None,
+            scenarios: Mapping[str, np.ndarray],
+        ) -> dict:
+            snapshot = (
+                {"valid": False, "reason": "missing_close_history"} if history is None
+                else portfolio_risk.risk_snapshot(weights, history, symbols, stress_scenarios=scenarios)
+            )
+            return portfolio_risk.risk_decision(
+                snapshot, var_limit=risk_gate.var_limit, cvar_limit=risk_gate.cvar_limit,
+                stress_limit=risk_gate.stress_limit,
+            )
 
         def reconcile_caps(
             marks: Mapping[str, Decimal | None],
@@ -767,6 +851,12 @@ def _simulate_core(
 
         record_equity(start)
         for index in range(start, end - 1):
+            if risk_state and risk_state.halted and not any(positions.values()) and hedge_qty <= 0:
+                record_equity(index + 1)
+                continue
+            hedge_can_close = True
+            if mean_variance and hedge_qty > 0:
+                hedge_can_close = safe_fill_price(hedge.hedge_symbol, "BUY", index) is not None
             if hedge_enabled and hedge_qty > 0:
                 # Funding accrues on every bar the short is open, print by
                 # print: a positive rate pays the short, a negative rate
@@ -775,6 +865,20 @@ def _simulate_core(
                     amount = hedge_notional * rate
                     cash += amount
                     hedge_funding += amount
+            if mean_variance:
+                decision_equity = cash + invested(index)
+            if risk_state and not risk_state.halted:
+                at = datetime.fromtimestamp(_timestamp(clock[index]["open_ts"]), timezone.utc).isoformat()
+                events = risk_state.update(float(decision_equity), at=at)
+                if "reduce_only" in events:
+                    policy_notes.append(f"{at}: risk reduce_only, drawdown={risk_state.last_dd:.8f}")
+                if "halt" in events:
+                    policy_notes.append(
+                        f"{at}: risk halt latched, equity={risk_state.halt_trigger_equity}, "
+                        f"drawdown={risk_state.halt_trigger_dd:.8f}; exit at next open"
+                    )
+            liquidating = bool(risk_state and risk_state.halted)
+            if hedge_enabled and hedge_qty > 0:
                 hedge_bars_open += 1
                 close = prepared.closes["BTCUSDT"][index]
                 if hedge_trough <= 0 or close < hedge_trough:
@@ -793,7 +897,9 @@ def _simulate_core(
                 # trailing close is one-shot per position, and the remainder
                 # then waits for stop/reclaim — so reclaim is checked in its
                 # own `if`, never swallowed by a spent trailing trigger.
-                if high >= hedge_entry * (Decimal("1") + hedge.hedge_stop_pct):
+                if not hedge_can_close or liquidating:
+                    pass
+                elif high >= hedge_entry * (Decimal("1") + hedge.hedge_stop_pct):
                     close_hedge(index)
                 elif (
                     hedge.hedge_trailing_pct is not None
@@ -807,7 +913,9 @@ def _simulate_core(
                         close_hedge(index, hedge.hedge_partial_pct)
                         hedge_partial_done = True
                 if (
-                    hedge_qty > 0
+                    hedge_can_close
+                    and not liquidating
+                    and hedge_qty > 0
                     and average is not None
                     and close >= average
                 ):
@@ -818,7 +926,9 @@ def _simulate_core(
                 "rebalance_bars": rotation.rebalance_bars,
             }
             base = anchor(index) if callable(anchor) else anchor
-            if index < base or (index - base) % params["rebalance_bars"]:
+            scheduled = not liquidating and index >= base and (index - base) % params["rebalance_bars"] == 0
+            risk_monitoring = bool(risk_gate and any(positions.values()))
+            if not scheduled and not liquidating and not risk_monitoring:
                 record_equity(index + 1)
                 continue
 
@@ -827,7 +937,7 @@ def _simulate_core(
             # breadth is short the rebalance is skipped and positions are
             # held, except a verified bearish regime exit, which still runs
             # (risk reduction takes priority over the breadth gate).
-            if policy:
+            if policy and scheduled:
                 breadth = _breadth_count(prepared, rotation, params.get("period"), index)
                 if breadth < _MIN_POLICY_BREADTH and not _regime_bearish(prepared, rotation, index):
                     skipped_rebalances += 1
@@ -835,42 +945,131 @@ def _simulate_core(
                         f"{_iso_date(clock[index]['open_ts'])}: breadth {breadth} < "
                         f"{_MIN_POLICY_BREADTH}, rebalance skipped, positions held"
                     )
-                    record_equity(index + 1)
-                    continue
+                    if not risk_monitoring:
+                        record_equity(index + 1)
+                        continue
+                    scheduled = False
             fill_at = safe_fill_price if policy else fill_price
 
-            composite_weights = (
-                composite_weights_at(index) if composite_weights_at is not None else None
-            )
-            selected, weights = _select(
-                prepared, rotation, params, index, composite_weights,
-                regime_bypass=bool(
+            selected, weights, scores = [], {}, {}
+            regime_bypass = False
+            if scheduled:
+                composite_weights = (
+                    composite_weights_at(index) if composite_weights_at is not None else None
+                )
+                regime_bypass = bool(
                     hedge_enabled
                     and hedge is not None
                     and hedge.hedge_allow_longs
                     and hedge_qty > 0
-                ),
-            )
-            rebalances += 1
-            if not selected:
-                cash_rebalances += 1
-            selected_count += len(selected)
-            last_selection = selected
-            for symbol in selected:
-                held_rebalances[symbol] += 1
+                )
+                selected, weights, scores = _select(
+                    prepared, rotation, params, index, composite_weights, regime_bypass=regime_bypass,
+                )
+                rebalances += 1
+                if not selected:
+                    cash_rebalances += 1
+                selected_count += len(selected)
+                last_selection = selected
+                for symbol in selected:
+                    held_rebalances[symbol] += 1
 
-            equity = cash + invested(index)
+            equity = decision_equity if mean_variance else cash + invested(index)
             targets = {
                 symbol: equity * weights[symbol] * allocation
                 for symbol in selected
             }
+            block_buys = mandatory_reduction = False
+            risk_history = None
+            scenarios = {}
+            if mean_variance:
+                date = _iso_date(clock[index]["open_ts"])
+                close_values = {
+                    symbol: positions[symbol] * prepared.closes[symbol][index] for symbol in symbols
+                }
+                previous = {symbol: float(value / equity) for symbol, value in close_values.items()} if equity > 0 else {}
+                mv_weights = previous
+                hold = False
+                regime_exit = scheduled and not regime_bypass and _regime_bearish(prepared, rotation, index)
+                if liquidating or regime_exit or equity <= 0:
+                    mv_weights = {}
+                    block_buys = mandatory_reduction = True
+                elif scheduled:
+                    history = _close_returns(prepared, index, allocator.LOOKBACK, interval_seconds)
+                    if history is None:
+                        hold = block_buys = True
+                        allocation_fallback_rebalances += 1
+                        policy_notes.append(f"{date}: allocation fallback: missing close history; increases blocked")
+                    else:
+                        mv_weights, diagnostics = allocator.allocate_mean_variance(
+                            {symbol: scores[symbol] for symbol in selected}, history, symbols, previous,
+                            risk_aversion=rotation.risk_aversion, top_k=params["top_k"],
+                        )
+                        if diagnostics["fallback"]:
+                            allocation_fallback_rebalances += 1
+                            allocation_solver_failures += diagnostics["solver_status"] in {
+                                "fallback:solver_exception", "fallback:solver_failure",
+                                "fallback:invalid_solution", "fallback:constraint_residual",
+                            }
+                            block_buys = True
+                            policy_notes.append(
+                                f"{date}: allocation {diagnostics['solver_status']}: {diagnostics['solver_message']}"
+                            )
+                        if diagnostics["mandatory_exit"]:
+                            block_buys = mandatory_reduction = True
+                            policy_notes.append(
+                                f"{date}: allocation mandatory_exit, mandatory_turnover="
+                                f"{diagnostics['mandatory_turnover']:.8f}, cap_breach={diagnostics['cap_breach']}"
+                            )
+
+                if risk_gate and not liquidating:
+                    if portfolio_risk.var_history_ready(index + 1):
+                        risk_history = _close_returns(prepared, index, portfolio_risk.LOOKBACK, interval_seconds)
+                    if risk_history is not None:
+                        scenarios = stress_scenarios(index)
+                    decision = forecast_decision(mv_weights, risk_history, scenarios)
+                    scale = decision["scale"]
+                    if not scheduled and scale == 1:
+                        record_equity(index + 1)
+                        continue
+                    mv_weights = portfolio_risk.apply_scale(mv_weights, scale)
+                    mandatory_reduction |= scale < 1
+                    block_buys |= not decision["allow_increase"] or risk_state.reduce_only or not scheduled
+                    policy_notes.append(
+                        f"{date}: risk scale={scale:.12g}, binding={decision['binding']}, "
+                        f"allow_increase={not block_buys}, reason={decision['reason']}"
+                    )
+                if block_buys:
+                    mv_weights = portfolio_risk.apply_reduce_only(mv_weights, previous)
+                weight_fraction = allocation if scheduled and not hold else Decimal("1")
+                targets = {
+                    symbol: equity * Decimal(str(weight)) * weight_fraction
+                    for symbol, weight in mv_weights.items() if weight > 0
+                }
+                if hold and not mandatory_reduction:
+                    targets = close_values
             drift = {
                 symbol: targets[symbol] - positions[symbol] * prepared.closes[symbol][index]
-                for symbol in selected
+                for symbol in targets
             }
             rebalance_sell_notional = Decimal("0")
             rebalance_buy_notional = Decimal("0")
             breached_position = False
+            marks: dict[str, Decimal | None] = {}
+            if mean_variance:
+                marks = _next_open_marks(prepared, index, finite_first=True)
+                has_gap = _timestamp(clock[index + 1]["open_ts"]) - _timestamp(clock[index]["open_ts"]) != interval_seconds
+                if has_gap or any(mark is None for mark in marks.values()):
+                    block_buys = True
+                    policy_notes.append(f"{date}: next-open gap or missing mark; increases blocked")
+                open_values = policy_values(marks)
+                open_equity = cash + sum(open_values.values(), Decimal("0"))
+                if open_equity > 0 and (
+                    max(open_values.values(), default=Decimal("0")) > _MAX_POLICY_WEIGHT * open_equity + _POLICY_BREACH_DUST
+                    or sum(open_values.values(), Decimal("0")) > _MAX_POLICY_TOTAL_WEIGHT * open_equity + _POLICY_BREACH_DUST
+                ):
+                    breached_position = block_buys = mandatory_reduction = True
+                    policy_notes.append(f"{date}: next-open cap drift; increases deferred")
             # Only read on the policy path (turnover budget + verification).
             had_positions = policy and any(positions[symbol] > 0 for symbol in symbols)
             # Policy v2: record the pre-fill drift (close targets vs close
@@ -886,7 +1085,24 @@ def _simulate_core(
                 position = positions[symbol]
                 if position <= 0:
                     continue
-                if symbol not in targets:
+                if mean_variance:
+                    gap = drift.get(symbol, -close_values[symbol])
+                    if gap >= 0:
+                        continue
+                    price = fill_at(symbol, "SELL", index)
+                    if price is None:
+                        policy_notes.append(f"{date}: no usable mark for {symbol}, SELL held")
+                        continue
+                    quantity = position if symbol not in targets else min(position, -gap / price)
+                    if not mandatory_reduction:
+                        budget_left = max(Decimal("0"), _MAX_POLICY_TURNOVER * equity - rebalance_sell_notional)
+                        quantity = min(quantity, budget_left / price)
+                    quantity = quantity.quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN)
+                    if quantity > 0:
+                        rebalance_sell_notional += trade(symbol, "SELL", quantity, price, index)
+                        if liquidating:
+                            policy_notes.append(f"{date}: risk halt exit SELL {symbol}, quantity={quantity}, price={price}")
+                elif symbol not in targets:
                     price = fill_at(symbol, "SELL", index)
                     if price is None:
                         policy_notes.append(
@@ -915,18 +1131,20 @@ def _simulate_core(
             # the next-open prices, equity is the cash actually left after
             # the fills above plus positions at those marks. Positions the
             # drift pushed over the caps are sold down BEFORE any BUY.
-            marks: dict[str, Decimal | None] = {}
             turnover_budget: Decimal | None = None
             if policy:
-                marks = _next_open_marks(prepared, index)
+                if not mean_variance:
+                    marks = _next_open_marks(prepared, index)
                 if reconcile_caps(marks, index, fill_at):
                     breached_position = True
+                    if mean_variance:
+                        block_buys = mandatory_reduction = True
                 # The 50% turnover budget covers this rebalance's sells +
                 # buys; mandatory sells already spent part of it, so BUYs
                 # are deferred when the sells alone used it up. Forming a
                 # portfolio from cash is entry, not rotation, so it has no
                 # turnover budget (the 45%/90% position caps still apply).
-                if had_positions:
+                if mean_variance or had_positions:
                     turnover_budget = max(
                         Decimal("0"),
                         _MAX_POLICY_TURNOVER * equity - rebalance_sell_notional,
@@ -940,8 +1158,8 @@ def _simulate_core(
             # close). The reserve never binds without an open hedge, so
             # H1-H4 and the non-overlay candidates are unaffected.
             hedge_reserve = hedge_notional if hedge_qty > 0 else Decimal("0")
-            for symbol in selected:
-                gap = drift[symbol]
+            for symbol in selected if not block_buys else ():
+                gap = drift.get(symbol, Decimal("0"))
                 spendable = cash - hedge_reserve
                 if gap <= 0 or spendable <= 0:
                     continue
@@ -973,6 +1191,17 @@ def _simulate_core(
                         _MAX_POLICY_WEIGHT * equity_now - values.get(symbol, Decimal("0")),
                         _MAX_POLICY_TOTAL_WEIGHT * equity_now - sum(values.values(), Decimal("0")),
                     )
+                    if mean_variance:
+                        mark = marks[symbol]
+                        unit_cost = price * (1 + fee_rate)
+                        unit_loss = unit_cost - mark
+                        total_value = sum(values.values(), Decimal("0"))
+                        headroom = min(
+                            (_MAX_POLICY_WEIGHT * equity_now - values.get(symbol, Decimal("0")))
+                            / (mark + _MAX_POLICY_WEIGHT * unit_loss),
+                            (_MAX_POLICY_TOTAL_WEIGHT * equity_now - total_value)
+                            / (mark + _MAX_POLICY_TOTAL_WEIGHT * unit_loss),
+                        ) * unit_cost
                     budget = min(budget, headroom)
                     if turnover_budget is not None:
                         budget = min(budget, turnover_budget)
@@ -980,6 +1209,19 @@ def _simulate_core(
                         continue
                 quantity = quantity_for(budget, price)
                 if quantity > 0:
+                    if risk_gate:
+                        values[symbol] = values.get(symbol, Decimal("0")) + quantity * mark
+                        equity_after = equity_now - quantity * unit_loss
+                        if equity_after <= 0:
+                            continue
+                        proposed = {name: float(value / equity_after) for name, value in values.items()}
+                        pretrade = forecast_decision(proposed, risk_history, scenarios)
+                        if not pretrade["allow_increase"] or pretrade["scale"] < 1 - 1e-12:
+                            policy_notes.append(
+                                f"{date}: pending BUY {symbol} blocked after SELL reconciliation, "
+                                f"binding={pretrade['binding']}, reason={pretrade['reason']}"
+                            )
+                            continue
                     spent = trade(symbol, "BUY", quantity, price, index)
                     rebalance_buy_notional += spent
                     if policy and turnover_budget is not None:
@@ -1021,23 +1263,34 @@ def _simulate_core(
                                 f"{_iso_date(clock[index]['open_ts'])}: residual post-fill cap "
                                 "breach after reconciliation; run not gate-eligible"
                             )
-                if breached_position:
+                if breached_position and scheduled:
                     cap_breaches += 1
                 turnover = (
                     (rebalance_sell_notional + rebalance_buy_notional) / equity
                     if equity > 0 else Decimal("0")
                 )
-                breached_turnover = had_positions and turnover > _MAX_POLICY_TURNOVER
+                breached_turnover = (mean_variance or had_positions) and turnover > _MAX_POLICY_TURNOVER
                 if breached_turnover:
                     turnover_breaches += 1
-                if breached_position or breached_turnover:
+                if scheduled and (breached_position or breached_turnover):
                     breach_rebalances += 1
-            if hedge_enabled and hedge_qty <= 0:
+                if mean_variance and (scheduled or mandatory_reduction):
+                    policy_notes.append(
+                        f"{date}: turnover={turnover:.8f}, mandatory_reduction={mandatory_reduction}"
+                    )
+            if liquidating and hedge_qty > 0:
+                if hedge_can_close:
+                    close_hedge(index)
+                    policy_notes.append(f"{date}: risk halt exit hedge {hedge.hedge_symbol}")
+                else:
+                    policy_notes.append(f"{date}: risk halt exit hedge held for usable next-open mark")
+            if scheduled and hedge_enabled and hedge_qty <= 0:
                 # Open only at a rebalance bar, only with no longs left
                 # (the sells above already closed them in a bad regime),
                 # and only after enough consecutive bearish closes.
                 longs_open = any(positions[symbol] > 0 for symbol in symbols)
-                if not longs_open and bearish_streak(index) >= hedge.hedge_confirm_bars:
+                hedge_can_open = not mean_variance or safe_fill_price(hedge.hedge_symbol, "SELL", index) is not None
+                if hedge_can_open and not longs_open and bearish_streak(index) >= hedge.hedge_confirm_bars:
                     open_hedge(index)
             record_equity(index + 1)
 
@@ -1055,6 +1308,9 @@ def _simulate_core(
         post_fill_reconciliation_sells=reconciliation_sells,
         gate_eligible=gate_eligible,
         policy_notes=policy_notes,
+        allocation_solver_failures=allocation_solver_failures,
+        allocation_fallback_rebalances=allocation_fallback_rebalances,
+        risk_halt_latched=bool(risk_state and risk_state.halted),
     )
 
 
@@ -1189,6 +1445,12 @@ def _result(
         ),
         post_fill_reconciliation_sells=simulation.post_fill_reconciliation_sells,
         gate_eligible=simulation.gate_eligible,
+        **({
+            "allocation": rotation.allocation,
+            "allocation_solver_failures": simulation.allocation_solver_failures,
+            "allocation_fallback_rebalances": simulation.allocation_fallback_rebalances,
+            "risk_halt_latched": simulation.risk_halt_latched,
+        } if rotation.allocation == "mean_variance" else {}),
     )
     return BacktestResult(
         summary=summary,
@@ -1237,6 +1499,7 @@ def simulate_rotation(
             fee_rate=Decimal(fee_rate),
             starting_capital=Decimal(starting_capital),
             slippage_bps=Decimal(slippage_bps),
+            interval=interval,
             start=start,
             end=len(prepared.closes[prepared.symbols[0]]),
             anchor=anchor,
@@ -1331,6 +1594,7 @@ def walk_forward_rotation(
                     fee_rate=Decimal(costs["fee_rate"]),
                     starting_capital=Decimal(costs["starting_capital"]),
                     slippage_bps=Decimal(costs["slippage_bps"]),
+                    interval=interval,
                     start=start,
                     end=end,
                     anchor=start,
@@ -1384,6 +1648,7 @@ def walk_forward_rotation(
             fee_rate=Decimal(costs["fee_rate"]),
             starting_capital=Decimal(costs["starting_capital"]),
             slippage_bps=Decimal(costs["slippage_bps"]),
+            interval=interval,
             start=first_test,
             end=length,
             anchor=anchor_at,
