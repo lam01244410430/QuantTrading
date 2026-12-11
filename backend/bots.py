@@ -1121,9 +1121,16 @@ def _rotation_request(body):
 
 def _rotation_params(run, spec):
     params = run["result"]["walk_forward"]["folds"][-1].get("params")
+    # Step-2 portfolio runs also record the per-fold grid values
+    # risk_aversion (5/15) and cvar_limit_pct (3/4); the fixed keys stay
+    # mandatory and every value must be an int in its registered set.
     if (
-        not isinstance(params, dict) or params.keys() != {"period", "top_k", "rebalance_bars"}
+        not isinstance(params, dict)
+        or not {"period", "top_k", "rebalance_bars"} <= params.keys()
+        <= {"period", "top_k", "rebalance_bars", "risk_aversion", "cvar_limit_pct"}
         or any(type(value) is not int for value in params.values())
+        or ("risk_aversion" in params and params["risk_aversion"] not in (5, 15))
+        or ("cvar_limit_pct" in params and params["cvar_limit_pct"] not in (3, 4))
     ):
         raise HTTPException(409, detail="research_mismatch")
     try:

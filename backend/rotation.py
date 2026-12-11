@@ -684,14 +684,17 @@ def _simulate_core(
 
         def forecast_decision(
             weights: Mapping[str, float], history: np.ndarray | None,
-            scenarios: Mapping[str, np.ndarray],
+            scenarios: Mapping[str, np.ndarray], cvar_limit: float | None = None,
         ) -> dict:
+            # The CVaR95 limit is a per-fold grid value (cvar_limit_pct): the
+            # OOS run switches it when the fold changes, like risk_aversion.
             snapshot = (
                 {"valid": False, "reason": "missing_close_history"} if history is None
                 else portfolio_risk.risk_snapshot(weights, history, symbols, stress_scenarios=scenarios)
             )
             return portfolio_risk.risk_decision(
-                snapshot, var_limit=risk_gate.var_limit, cvar_limit=risk_gate.cvar_limit,
+                snapshot, var_limit=risk_gate.var_limit,
+                cvar_limit=risk_gate.cvar_limit if cvar_limit is None else cvar_limit,
                 stress_limit=risk_gate.stress_limit,
             )
 
@@ -1003,7 +1006,13 @@ def _simulate_core(
                     else:
                         mv_weights, diagnostics = allocator.allocate_mean_variance(
                             {symbol: scores[symbol] for symbol in selected}, history, symbols, previous,
-                            risk_aversion=rotation.risk_aversion, top_k=params["top_k"],
+                            # risk_aversion is a per-fold grid value: the OOS
+                            # run switches it when the fold changes, so the
+                            # allocator must read it from the current params,
+                            # not from the fixed request. Falls back to the
+                            # request value when the params carry no grid key.
+                            risk_aversion=params.get("risk_aversion", rotation.risk_aversion),
+                            top_k=params["top_k"],
                         )
                         if diagnostics["fallback"]:
                             allocation_fallback_rebalances += 1
@@ -1027,7 +1036,13 @@ def _simulate_core(
                         risk_history = _close_returns(prepared, index, portfolio_risk.LOOKBACK, interval_seconds)
                     if risk_history is not None:
                         scenarios = stress_scenarios(index)
-                    decision = forecast_decision(mv_weights, risk_history, scenarios)
+                    # cvar_limit_pct is a per-fold grid value (3 or 4 percent);
+                    # resolve it from the current params like risk_aversion.
+                    cvar_limit = (
+                        float(params["cvar_limit_pct"]) / 100
+                        if "cvar_limit_pct" in params else risk_gate.cvar_limit
+                    )
+                    decision = forecast_decision(mv_weights, risk_history, scenarios, cvar_limit=cvar_limit)
                     scale = decision["scale"]
                     if not scheduled and scale == 1:
                         record_equity(index + 1)

@@ -987,6 +987,17 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
         {"top_k", "rebalance_bars"} if rotation.feature == "composite"
         else {"period", "top_k", "rebalance_bars"}
     )
+    # Plan v3 §2.2/§2.3 (step-2 portfolio program): the mean-variance allocator
+    # and the VaR/CVaR risk gate are searched per fold like any other rotation
+    # parameter, so one walk-forward run can select them on train and trade OOS
+    # with the selected tuple per fold. risk_aversion varies the allocator
+    # (lambda in {5, 15}); cvar_limit_pct varies the risk-gate CVaR95 limit
+    # (L in {3, 4} percent, mapped to 0.03/0.04). Both are integers so
+    # WalkForwardRequest.grid (StrictInt) can express them.
+    if rotation.feature != "composite" and rotation.allocation == "mean_variance":
+        allowed = allowed | {"risk_aversion"}
+        if rotation.risk_gate is not None:
+            allowed = allowed | {"cvar_limit_pct"}
     unknown = sorted(set(names) - allowed)
     if unknown:
         prefix = "composite: " if rotation.feature == "composite" else ""
@@ -999,6 +1010,18 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
             minimum, maximum = STUDY_FEATURE_PERIODS[rotation.feature]
         elif name == "top_k":
             minimum, maximum = 1, len(rotation.symbols)
+        elif name == "risk_aversion":
+            if rotation.allocation != "mean_variance":
+                raise ValueError("rotation grid risk_aversion requires mean_variance allocation")
+            if any(value not in (5, 15) for value in values):
+                raise ValueError("rotation grid values for risk_aversion must be 5 or 15")
+            minimum, maximum = 5, 15
+        elif name == "cvar_limit_pct":
+            if rotation.risk_gate is None:
+                raise ValueError("rotation grid cvar_limit_pct requires a risk gate")
+            if any(value not in (3, 4) for value in values):
+                raise ValueError("rotation grid values for cvar_limit_pct must be 3 or 4")
+            minimum, maximum = 3, 4
         else:
             minimum, maximum = 1, 500
         if any(not minimum <= value <= maximum for value in values):
@@ -1013,6 +1036,10 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
     }
     if rotation.feature != "composite":
         base["period"] = rotation.period
+    if rotation.allocation == "mean_variance" and rotation.risk_aversion is not None:
+        base["risk_aversion"] = int(rotation.risk_aversion)
+    if rotation.risk_gate is not None:
+        base["cvar_limit_pct"] = int(round(rotation.risk_gate.cvar_limit * 100))
     return [base | dict(zip(names, values, strict=True)) for values in product(*ordered_values)]
 
 
