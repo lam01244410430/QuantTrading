@@ -855,6 +855,13 @@ class RotationRequest(BaseModel):
     regime_sma: Annotated[StrictInt, Field(ge=2, le=500)] | None = None
     composite: CompositeScore | None = None
     hedge: HedgeConfig | None = None
+    # Policy v2 offline breadth/cap enforcement (plan v3 §7.2.9, draft
+    # step-1b §5): breadth >= 8 at the anchor and every rebalance plus
+    # post-fill cap reconciliation (45%/symbol, 90% total, 50% turnover).
+    # Default False preserves the legacy engine behaviour for existing
+    # callers; the quant-upgrade research path (Q7-B and the R2b-60
+    # comparator) opts in through the same code path.
+    enforce_policy_caps: StrictBool = False
 
     @model_validator(mode="after")
     def validate_rotation(self) -> "RotationRequest":
@@ -888,6 +895,8 @@ class RotationRequest(BaseModel):
                 raise ValueError("hedge requires regime_sma")
             if self.hedge.hedge_symbol not in self.symbols:
                 raise ValueError("hedge symbol must be in the rotation symbols")
+        if self.enforce_policy_caps and len(self.symbols) < 8:
+            raise ValueError("policy caps require at least 8 symbols")
         return self
 
 
@@ -1543,6 +1552,19 @@ class RotationReport(BaseModel):
     hedge_funding_pnl: SignedDecimal | None = None
     hedge_max_adverse_excursion_pct: SignedDecimal | None = None
     hedge_bars_open: int | None = None
+    # Policy v2 offline breadth/cap diagnostics (plan v3 §7.2.9); defaults
+    # keep older results valid, and all stay at their defaults when
+    # enforce_policy_caps is off.
+    policy_caps_enforced: bool = False
+    breadth_skipped_rebalances: int = 0
+    breadth_skip_reasons: list[str] = []
+    policy_notes: list[str] = []
+    cap_breach_rebalances: int = 0
+    turnover_breach_rebalances: int = 0
+    post_fill_breach_pct: SignedDecimal | None = None
+    max_pre_fill_drift_pct: SignedDecimal | None = None
+    post_fill_reconciliation_sells: int = 0
+    gate_eligible: bool | None = None
 
 
 class CompositeFoldReport(BaseModel):

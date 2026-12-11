@@ -1,7 +1,8 @@
 """Cross-sectional long-only rotation on aligned public candles (ADR 023)."""
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_DOWN, ROUND_HALF_EVEN, localcontext
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_EVEN, localcontext
 from hashlib import sha256
 import math
 
@@ -25,6 +26,20 @@ from .walk_forward import _efficiency, _segment, _text as _walk_forward_text, fo
 
 _REPORT_QUANTUM = Decimal("0.0001")
 _SIGNED_FEATURES = {"momentum", "vol_adj_momentum", "ma_gap"}
+
+# Policy v2 offline breadth/cap enforcement (plan v3 §7.2.9, draft
+# step-1b §5). These are research-policy constants, not strategy logic:
+# breadth >= 8 symbols with finite components at the anchor and every
+# rebalance, 45% of equity per symbol, 90% total long, 50% turnover per
+# (rotation) rebalance. They only bite when RotationRequest
+# .enforce_policy_caps is set; the default engine behaviour is unchanged.
+_MIN_POLICY_BREADTH = 8
+_MAX_POLICY_WEIGHT = Decimal("0.45")
+_MAX_POLICY_TOTAL_WEIGHT = Decimal("0.90")
+_MAX_POLICY_TURNOVER = Decimal("0.50")
+# A residual post-fill excess at or below this notional is rounding dust
+# (quantity quantum), not a breach.
+_POLICY_BREACH_DUST = Decimal("0.01")
 
 
 @dataclass
@@ -66,6 +81,19 @@ class _Simulation:
     hedge_funding_pnl: Decimal
     hedge_max_adverse_excursion_pct: Decimal
     hedge_bars_open: int
+    # Policy v2 offline breadth/cap diagnostics (plan v3 §7.2.9); only
+    # populated when enforce_policy_caps is set, defaults keep older
+    # construction sites working.
+    policy_caps_enforced: bool = False
+    breadth_skipped_rebalances: int = 0
+    breadth_skip_reasons: list[str] | None = None
+    cap_breach_rebalances: int = 0
+    turnover_breach_rebalances: int = 0
+    breach_rebalances: int = 0
+    max_pre_fill_drift: Decimal | None = None
+    post_fill_reconciliation_sells: int = 0
+    gate_eligible: bool | None = None
+    policy_notes: list[str] | None = None
 
 
 def _rounded(value: Decimal) -> str:
@@ -157,8 +185,81 @@ def _prepare(
     )
 
 
+def _symbol_complete(
+    prepared: _Prepared,
+    rotation: RotationRequest,
+    period: int | None,
+    symbol: str,
+    index: int,
+) -> bool:
+    """True when `symbol` has finite inputs at `index` (policy v2 breadth)."""
+    if rotation.feature == "composite":
+        for component in rotation.composite.components:
+            value = prepared.component_values[(component.feature, component.period)][symbol][index]
+            if value is None or not math.isfinite(value):
+                return False
+    else:
+        value = prepared.features[symbol, period][index]
+        if value is None or not math.isfinite(value):
+            return False
+    if rotation.weighting == "inverse_volatility":
+        share = prepared.atr_shares[symbol][index]
+        if share is None or not share.is_finite():
+            return False
+    return True
+
+
+def _breadth_count(
+    prepared: _Prepared,
+    rotation: RotationRequest,
+    period: int | None,
+    index: int,
+) -> int:
+    """Symbols with finite inputs at `index` (policy v2 breadth, plan v3 §7.2.9)."""
+    return sum(
+        _symbol_complete(prepared, rotation, period, symbol, index)
+        for symbol in prepared.symbols
+    )
+
+
+def _regime_bearish(prepared: _Prepared, rotation: RotationRequest, index: int) -> bool:
+    """True when the BTC SMA regime gate is bearish at `index`."""
+    if rotation.regime_sma is None:
+        return False
+    average = prepared.regime_smas[index]
+    return average is not None and prepared.closes["BTCUSDT"][index] < average
+
+
+def _iso_date(open_ts) -> str:
+    return datetime.fromtimestamp(_timestamp(open_ts), timezone.utc).strftime("%Y-%m-%d")
+
+
+def _next_open_marks(prepared: _Prepared, index: int) -> dict[str, Decimal | None]:
+    """Next-open marks O[t+1] for the post-fill reconciliation (draft step-1b §5).
+
+    A mark is None when the next open is missing or not a positive finite
+    price; policy v2 forbids increasing exposure on such a symbol.
+    """
+    marks: dict[str, Decimal | None] = {}
+    for symbol in prepared.symbols:
+        try:
+            price = Decimal(prepared.series[symbol][index + 1]["open"])
+        except (IndexError, InvalidOperation, KeyError, TypeError, ValueError):
+            price = None
+        marks[symbol] = price if price is not None and price > 0 and price.is_finite() else None
+    return marks
+
+
 def _first_anchor(prepared: _Prepared, rotation: RotationRequest, period: int | None) -> int | None:
     for index in range(len(prepared.closes[prepared.symbols[0]])):
+        if rotation.regime_sma is not None and prepared.regime_smas[index] is None:
+            continue
+        # Policy v2 (plan v3 §7.2.9): the anchor is the first bar with
+        # breadth >= 8, not the first bar where every symbol is defined.
+        if rotation.enforce_policy_caps:
+            if _breadth_count(prepared, rotation, period, index) >= _MIN_POLICY_BREADTH:
+                return index
+            continue
         if rotation.feature == "composite":
             if any(
                 prepared.component_values[(component.feature, component.period)][symbol][index] is None
@@ -167,8 +268,6 @@ def _first_anchor(prepared: _Prepared, rotation: RotationRequest, period: int | 
             ):
                 continue
         elif any(prepared.features[symbol, period][index] is None for symbol in prepared.symbols):
-            continue
-        if rotation.regime_sma is not None and prepared.regime_smas[index] is None:
             continue
         if rotation.weighting == "inverse_volatility" and any(
             prepared.atr_shares[symbol][index] is None for symbol in prepared.symbols
@@ -351,6 +450,16 @@ def _simulate_core(
         rebalances = cash_rebalances = selected_count = 0
         held_rebalances = {symbol: 0 for symbol in symbols}
         last_selection: list[str] = []
+        # Policy v2 offline breadth/cap diagnostics (plan v3 §7.2.9); only
+        # populated when rotation.enforce_policy_caps is set.
+        policy = bool(rotation.enforce_policy_caps)
+        skipped_rebalances = 0
+        skip_reasons: list[str] = []
+        policy_notes: list[str] = []
+        cap_breaches = turnover_breaches = breach_rebalances = 0
+        max_pre_fill_drift: Decimal | None = None
+        reconciliation_sells = 0
+        gate_eligible: bool | None = True if policy else None
         firsts = {symbol: prepared.closes[symbol][start] for symbol in symbols}
         # Hedge overlay (design/short-hedge §6): one short BTCUSDT perpetual,
         # 1x isolated, its own ledger — never mixed into the long ledger.
@@ -443,7 +552,7 @@ def _simulate_core(
                 budget / (Decimal("1") + fee_rate) / price
             ).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN)
 
-        def trade(symbol: str, side: str, quantity: Decimal, price: Decimal, index: int) -> None:
+        def trade(symbol: str, side: str, quantity: Decimal, price: Decimal, index: int) -> Decimal:
             nonlocal cash, total_fees, fill_count
             previous = positions[symbol]
             _, notional, fee = totals(bar_fill(side, quantity, price), fees)
@@ -475,6 +584,100 @@ def _simulate_core(
                     symbol=symbol,
                     kind=kind,
                 ))
+            return notional
+
+        def safe_fill_price(symbol: str, side: str, index: int) -> Decimal | None:
+            """fill_price, or None when the next-open mark is unusable.
+
+            Policy v2 (plan v3 §7.2.9): a missing mark forbids increasing
+            exposure and leaves the position held for this bar instead of
+            aborting the run. Only used on the policy path.
+            """
+            try:
+                price = fill_price(symbol, side, index)
+            except ValueError:
+                return None
+            return price if price.is_finite() and price > 0 else None
+
+        def policy_values(marks: Mapping[str, Decimal | None]) -> dict[str, Decimal]:
+            """Position values at next-open marks (symbols without a mark excluded)."""
+            return {
+                symbol: positions[symbol] * marks[symbol]
+                for symbol in symbols
+                if positions[symbol] > 0 and marks[symbol] is not None
+            }
+
+        def policy_equity(marks: Mapping[str, Decimal | None]) -> Decimal:
+            """Cash plus positions at next-open marks (policy v2 equity)."""
+            return cash + sum(policy_values(marks).values(), Decimal("0"))
+
+        def reconcile_caps(
+            marks: Mapping[str, Decimal | None],
+            index: int,
+            fill_at: Callable[[str, str, int], Decimal | None],
+        ) -> bool:
+            """SELL down positions over the policy caps at next-open marks.
+
+            Policy v2 post-fill reconciliation (plan v3 §7.2.9): the 45%
+            per-symbol cap first, then the 90% total (largest position
+            first). Runs before BUYs and again as the post-fill check.
+            Returns True when a position was over a cap (whether or not the
+            SELL-down fully cleared it).
+            """
+            nonlocal rebalance_sell_notional, reconciliation_sells
+            found = False
+            equity_now = policy_equity(marks)
+            if equity_now <= 0:
+                return found
+            for symbol in symbols:
+                if positions[symbol] <= 0 or marks[symbol] is None:
+                    continue
+                value = positions[symbol] * marks[symbol]
+                if value <= _MAX_POLICY_WEIGHT * equity_now + _POLICY_BREACH_DUST:
+                    continue
+                found = True
+                price = fill_at(symbol, "SELL", index)
+                if price is None:
+                    policy_notes.append(
+                        f"{_iso_date(clock[index]['open_ts'])}: no usable mark for {symbol}, "
+                        "cap SELL held"
+                    )
+                    continue
+                excess = value - _MAX_POLICY_WEIGHT * equity_now
+                quantity = min(
+                    positions[symbol],
+                    (excess / price).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN),
+                )
+                if quantity > 0:
+                    rebalance_sell_notional += trade(symbol, "SELL", quantity, price, index)
+                    reconciliation_sells += 1
+                    equity_now = policy_equity(marks)
+            while True:
+                equity_now = policy_equity(marks)
+                if equity_now <= 0:
+                    return found
+                values = policy_values(marks)
+                total = sum(values.values(), Decimal("0"))
+                if total <= _MAX_POLICY_TOTAL_WEIGHT * equity_now + _POLICY_BREACH_DUST:
+                    return found
+                found = True
+                symbol = max(values, key=values.get)
+                price = fill_at(symbol, "SELL", index)
+                if price is None:
+                    policy_notes.append(
+                        f"{_iso_date(clock[index]['open_ts'])}: no usable mark for {symbol}, "
+                        "cap SELL held"
+                    )
+                    return found
+                excess = total - _MAX_POLICY_TOTAL_WEIGHT * equity_now
+                quantity = min(
+                    positions[symbol],
+                    (excess / price).quantize(_QUANTITY_QUANTUM, rounding=ROUND_DOWN),
+                )
+                if quantity <= 0:
+                    return found
+                rebalance_sell_notional += trade(symbol, "SELL", quantity, price, index)
+                reconciliation_sells += 1
 
         def open_hedge(index: int) -> None:
             """Open the single short at the next open; notional is fixed at open."""
@@ -619,6 +822,23 @@ def _simulate_core(
                 record_equity(index + 1)
                 continue
 
+            # Policy v2 breadth gate (plan v3 §7.2.9, draft step-1b §5): a
+            # rebalance needs >= 8 symbols with finite components. When
+            # breadth is short the rebalance is skipped and positions are
+            # held, except a verified bearish regime exit, which still runs
+            # (risk reduction takes priority over the breadth gate).
+            if policy:
+                breadth = _breadth_count(prepared, rotation, params.get("period"), index)
+                if breadth < _MIN_POLICY_BREADTH and not _regime_bearish(prepared, rotation, index):
+                    skipped_rebalances += 1
+                    skip_reasons.append(
+                        f"{_iso_date(clock[index]['open_ts'])}: breadth {breadth} < "
+                        f"{_MIN_POLICY_BREADTH}, rebalance skipped, positions held"
+                    )
+                    record_equity(index + 1)
+                    continue
+            fill_at = safe_fill_price if policy else fill_price
+
             composite_weights = (
                 composite_weights_at(index) if composite_weights_at is not None else None
             )
@@ -648,14 +868,41 @@ def _simulate_core(
                 symbol: targets[symbol] - positions[symbol] * prepared.closes[symbol][index]
                 for symbol in selected
             }
+            rebalance_sell_notional = Decimal("0")
+            rebalance_buy_notional = Decimal("0")
+            breached_position = False
+            # Only read on the policy path (turnover budget + verification).
+            had_positions = policy and any(positions[symbol] > 0 for symbol in symbols)
+            # Policy v2: record the pre-fill drift (close targets vs close
+            # values) before any fill moves the book.
+            if policy and equity > 0 and drift:
+                pre_fill_drift = max(
+                    (abs(value) / equity for value in drift.values()),
+                    default=Decimal("0"),
+                )
+                if max_pre_fill_drift is None or pre_fill_drift > max_pre_fill_drift:
+                    max_pre_fill_drift = pre_fill_drift
             for symbol in symbols:
                 position = positions[symbol]
                 if position <= 0:
                     continue
                 if symbol not in targets:
-                    trade(symbol, "SELL", position, fill_price(symbol, "SELL", index), index)
+                    price = fill_at(symbol, "SELL", index)
+                    if price is None:
+                        policy_notes.append(
+                            f"{_iso_date(clock[index]['open_ts'])}: no usable mark for {symbol}, "
+                            "exit SELL held"
+                        )
+                        continue
+                    rebalance_sell_notional += trade(symbol, "SELL", position, price, index)
                 elif drift[symbol] < 0:
-                    price = fill_price(symbol, "SELL", index)
+                    price = fill_at(symbol, "SELL", index)
+                    if price is None:
+                        policy_notes.append(
+                            f"{_iso_date(clock[index]['open_ts'])}: no usable mark for {symbol}, "
+                            "trim SELL held"
+                        )
+                        continue
                     quantity = min(
                         position,
                         (-drift[symbol] / price).quantize(
@@ -663,7 +910,27 @@ def _simulate_core(
                         ),
                     )
                     if quantity > 0:
-                        trade(symbol, "SELL", quantity, price, index)
+                        rebalance_sell_notional += trade(symbol, "SELL", quantity, price, index)
+            # Policy v2 post-fill reconciliation (plan v3 §7.2.9): marks are
+            # the next-open prices, equity is the cash actually left after
+            # the fills above plus positions at those marks. Positions the
+            # drift pushed over the caps are sold down BEFORE any BUY.
+            marks: dict[str, Decimal | None] = {}
+            turnover_budget: Decimal | None = None
+            if policy:
+                marks = _next_open_marks(prepared, index)
+                if reconcile_caps(marks, index, fill_at):
+                    breached_position = True
+                # The 50% turnover budget covers this rebalance's sells +
+                # buys; mandatory sells already spent part of it, so BUYs
+                # are deferred when the sells alone used it up. Forming a
+                # portfolio from cash is entry, not rotation, so it has no
+                # turnover budget (the 45%/90% position caps still apply).
+                if had_positions:
+                    turnover_budget = max(
+                        Decimal("0"),
+                        _MAX_POLICY_TURNOVER * equity - rebalance_sell_notional,
+                    )
             # Round 5 (overlay): a short posted at 1x isolated margin ties
             # up its full notional — that cash is not available for spot
             # longs. Without this reserve, fully-invested longs leave no
@@ -674,13 +941,97 @@ def _simulate_core(
             # H1-H4 and the non-overlay candidates are unaffected.
             hedge_reserve = hedge_notional if hedge_qty > 0 else Decimal("0")
             for symbol in selected:
-                price = fill_price(symbol, "BUY", index)
                 gap = drift[symbol]
                 spendable = cash - hedge_reserve
-                if gap > 0 and spendable > 0:
-                    quantity = quantity_for(min(spendable, gap), price)
-                    if quantity > 0:
-                        trade(symbol, "BUY", quantity, price, index)
+                if gap <= 0 or spendable <= 0:
+                    continue
+                price = fill_at(symbol, "BUY", index)
+                if price is None:
+                    if policy:
+                        policy_notes.append(
+                            f"{_iso_date(clock[index]['open_ts'])}: no usable mark for {symbol}, "
+                            "BUY skipped (exposure not increased)"
+                        )
+                    continue
+                budget = min(spendable, gap)
+                if policy:
+                    # Clip the BUY to the headroom the expected post-fill
+                    # equity leaves (45% per symbol, 90% total, marks are
+                    # next-open prices) plus the 50% turnover budget.
+                    # A missing mark forbids increasing exposure.
+                    if marks.get(symbol) is None:
+                        policy_notes.append(
+                            f"{_iso_date(clock[index]['open_ts'])}: no usable mark for {symbol}, "
+                            "BUY skipped (exposure not increased)"
+                        )
+                        continue
+                    equity_now = policy_equity(marks)
+                    if equity_now <= 0:
+                        continue
+                    values = policy_values(marks)
+                    headroom = min(
+                        _MAX_POLICY_WEIGHT * equity_now - values.get(symbol, Decimal("0")),
+                        _MAX_POLICY_TOTAL_WEIGHT * equity_now - sum(values.values(), Decimal("0")),
+                    )
+                    budget = min(budget, headroom)
+                    if turnover_budget is not None:
+                        budget = min(budget, turnover_budget)
+                    if budget <= 0:
+                        continue
+                quantity = quantity_for(budget, price)
+                if quantity > 0:
+                    spent = trade(symbol, "BUY", quantity, price, index)
+                    rebalance_buy_notional += spent
+                    if policy and turnover_budget is not None:
+                        turnover_budget -= spent
+            if policy:
+                # Post-fill verification (plan v3 §7.2.9): re-mark every
+                # position at the next open with the cash actually left.
+                # Anything still over a cap is sold down once more; a breach
+                # that survives the correction pass leaves the run not
+                # gate-eligible. Turnover breaches are reported but do not
+                # fail the gate on their own: they arise from mandatory
+                # sells (exits / cap restoration), which the BUY clip cannot
+                # undo, while BUYs were already kept inside the budget.
+                equity_post = policy_equity(marks)
+                if equity_post > 0:
+                    values = policy_values(marks)
+                    total = sum(values.values(), Decimal("0"))
+                    if (
+                        any(
+                            value > _MAX_POLICY_WEIGHT * equity_post + _POLICY_BREACH_DUST
+                            for value in values.values()
+                        )
+                        or total > _MAX_POLICY_TOTAL_WEIGHT * equity_post + _POLICY_BREACH_DUST
+                    ):
+                        breached_position = True
+                        reconcile_caps(marks, index, fill_at)
+                        equity_post = policy_equity(marks)
+                        values = policy_values(marks)
+                        total = sum(values.values(), Decimal("0"))
+                        if (
+                            any(
+                                value > _MAX_POLICY_WEIGHT * equity_post + _POLICY_BREACH_DUST
+                                for value in values.values()
+                            )
+                            or total > _MAX_POLICY_TOTAL_WEIGHT * equity_post + _POLICY_BREACH_DUST
+                        ):
+                            gate_eligible = False
+                            policy_notes.append(
+                                f"{_iso_date(clock[index]['open_ts'])}: residual post-fill cap "
+                                "breach after reconciliation; run not gate-eligible"
+                            )
+                if breached_position:
+                    cap_breaches += 1
+                turnover = (
+                    (rebalance_sell_notional + rebalance_buy_notional) / equity
+                    if equity > 0 else Decimal("0")
+                )
+                breached_turnover = had_positions and turnover > _MAX_POLICY_TURNOVER
+                if breached_turnover:
+                    turnover_breaches += 1
+                if breached_position or breached_turnover:
+                    breach_rebalances += 1
             if hedge_enabled and hedge_qty <= 0:
                 # Open only at a rebalance bar, only with no longs left
                 # (the sells above already closed them in a bad regime),
@@ -694,6 +1045,16 @@ def _simulate_core(
         curve, equities, fills, fill_count, total_fees, max_drawdown, max_peak_time, max_trough_time,
         net, positions, weight_sums, rebalances, cash_rebalances, held_rebalances, last_selection,
         selected_count, hedge_fill_count, hedge_realized, hedge_funding, hedge_mae, hedge_bars_open,
+        policy_caps_enforced=policy,
+        breadth_skipped_rebalances=skipped_rebalances,
+        breadth_skip_reasons=skip_reasons,
+        cap_breach_rebalances=cap_breaches,
+        turnover_breach_rebalances=turnover_breaches,
+        breach_rebalances=breach_rebalances,
+        max_pre_fill_drift=max_pre_fill_drift,
+        post_fill_reconciliation_sells=reconciliation_sells,
+        gate_eligible=gate_eligible,
+        policy_notes=policy_notes,
     )
 
 
@@ -809,6 +1170,25 @@ def _result(
             simulation.hedge_bars_open
             if rotation.hedge is not None and rotation.hedge.enabled else None
         ),
+        # Policy v2 offline breadth/cap diagnostics (plan v3 §7.2.9).
+        policy_caps_enforced=simulation.policy_caps_enforced,
+        breadth_skipped_rebalances=simulation.breadth_skipped_rebalances,
+        breadth_skip_reasons=simulation.breadth_skip_reasons or [],
+        policy_notes=simulation.policy_notes or [],
+        cap_breach_rebalances=simulation.cap_breach_rebalances,
+        turnover_breach_rebalances=simulation.turnover_breach_rebalances,
+        post_fill_breach_pct=(
+            _rounded(
+                Decimal(simulation.breach_rebalances) / simulation.rebalances * 100
+            )
+            if simulation.policy_caps_enforced and simulation.rebalances else None
+        ),
+        max_pre_fill_drift_pct=(
+            _rounded(simulation.max_pre_fill_drift * 100)
+            if simulation.max_pre_fill_drift is not None else None
+        ),
+        post_fill_reconciliation_sells=simulation.post_fill_reconciliation_sells,
+        gate_eligible=simulation.gate_eligible,
     )
     return BacktestResult(
         summary=summary,
