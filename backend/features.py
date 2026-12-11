@@ -3,6 +3,8 @@ from collections.abc import Mapping, Sequence
 from collections import deque
 from decimal import Decimal, InvalidOperation
 
+import numpy as np
+
 from .strategies import indicators
 
 FEATURES = {
@@ -16,7 +18,159 @@ FEATURES = {
     "atr_share": (2, 100),
     "taker_buy_ratio": (1, 500),
     "funding_rate": (1, 500),
+    "dollar_turnover_median": (2, 500),
+    "btc_lag_response": (2, 500),
 }
+
+# Features that cannot be computed from one symbol alone: btc_lag_response
+# needs the BTC reference series, so it is only available through
+# compute_cross_section (panel and rotation share that one path).
+CROSS_SECTION_FEATURES = frozenset({"btc_lag_response"})
+REFERENCE_SYMBOL = "BTCUSDT"
+_SVD_TOLERANCE = 1e-12
+
+
+def _log_returns(closes: Sequence[float]) -> list[float | None]:
+    returns: list[float | None] = [None] * len(closes)
+    for index in range(1, len(closes)):
+        previous, current = closes[index - 1], closes[index]
+        if (
+            math.isfinite(previous)
+            and previous > 0
+            and math.isfinite(current)
+            and current > 0
+        ):
+            returns[index] = math.log(current / previous)
+    return returns
+
+
+def _fit_lag_coefficient(
+    own_returns: Sequence[float | None],
+    btc_returns: Sequence[float | None],
+    index: int,
+    period: int,
+) -> float | None:
+    """OLS lag coefficient c_i for the score at bar `index`.
+
+    Fits ``r_i[j] = a + b*r_BTC[j] + c*r_BTC[j-1]`` on ``j = index-period
+    .. index-1`` (``period`` rows, 3 parameters) by truncated SVD, keeping
+    only singular values above ``1e-12`` times the largest. The earliest bar
+    read is ``index-period-2`` (``r_BTC[j-1]`` at ``j = index-period`` needs
+    closes at ``index-period-2`` and ``index-period-1``). Returns ``None``
+    when the fit is rank-deficient (rank < 3), any input is missing, or the
+    coefficient is not finite.
+    """
+    if index < period + 2:
+        return None
+    rows: list[tuple[float, float, float]] = []
+    targets: list[float] = []
+    for j in range(index - period, index):
+        own = own_returns[j]
+        current_btc = btc_returns[j]
+        lagged_btc = btc_returns[j - 1]
+        if own is None or current_btc is None or lagged_btc is None:
+            return None
+        rows.append((1.0, current_btc, lagged_btc))
+        targets.append(own)
+    matrix = np.asarray(rows, dtype=np.float64)
+    target = np.asarray(targets, dtype=np.float64)
+    try:
+        u, singular, vt = np.linalg.svd(matrix, full_matrices=False)
+    except np.linalg.LinAlgError:
+        return None
+    if singular.size == 0 or singular[0] <= 0:
+        return None
+    kept = singular > _SVD_TOLERANCE * singular[0]
+    if int(kept.sum()) < 3:
+        return None
+    inverted = np.zeros_like(singular)
+    inverted[kept] = 1.0 / singular[kept]
+    coefficients = vt.T @ (inverted * (u.T @ target))
+    lag = float(coefficients[2])
+    return lag if math.isfinite(lag) else None
+
+
+def compute_cross_section(
+    name: str,
+    period: int,
+    series: Mapping[str, Sequence[Mapping]],
+    *,
+    reference_symbol: str = REFERENCE_SYMBOL,
+) -> dict[str, list[float | None]]:
+    """Cross-section feature values for every symbol in `series`.
+
+    Single source of truth shared by the factor panel and rotation: F14
+    delegates to :func:`compute` per symbol, F15 fits the lagged-BTC OLS
+    against the reference series supplied here. All series must be aligned
+    (same length; ``open_ts`` must match where present). Raises
+    ``ValueError`` when the reference symbol is absent or the series are
+    misaligned.
+    """
+    if name not in FEATURES:
+        raise ValueError(f"unknown feature: {name}")
+    minimum, maximum = FEATURES[name]
+    if not minimum <= period <= maximum:
+        raise ValueError(f"{name} period must be between {minimum} and {maximum}")
+    if name not in CROSS_SECTION_FEATURES and name != "dollar_turnover_median":
+        raise ValueError(f"{name} is a single-symbol feature: use compute")
+    if reference_symbol not in series:
+        raise ValueError(
+            f"cross-section feature {name} requires reference symbol {reference_symbol}"
+        )
+    symbols = list(series)
+    lengths = {len(series[symbol]) for symbol in symbols}
+    if len(lengths) != 1:
+        raise ValueError("cross-section series must be aligned")
+    length = lengths.pop() if lengths else 0
+    reference_bars = series[reference_symbol]
+    for symbol in symbols:
+        bars = series[symbol]
+        for index in range(length):
+            reference_ts = reference_bars[index].get("open_ts")
+            timestamp = bars[index].get("open_ts")
+            if (
+                reference_ts is not None
+                and timestamp is not None
+                and reference_ts != timestamp
+            ):
+                raise ValueError(
+                    f"cross-section series misaligned at {symbol}[{index}]"
+                )
+    if name == "dollar_turnover_median":
+        return {
+            symbol: compute(name, period, series[symbol]) for symbol in symbols
+        }
+    closes: dict[str, list[float]] = {}
+    for symbol in symbols:
+        parsed: list[float] = []
+        for bar in series[symbol]:
+            try:
+                parsed.append(float(bar["close"]))
+            except (KeyError, TypeError, ValueError):
+                parsed.append(float("nan"))
+        closes[symbol] = parsed
+    btc_returns = _log_returns(closes[reference_symbol])
+    result: dict[str, list[float | None]] = {}
+    for symbol in symbols:
+        own_returns = _log_returns(closes[symbol])
+        values: list[float | None] = [None] * length
+        for index in range(length):
+            lag = _fit_lag_coefficient(own_returns, btc_returns, index, period)
+            if lag is None:
+                continue
+            current_btc_return = btc_returns[index]
+            if current_btc_return is None:
+                continue
+            if symbol == reference_symbol:
+                # Structural identity: the dependent variable is itself a
+                # regressor, so the OLS lag coefficient is exactly 0 when
+                # the fit is valid (rank 3, finite inputs, checked above).
+                values[index] = 0.0
+                continue
+            score = lag * current_btc_return
+            values[index] = score if math.isfinite(score) else None
+        result[symbol] = values
+    return result
 
 
 def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | None]:
@@ -25,6 +179,11 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
     minimum, maximum = FEATURES[name]
     if not minimum <= period <= maximum:
         raise ValueError(f"{name} period must be between {minimum} and {maximum}")
+    if name == "btc_lag_response":
+        raise ValueError(
+            "btc_lag_response is a cross-section feature: "
+            "use compute_cross_section with the BTC reference series"
+        )
 
     closes = [float(bar["close"]) for bar in bars]
     count = len(closes)
@@ -217,6 +376,36 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
             if volume:
                 nonzero_count += 1
             running += volume
+        return values
+
+    if name == "dollar_turnover_median":
+        for index in range(period - 1, count):
+            products: list[float] = []
+            valid = True
+            for offset in range(index - period + 1, index + 1):
+                try:
+                    close = float(bars[offset]["close"])
+                    volume = float(bars[offset]["volume"])
+                except (KeyError, TypeError, ValueError):
+                    valid = False
+                    break
+                if (
+                    not math.isfinite(close)
+                    or close <= 0
+                    or not math.isfinite(volume)
+                    or volume < 0
+                ):
+                    valid = False
+                    break
+                products.append(close * volume)
+            if not valid:
+                continue
+            ordered = sorted(products)
+            middle = period // 2
+            if period % 2:
+                values[index] = ordered[middle]
+            else:
+                values[index] = (ordered[middle - 1] + ordered[middle]) / 2
         return values
 
     highs = [float(bar["high"]) for bar in bars]
