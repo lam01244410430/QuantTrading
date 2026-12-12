@@ -1,0 +1,40 @@
+[
+  {
+    "schema_version": 1,
+    "factor_key": "momentum",
+    "formula_version": 1,
+    "mode": "per_symbol",
+    "source_ref": "sha256:36f4dc803b8f52350bca2b8a408e5a7ccd9f7b3fe86ff0c266b1e8db44d81403",
+    "source_path": "backend/tests/fixtures/factor_audit/momentum-v1.formula.md",
+    "source_sha256": "36f4dc803b8f52350bca2b8a408e5a7ccd9f7b3fe86ff0c266b1e8db44d81403",
+    "implementation_sources": [
+      {
+        "path": "backend/features.py",
+        "sha256": "a173457d1803cc6e6aaf3ea9879e68dcb0d5e967857d93f1fc50bb8c5a319515"
+      }
+    ],
+    "panel_id": "momentum-v1",
+    "panel_sha256": "2ae97f1e064dfd7f965f92b5b72d538b1df62118c78a4967aea310655b42e0de",
+    "expected_sha256": "2763204d0fb25272bb11b2b30dea291ad7c42b77e93ccccdae25027138902501",
+    "abs_tol": "0.000000000001"
+  },
+  {
+    "schema_version": 1,
+    "factor_key": "volatility",
+    "formula_version": 1,
+    "mode": "per_symbol",
+    "source_ref": "sha256:4f26c2af6d54a235f7105df119d3fa6371fa179584f01c766497352a592e53f7",
+    "source_path": "backend/tests/fixtures/factor_audit/volatility-v1.formula.md",
+    "source_sha256": "4f26c2af6d54a235f7105df119d3fa6371fa179584f01c766497352a592e53f7",
+    "implementation_sources": [
+      {
+        "path": "backend/features.py",
+        "sha256": "a173457d1803cc6e6aaf3ea9879e68dcb0d5e967857d93f1fc50bb8c5a319515"
+      }
+    ],
+    "panel_id": "volatility-v1",
+    "panel_sha256": "5b09a5c8efba9ac85f024655997fff05be65f32b980471b789b6b809b5c6b88d",
+    "expected_sha256": "287d2dc8c656c23d50c42ee0074956239e7f1d9706005ba489ff30a99abe5c60",
+    "abs_tol": "0.000000000001"
+  }
+]
