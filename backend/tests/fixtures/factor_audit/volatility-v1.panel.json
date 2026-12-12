@@ -1,0 +1,32 @@
+{
+  "two_returns": {
+    "period": 2,
+    "bars": [
+      {"close": 100}, {"close": 200}, {"close": 100}, {"close": 100},
+      {"close": 200}, {"close": 400}, {"close": 800}, {"close": 400}
+    ]
+  },
+  "three_returns": {
+    "period": 3,
+    "bars": [
+      {"close": 100}, {"close": 200}, {"close": 100}, {"close": 100},
+      {"close": 200}, {"close": 400}, {"close": 800}, {"close": 400}
+    ]
+  },
+  "flat": {
+    "period": 2,
+    "bars": [{"close": 80}, {"close": 80}, {"close": 80}, {"close": 80}]
+  },
+  "missing_bar": {
+    "period": 2,
+    "bars": [
+      {"open_ts": 0, "close": 100}, {"open_ts": 120, "close": 200},
+      {"open_ts": 180, "close": 100}
+    ]
+  },
+  "missing_close": {"period": 2, "bars": [{"close": 100}, {}]},
+  "null_close": {"period": 2, "bars": [{"close": null}, {"close": 100}]},
+  "long_warmup": {"period": 500, "bars": [{"close": 100}, {"close": 200}]},
+  "period_below_minimum": {"period": 1, "bars": [{"close": 100}]},
+  "period_above_maximum": {"period": 501, "bars": [{"close": 100}]}
+}
