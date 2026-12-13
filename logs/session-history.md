@@ -970,3 +970,10 @@ evaluated in a nested transaction so one failure does not hide other results.
 Updated ADR 032, API contract, roadmap and project memory; added isolated
 report tests. No order, bot-control, transition-state, or migration path was
 added. CI is intentionally not checked after the push.
+
+## 2026-12-14 — Telegram monitor line shows a dash for missing live Sharpe
+
+After deploying A6c, the Telegram report and Q9 (`dca81a8`), production showed
+`Sharpe None` for bots that have a z-score but no live Sharpe yet (zero-variance
+live returns). The daily report now prints `Sharpe —` in that case; the
+no-equity monitor-report test asserts the dash.
