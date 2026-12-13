@@ -393,6 +393,67 @@ def test_rotation_sharpe_decay_uses_shadow_equity():
     assert "sharpe" in result.reasons
 
 
+def test_rotation_monitor_preserves_rebalance_phase_when_window_slides(monkeypatch):
+    bars = _rotation_bars(100)
+    for index, row in enumerate(bars["ETHUSDT"]):
+        close = Decimal("50") + Decimal(min(index, 70)) / 2
+        previous_close = Decimal("50") + Decimal(min(index - 1, 70)) / 2 if index else close
+        row.update(
+            open=previous_close,
+            close=close,
+            high=max(previous_close, close) + Decimal("1"),
+            low=min(previous_close, close) - Decimal("1"),
+        )
+    for index, row in enumerate(bars["BNBUSDT"]):
+        close = Decimal("80") if index < 71 else Decimal("100") + Decimal(index - 71)
+        previous_close = Decimal("80") if index <= 71 else Decimal("100") + Decimal(index - 72)
+        row.update(
+            open=previous_close,
+            close=close,
+            high=max(previous_close, close) + Decimal("1"),
+            low=min(previous_close, close) - Decimal("1"),
+        )
+    monkeypatch.setattr(monitor, "MONITOR_MAX_LIVE_BARS", 30)
+    spec = _rotation_spec()
+    spec["rebalance_bars"] = 3
+    params = {"period": 2, "top_k": 1, "rebalance_bars": 3}
+    bot = _bot("rotation", ORIGIN + STEP * 20, params=params) | {"rotation_spec": spec}
+    run = _rotation_run(spec, bars["BTCUSDT"][0]["open_ts"], bars["BTCUSDT"][-1]["open_ts"])
+    full_simulation = monitor.simulate_rotation(
+        bars,
+        rotation=RotationRequest.model_validate({
+            **spec,
+            "period": params["period"],
+            "top_k": params["top_k"],
+            "rebalance_bars": params["rebalance_bars"],
+        }),
+        allocation_pct=Decimal("100"),
+        fee_rate=Decimal("0"),
+        starting_capital=Decimal("1000"),
+        slippage_bps=Decimal("0"),
+        interval="1d",
+        start=20,
+        anchor=20,
+    )
+    live_start = bars["BTCUSDT"][70]["open_ts"]
+    intents = [
+        {
+            "open_ts": fill.signal_time,
+            "action": fill.side,
+            "symbol": fill.symbol,
+            "market": market.MARKET,
+            "detail": "rotation",
+        }
+        for fill in full_simulation.fills
+        if fill.kind == "signal"
+        and live_start <= fill.signal_time <= bars["BTCUSDT"][-2]["open_ts"]
+    ]
+
+    assert any(intent["open_ts"] == bars["BTCUSDT"][71]["open_ts"] for intent in intents)
+    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], intents)
+    assert result.decisions_missed == result.decisions_extra == 0
+
+
 def test_fewer_than_thirty_live_bars_is_insufficient_data():
     bars = _random_bars(60)
     bot = _bot("sma_cross", bars[31]["open_ts"])

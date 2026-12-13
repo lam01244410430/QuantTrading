@@ -396,6 +396,9 @@ def compute_monitor(
             "top_k": params["top_k"],
             "rebalance_bars": params["rebalance_bars"],
         })
+        rebalance_bars = params["rebalance_bars"]
+        offset = int((live_start - first_live_open).total_seconds() // interval_seconds) % rebalance_bars
+        shift = (rebalance_bars - offset) % rebalance_bars
         funding_btc = None
         if hedge_enabled:
             funding_btc = [
@@ -411,7 +414,7 @@ def compute_monitor(
             slippage_bps=Decimal(str(request.get("slippage_bps") or "0")),
             interval=bot["interval"],
             start=start,
-            anchor=start,
+            anchor=lambda _index: start + shift,
             funding_btc=funding_btc,
         )
         expected.extend(

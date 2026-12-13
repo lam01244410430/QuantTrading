@@ -41,9 +41,13 @@ the same monitor to multi-symbol rotation bots, including the paper hedge.
     bot's frozen `signal_spec` (ADR 027).
   - rotation: align all configured symbols with the worker's `align()` helper,
     reconstruct `RotationRequest` from the frozen `rotation_spec` and bot
-    parameters, then call `simulate_rotation` with both `start` and `anchor`
-    equal to the live-start index. The first live candle is therefore the
-    first scheduled rebalance, matching the bot's unset rebalance baseline.
+    parameters, then call `simulate_rotation` with `start` at the live-start
+    index and a cadence-aligned `anchor`. The anchor shift preserves the bot's
+    original `first_live_open + k * rebalance_bars * interval` cadence when
+    the live window slides; without a shift, the first live candle is the
+    first scheduled rebalance.
+    After a gap, the bot measures from its last actual rebalance, so parity
+    across a gap is approximate; `gap = true` flags it.
     Hedge-enabled rotations attach funding with `attach_funding` and build
     `funding_btc` from the configured hedge symbol's funding buckets exactly
     as the worker does.
