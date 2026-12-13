@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-13 — A6c leading alignment-gap review fix.** Rotation monitoring now
+flags a leading gap when the first raw clock-symbol candle at or after
+`first_live_open` precedes the aligned `live_start`; single-coin behavior and
+parity-window counts remain unchanged. Local monitor tests passed (23, 4
+Compose-gated skips); the qtq2 tests service passed all 27 tests. Ruff and
+`git diff --check` passed. Only the qtq2 tests image was rebuilt/run with
+`--no-deps`; qtq2 API/worker/web stayed running and `quanttrading-*` was
+untouched. PR #85 CI remains paused at the 9f05608 snapshot (4 passed, 0
+failed, 2 pending, 1 skipped).
+
 **2026-12-13 — Alpha A6c rotation decay monitor.** Extended ADR 032's
 read-only monitor to rotation bots, including hedge parity. Rotations use the
 same successful owner-matched research gate, aligned per-symbol candles, the

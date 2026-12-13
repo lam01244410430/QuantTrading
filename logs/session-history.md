@@ -907,3 +907,19 @@ settings; the inline rerun used the existing qtq2 database/Redis/JWT settings
 and matching `172.31.0.0/28` BFF network and passed. qtq2 API, worker, and web
 containers remained running; `quanttrading-*` was untouched. PR #85 CI remains
 paused; no CI failure had been diagnosed before the pause.
+
+## 2026-12-13 — A6c leading alignment-gap review fix
+
+Fixed the accepted PR #85 review finding in the rotation-only path: the monitor
+compares the first raw clock-symbol candle at or after `first_live_open` with
+the aligned `live_start` and flags a gap if alignment moved the start later.
+The regression removes ETH's first live candle, checks the resulting gap and
+later aligned start, and verifies parity counts use later aligned candles.
+Single-coin behavior is unchanged.
+
+Local `backend/tests/test_monitor.py` passed 23 tests with four Compose-gated
+skips; the qtq2 tests service passed all 27 tests. Ruff and `git diff --check`
+passed. Only the qtq2 tests image was rebuilt and run with `--no-deps`. The
+qtq2 API, worker and web IDs were unchanged; `quanttrading-*` was untouched.
+PR #85 CI remains paused at the `9f05608` snapshot: four passed, zero failed,
+two pending and one skipped.

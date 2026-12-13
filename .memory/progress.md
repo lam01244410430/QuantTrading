@@ -5,13 +5,15 @@
   candles, worker funding buckets, and a cadence-aligned `simulate_rotation`
   anchor. Multiset parity is keyed by action, symbol and leg; rebalance fills
   and the newest live bar are excluded. Review fixes bound warm-up rows per
-  symbol, preserve rebalance phase when the live window slides, and pass tuned
-  parameters through `params_at`. Local monitor tests passed (22, 4
-  Compose-gated skips); qtq2 tests passed (26). Ruff and diff-check passed; the
+  symbol, preserve rebalance phase when the live window slides, pass tuned
+  parameters through `params_at`, and flag a leading gap when a raw clock
+  candle precedes the aligned live start. Local monitor tests passed (23, 4
+  Compose-gated skips); qtq2 tests passed (27). Ruff and diff-check passed; the
   qtq2 app containers remained running and `quanttrading-*` was untouched.
   Schema, UI, OpenAPI, ADR and API/roadmap docs are updated. The monitor-result
   visual check remains incomplete because the running qtq2 API does not expose
-  the endpoint, and PR #85 CI remains paused.
+  the endpoint, and PR #85 CI remains paused at 4 passed, 0 failed, 2 pending,
+  1 skipped.
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability

@@ -281,7 +281,20 @@ def compute_monitor(
         if strategy == "rotation" else None
     )
     aligned_series = None
+    unaligned_clock_start = None
     if rotation_spec is not None:
+        unaligned_clock = sorted(
+            bars.get(bot["symbol"], ()),
+            key=lambda row: _utc(row["open_ts"]),
+        )
+        unaligned_clock_start = next(
+            (
+                _utc(row["open_ts"])
+                for row in unaligned_clock
+                if _utc(row["open_ts"]) >= first_live_open
+            ),
+            None,
+        )
         aligned_series = align({
             symbol: sorted(
                 bars.get(symbol, ()),
@@ -304,6 +317,13 @@ def compute_monitor(
     gap = bool(gaps)
     live = candidates[gaps[-1]:] if gaps else candidates
     live_start = _utc(live[0]["open_ts"]) if live else None
+    if (
+        rotation_spec is not None
+        and unaligned_clock_start is not None
+        and live_start is not None
+        and unaligned_clock_start < live_start
+    ):
+        gap = True
     pre_live = sorted(
         (
             row for row in clock_bars
