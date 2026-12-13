@@ -866,3 +866,22 @@ qtq2 database/Redis runtime values and matching its BFF network. API/worker/web
 container IDs and start times were unchanged; `quanttrading-*` was untouched.
 PR #84 CI monitoring was paused at the lead's request after its initial
 snapshot of 2 passed, 0 failed, 4 pending and 1 skipped.
+
+## 2026-12-13 — Alpha A6c rotation decay monitor
+
+Extended ADR 032's read-only decay monitor to rotation bots, including the
+paper hedge. The monitor now uses the shared research gate, aligns every
+configured symbol, attaches funding through the worker path, and shadows
+`simulate_rotation` with `start = anchor = len(warmup)`. Parity matches
+per-timestamp `(action, symbol, leg)` multisets, labels spot/hedge fills,
+excludes rebalance fills and the newest live bar, and reports optional hedge
+action counts. Added pure tests, a Compose-gated bot/shadow hedge lifecycle
+parity test, and owner-scoped API coverage; updated OpenAPI, EN/VI/ZH, docs,
+and working memory. Local `test_monitor.py` passed 20 tests with 3
+Compose-gated skips; the qtq2 tests service passed all 23 tests. Ruff,
+typecheck, focused Vitest (23 tests), production build and `git diff --check`
+passed. The first full Compose rerun exposed a misindented retry loop in the
+test harness (1 failed, 22 passed); after correcting the indentation, the full
+file passed. Visual inspection reached the bot cards, but the running qtq2 API
+does not expose the monitor route, so the monitor-result layout could not be
+verified there.

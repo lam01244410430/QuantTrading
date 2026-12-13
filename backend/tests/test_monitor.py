@@ -13,15 +13,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from backend import auth, market, monitor
+from backend import auth, bots, market, monitor, trading
 from backend.alpha_study import _forward_returns, _spearman
 from backend.composite import _time_series_scores_for_bars
 from backend.database import (
-    admins, backtests, candles, paper_bots, paper_bot_intents, paper_trade_orders,
+    admins, backtests, candles, paper_balances, paper_bots, paper_bot_intents, paper_trade_orders,
 )
 from backend.main import app, session
 from backend.metrics import BARS_PER_YEAR
-from backend.schemas import Admin, CompositeSignalSpec
+from backend.schemas import Admin, CompositeSignalSpec, RotationRequest
 
 STEP = timedelta(days=1)
 ORIGIN = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -138,13 +138,146 @@ def _bot(strategy, created_at, *, params=None, signal_spec=None, research_run_id
     }
 
 
+ROTATION_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT")
+
+
+def _rotation_spec(*, hedge=False):
+    return {
+        "symbols": list(ROTATION_SYMBOLS),
+        "feature": "momentum",
+        "period": 2,
+        "direction": "high",
+        "top_k": 1,
+        "rebalance_bars": 1,
+        "weighting": "equal",
+        "absolute_filter": False,
+        "regime_sma": 3 if hedge else None,
+        "composite": None,
+        "hedge": {
+            "enabled": True,
+            "hedge_pct": "0.25",
+            "hedge_confirm_bars": 1,
+            "hedge_stop_pct": "0.8",
+            "hedge_symbol": "BTCUSDT",
+            "futures_fee_rate": "0",
+        } if hedge else None,
+        "enforce_policy_caps": False,
+    }
+
+
+def _rotation_bot(created_at, *, hedge=False, research_run_id=RUN_ID):
+    spec = _rotation_spec(hedge=hedge)
+    bot = _bot(
+        "rotation",
+        created_at,
+        params={"period": 2, "top_k": 1, "rebalance_bars": 1},
+        research_run_id=research_run_id,
+    )
+    return bot | {"rotation_spec": spec}
+
+
+def _rotation_run(spec, start, end, *, research_sharpe="0.0000"):
+    rotation = RotationRequest.model_validate(spec).model_dump(mode="json")
+    start = start.isoformat() if isinstance(start, datetime) else start
+    end = end.isoformat() if isinstance(end, datetime) else end
+    return {
+        "status": "succeeded",
+        "request": {
+            "symbol": "BTCUSDT",
+            "interval": "1d",
+            "rotation": rotation,
+            "walk_forward": {"train_bars": 20},
+            "allocation_pct": "100",
+            "fee_rate": "0",
+            "slippage_bps": "0",
+            "starting_capital": "1000",
+        },
+        "result": {
+            "walk_forward": {
+                "folds": [{"test_start": start, "test_end": end}],
+                "out_of_sample_sharpe": research_sharpe,
+            },
+        },
+    }
+
+
+def _rotation_bars(count=100, *, downtrend=False, hedge=False):
+    result = {}
+    for symbol in ROTATION_SYMBOLS:
+        if downtrend:
+            closes = {
+                "BTCUSDT": [Decimal("150") - Decimal(index) / 10 for index in range(count)],
+                "ETHUSDT": [Decimal("120") - Decimal(index) / 2 for index in range(count)],
+                "BNBUSDT": [Decimal("100") - Decimal(index) / 4 for index in range(count)],
+            }[symbol]
+        else:
+            closes = {
+                "BTCUSDT": [Decimal("100") + Decimal(index) / 2 for index in range(count)],
+                "ETHUSDT": [Decimal("50") + Decimal(index) for index in range(count)],
+                "BNBUSDT": [Decimal("80") + Decimal(index) / 4 for index in range(count)],
+            }[symbol]
+        rows = []
+        for index, close in enumerate(closes):
+            open_price = closes[index - 1] if index else close
+            row = {
+                "open_ts": ORIGIN + STEP * index,
+                "open": open_price,
+                "high": max(open_price, close) + Decimal("1"),
+                "low": min(open_price, close) - Decimal("1"),
+                "close": close,
+                "volume": Decimal("100"),
+                "taker_buy_volume": Decimal("50"),
+            }
+            if hedge:
+                row["funding"] = []
+            rows.append(row)
+        result[symbol] = rows
+    return result
+
+
+def _rotation_regime_bars(count=45):
+    result = {symbol: [] for symbol in ROTATION_SYMBOLS}
+    closes_by_symbol = {symbol: [] for symbol in ROTATION_SYMBOLS}
+    for index in range(count):
+        if index < 8:
+            btc = Decimal("100") + 2 * index
+            eth = Decimal("50") + 2 * index
+            bnb = Decimal("80") + index
+        elif index < 18:
+            btc = Decimal("108") - 5 * (index - 8)
+            eth = Decimal("60") - 4 * (index - 8)
+            bnb = Decimal("85") - 2 * (index - 8)
+        else:
+            btc = Decimal("63") + 5 * (index - 18)
+            eth = Decimal("20") + 3 * (index - 18)
+            bnb = Decimal("65") + 2 * (index - 18)
+        closes_by_symbol["BTCUSDT"].append(btc)
+        closes_by_symbol["ETHUSDT"].append(eth)
+        closes_by_symbol["BNBUSDT"].append(bnb)
+    for symbol in ROTATION_SYMBOLS:
+        closes = closes_by_symbol[symbol]
+        for index, close in enumerate(closes):
+            open_price = closes[index - 1] if index else close
+            result[symbol].append({
+                "open_ts": ORIGIN + STEP * index,
+                "open": open_price,
+                "high": max(open_price, close) + Decimal("1"),
+                "low": min(open_price, close) - Decimal("1"),
+                "close": close,
+                "volume": Decimal("100"),
+                "taker_buy_volume": Decimal("50"),
+                "funding": [],
+            })
+    return result
+
+
 def _assert_gated(result, status):
     assert result.status == status
     assert result.reasons == []
     for name in (
         "live_start", "live_bars", "gap", "live_return_pct", "live_sharpe", "research_sharpe",
         "sharpe_z", "live_fills", "live_ic", "research_ic", "ic_z", "ic_pairs", "ic_horizon",
-        "decisions_matched", "decisions_missed", "decisions_extra", "risk_exits",
+        "decisions_matched", "decisions_missed", "decisions_extra", "hedge_actions", "risk_exits",
     ):
         assert getattr(result, name) is None
     assert result.differences == []
@@ -162,11 +295,102 @@ def test_missing_deleted_and_consensus_research_are_gated(strategy, run, linked,
     _assert_gated(monitor.compute_monitor(bot, actual_run, bars, bars, []), status)
 
 
-def test_rotation_monitor_is_unsupported_with_null_metrics():
+def test_rotation_monitor_without_research_is_no_research():
     bars = _random_bars(100)
-    bot = _bot("rotation", bars[30]["open_ts"])
-    run = _run("sma_cross", bars[5]["open_ts"], bars[20]["open_ts"])
-    _assert_gated(monitor.compute_monitor(bot, run, bars, bars, []), "unsupported")
+    bot = _rotation_bot(bars[30]["open_ts"], research_run_id=None)
+    _assert_gated(monitor.compute_monitor(bot, None, bars, bars, []), "no_research")
+
+
+def test_rotation_missing_buy_reports_the_symbol_and_spot_leg():
+    bars = _rotation_bars()
+    spec = _rotation_spec()
+    bot = _rotation_bot(ORIGIN + STEP * 20)
+    run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
+
+    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+
+    assert result.decisions_missed == 1
+    assert result.decisions_extra == 0
+    assert len(result.differences) == 1
+    assert result.differences[0].expected == "BUY"
+    assert result.differences[0].actual is None
+    assert result.differences[0].symbol == "ETHUSDT"
+    assert result.differences[0].leg == "spot"
+
+
+def test_rotation_extra_hedge_intent_is_reported_as_hedge_leg():
+    bars = _rotation_bars(hedge=True)
+    spec = _rotation_spec(hedge=True)
+    bot = _rotation_bot(ORIGIN + STEP * 20, hedge=True)
+    run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
+    baseline = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+    assert baseline.hedge_actions == 0
+    strategy_intents = [
+        {
+            "open_ts": datetime.fromtimestamp(difference.time, timezone.utc),
+            "action": difference.expected,
+            "symbol": difference.symbol,
+            "market": market.MARKET,
+            "detail": None,
+        }
+        for difference in baseline.differences
+        if difference.expected is not None
+    ]
+    extra_time = bars["BTCUSDT"][-2]["open_ts"]
+
+    result = monitor.compute_monitor(
+        bot,
+        run,
+        bars,
+        bars["BTCUSDT"],
+        strategy_intents + [{
+            "open_ts": extra_time,
+            "action": "SELL",
+            "symbol": "BTCUSDT",
+            "market": bots.HEDGE_MARKET,
+            "detail": bots.HEDGE_OPEN_DETAIL,
+            "status": "placed",
+        }],
+    )
+
+    assert result.decisions_missed == 0
+    assert result.decisions_extra == 1
+    assert result.hedge_actions == 1
+    assert any(
+        difference.expected is None
+        and difference.actual == "SELL"
+        and difference.symbol == "BTCUSDT"
+        and difference.leg == "hedge"
+        for difference in result.differences
+    )
+
+
+def test_rotation_without_hedge_has_null_hedge_action_count():
+    bars = _rotation_bars()
+    spec = _rotation_spec()
+    bot = _rotation_bot(ORIGIN + STEP * 20)
+    run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
+    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+    assert result.hedge_actions is None
+
+
+def test_rotation_sharpe_decay_uses_shadow_equity():
+    bars = _rotation_bars(downtrend=True)
+    spec = _rotation_spec()
+    bot = _rotation_bot(ORIGIN + STEP * 20)
+    run = _rotation_run(
+        spec,
+        bars["BTCUSDT"][5]["open_ts"],
+        bars["BTCUSDT"][15]["open_ts"],
+        research_sharpe="10.0000",
+    )
+
+    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+
+    assert result.live_bars >= 30
+    assert Decimal(result.live_return_pct) < 0
+    assert result.status == "decay"
+    assert "sharpe" in result.reasons
 
 
 def test_fewer_than_thirty_live_bars_is_insufficient_data():
@@ -581,3 +805,234 @@ def test_monitor_api_is_owner_scoped_and_read_only(replay_database, monkeypatch)
     before, after = asyncio.run(scenario())
     assert before == after
     assert (len(after[0]), len(after[1]), len(after[2])) == (2, 1, 0)
+
+
+def _database_candle(symbol, row, timeframe="1d"):
+    return {
+        "exchange": market.EXCHANGE,
+        "market": market.MARKET,
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "open_ts": row["open_ts"],
+        "is_closed": True,
+        "signal": 0,
+        "open": row["open"],
+        "high": row["high"],
+        "low": row["low"],
+        "close": row["close"],
+        "volume": row["volume"],
+        "taker_buy_volume": row["taker_buy_volume"],
+    }
+
+
+@pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
+def test_rotation_monitor_matches_real_bot_decisions_and_hedge_lifecycle(replay_database):
+    owner = f"monitor_rotation_{uuid4().hex[:8]}"
+    bot_id, research_id = uuid4(), uuid4()
+    spec = _rotation_spec(hedge=True)
+    series = _rotation_regime_bars()
+    live_start_index = 5
+    created_at = series["BTCUSDT"][live_start_index]["open_ts"]
+    run = _rotation_run(
+        spec,
+        series["BTCUSDT"][0]["open_ts"],
+        series["BTCUSDT"][-1]["open_ts"],
+    )
+
+    async def scenario():
+        engine = create_async_engine(replay_database, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(insert(admins).values(username=owner, password_hash="test"))
+                await connection.execute(insert(backtests).values(
+                    id=research_id,
+                    username=owner,
+                    status="succeeded",
+                    request=run["request"],
+                    result=run["result"],
+                ))
+                await connection.execute(insert(paper_bots).values(
+                    id=bot_id,
+                    username=owner,
+                    name="Rotation monitor parity",
+                    symbol="BTCUSDT",
+                    interval="1d",
+                    strategy="rotation",
+                    rotation_spec=spec,
+                    params={"period": 2, "top_k": 1, "rebalance_bars": 1},
+                    order_notional_usdt=Decimal("1000"),
+                    position_qty=Decimal("0"),
+                    status="running",
+                    venue="paper",
+                    created_at=created_at,
+                    research_run_id=research_id,
+                    last_candle_open_ts=series["BTCUSDT"][live_start_index - 1]["open_ts"],
+                    state={"positions": {}, "target": {}},
+                ))
+                await connection.execute(insert(paper_balances), [
+                    {"username": owner, "asset": market.QUOTE_ASSET, "free": Decimal("100000"), "locked": Decimal("0")},
+                    *[
+                        {
+                            "username": owner,
+                            "asset": market.base_asset(symbol),
+                            "free": Decimal("0"),
+                            "locked": Decimal("0"),
+                        }
+                        for symbol in ROTATION_SYMBOLS
+                    ],
+                ])
+                await connection.execute(insert(candles), [
+                    _database_candle(symbol, series[symbol][index])
+                    for symbol in ROTATION_SYMBOLS
+                    for index in range(live_start_index)
+                ])
+
+            for index in range(live_start_index, len(series["BTCUSDT"])):
+                now = series["BTCUSDT"][index]["open_ts"] + STEP
+                prices = {
+                    symbol: series[symbol][index]["close"]
+                    for symbol in ROTATION_SYMBOLS
+                }
+                async with engine.begin() as connection:
+                    await connection.execute(insert(candles), [
+                        *[
+                            _database_candle(symbol, series[symbol][index])
+                            for symbol in ROTATION_SYMBOLS
+                        ],
+                        *[
+                            _database_candle(symbol, {
+                                **series[symbol][index],
+                                "open_ts": now,
+                            }, "1m")
+                            for symbol in ROTATION_SYMBOLS
+                        ],
+                    ])
+                    await bots.decide(connection, bot_id, now)
+                books = trading.Books(books={
+                    symbol: {
+                        "bids": [(prices[symbol], Decimal("10000"))],
+                        "asks": [(prices[symbol], Decimal("10000"))],
+                    }
+                    for symbol in ROTATION_SYMBOLS
+                })
+                for _ in range(3):
+                    await bots.execute_intents(engine, now, books=books)
+                    async with engine.connect() as connection:
+                        pending_intent = await connection.scalar(select(paper_bot_intents.c.id).where(
+                            paper_bot_intents.c.bot_id == bot_id,
+                            paper_bot_intents.c.status == "pending",
+                        ).limit(1))
+                    if pending_intent is None:
+                        break
+                assert pending_intent is None
+
+            result = await monitor.bot_monitor(engine, owner, bot_id)
+            async with engine.connect() as connection:
+                intents = (await connection.execute(select(
+                    paper_bot_intents.c.action,
+                    paper_bot_intents.c.detail,
+                    paper_bot_intents.c.market,
+                    paper_bot_intents.c.symbol,
+                    paper_bot_intents.c.open_ts,
+                    paper_bot_intents.c.status,
+                ).where(paper_bot_intents.c.bot_id == bot_id))).mappings().all()
+            return result, intents
+        finally:
+            await engine.dispose()
+
+    result, intents = asyncio.run(scenario())
+
+    assert result.status != "unsupported"
+    assert result.decisions_missed == result.decisions_extra == 0
+    assert result.decisions_matched > 0
+    assert result.hedge_actions is not None and result.hedge_actions >= 1
+    assert {
+        intent["detail"] for intent in intents if intent["market"] == bots.HEDGE_MARKET
+    } >= {bots.HEDGE_OPEN_DETAIL, bots.HEDGE_CLOSE_DETAIL}
+    assert {intent["action"] for intent in intents if intent["detail"] == "rotation"} >= {"BUY", "SELL"}
+
+
+@pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
+def test_rotation_monitor_api_is_owner_scoped(replay_database, monkeypatch):
+    owner = f"monitor_rotation_api_{uuid4().hex[:8]}"
+    other = f"monitor_rotation_other_{uuid4().hex[:8]}"
+    owned_id, other_id, missing_id, research_id = (uuid4() for _ in range(4))
+    spec = _rotation_spec()
+    series = _rotation_bars(40)
+    created_at = series["BTCUSDT"][5]["open_ts"]
+    run = _rotation_run(
+        spec,
+        series["BTCUSDT"][0]["open_ts"],
+        series["BTCUSDT"][-1]["open_ts"],
+    )
+
+    async def scenario():
+        engine = create_async_engine(replay_database, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(insert(admins), [
+                    {"username": owner, "password_hash": "test"},
+                    {"username": other, "password_hash": "test"},
+                ])
+                await connection.execute(insert(backtests).values(
+                    id=research_id,
+                    username=owner,
+                    status="succeeded",
+                    request=run["request"],
+                    result=run["result"],
+                ))
+                await connection.execute(insert(paper_bots), [
+                    {
+                        "id": owned_id,
+                        "username": owner,
+                        "name": "Owned rotation monitor",
+                        "symbol": "BTCUSDT",
+                        "interval": "1d",
+                        "strategy": "rotation",
+                        "rotation_spec": spec,
+                        "params": {"period": 2, "top_k": 1, "rebalance_bars": 1},
+                        "order_notional_usdt": Decimal("100"),
+                        "status": "stopped",
+                        "created_at": created_at,
+                        "research_run_id": research_id,
+                    },
+                    {
+                        "id": other_id,
+                        "username": other,
+                        "name": "Other rotation monitor",
+                        "symbol": "BTCUSDT",
+                        "interval": "1d",
+                        "strategy": "rotation",
+                        "rotation_spec": spec,
+                        "params": {"period": 2, "top_k": 1, "rebalance_bars": 1},
+                        "order_notional_usdt": Decimal("100"),
+                        "status": "stopped",
+                        "created_at": created_at,
+                        "research_run_id": None,
+                    },
+                ])
+                await connection.execute(insert(candles), [
+                    _database_candle(symbol, series[symbol][index])
+                    for symbol in ROTATION_SYMBOLS
+                    for index in range(40)
+                ])
+            monkeypatch.setattr(app.state, "engine", engine, raising=False)
+            monkeypatch.setitem(
+                app.dependency_overrides,
+                session,
+                lambda: auth.Session(id="rotation-monitor-test", admin=Admin(username=owner)),
+            )
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                owned = await client.get(f"/api/v1/paper/bots/{owned_id}/monitor")
+                other_response = await client.get(f"/api/v1/paper/bots/{other_id}/monitor")
+                missing = await client.get(f"/api/v1/paper/bots/{missing_id}/monitor")
+            return owned, other_response, missing
+        finally:
+            await engine.dispose()
+
+    owned, other_response, missing = asyncio.run(scenario())
+    assert owned.status_code == 200
+    assert owned.json()["status"] != "unsupported"
+    assert other_response.status_code == missing.status_code == 404

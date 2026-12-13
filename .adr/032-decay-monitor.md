@@ -9,7 +9,8 @@ Accepted.
 Q6 (ADR 020) links a bot to the walk-forward run behind its parameters, and A6a
 (ADR 027) freezes a composite signal from such a run. Nothing yet checks whether
 the signal still behaves after the bot starts. A6b adds a read-only monitor that
-compares a bot's live period with its research run and flags decay.
+compares a bot's live period with its research run and flags decay. A6c extends
+the same monitor to multi-symbol rotation bots, including the paper hedge.
 
 ## Decision
 
@@ -17,12 +18,12 @@ compares a bot's live period with its research run and flags decay.
   stored candles, the bot, its intents and the linked run. No new table, no
   migration, and no effect on trading: the monitor never stops a bot or places,
   changes or cancels an order.
-- Scope: bots with a linked succeeded walk-forward run (`research` is not null)
-  and strategy `sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`,
-  `momentum` or `composite`. A bot without a linked run (consensus always,
-  or a deleted run) gets `status = "no_research"`; a rotation bot (ADR 029,
-  multi-coin with hedging) gets `status = "unsupported"`. Every metric is
-  null in both cases.
+- Scope: bots with a linked, succeeded, owner-matched walk-forward run and
+  strategy `sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`,
+  `momentum`, `composite` or `rotation`. A bot without a linked run (consensus
+  always, or a deleted, failed or mismatched run) gets `status = "no_research"`.
+  Strategies outside the supported set get `status = "unsupported"`. Every
+  metric is null in either gated state.
 - **Live window:** the bot's closed candles with `open_ts >= live_start`,
   where `live_start` = the open of the candle in progress at
   `paper_bots.created_at` (the first candle the bot decides on, per
@@ -38,8 +39,18 @@ compares a bot's live period with its research run and flags decay.
     last-fold parameters by ADR 020);
   - composite: `decide_at` from `composite_signal`'s scoring path with the
     bot's frozen `signal_spec` (ADR 027).
+  - rotation: align all configured symbols with the worker's `align()` helper,
+    reconstruct `RotationRequest` from the frozen `rotation_spec` and bot
+    parameters, then call `simulate_rotation` with both `start` and `anchor`
+    equal to the live-start index. The first live candle is therefore the
+    first scheduled rebalance, matching the bot's unset rebalance baseline.
+    Hedge-enabled rotations attach funding with `attach_funding` and build
+    `funding_btc` from the configured hedge symbol's funding buckets exactly
+    as the worker does.
   Reported: `live_bars`, `live_return_pct`, `live_sharpe` (annualised with
-  `BARS_PER_YEAR[interval]`, as in the research report) and `live_fills`.
+  `BARS_PER_YEAR[interval]`, as in the research report), `live_fills`, and the
+  Sharpe comparison use the shadow equity curve for both single-coin and
+  rotation simulations.
 - **Decision parity:** shadow BUY/SELL decision bars versus the bot's
   `paper_bot_intents` (`open_ts`, `action`) in the same window.
   `decisions_matched`, `decisions_missed` (shadow decided, bot did not),
@@ -49,9 +60,17 @@ compares a bot's live period with its research run and flags decay.
   (an exchange fill sets `detail = "exchange"`), except risk exits. Risk exits
   (`detail` `stop_loss` / `btc_guard`, keyed at check time) are excluded and
   counted as `risk_exits`. The newest closed bar is excluded because its
-  next-open fill has not happened yet. Stops, restarts, risk halts, risk exits
-  or failed orders can cause differences; parity is reported, not part of the
-  decay rule.
+  next-open fill has not happened yet. Single-coin parity compares the action
+  label. Rotation parity compares the per-timestamp multiset
+  `(action, symbol, leg)`: shadow `signal` fills are spot, `hedge_open` and
+  `hedge_close` fills are hedge, and `rebalance` fills are excluded because
+  bots do not resize held positions. Actual futures-market intents are hedge;
+  other rotation intents are spot. Rotation differences include `symbol` and
+  `leg` (`spot` or `hedge`), and `hedge_actions` counts actual hedge intents in
+  the parity window. It is null for non-rotation bots and rotations without an
+  enabled hedge, and an integer (including zero) for hedge-enabled rotations.
+  Stops, restarts, risk halts, risk exits or failed orders can cause
+  differences; parity is reported, not part of the decay rule.
 - **Return decay test:** with research out-of-sample Sharpe `S_R`
   (`walk_forward.out_of_sample_sharpe`), live Sharpe `S_L`, `n` live bars and
   `B = BARS_PER_YEAR[interval]`:
@@ -74,7 +93,7 @@ compares a bot's live period with its research run and flags decay.
     spec over the stored candles.
   - `ic_z = (live_ic − research_ic) · sqrt(m / h)`, with `m` the live pairs;
     `/h` corrects for overlapping h-bar targets.
-  - Non-composite bots: all IC fields null.
+  - Non-composite bots, including rotation: all IC fields null.
 - **Status:**
   - `insufficient_data` if `n < 30` live bars (composite IC also needs `m ≥ 30`;
     with fewer pairs only the IC fields are null);
@@ -89,7 +108,8 @@ compares a bot's live period with its research run and flags decay.
   - live bars;
   - live versus research Sharpe with `sharpe_z`;
   - live versus research IC with `ic_z` (composite);
-  - decision parity counts.
+  - decision parity counts, including optional hedge actions;
+  - rotation difference symbols and a hedge tag when the leg is hedge.
   EN/VI/ZH.
 
 ## Consequences

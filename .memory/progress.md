@@ -1,24 +1,14 @@
 # Progress
 
-- Alpha A6b decay monitoring is implemented per ADR 032: read-only owner-scoped
-  API and BFF route, pure decay metrics, strategy-intent parity with risk exits
-  excluded/countable, and localized on-demand bot-card UI. Rotation is reported
-  unsupported; missing linked research is gated as `no_research`. qtq2
-  Compose-gated tests passed (110, zero skipped). The local backend run had
-  95 passes, 14 skips and one overlap-correction test failure; the test was
-  corrected to derive expected z from raw ICs and its focused rerun passed.
-  Ruff, web typecheck, 23 related Vitest tests and production build passed; the
-  post-timestamp-fix paper-bots suite passed 9 tests and typecheck/build passed
-  again. The UI was visually checked at 1440px; see
-  `/home/ubuntu/screenshots/ss_8d8fd798.png`. A6 is complete except rotation
-  and logistic bots, which are out of scope. A parity follow-up caps comparison
-  at the penultimate live bar and skips windows shorter than two bars; local
-  monitor tests passed (14, one Compose skip), qtq2 monitor tests passed (15),
-  Ruff and diff checks passed, and API/worker/web containers were unchanged.
-  PR #84 review follow-ups now count all non-risk strategy intents at live
-  candle opens regardless of status/detail, and include the candle in progress
-  at bot creation. Local monitor tests passed (16, one Compose skip); qtq2
-  passed 17 including the Compose API/read-only regression. Ruff passed.
+- Alpha A6c extends ADR 032's read-only monitor to rotation bots with hedge
+  parity: rotations use the shared owner-matched research gate, aligned symbol
+  candles, worker funding buckets, and `simulate_rotation` anchored at the
+  first live candle. Multiset parity is keyed by action, symbol and leg;
+  rebalance fills and the newest live bar are excluded. Schema, UI, OpenAPI,
+  ADR and API/roadmap docs are updated. Local monitor tests passed (20, 3
+  Compose-gated skips); qtq2 tests passed (23). Ruff, web typecheck, focused
+  Vitest and production build passed. The monitor-result visual check remains
+  incomplete because the running qtq2 API does not expose the endpoint.
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability
@@ -37,8 +27,8 @@
   0031, all 93 targeted gated tests passed across the full run and migration
   rerun, including one-bar parity. Ruff, web typecheck, 38 Vitest tests and
   production build passed. ADR 027 notes stored weights' four-decimal
-  precision and possible differences near thresholds. A6b decay monitoring
-  completes A6; rotation and logistic bots remain out of scope.
+  precision and possible differences near thresholds. A6c extends the decay
+  monitor to rotation bots; logistic bot attachment remains out of scope.
 
 - Added the Vietnamese project documentation set in `docs/tai-lieu-du-an/`,
   linked it from the root README and beginner dashboard guide, and corrected

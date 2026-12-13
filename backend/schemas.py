@@ -454,6 +454,8 @@ class BotMonitorDifference(BaseModel):
     time: ChartTime
     expected: Literal["BUY", "SELL"] | None
     actual: Literal["BUY", "SELL"] | None
+    symbol: str | None = None
+    leg: Literal["spot", "hedge"] | None = None
 
 
 class BotMonitor(BaseModel):
@@ -475,6 +477,7 @@ class BotMonitor(BaseModel):
     decisions_matched: int | None
     decisions_missed: int | None
     decisions_extra: int | None
+    hedge_actions: int | None
     risk_exits: int | None
     differences: list[BotMonitorDifference]
 

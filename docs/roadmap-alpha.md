@@ -1,7 +1,7 @@
 # Roadmap: alpha research
 
-**Status:** A6b implemented. A6 is complete for supported non-rotation bots;
-rotation and logistic bots remain out of scope. Each phase lands as its own PR
+**Status:** A6c implemented. A6 is complete for supported bots; logistic bots
+remain out of scope. Each phase lands as its own PR
 and updates this file, an ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
@@ -35,10 +35,11 @@ probability after six trials (production, Q3 check).
 | A3 | Multi-factor score | A composite score: features z-scored, weighted by their train-window IC (sign-constrained), frozen for the test window inside walk-forward. Usable as the A2 ranking feature and as a single-coin threshold strategy. | Weights depend only on train bars (test); one-feature composite equals that feature. |
 | A4 | Machine-learning signal | A regularised logistic model on A1 features predicting the sign of the forward return, trained in purged walk-forward folds with an embargo of the horizon; probability threshold to trade. A3 is its benchmark. | Deterministic with a fixed seed; purge and embargo covered by a test; every tried configuration counts in the deflated Sharpe. |
 | A5 | Non-price data | Binance public data beyond spot prices: taker buy volume from klines and USD-M funding-rate history as A1 features. Open interest is out of scope. | Each value is available to a bar only after its publication time (test); backfill is resumable and gap-checked like Q2. |
-| A6a | Composite score paper bots | Paper-only bots for frozen A3 composite signals selected by a matching succeeded single-coin walk-forward run. | Bot and backtest decisions match on the same bars; rotation/logistic bots and exchange/live composite bots remain out of scope. |
+| A6a | Composite score paper bots | Paper-only bots for frozen A3 composite signals selected by a matching succeeded single-coin walk-forward run. | Bot and backtest decisions match on the same bars; exchange/live composite bots remain out of scope. |
 | A6b | Signal decay monitoring | Compare a bot's live results and its signal's rolling IC with the research run, flagging decay. | Monitoring is read-only and cannot change bot orders or frozen signal specs. |
+| A6c | Rotation decay monitoring | Extend read-only decay and decision parity monitoring to rotation bots, including the paper hedge leg. | First live rebalance phase matches the bot; spot and hedge parity are zero-mismatch on synthetic rotation candles. |
 
-Order: A1 → A2 → A3 → A4 → A5 → A6a → A6b. A1 comes first because every later phase
+Order: A1 → A2 → A3 → A4 → A5 → A6a → A6b → A6c. A1 comes first because every later phase
 needs a way to tell a predictive signal from noise; A3 comes before A4 so the
 model has a linear benchmark to beat; A5 adds data only once the lab can judge
 whether it helps.
@@ -125,8 +126,8 @@ whether it helps.
   frozen components request `funding_rate`.
 - Composite bots require a succeeded, owner-scoped, single-coin composite
   walk-forward run with matching symbol and interval, but paper approval is
-  informational. Composite is paper-only; rotation and logistic bots remain
-  out of scope. A6b decay monitoring is next.
+  informational. Composite is paper-only. Rotation bots are supported by A6c;
+  logistic bot attachment remains out of scope.
 - Definitions are in [ADR 027](../.adr/027-composite-paper-bots.md).
 
 ## Phase A6b — Signal decay monitoring (implemented)
@@ -139,10 +140,25 @@ whether it helps.
   the simulated position path; live and research IC use A1 forward returns
   and Spearman correlation with the ADR's overlap correction.
 - Live analysis is bounded to the newest 1,500 bars and 1,000 warm-up bars,
-  then to the newest gap-free run. Strategy intents are candle-aligned and
-  `detail:null`; stop-loss/BTC-guard exits are reported separately.
+  then to the newest gap-free run. Strategy intents are candle-aligned;
+  stop-loss/BTC-guard exits are reported separately.
 - `GET /paper/bots/{id}/monitor` and the on-demand Bots-panel monitor expose
   status, decay metrics and parity. Missing/deleted research returns
-  `no_research`; rotation bots return `unsupported`. Rotation and logistic
-  bots remain out of scope.
+  `no_research`; only unsupported strategies return `unsupported`.
 - Definitions are in [ADR 032](../.adr/032-decay-monitor.md).
+
+## Phase A6c — Rotation decay monitoring (implemented)
+
+- Rotation bots use the same owner-matched successful-research gate and
+  read-only `BotMonitor` route as other supported bots. The live window uses
+  the first-symbol clock and the worker's aligned multi-symbol series.
+- `simulate_rotation` reconstructs the frozen request with bot parameters,
+  `start = anchor = len(warmup)`, so the first live candle is the first
+  rebalance. Hedge-enabled bots reuse worker funding attachment and its
+  `funding_btc` buckets; IC remains null for rotation.
+- Parity matches per-timestamp multisets of `(action, symbol, leg)`, labels
+  `signal` fills spot and hedge open/close fills hedge, and excludes
+  rebalance-kind fills and the newest live bar. The UI shows symbols, hedge
+  tags and optional hedge-action counts.
+- The monitor remains observational: no bot, intent, order or execution state
+  is changed. Definitions are in [ADR 032](../.adr/032-decay-monitor.md).

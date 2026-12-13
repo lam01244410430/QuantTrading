@@ -11,13 +11,17 @@ from quanttrading.metrics import sharpe
 
 from . import market
 from .alpha_study import _forward_returns, _spearman
-from .bots import INTERVALS, _floor_utc
+from .bots import HEDGE_MARKET, INTERVALS, _floor_utc
 from .coin_backtest import simulate_coin
 from .composite import _decision, _time_series_scores_for_bars
 from .database import backtests, candles, paper_bot_intents, paper_bots
 from .funding import attach_funding
 from .metrics import BARS_PER_YEAR
-from .schemas import BotMonitor, BotMonitorDifference, CompositeSignalSpec, INTERVAL_SECONDS
+from .portfolio import align
+from .rotation import simulate_rotation
+from .schemas import (
+    BotMonitor, BotMonitorDifference, CompositeSignalSpec, INTERVAL_SECONDS, RotationRequest,
+)
 from .strategies import decide, indicators
 from .walk_forward import _text as _walk_forward_text
 
@@ -26,7 +30,7 @@ MONITOR_Z = Decimal("-2")
 MONITOR_MAX_LIVE_BARS = 1500
 MONITOR_MAX_WARMUP_BARS = 1000
 MONITOR_STRATEGIES = {
-    "sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "composite",
+    "sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "composite", "rotation",
 }
 
 
@@ -71,6 +75,7 @@ def _empty_monitor(status: str = "no_research") -> BotMonitor:
         decisions_matched=None,
         decisions_missed=None,
         decisions_extra=None,
+        hedge_actions=None,
         risk_exits=None,
         differences=[],
     )
@@ -100,6 +105,17 @@ def _has_research(bot: Mapping, run: Mapping | None) -> bool:
             and not request.get("rotation")
             and bot.get("signal_spec")
         )
+    if bot["strategy"] == "rotation":
+        try:
+            run_rotation = RotationRequest.model_validate(request.get("rotation"))
+            bot_rotation = RotationRequest.model_validate(bot.get("rotation_spec"))
+        except (TypeError, ValueError):
+            return False
+        return bool(
+            request.get("symbol") == bot.get("symbol")
+            and request.get("interval") == bot.get("interval")
+            and run_rotation.model_dump(mode="json") == bot_rotation.model_dump(mode="json")
+        )
     return bool(
         request.get("strategy") == bot["strategy"]
         and not request.get("composite")
@@ -123,17 +139,20 @@ def _contiguous_warmup(
 
 
 def _decision_counts(
-    expected: Sequence[tuple[datetime, str]],
+    expected: Sequence[tuple[datetime, str, str | None, str | None]],
     intents: Sequence[Mapping],
     live_opens: set[datetime],
     start: datetime,
     end: datetime,
-) -> tuple[int, int, int, int, list[BotMonitorDifference]]:
+    *,
+    rotation: bool = False,
+) -> tuple[int, int, int, int, int, list[BotMonitorDifference]]:
     expected_by_time: dict[datetime, Counter] = {}
     actual_by_time: dict[datetime, Counter] = {}
     risk_exits = 0
-    for timestamp, action in expected:
-        expected_by_time.setdefault(_utc(timestamp), Counter())[action] += 1
+    hedge_actions = 0
+    for timestamp, action, symbol, leg in expected:
+        expected_by_time.setdefault(_utc(timestamp), Counter())[(action, symbol, leg)] += 1
     for intent in intents:
         timestamp = _utc(intent["open_ts"])
         if not start <= timestamp <= end:
@@ -142,7 +161,16 @@ def _decision_counts(
             risk_exits += 1
             continue
         if timestamp in live_opens and intent["action"] in ("BUY", "SELL"):
-            actual_by_time.setdefault(timestamp, Counter())[intent["action"]] += 1
+            if rotation:
+                symbol = intent.get("symbol")
+                leg = "hedge" if intent.get("market") == HEDGE_MARKET else "spot"
+                if leg == "hedge":
+                    hedge_actions += 1
+            else:
+                symbol = leg = None
+            actual_by_time.setdefault(timestamp, Counter())[
+                (intent["action"], symbol, leg)
+            ] += 1
 
     matched = missed = extra = 0
     differences: list[BotMonitorDifference] = []
@@ -153,24 +181,47 @@ def _decision_counts(
         matched += sum(same.values())
         expected_actions.subtract(same)
         actual_actions.subtract(same)
-        missing = [action for action, count in expected_actions.items() for _ in range(max(0, count))]
-        additional = [action for action, count in actual_actions.items() for _ in range(max(0, count))]
+        missing = [
+            key for key, count in expected_actions.items()
+            for _ in range(max(0, count))
+        ]
+        additional = [
+            key for key, count in actual_actions.items()
+            for _ in range(max(0, count))
+        ]
         missed += len(missing)
         extra += len(additional)
-        if len(missing) == len(additional) == 1:
+        while missing:
+            expected_key = missing[0]
+            actual_index = next(
+                (index for index, actual_key in enumerate(additional)
+                 if actual_key[1:] == expected_key[1:]),
+                None,
+            )
+            if actual_index is None:
+                break
+            missing.pop(0)
+            actual_key = additional.pop(actual_index)
             differences.append(BotMonitorDifference(
-                time=_seconds(timestamp), expected=missing[0], actual=additional[0],
+                time=_seconds(timestamp),
+                expected=expected_key[0],
+                actual=actual_key[0],
+                symbol=expected_key[1],
+                leg=expected_key[2],
             ))
-        else:
-            differences.extend(
-                BotMonitorDifference(time=_seconds(timestamp), expected=action, actual=None)
-                for action in missing
+        differences.extend(
+            BotMonitorDifference(
+                time=_seconds(timestamp), expected=action, actual=None, symbol=symbol, leg=leg,
             )
-            differences.extend(
-                BotMonitorDifference(time=_seconds(timestamp), expected=None, actual=action)
-                for action in additional
+            for action, symbol, leg in missing
+        )
+        differences.extend(
+            BotMonitorDifference(
+                time=_seconds(timestamp), expected=None, actual=action, symbol=symbol, leg=leg,
             )
-    return matched, missed, extra, risk_exits, differences[:10]
+            for action, symbol, leg in additional
+        )
+    return matched, missed, extra, risk_exits, hedge_actions, differences[:10]
 
 
 def _composite_scores(bars: Sequence[Mapping], spec: CompositeSignalSpec) -> list[float | None]:
@@ -203,11 +254,14 @@ def _decimal_text(value: Decimal | None) -> str | None:
 def compute_monitor(
     bot: Mapping,
     run: Mapping | None,
-    bars: Sequence[Mapping],
+    bars: Sequence[Mapping] | Mapping[str, Sequence[Mapping]],
     research_bars: Sequence[Mapping],
     intents: Sequence[Mapping],
 ) -> BotMonitor:
-    if bot.get("strategy") == "rotation":
+    strategy = bot.get("strategy")
+    if not bot.get("research_run_id") or strategy == "consensus":
+        return _empty_monitor()
+    if strategy not in MONITOR_STRATEGIES:
         return _empty_monitor("unsupported")
     if not _has_research(bot, run):
         return _empty_monitor()
@@ -222,8 +276,24 @@ def compute_monitor(
     interval_seconds = INTERVAL_SECONDS[bot["interval"]]
     created_at = _utc(bot["created_at"])
     first_live_open = _floor_utc(created_at, INTERVALS[bot["interval"]])
+    rotation_spec = (
+        RotationRequest.model_validate(bot["rotation_spec"])
+        if strategy == "rotation" else None
+    )
+    aligned_series = None
+    if rotation_spec is not None:
+        aligned_series = align({
+            symbol: sorted(
+                bars.get(symbol, ()),
+                key=lambda row: _utc(row["open_ts"]),
+            )
+            for symbol in rotation_spec.symbols
+        })
+        clock_bars = aligned_series[bot["symbol"]]
+    else:
+        clock_bars = bars
     candidates = sorted(
-        (row for row in bars if _utc(row["open_ts"]) >= first_live_open),
+        (row for row in clock_bars if _utc(row["open_ts"]) >= first_live_open),
         key=lambda row: _utc(row["open_ts"]),
     )[-MONITOR_MAX_LIVE_BARS:]
     gaps = [
@@ -235,24 +305,39 @@ def compute_monitor(
     live = candidates[gaps[-1]:] if gaps else candidates
     live_start = _utc(live[0]["open_ts"]) if live else None
     pre_live = sorted(
-        (row for row in bars if live_start is not None and _utc(row["open_ts"]) < live_start),
+        (
+            row for row in clock_bars
+            if live_start is not None and _utc(row["open_ts"]) < live_start
+        ),
         key=lambda row: _utc(row["open_ts"]),
     )[-MONITOR_MAX_WARMUP_BARS:]
     warmup = _contiguous_warmup(pre_live, live_start, interval_seconds) if live else []
     simulation_bars = [*warmup, *live]
     start = len(warmup)
     count = len(live)
+    simulation_series = None
+    hedge_enabled = False
+    if rotation_spec is not None:
+        simulation_times = {_utc(row["open_ts"]) for row in simulation_bars}
+        simulation_series = {
+            symbol: [
+                row for row in aligned_series[symbol]
+                if _utc(row["open_ts"]) in simulation_times
+            ]
+            for symbol in rotation_spec.symbols
+        }
+        hedge_enabled = bool(rotation_spec.hedge and rotation_spec.hedge.enabled)
 
     live_return = live_sharpe_text = sharpe_z_text = live_fills = None
     sharpe_z_value = None
-    expected: list[tuple[datetime, str]] = []
+    expected: list[tuple[datetime, str, str | None, str | None]] = []
     live_ic = research_ic = ic_z_text = ic_z_value = None
     ic_pairs = ic_horizon = None
     research_start_end = _research_range(run)
 
     spec = (
         CompositeSignalSpec.model_validate(bot["signal_spec"])
-        if bot["strategy"] == "composite" else None
+        if strategy == "composite" else None
     )
     if spec is not None:
         score_values = _composite_scores(simulation_bars, spec)
@@ -261,9 +346,9 @@ def compute_monitor(
         def decide_at(index, position_open):
             action = _decision(score_values[index], position_open, entry, exit_value)
             if action is not None:
-                expected.append((_utc(simulation_bars[index]["open_ts"]), action))
+                expected.append((_utc(simulation_bars[index]["open_ts"]), action, None, None))
             return action
-    else:
+    elif rotation_spec is None:
         closes = [Decimal(row["close"]) for row in simulation_bars]
         values = indicators(bot["strategy"], bot["params"], closes)
 
@@ -272,12 +357,12 @@ def compute_monitor(
                 bot["strategy"], bot["params"], values[index], closes[index], position_open,
             )
             if action is not None:
-                expected.append((_utc(simulation_bars[index]["open_ts"]), action))
+                expected.append((_utc(simulation_bars[index]["open_ts"]), action, None, None))
             return action
 
     simulation = None
     live_sharpe_value = None
-    if count:
+    if count and rotation_spec is None:
         simulation = simulate_coin(
             simulation_bars,
             strategy=bot["strategy"],
@@ -292,6 +377,62 @@ def compute_monitor(
             risk_pct=(
                 Decimal(str(request["risk_pct"])) if request.get("risk_pct") is not None else None
             ),
+        )
+        live_return = _decimal_text(Decimal(simulation.metrics.return_pct))
+        live_fills = simulation.summary.fills
+        equities = [Decimal(point.equity) for point in simulation.equity_curve]
+        live_sharpe_value = sharpe(equities, BARS_PER_YEAR[bot["interval"]])
+        live_sharpe_text = _decimal_text(live_sharpe_value)
+        if research_sharpe is not None:
+            sharpe_z_value = ((live_sharpe_value or Decimal("0")) - research_sharpe) * (
+                Decimal(count) / Decimal(BARS_PER_YEAR[bot["interval"]])
+            ).sqrt()
+            sharpe_z_text = _decimal_text(sharpe_z_value)
+    elif count >= 2 and rotation_spec is not None:
+        params = bot["params"]
+        shadow_spec = RotationRequest.model_validate({
+            **bot["rotation_spec"],
+            "period": params["period"],
+            "top_k": params["top_k"],
+            "rebalance_bars": params["rebalance_bars"],
+        })
+        funding_btc = None
+        if hedge_enabled:
+            funding_btc = [
+                row["funding"]
+                for row in simulation_series[shadow_spec.hedge.hedge_symbol]
+            ]
+        simulation = simulate_rotation(
+            simulation_series,
+            rotation=shadow_spec,
+            allocation_pct=Decimal(str(request["allocation_pct"])),
+            fee_rate=Decimal(str(request["fee_rate"])),
+            starting_capital=Decimal(str(request["starting_capital"])),
+            slippage_bps=Decimal(str(request.get("slippage_bps") or "0")),
+            interval=bot["interval"],
+            start=start,
+            anchor=start,
+            funding_btc=funding_btc,
+        )
+        expected.extend(
+            (
+                _utc(fill.signal_time),
+                fill.side,
+                fill.symbol,
+                "spot",
+            )
+            for fill in simulation.fills
+            if fill.kind == "signal"
+        )
+        expected.extend(
+            (
+                _utc(fill.signal_time),
+                fill.side,
+                fill.symbol,
+                "hedge",
+            )
+            for fill in simulation.fills
+            if fill.kind in ("hedge_open", "hedge_close")
         )
         live_return = _decimal_text(Decimal(simulation.metrics.return_pct))
         live_fills = simulation.summary.fills
@@ -336,15 +477,17 @@ def compute_monitor(
             live_ic = None
 
     if len(live) >= 2:
-        matched, missed, extra, risk_exits, differences = _decision_counts(
+        matched, missed, extra, risk_exits, hedge_action_count, differences = _decision_counts(
             expected,
             intents,
             {_utc(row["open_ts"]) for row in live},
             live_start,
             _utc(live[-2]["open_ts"]),
+            rotation=rotation_spec is not None,
         )
     else:
-        matched, missed, extra, risk_exits, differences = 0, 0, 0, 0, []
+        matched, missed, extra, risk_exits, hedge_action_count, differences = 0, 0, 0, 0, 0, []
+    hedge_actions = hedge_action_count if hedge_enabled else None
 
     reasons: list[str] = []
     if count >= MONITOR_MIN_BARS:
@@ -377,6 +520,7 @@ def compute_monitor(
         decisions_matched=matched,
         decisions_missed=missed,
         decisions_extra=extra,
+        hedge_actions=hedge_actions,
         risk_exits=risk_exits,
         differences=differences,
     )
@@ -390,10 +534,10 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
         ))).mappings().first()
         if bot is None:
             raise HTTPException(404, detail="Not found")
-        if bot["strategy"] == "rotation":
-            return _empty_monitor("unsupported")
-        if bot["research_run_id"] is None or bot["strategy"] not in MONITOR_STRATEGIES:
+        if bot["research_run_id"] is None or bot["strategy"] == "consensus":
             return _empty_monitor()
+        if bot["strategy"] not in MONITOR_STRATEGIES:
+            return _empty_monitor("unsupported")
         run = (await connection.execute(select(
             backtests.c.status, backtests.c.request, backtests.c.result,
         ).where(
@@ -406,6 +550,54 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
 
         interval = bot["interval"]
         first_live_open = _floor_utc(_utc(bot["created_at"]), INTERVALS[interval])
+        if bot["strategy"] == "rotation":
+            rotation = RotationRequest.model_validate(bot["rotation_spec"])
+            live_by_symbol = {}
+            for symbol in rotation.symbols:
+                live_by_symbol[symbol] = list(reversed((await connection.execute(select(candles).where(
+                    candles.c.exchange == market.EXCHANGE,
+                    candles.c.market == market.MARKET,
+                    candles.c.symbol == symbol,
+                    candles.c.timeframe == interval,
+                    candles.c.is_closed.is_(True),
+                    candles.c.open_ts >= first_live_open,
+                ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_LIVE_BARS))).mappings().all()))
+            clock_live = live_by_symbol[bot["symbol"]]
+            bars_by_symbol = {}
+            intents: list[Mapping] = []
+            if clock_live:
+                live_start = clock_live[0]["open_ts"]
+                for symbol in rotation.symbols:
+                    warmup = list(reversed((await connection.execute(select(candles).where(
+                        candles.c.exchange == market.EXCHANGE,
+                        candles.c.market == market.MARKET,
+                        candles.c.symbol == symbol,
+                        candles.c.timeframe == interval,
+                        candles.c.is_closed.is_(True),
+                        candles.c.open_ts < live_start,
+                    ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
+                    bars_by_symbol[symbol] = [*warmup, *live_by_symbol[symbol]]
+                intents = (await connection.execute(select(
+                    paper_bot_intents.c.open_ts,
+                    paper_bot_intents.c.action,
+                    paper_bot_intents.c.detail,
+                    paper_bot_intents.c.market,
+                    paper_bot_intents.c.symbol,
+                ).where(
+                    paper_bot_intents.c.bot_id == bot_id,
+                    paper_bot_intents.c.open_ts >= live_start,
+                    paper_bot_intents.c.open_ts <= clock_live[-1]["open_ts"],
+                ))).mappings().all()
+            else:
+                bars_by_symbol = live_by_symbol
+            bars_by_symbol = align(bars_by_symbol)
+            if rotation.hedge is not None and rotation.hedge.enabled:
+                for symbol, symbol_rows in bars_by_symbol.items():
+                    bars_by_symbol[symbol] = await attach_funding(
+                        connection, symbol, interval, symbol_rows,
+                    )
+            return compute_monitor(bot, run, bars_by_symbol, [], intents)
+
         live_rows = list(reversed((await connection.execute(select(candles).where(
             candles.c.exchange == market.EXCHANGE,
             candles.c.market == market.MARKET,
@@ -426,7 +618,11 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
                 candles.c.open_ts < live_rows[0]["open_ts"],
             ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
             intents = (await connection.execute(select(
-                paper_bot_intents.c.open_ts, paper_bot_intents.c.action, paper_bot_intents.c.detail,
+                paper_bot_intents.c.open_ts,
+                paper_bot_intents.c.action,
+                paper_bot_intents.c.detail,
+                paper_bot_intents.c.market,
+                paper_bot_intents.c.symbol,
             ).where(
                 paper_bot_intents.c.bot_id == bot_id,
                 paper_bot_intents.c.open_ts >= live_rows[0]["open_ts"],
