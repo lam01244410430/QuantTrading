@@ -271,13 +271,15 @@ export function PaperTradingDesk() {
     <section className="space-y-4" aria-label={t("desk.aria")}>
       <TickerBar symbol={symbol} ticker={ticker} />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[22fr_53fr_25fr] xl:grid-rows-[480px_auto]">
+      {/* Row 1 height is auto: oscillator panes grow the chart card past
+          480px, and a fixed row would let it overlap the order form. */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[22fr_53fr_25fr] xl:grid-rows-[auto_auto]">
         <Card className="flex h-[480px] min-w-0 flex-col overflow-hidden xl:col-start-1 xl:row-start-1">
           <CardHeader className="shrink-0"><CardTitle>{t("trade.orderBook")}</CardTitle></CardHeader>
           <OrderBook depth={depth} lastPrice={ticker?.last_price ?? null} />
         </Card>
         <TradeChart
-          className="xl:col-start-2 xl:row-start-1 xl:h-[480px]"
+          className="xl:col-start-2 xl:row-start-1"
           candles={candles}
           symbol={symbol}
           interval={interval}

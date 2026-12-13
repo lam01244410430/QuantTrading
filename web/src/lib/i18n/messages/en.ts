@@ -538,6 +538,7 @@ export const en = {
   "chart.ta.sma": "SMA",
   "chart.ta.bollinger": "Bollinger Bands",
   "chart.ta.vwap": "VWAP",
+  "chart.ta.vwapPartial": "VWAP (from loaded data)",
   "chart.ta.ichimoku": "Ichimoku Cloud",
   "chart.ta.srAuto": "Automatic from swing highs/lows",
   "chart.ta.srLevels": "Levels per side",

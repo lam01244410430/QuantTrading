@@ -540,6 +540,7 @@ export const zh: Record<MessageKey, string> = {
   "chart.ta.sma": "SMA",
   "chart.ta.bollinger": "布林带",
   "chart.ta.vwap": "VWAP",
+  "chart.ta.vwapPartial": "VWAP（自已加载数据）",
   "chart.ta.ichimoku": "一目均衡表",
   "chart.ta.srAuto": "由摆动高低点自动生成",
   "chart.ta.srLevels": "每侧水平数",

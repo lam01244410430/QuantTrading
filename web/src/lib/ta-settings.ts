@@ -147,21 +147,45 @@ export function taSettingsKey(interval: string): string {
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
 
-/** Load settings for an interval; corrupt or missing storage yields defaults. */
-export function loadTaSettings(interval: string, storage: StorageLike): TaSettings {
+// In-memory fallback for when Web Storage is unavailable or throws
+// (blocked cookies, private mode): settings then live for the session
+// instead of crashing the chart. Note even reading `window.localStorage`
+// can throw in those contexts, so resolution happens inside try/catch.
+const memoryFallback = new Map<string, string>();
+
+function resolveStorage(storage?: StorageLike): StorageLike | null {
   try {
-    const raw = storage.getItem(taSettingsKey(interval));
-    if (!raw) return structuredClone(DEFAULT_TA_SETTINGS);
+    return storage ?? globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Load settings for an interval; corrupt or missing storage yields defaults. */
+export function loadTaSettings(interval: string, storage?: StorageLike): TaSettings {
+  const key = taSettingsKey(interval);
+  let raw: string | null | undefined;
+  try {
+    raw = resolveStorage(storage)?.getItem(key);
+  } catch {
+    raw = undefined; // storage blocked: fall back to the in-memory copy
+  }
+  if (raw === null || raw === undefined) raw = memoryFallback.get(key);
+  if (!raw) return structuredClone(DEFAULT_TA_SETTINGS);
+  try {
     return validateTaSettings(JSON.parse(raw));
   } catch {
     return structuredClone(DEFAULT_TA_SETTINGS);
   }
 }
 
-export function saveTaSettings(interval: string, settings: TaSettings, storage: StorageLike): void {
+export function saveTaSettings(interval: string, settings: TaSettings, storage?: StorageLike): void {
+  const key = taSettingsKey(interval);
+  const raw = JSON.stringify(settings);
+  memoryFallback.set(key, raw);
   try {
-    storage.setItem(taSettingsKey(interval), JSON.stringify(settings));
+    resolveStorage(storage)?.setItem(key, raw);
   } catch {
-    // Storage full/blocked: settings simply do not persist.
+    // Storage blocked/full: the in-memory copy above keeps the session working.
   }
 }
