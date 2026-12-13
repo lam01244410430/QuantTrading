@@ -298,6 +298,26 @@ Index(
     paper_account_movements.c.bot_id,
     paper_account_movements.c.occurred_at,
 )
+# Explicit stand-aside marks for paper rotation bots: one row per decision
+# candle where the bot was due to rebalance, had sufficient data, and held
+# and targeted nothing with the hedge closed and no intent waiting. Written
+# in the decision transaction from migration 0034 onward only; earlier
+# empty-target decisions left no mark and stay unknown, never inferred.
+# bot_id carries no foreign key so the trace survives bot deletion.
+paper_rotation_decisions = Table(
+    "paper_rotation_decisions",
+    metadata,
+    Column("bot_id", UUID, nullable=False),
+    Column("candle_open_ts", DateTime(timezone=True), nullable=False),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+    Column("outcome", String(24), nullable=False),
+    Column("reason", String(64), nullable=False),
+    CheckConstraint(
+        "outcome IN ('stand_aside')",
+        name="ck_paper_rotation_decisions_outcome",
+    ),
+    UniqueConstraint("bot_id", "candle_open_ts"),
+)
 paper_bot_events = Table(
     "paper_bot_events",
     metadata,

@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from . import exchange, live, market, trading
 from .composite import composite_signal
-from .database import backtests, candles, funding_rates, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import backtests, candles, funding_rates, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_rotation_decisions, paper_trade_orders
 from .funding import attach_funding
 from .rotation import rotation_selection
 from .schemas import (
@@ -434,7 +434,7 @@ async def _decide_rotation(connection, bot, rows, interval, now):
     last = bot["state"].get("last_rebalance_open_ts")
     if last and latest - datetime.fromisoformat(last) < bot["params"]["rebalance_bars"] * interval:
         return hedge_created
-    weights, usable = rotation_selection(spec, bot["params"], bars, latest, interval)
+    weights, usable, empty_reason = rotation_selection(spec, bot["params"], bars, latest, interval)
     if not usable:
         return hedge_created
 
@@ -469,6 +469,19 @@ async def _decide_rotation(connection, bot, rows, interval, now):
             hedge_created = await _hedge_open_tick(
                 connection, bot, spec, bars, latest, interval, now, remaining,
             ) or hedge_created
+    if (
+        bot["venue"] == "paper" and not weights and not held and not intents
+        and not hedge_created and not _hedge_is_open(hedge)
+        and not await _pending(connection, bot["id"])
+    ):
+        # Due rebalance on sufficient data that targeted and held nothing,
+        # hedge closed, nothing waiting: record the stand-aside explicitly
+        # so a quiet day is evidence, not absence. Observe-only; the unique
+        # key dedupes repeat ticks on the same candle.
+        await connection.execute(insert(paper_rotation_decisions).values(
+            bot_id=bot["id"], candle_open_ts=latest, recorded_at=now,
+            outcome="stand_aside", reason=empty_reason,
+        ).on_conflict_do_nothing(index_elements=["bot_id", "candle_open_ts"]))
     return created is not None or hedge_created
 
 

@@ -1,14 +1,18 @@
 """Publish daily J1/R2b observations from a local paper snapshot.
 
 The JSON bundle contains the approved scope (owner, j1_bot_id, r2b_bot_id),
-as_of_utc, and arrays named bots, intents, orders and fills. Supply both bot
+as_of_utc, and arrays named bots, intents, orders and fills, plus an
+optional decisions array of paper_rotation_decisions rows. Supply both bot
 ID flags to check the bundle against UUIDs confirmed separately. Rows use
 the paper table column names. Bot and order ownership comes from username.
-Intent and fill scope follows foreign keys and any scope fields on their rows.
+Intent, fill and decision scope follows foreign keys and any scope fields
+on their rows.
 
 Days use candle open time in UTC. Intent status describes the snapshot time.
-The report leaves stand_aside blank. Older history may omit hedge closes on
-stop/delete, and a day with no intents has no decision evidence.
+A stand_aside decision mark makes stand_aside true with evidence
+stand_aside_recorded; without a mark it stays blank, because older history
+may omit hedge closes on stop/delete and a day with no intents has no
+decision evidence.
 """
 
 import argparse
@@ -91,6 +95,14 @@ class _Fill(_ScopedRow):
     filled_at: AwareDatetime
 
 
+class _Decision(_ScopedRow):
+    bot_id: UUID
+    candle_open_ts: AwareDatetime
+    recorded_at: AwareDatetime | None = None
+    outcome: str
+    reason: str | None = None
+
+
 class _Bundle(BaseModel):
     scope: _Scope
     as_of_utc: AwareDatetime
@@ -98,6 +110,7 @@ class _Bundle(BaseModel):
     intents: list[_Intent]
     orders: list[_Order]
     fills: list[_Fill]
+    decisions: list[_Decision] = []
 
 
 def _bot_ids(bundle: _Bundle, expected: tuple[UUID, UUID] | None) -> tuple[UUID, UUID]:
@@ -138,7 +151,9 @@ def _filled_orders(bundle: _Bundle, bot_ids: tuple[UUID, UUID]) -> dict[UUID, _O
     return filled
 
 
-def _bot_row(intents: list[_Intent], filled_orders: dict[UUID, _Order]) -> tuple:
+def _bot_row(
+    intents: list[_Intent], filled_orders: dict[UUID, _Order], stand_aside: bool = False,
+) -> tuple:
     actions = {_ACTIONS[intent.market, intent.action] for intent in intents}
     counts = Counter(intent.status for intent in intents)
     filled = set()
@@ -153,8 +168,9 @@ def _bot_row(intents: list[_Intent], filled_orders: dict[UUID, _Order]) -> tuple
     return (
         "|".join(action for action in _ACTIONS.values() if action in actions),
         len(intents), counts["placed"], len(filled), counts["pending"],
-        counts["rejected"], counts["expired"], counts["cancelled"], None,
-        "observed" if intents else "no_evidence",
+        counts["rejected"], counts["expired"], counts["cancelled"],
+        "true" if stand_aside else None,
+        "stand_aside_recorded" if stand_aside else "observed" if intents else "no_evidence",
     )
 
 
@@ -219,14 +235,29 @@ def export_daily(
             seen.add(intent.id)
             daily[day, intent.bot_id].append(intent)
 
+    stand_aside_days: set[tuple[date, UUID]] = set()
+    for decision in bundle.decisions:
+        if (
+            decision.bot_id not in selected or decision.outcome != "stand_aside"
+            or not decision.matches_scope(bundle.scope.owner)
+            or decision.candle_open_ts > bundle.as_of_utc
+            or (decision.recorded_at is not None and decision.recorded_at > bundle.as_of_utc)
+        ):
+            continue
+        day = decision.candle_open_ts.astimezone(timezone.utc).date()
+        if start_date <= day <= end_date:
+            stand_aside_days.add((day, decision.bot_id))
+
     paths = []
     for offset in range((end_date - start_date).days + 1):
         day = start_date + timedelta(days=offset)
         j1, r2b = daily.get((day, j1_id), []), daily.get((day, r2b_id), [])
         path = out_dir / day.isoformat() / as_of / "paper_bot_daily.csv"
         _publish_day(path, (
-            1, day.isoformat(), as_of, *_bot_row(j1, filled_orders),
-            *_bot_row(r2b, filled_orders), _clock_match(j1, r2b),
+            1, day.isoformat(), as_of,
+            *_bot_row(j1, filled_orders, (day, j1_id) in stand_aside_days),
+            *_bot_row(r2b, filled_orders, (day, r2b_id) in stand_aside_days),
+            _clock_match(j1, r2b),
         ))
         paths.append(path)
     return paths
@@ -235,7 +266,8 @@ def export_daily(
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Publish J1/R2b observations by UTC candle open date from a local JSON snapshot.",
-        epilog="Blank stand_aside means unknown. Older history may omit hedge closes on stop/delete.",
+        epilog="Blank stand_aside means unknown; true means a stand_aside decision was recorded. "
+               "Older history may omit hedge closes on stop/delete.",
     )
     parser.add_argument("--input", required=True, type=Path, help="Paper snapshot JSON")
     parser.add_argument("--out-dir", required=True, type=Path)
