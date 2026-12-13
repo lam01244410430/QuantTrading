@@ -29,6 +29,15 @@ import {
   analyzeMaDeviation, MA_DEVIATION_DEFAULTS, validMaDeviation, type MaDeviationSignal, type MaDeviationState,
 } from "@/lib/ma-deviation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Settings } from "lucide-react";
+import {
+  atr, bollinger, ema, fibonacciLevels, ichimoku, macd, pivotPoints, rsi, sma,
+  stochastic, swingLevels, vwap, type IndicatorSeries, type NumericCandle,
+} from "@/lib/indicators";
+import {
+  DEFAULT_TA_SETTINGS, loadTaSettings, saveTaSettings, type TaSettings,
+} from "@/lib/ta-settings";
+import { TA_LINE_COLORS, TaSettingsPanel } from "@/components/ta-settings-panel";
 
 interface TradingChartsProps {
   candles: Candle[];
@@ -343,6 +352,11 @@ export function TradingCharts({
 
 const SIGNAL_DOT = { entry: "bg-[var(--positive)]", target: "bg-[var(--accent)]", stop: "bg-[var(--negative)]" };
 
+interface LegendItem {
+  label: string;
+  color?: string;
+}
+
 export function MarketCandleChart({
   candles,
   symbol,
@@ -360,8 +374,10 @@ export function MarketCandleChart({
 }) {
   const { t } = useI18n();
   const containerRef = React.useRef<HTMLDivElement | null>(null);
-  const [maValues, setMaValues] = React.useState<[string, string, string]>(["—", "—", "—"]);
-  const [analysisOn, setAnalysisOn] = React.useState(true);
+  const [settings, setSettings] = React.useState<TaSettings>(DEFAULT_TA_SETTINGS);
+  const [settingsInterval, setSettingsInterval] = React.useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = React.useState(false);
+  const [legend, setLegend] = React.useState<LegendItem[]>([]);
   const [entryPct, setEntryPct] = React.useState(String(MA_DEVIATION_DEFAULTS.entry_pct));
   const [stopPct, setStopPct] = React.useState(String(MA_DEVIATION_DEFAULTS.stop_pct));
   const [analysis, setAnalysis] = React.useState<MaDeviationState | null>(null);
@@ -371,6 +387,19 @@ export function MarketCandleChart({
     const params = { ...MA_DEVIATION_DEFAULTS, entry_pct: Number(entryPct), stop_pct: Number(stopPct) };
     return validMaDeviation(params) ? params : null;
   }, [entryPct, stopPct]);
+  const analysisOn = settings.maDeviation.on;
+  const paneCount = [settings.rsi.on, settings.macd.on, settings.stochastic.on, settings.atr.on]
+    .filter(Boolean).length;
+
+  // Settings persist per interval; load before saving so a stored value is
+  // never overwritten by the default during mount or an interval switch.
+  React.useEffect(() => {
+    setSettings(loadTaSettings(interval, window.localStorage));
+    setSettingsInterval(interval);
+  }, [interval]);
+  React.useEffect(() => {
+    if (settingsInterval === interval) saveTaSettings(interval, settings, window.localStorage);
+  }, [interval, settings, settingsInterval]);
 
   React.useEffect(() => {
     const el = containerRef.current;
@@ -392,6 +421,7 @@ export function MarketCandleChart({
         textColor: textMuted,
         fontFamily: fontMono,
         fontSize: 11,
+        panes: { separatorColor: border, separatorHoverColor: borderStrong },
       },
       grid: {
         vertLines: { color: surfaceSubtle },
@@ -417,39 +447,237 @@ export function MarketCandleChart({
       wickUpColor: positive,
       wickDownColor: negative,
     });
-    const data = [...candles]
+    const numeric: NumericCandle[] = [...candles]
       .sort((a, b) => a.time - b.time)
       .map((candle) => ({
-        time: candle.time as UTCTimestamp,
+        time: candle.time,
         open: toPlotNumber(candle.open),
         high: toPlotNumber(candle.high),
         low: toPlotNumber(candle.low),
         close: toPlotNumber(candle.close),
+        volume: toPlotNumber(candle.volume),
       }));
-    series.setData(data);
-    const averages = [7, 25, 99].map((period) => data.flatMap((point, index) => {
-      if (index + 1 < period) return [];
-      const value = data.slice(index + 1 - period, index + 1)
-        .reduce((sum, candle) => sum + candle.close, 0) / period;
-      return [{ time: point.time, value }];
-    }));
-    setMaValues(averages.map((rows) => formatPrice(rows.at(-1)?.value)) as [string, string, string]);
-    [accent, textMuted, getCssVar("--text")].forEach((color, index) => {
-      const line = chart.addSeries(LineSeries, {
-        color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
-      });
-      line.setData(averages[index]);
-    });
-    const volume = chart.addSeries(HistogramSeries, {
-      priceScaleId: "volume",
-      priceFormat: { type: "volume" },
-    });
-    volume.setData([...candles].sort((a, b) => a.time - b.time).map((candle) => ({
+    const data = numeric.map((candle) => ({
       time: candle.time as UTCTimestamp,
-      value: toPlotNumber(candle.volume),
-      color: Number(candle.close) >= Number(candle.open) ? positive : negative,
-    })));
-    chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    }));
+    series.setData(data);
+    const closes = numeric.map((candle) => candle.close);
+    const legendItems: LegendItem[] = [];
+    const lastValue = (values: IndicatorSeries) => {
+      for (let i = values.length - 1; i >= 0; i -= 1) {
+        if (values[i] !== null) return values[i] as number;
+      }
+      return undefined;
+    };
+    const addLine = (
+      values: IndicatorSeries,
+      color: string,
+      options: { paneIndex?: number; dashed?: boolean; width?: 1 | 2 } = {},
+    ) => {
+      const line = chart.addSeries(LineSeries, {
+        color,
+        lineWidth: options.width ?? 1,
+        lineStyle: options.dashed ? LineStyle.Dashed : LineStyle.Solid,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      }, options.paneIndex);
+      line.setData(values.flatMap((value, index) =>
+        value === null ? [] : [{ time: numeric[index].time as UTCTimestamp, value }]));
+      return line;
+    };
+
+    // Trend overlays (standard formulas in @/lib/indicators, cited there).
+    if (settings.ema.on) {
+      settings.ema.periods.forEach((period, index) => {
+        const values = ema(closes, period);
+        addLine(values, TA_LINE_COLORS.ema[index]);
+        legendItems.push({ label: `EMA(${period}) ${formatPrice(lastValue(values))}`, color: TA_LINE_COLORS.ema[index] });
+      });
+    }
+    if (settings.sma.on) {
+      settings.sma.periods.forEach((period, index) => {
+        const values = sma(closes, period);
+        addLine(values, TA_LINE_COLORS.sma[index]);
+        legendItems.push({ label: `SMA(${period}) ${formatPrice(lastValue(values))}`, color: TA_LINE_COLORS.sma[index] });
+      });
+    }
+    if (settings.bollinger.on) {
+      const bands = bollinger(closes, settings.bollinger.period, settings.bollinger.mult);
+      addLine(bands.upper, TA_LINE_COLORS.bollinger, { dashed: true });
+      addLine(bands.middle, TA_LINE_COLORS.bollinger);
+      addLine(bands.lower, TA_LINE_COLORS.bollinger, { dashed: true });
+      legendItems.push({
+        label: `BB(${settings.bollinger.period},${settings.bollinger.mult}) ${formatPrice(lastValue(bands.lower))}–${formatPrice(lastValue(bands.upper))}`,
+        color: TA_LINE_COLORS.bollinger,
+      });
+    }
+    if (settings.vwap.on) {
+      const values = vwap(numeric);
+      addLine(values, TA_LINE_COLORS.vwap);
+      legendItems.push({ label: `VWAP ${formatPrice(lastValue(values))}`, color: TA_LINE_COLORS.vwap });
+    }
+    if (settings.ichimoku.on) {
+      const cloud = ichimoku(numeric);
+      addLine(cloud.tenkan, TA_LINE_COLORS.ichimoku.tenkan);
+      addLine(cloud.kijun, TA_LINE_COLORS.ichimoku.kijun);
+      // Senkou spans plot 26 periods ahead, Chikou 26 back (Hosoda); future
+      // timestamps use the median candle spacing. Lines only, no cloud fill.
+      const spacings = numeric.slice(1).map((candle, index) => candle.time - numeric[index].time)
+        .sort((a, b) => a - b);
+      const step = spacings[Math.floor(spacings.length / 2)] ?? 0;
+      const shifted = (values: IndicatorSeries, color: string, periods: number) => {
+        const line = chart.addSeries(LineSeries, {
+          color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+        });
+        line.setData(values.flatMap((value, index) => {
+          const time = numeric[index].time + periods * step;
+          return value === null || time < numeric[0].time
+            ? []
+            : [{ time: time as UTCTimestamp, value }];
+        }));
+      };
+      shifted(cloud.senkouA, TA_LINE_COLORS.ichimoku.senkouA, cloud.displacement);
+      shifted(cloud.senkouB, TA_LINE_COLORS.ichimoku.senkouB, cloud.displacement);
+      shifted(cloud.chikou, TA_LINE_COLORS.ichimoku.chikou, -cloud.displacement);
+      legendItems.push({
+        label: `Ichimoku ${formatPrice(lastValue(cloud.tenkan))} / ${formatPrice(lastValue(cloud.kijun))}`,
+        color: TA_LINE_COLORS.ichimoku.kijun,
+      });
+    }
+
+    // Support/resistance, Fibonacci, pivots: dashed price lines with axis labels.
+    if (settings.sr.on) {
+      const levels = swingLevels(numeric, settings.sr.sensitivity, settings.sr.levels);
+      levels.resistance.forEach((level) => {
+        series.createPriceLine({
+          price: level.price, color: negative, lineWidth: 1, lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true, title: t("chart.ta.resistance"),
+        });
+        legendItems.push({
+          label: `${t("chart.ta.resistance")} ${formatPrice(level.price)} · ${t("chart.ta.touches", { count: level.touches })}`,
+          color: negative,
+        });
+      });
+      levels.support.forEach((level) => {
+        series.createPriceLine({
+          price: level.price, color: positive, lineWidth: 1, lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true, title: t("chart.ta.support"),
+        });
+        legendItems.push({
+          label: `${t("chart.ta.support")} ${formatPrice(level.price)} · ${t("chart.ta.touches", { count: level.touches })}`,
+          color: positive,
+        });
+      });
+    }
+    if (settings.fibonacci.on) {
+      const fib = fibonacciLevels(numeric);
+      fib?.levels.forEach(({ ratio, price }) => {
+        series.createPriceLine({
+          price, color: TA_LINE_COLORS.fibonacci, lineWidth: 1, lineStyle: LineStyle.Dotted,
+          axisLabelVisible: true, title: `${(ratio * 100).toFixed(1)}%`,
+        });
+      });
+      const golden = fib?.levels.find((level) => level.ratio === 0.618);
+      if (golden) {
+        legendItems.push({ label: `Fib 61.8% ${formatPrice(golden.price)}`, color: TA_LINE_COLORS.fibonacci });
+      }
+    }
+    if (settings.pivot.on) {
+      const pivots = pivotPoints(numeric);
+      if (pivots) {
+        ([["R2", pivots.r2], ["R1", pivots.r1], ["P", pivots.p], ["S1", pivots.s1], ["S2", pivots.s2]] as const)
+          .forEach(([title, price]) => {
+            series.createPriceLine({
+              price, color: TA_LINE_COLORS.pivot, lineWidth: 1,
+              lineStyle: title === "P" ? LineStyle.Solid : LineStyle.Dashed,
+              axisLabelVisible: true, title,
+            });
+          });
+        legendItems.push({ label: `Pivot ${formatPrice(pivots.p)}`, color: TA_LINE_COLORS.pivot });
+      }
+    }
+
+    if (settings.volume.on) {
+      const volume = chart.addSeries(HistogramSeries, {
+        priceScaleId: "volume",
+        priceFormat: { type: "volume" },
+      });
+      volume.setData(numeric.map((candle) => ({
+        time: candle.time as UTCTimestamp,
+        value: candle.volume,
+        color: candle.close >= candle.open ? positive : negative,
+      })));
+      chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    }
+
+    // Momentum oscillators, each in its own pane below the price pane.
+    let nextPane = 1;
+    if (settings.rsi.on) {
+      const values = rsi(closes, settings.rsi.period);
+      const line = addLine(values, TA_LINE_COLORS.rsi, { paneIndex: nextPane });
+      [30, 70].forEach((price) => line.createPriceLine({
+        price, color: borderStrong, lineWidth: 1, lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true, title: String(price),
+      }));
+      legendItems.push({
+        label: `RSI(${settings.rsi.period}) ${lastValue(values)?.toFixed(1) ?? "—"}`,
+        color: TA_LINE_COLORS.rsi,
+      });
+      nextPane += 1;
+    }
+    if (settings.macd.on) {
+      const result = macd(closes, settings.macd.fast, settings.macd.slow, settings.macd.signal);
+      const histogram = chart.addSeries(HistogramSeries, {
+        priceLineVisible: false, lastValueVisible: false,
+      }, nextPane);
+      histogram.setData(result.histogram.flatMap((value, index) =>
+        value === null ? [] : [{
+          time: numeric[index].time as UTCTimestamp,
+          value,
+          color: value >= 0 ? positive : negative,
+        }]));
+      addLine(result.macd, TA_LINE_COLORS.macd, { paneIndex: nextPane });
+      addLine(result.signal, TA_LINE_COLORS.macdSignal, { paneIndex: nextPane });
+      const lastHistogram = lastValue(result.histogram);
+      legendItems.push({
+        label: `MACD ${lastHistogram === undefined ? "—" : lastHistogram >= 0 ? "▲" : "▼"}`,
+        color: TA_LINE_COLORS.macd,
+      });
+      nextPane += 1;
+    }
+    if (settings.stochastic.on) {
+      const result = stochastic(numeric, settings.stochastic.period);
+      const line = addLine(result.k, TA_LINE_COLORS.stochasticK, { paneIndex: nextPane });
+      addLine(result.d, TA_LINE_COLORS.stochasticD, { paneIndex: nextPane });
+      [20, 80].forEach((price) => line.createPriceLine({
+        price, color: borderStrong, lineWidth: 1, lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true, title: String(price),
+      }));
+      legendItems.push({
+        label: `Stoch(${settings.stochastic.period}) ${lastValue(result.k)?.toFixed(1) ?? "—"}`,
+        color: TA_LINE_COLORS.stochasticK,
+      });
+      nextPane += 1;
+    }
+    if (settings.atr.on) {
+      const values = atr(numeric, settings.atr.period);
+      addLine(values, TA_LINE_COLORS.atr, { paneIndex: nextPane });
+      legendItems.push({
+        label: `ATR(${settings.atr.period}) ${formatPrice(lastValue(values))}`,
+        color: TA_LINE_COLORS.atr,
+      });
+      nextPane += 1;
+    }
+    if (nextPane > 1) {
+      const panes = chart.panes();
+      panes[0]?.setStretchFactor(3);
+      panes.slice(1).forEach((pane) => pane.setStretchFactor(1));
+    }
+    setLegend(legendItems);
 
     const candleTimes = data.map((point) => Number(point.time));
     // Marker text is clipped at the right edge, where recent fills sit; the header names the latest fill instead.
@@ -506,26 +734,26 @@ export function MarketCandleChart({
       resizeObserver.disconnect();
       chart.remove();
     };
-  }, [analysisOn, candles, interval, orders, rule, symbol, t]);
+  }, [analysisOn, candles, interval, orders, rule, settings, symbol, t]);
 
   return (
-    <Card className={`flex h-[480px] flex-col overflow-hidden ${className ?? ""}`}>
+    <Card
+      className={`relative flex flex-col overflow-hidden ${className ?? ""}`}
+      style={{ height: 480 + Math.min(paneCount, 4) * 110 }}
+    >
       <CardHeader className="shrink-0 gap-3">
         <div className="min-w-0 flex-1">
           <CardTitle>{t("chart.marketTitle", { symbol, interval })}</CardTitle>
           <CardDescription>{t("chart.marketDesc", { seconds: interval === "1m" ? 10 : 30 })}</CardDescription>
           <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px]">
-            <span className="text-accent">MA(7) {maValues[0]}</span>
-            <span className="text-text-muted">MA(25) {maValues[1]}</span>
-            <span className="rounded bg-[var(--surface)] px-1 text-text">MA(99) {maValues[2]}</span>
+            {legend.map((item) => (
+              <span key={item.label} style={item.color ? { color: item.color } : undefined}>{item.label}</span>
+            ))}
             {latestFill && <span className={latestFill.startsWith("▲") ? "text-[var(--positive)]" : "text-[var(--negative)]"}>{latestFill}</span>}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]" aria-label={t("chart.analysis")}>
-            <label className="flex items-center gap-1">
-              <input type="checkbox" checked={analysisOn} onChange={(event) => setAnalysisOn(event.target.checked)} />
-              {t("chart.analysis")}
-            </label>
-            {analysisOn && <>
+          {analysisOn && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]" aria-label={t("chart.analysis")}>
+              <span>{t("chart.analysis")}</span>
               {([["common.entryPct", entryPct, setEntryPct], ["common.stopPct", stopPct, setStopPct]] as const).map(([key, value, set]) =>
                 <label key={key} className="flex items-center gap-1">{t(key)}
                   <input className="h-5 w-10 rounded border border-border-strong bg-surface px-1 font-mono text-text"
@@ -553,10 +781,10 @@ export function MarketCandleChart({
                   </span>;
                 })}
               </span>}
-            </>}
-          </div>
+            </div>
+          )}
         </div>
-        <div className="flex shrink-0 flex-wrap gap-1" aria-label="Chart intervals">
+        <div className="flex shrink-0 flex-wrap items-start gap-1" aria-label="Chart intervals">
           {(["1m", "15m", "1h", "4h", "1d", "1w"] as const).map((value) => (
             <button key={value} type="button" aria-pressed={interval === value}
               onClick={() => onIntervalChange(value)}
@@ -566,9 +794,22 @@ export function MarketCandleChart({
               {value === "1d" ? "1D" : value === "1w" ? "1W" : value}
             </button>
           ))}
+          <button
+            type="button"
+            aria-label={t("chart.ta.settings")}
+            aria-expanded={panelOpen}
+            onClick={() => setPanelOpen((open) => !open)}
+            className={`flex h-8 w-8 items-center justify-center rounded ${
+              panelOpen
+                ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                : "text-[var(--bar-muted)] hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <Settings className="h-4 w-4" aria-hidden />
+          </button>
         </div>
       </CardHeader>
-      <CardContent className="min-h-0 flex-1">
+      <CardContent className="relative min-h-0 flex-1">
         {candles.length === 0 ? (
           <div role="status" className="flex h-full items-center justify-center rounded border border-dashed border-[var(--border)] text-sm text-[var(--text-muted)]">
             {t("chart.waiting")}
@@ -579,6 +820,11 @@ export function MarketCandleChart({
             className="h-full w-full"
             aria-label={t("chart.marketAria", { symbol, interval })}
           />
+        )}
+        {panelOpen && (
+          <div className="absolute right-3 top-1 z-20 max-h-[calc(100%-0.5rem)] overflow-y-auto">
+            <TaSettingsPanel settings={settings} onChange={setSettings} t={t} />
+          </div>
         )}
       </CardContent>
     </Card>
