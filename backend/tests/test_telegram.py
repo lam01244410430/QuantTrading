@@ -335,7 +335,12 @@ def test_report_sends_monitor_section_without_equity(replay_database, monkeypatc
             await _seed_monitor_bots(connection, username, [(name, "running", True)])
 
             async def monitor_for_bot(connection, bot):
-                return _monitor_result("insufficient_data", live_bars=12)
+                return _monitor_result(
+                    "insufficient_data",
+                    live_bars=12,
+                    research_sharpe="0.8778",
+                    sharpe_z="-0.0796",
+                )
 
             monkeypatch.setattr(telegram.monitor, "monitor_for_bot", monitor_for_bot)
             return await telegram.report(connection, day)
@@ -343,7 +348,9 @@ def test_report_sends_monitor_section_without_equity(replay_database, monkeypatc
     text = _run_replay(replay_database, scenario)
     assert text is not None
     assert "Theo dõi suy yếu (A6b):" in text
-    assert f"{name} (BTCUSDT 1d): chưa đủ dữ liệu, 12/30 nến" in text
+    assert (
+        f"{name} (BTCUSDT 1d): chưa đủ dữ liệu, 12/30 nến, Sharpe — so với 0.8778 (z -0.0796)"
+    ) in text
     assert "Lệnh paper khớp:" not in text
 
 

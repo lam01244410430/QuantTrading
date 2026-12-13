@@ -134,7 +134,7 @@ async def monitor_lines(connection) -> tuple[list[str], list[str]]:
             line += f", {result.live_bars}/{monitor.MONITOR_MIN_BARS} nến"
         if result.sharpe_z is not None:
             line += (
-                f", Sharpe {result.live_sharpe} so với {result.research_sharpe}"
+                f", Sharpe {result.live_sharpe or '—'} so với {result.research_sharpe}"
                 f" (z {result.sharpe_z})"
             )
         if result.ic_z is not None:

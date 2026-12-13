@@ -1,5 +1,9 @@
 # Active context
 
+**2026-12-14 — Telegram Sharpe dash.** A6c, the daily A6b Telegram report and
+Q9 are deployed (`dca81a8`). The Telegram monitor line prints `Sharpe —` instead
+of `Sharpe None` when live Sharpe is undefined.
+
 **2026-12-13 — Q9 paper execution-cost calibration.** Implemented ADR 033 on
 independent branch `devin/1797174895-q9-execution-cost-calibration`, based on
 `origin/main` at `98620ab`. The authenticated owner-scoped endpoint summarizes
