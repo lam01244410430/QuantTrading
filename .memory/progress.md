@@ -1,24 +1,27 @@
 # Progress
 
-- Alpha A6b decay monitoring is implemented per ADR 032: read-only owner-scoped
-  API and BFF route, pure decay metrics, strategy-intent parity with risk exits
-  excluded/countable, and localized on-demand bot-card UI. Rotation is reported
-  unsupported; missing linked research is gated as `no_research`. qtq2
-  Compose-gated tests passed (110, zero skipped). The local backend run had
-  95 passes, 14 skips and one overlap-correction test failure; the test was
-  corrected to derive expected z from raw ICs and its focused rerun passed.
-  Ruff, web typecheck, 23 related Vitest tests and production build passed; the
-  post-timestamp-fix paper-bots suite passed 9 tests and typecheck/build passed
-  again. The UI was visually checked at 1440px; see
-  `/home/ubuntu/screenshots/ss_8d8fd798.png`. A6 is complete except rotation
-  and logistic bots, which are out of scope. A parity follow-up caps comparison
-  at the penultimate live bar and skips windows shorter than two bars; local
-  monitor tests passed (14, one Compose skip), qtq2 monitor tests passed (15),
-  Ruff and diff checks passed, and API/worker/web containers were unchanged.
-  PR #84 review follow-ups now count all non-risk strategy intents at live
-  candle opens regardless of status/detail, and include the candle in progress
-  at bot creation. Local monitor tests passed (16, one Compose skip); qtq2
-  passed 17 including the Compose API/read-only regression. Ruff passed.
+- A6b now appends a read-only monitor section to the daily UTC Telegram report;
+  decay alerts repeat each day until the bot recovers. Monitor-only reports do
+  not require equity snapshots, and per-bot calculation failures are isolated.
+  The `monitor_for_bot(connection, bot)` extraction preserves owner-scoped
+  lookup/404 handling and uses the bot's username for research ownership.
+
+- Alpha A6c extends ADR 032's read-only monitor to rotation bots with hedge
+  parity: rotations use the shared owner-matched research gate, aligned symbol
+  candles, worker funding buckets, and a cadence-aligned `simulate_rotation`
+  anchor. Multiset parity is keyed by action, symbol and leg; rebalance fills
+  and the newest live bar are excluded. Review fixes bound warm-up rows per
+  symbol, preserve rebalance phase when the live window slides, pass tuned
+  parameters through `params_at`, and flag a leading gap when a raw clock
+  candle in the newest capped clock window precedes the aligned live start,
+  avoiding a false gap when the cap advances the window. Local monitor tests
+  passed (24, 4 Compose-gated skips); qtq2 tests passed (28). Ruff and
+  diff-check passed; qtq2 app containers remained running and `quanttrading-*`
+  was untouched.
+  Schema, UI, OpenAPI, ADR and API/roadmap docs are updated. The monitor-result
+  visual check remains incomplete because the running qtq2 API does not expose
+  the endpoint, and PR #85 CI remains paused at 2 passed, 0 failed, 4 pending,
+  1 skipped.
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability
@@ -37,8 +40,8 @@
   0031, all 93 targeted gated tests passed across the full run and migration
   rerun, including one-bar parity. Ruff, web typecheck, 38 Vitest tests and
   production build passed. ADR 027 notes stored weights' four-decimal
-  precision and possible differences near thresholds. A6b decay monitoring
-  completes A6; rotation and logistic bots remain out of scope.
+  precision and possible differences near thresholds. A6c extends the decay
+  monitor to rotation bots; logistic bot attachment remains out of scope.
 
 - Added the Vietnamese project documentation set in `docs/tai-lieu-du-an/`,
   linked it from the root README and beginner dashboard guide, and corrected

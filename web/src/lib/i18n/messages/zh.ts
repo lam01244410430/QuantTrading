@@ -459,6 +459,8 @@ export const zh: Record<MessageKey, string> = {
   "bots.monitor.matched": "匹配",
   "bots.monitor.missed": "缺失",
   "bots.monitor.extra": "多余",
+  "bots.monitor.hedgeActions": "对冲操作",
+  "bots.monitor.hedge": "对冲",
   "bots.monitor.riskExits": "风险退出",
   "bots.monitor.differences": "决策差异",
   "bots.monitor.expected": "预期",

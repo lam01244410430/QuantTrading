@@ -1,28 +1,46 @@
 # Active context
 
-**2026-12-13 — Alpha A6b bot decay monitor.** Implemented ADR 032 as a
-read-only monitor with an owner-scoped API, pure metric computation, and an
-on-demand bot-card view in EN/VI/ZH. Rotation bots are `unsupported`; bots with
-no linked research are `no_research`. Parity compares only strategy intents
-at candle opens, excluding and counting `stop_loss`/`btc_guard` risk exits.
-The live window uses the newest gap-free run and ADR bounds. Updated OpenAPI,
-API/roadmap docs and session history. A6 is complete except rotation and
-logistic bots, which remain out of scope.
-The qtq2 Compose test run passed 110 tests with zero skips. The local backend
-run initially had 95 passes, 14 skips and one overlap-correction test failure;
-the test was corrected to use raw ICs and its focused rerun passed. Ruff,
-web typecheck, related Vitest suites (23 passed), and production build passed;
-after the monitor timestamp fix, the paper-bots suite passed 9 tests and
-typecheck/build passed again. The final monitor card was visually checked at
-1440px; screenshot: `/home/ubuntu/screenshots/ss_8d8fd798.png`.
-A parity review follow-up excludes the newest live bar (and skips parity with
-fewer than two live bars). The monitor test file passed locally (14 passed,
-one Compose skip) and through qtq2 (15 passed); Ruff and diff checks passed.
-The qtq2 API, worker and web containers retained their IDs and start times.
-A PR #84 follow-up counts every non-risk strategy intent at a live candle open
-regardless of status or detail, and starts the live window at the interval
-floor of bot creation time. Local monitor tests passed (16, one Compose skip);
-qtq2 passed 17, including the mid-candle API regression. Ruff passed.
+**2026-12-13 — Daily A6b Telegram report.** The stacked Telegram branch extracts
+`monitor_for_bot(connection, bot)` without changing owner-scoped API lookup,
+then adds the read-only monitor lines and repeat-while-decaying warning to the
+daily UTC report. Monitor-only reports are sent without equity snapshots; bot
+calculation errors are isolated per nested transaction.
+
+**2026-12-13 — A6c cap-aware alignment-gap review fix.** The rotation-only gap
+check now compares `live_start` against the first of the newest
+`MONITOR_MAX_LIVE_BARS` raw clock candles at or after `first_live_open`, avoiding
+a false gap when the live window cap advances its start. A pure capped-history
+test confirms complete alignment reports no gap; the missing-non-clock-candle
+test still passes. Local monitor tests passed (24, 4 Compose-gated skips);
+qtq2 tests passed all 28. Ruff and diff-check passed; only the qtq2 tests image
+was rebuilt/run with `--no-deps`, and qtq2 API/worker/web stayed running.
+`quanttrading-*` was untouched. PR #85 CI was paused at the `0f05050` snapshot
+(2 passed, 0 failed, 4 pending, 1 skipped); no post-push checks were run.
+
+**2026-12-13 — A6c leading alignment-gap review fix.** Rotation monitoring now
+flags a leading gap when the first raw clock-symbol candle at or after
+`first_live_open` precedes the aligned `live_start`; single-coin behavior and
+parity-window counts remain unchanged. Local monitor tests passed (23, 4
+Compose-gated skips); the qtq2 tests service passed all 27 tests. Ruff and
+`git diff --check` passed. Only the qtq2 tests image was rebuilt/run with
+`--no-deps`; qtq2 API/worker/web stayed running and `quanttrading-*` was
+untouched. PR #85 CI remains paused at the 9f05608 snapshot (4 passed, 0
+failed, 2 pending, 1 skipped).
+
+**2026-12-13 — Alpha A6c rotation decay monitor.** Extended ADR 032's
+read-only monitor to rotation bots, including hedge parity. Rotations use the
+same successful owner-matched research gate, aligned per-symbol candles, the
+worker's funding attachment, and a cadence-aligned shadow anchor. Parity
+matches `(action, symbol, leg)` and excludes rebalance fills and the newest
+live bar; spot/hedge differences and optional hedge-action counts are
+displayed in EN/VI/ZH. Review fixes now bound warm-up rows per symbol, preserve
+rebalance phase when the live window slides, and pass tuned parameters through
+`params_at`. Local monitor tests passed (22, 4 Compose-gated skips); the qtq2
+tests service passed all 26 tests. Ruff and diff-check passed. The qtq2 app
+containers remained running; `quanttrading-*` was untouched. PR #85 CI remains
+paused. The monitor-result visual check remains incomplete because the running
+qtq2 API does not expose the endpoint. A6 is complete for supported bots;
+logistic bot attachment remains out of scope.
 
 **2026-12-09 — Research Lab and provenance.** ADR 028 adds a local, chronological
 holdout with frozen walk-forward parameters and a fee/slippage grid. Successful

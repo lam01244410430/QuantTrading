@@ -6,12 +6,14 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, func, insert, select
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, telegram, trading
 from backend.database import (
-    audit_log, create_engine, live_equity_snapshots, paper_bot_events, paper_bots, paper_equity_snapshots,
-    telegram_state,
+    admins, audit_log, backtests, create_engine, live_equity_snapshots, paper_bot_events, paper_bots,
+    paper_equity_snapshots, telegram_state,
 )
+from backend.schemas import BotMonitor
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
 
@@ -25,6 +27,74 @@ def run(scenario):
             await engine.dispose()
 
     return asyncio.run(execute())
+
+
+def _run_replay(database, scenario):
+    async def execute():
+        engine = create_async_engine(database.render_as_string(hide_password=False))
+        try:
+            return await scenario(engine)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(execute())
+
+
+def _monitor_result(status, **changes):
+    values = {
+        "status": status,
+        "reasons": [],
+        "live_start": None,
+        "live_bars": None,
+        "gap": None,
+        "live_return_pct": None,
+        "live_sharpe": None,
+        "research_sharpe": None,
+        "sharpe_z": None,
+        "live_fills": None,
+        "live_ic": None,
+        "research_ic": None,
+        "ic_z": None,
+        "ic_pairs": None,
+        "ic_horizon": None,
+        "decisions_matched": None,
+        "decisions_missed": None,
+        "decisions_extra": None,
+        "hedge_actions": None,
+        "risk_exits": None,
+        "differences": [],
+    }
+    values.update(changes)
+    return BotMonitor(**values)
+
+
+async def _seed_monitor_bots(connection, username, definitions):
+    await connection.execute(insert(admins).values(username=username, password_hash="test"))
+    research_id = uuid4()
+    await connection.execute(insert(backtests).values(
+        id=research_id,
+        username=username,
+        status="succeeded",
+        request={},
+        result={},
+    ))
+    bot_ids = {}
+    for name, status, linked in definitions:
+        bot_id = uuid4()
+        await connection.execute(insert(paper_bots).values(
+            id=bot_id,
+            username=username,
+            name=name,
+            symbol="BTCUSDT",
+            interval="1d",
+            strategy="momentum",
+            params={},
+            order_notional_usdt=Decimal("100"),
+            status=status,
+            research_run_id=research_id if linked else None,
+        ))
+        bot_ids[name] = bot_id
+    return bot_ids
 
 
 @pytest.fixture
@@ -182,8 +252,13 @@ def test_alerts_include_system_halts_only_inside_the_window():
     assert not any("outside_before" in line or "outside_after" in line for line in lines)
 
 
-def test_report_is_the_change_between_two_opening_snapshots(sent):
+def test_report_is_the_change_between_two_opening_snapshots(sent, monkeypatch):
     day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
+
+    async def no_monitor_lines(connection):
+        return [], []
+
+    monkeypatch.setattr(telegram, "monitor_lines", no_monitor_lines)
 
     async def scenario(engine):
         username = auth.admin_username()
@@ -205,10 +280,171 @@ def test_report_is_the_change_between_two_opening_snapshots(sent):
     assert "Lệnh paper khớp: 0" in text
 
 
-def test_report_suppresses_live_pnl_after_a_credential_change(sent):
+def test_report_includes_decay_warning_and_monitor_lines(replay_database, monkeypatch):
+    day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
+    previous = day - timedelta(days=1)
+    username = f"telegram_monitor_{uuid4().hex[:8]}"
+    ok_name, decay_name = "A monitor OK", "B monitor decay"
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            ids = await _seed_monitor_bots(connection, username, [
+                (ok_name, "running", True),
+                (decay_name, "running", True),
+            ])
+            await connection.execute(insert(paper_equity_snapshots).values([
+                {"username": username, "day": previous, "equity_usdt": Decimal("10000")},
+                {"username": username, "day": day, "equity_usdt": Decimal("10100")},
+            ]))
+
+            async def monitor_for_bot(connection, bot):
+                if bot["id"] == ids[ok_name]:
+                    return _monitor_result(
+                        "ok",
+                        live_bars=42,
+                        live_sharpe="1.2345",
+                        research_sharpe="0.5000",
+                        sharpe_z="0.2500",
+                        decisions_matched=7,
+                        decisions_missed=1,
+                        decisions_extra=2,
+                    )
+                return _monitor_result("decay", live_bars=35)
+
+            monkeypatch.setattr(telegram.monitor, "monitor_for_bot", monitor_for_bot)
+            return await telegram.report(connection, day)
+
+    text = _run_replay(replay_database, scenario)
+    lines = text.splitlines()
+    assert lines[0] == "Báo cáo ngày 2031-05-01 (UTC)"
+    assert lines[1] == f"CẢNH BÁO A6b: 1 bot suy yếu: {decay_name}"
+    assert "Theo dõi suy yếu (A6b):" in lines
+    assert (
+        f"{ok_name} (BTCUSDT 1d): ổn, 42/30 nến, Sharpe 1.2345 so với 0.5000 "
+        "(z 0.2500), khớp 7, thiếu 1, thừa 2"
+    ) in lines
+
+
+def test_report_sends_monitor_section_without_equity(replay_database, monkeypatch):
+    day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
+    username = f"telegram_no_equity_{uuid4().hex[:8]}"
+    name = "No equity monitor"
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            await _seed_monitor_bots(connection, username, [(name, "running", True)])
+
+            async def monitor_for_bot(connection, bot):
+                return _monitor_result("insufficient_data", live_bars=12)
+
+            monkeypatch.setattr(telegram.monitor, "monitor_for_bot", monitor_for_bot)
+            return await telegram.report(connection, day)
+
+    text = _run_replay(replay_database, scenario)
+    assert text is not None
+    assert "Theo dõi suy yếu (A6b):" in text
+    assert f"{name} (BTCUSDT 1d): chưa đủ dữ liệu, 12/30 nến" in text
+    assert "Lệnh paper khớp:" not in text
+
+
+def test_report_returns_none_without_equity_or_eligible_bots(replay_database):
+    day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            return await telegram.report(connection, day)
+
+    assert _run_replay(replay_database, scenario) is None
+
+
+def test_monitor_error_does_not_hide_other_bots(replay_database, monkeypatch):
+    day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
+    username = f"telegram_monitor_error_{uuid4().hex[:8]}"
+    failed_name, ok_name = "A monitor error", "B monitor ok"
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            await _seed_monitor_bots(connection, username, [
+                (failed_name, "running", True),
+                (ok_name, "running", True),
+            ])
+
+            async def monitor_for_bot(connection, bot):
+                if bot["name"] == failed_name:
+                    raise ValueError("synthetic monitor failure")
+                return _monitor_result("ok", live_bars=31)
+
+            monkeypatch.setattr(telegram.monitor, "monitor_for_bot", monitor_for_bot)
+            return await telegram.report(connection, day)
+
+    text = _run_replay(replay_database, scenario)
+    assert f"{failed_name}: lỗi tính theo dõi" in text
+    assert f"{ok_name} (BTCUSDT 1d): ổn, 31/30 nến" in text
+
+
+def test_monitor_lines_only_queries_running_researched_bots(replay_database, monkeypatch):
+    username = f"telegram_monitor_filter_{uuid4().hex[:8]}"
+    eligible, stopped, unlinked = "Eligible", "Stopped", "No research"
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            ids = await _seed_monitor_bots(connection, username, [
+                (eligible, "running", True),
+                (stopped, "stopped", True),
+                (unlinked, "running", False),
+            ])
+            queried = []
+
+            async def monitor_for_bot(connection, bot):
+                queried.append(bot["id"])
+                return _monitor_result("decay", live_bars=30)
+
+            monkeypatch.setattr(telegram.monitor, "monitor_for_bot", monitor_for_bot)
+            lines, decaying_names = await telegram.monitor_lines(connection)
+            return ids, queried, lines, decaying_names
+
+    ids, queried, lines, decaying_names = _run_replay(replay_database, scenario)
+    assert queried == [ids[eligible]]
+    assert len(lines) == 1 and eligible in lines[0]
+    assert stopped not in "\n".join(lines)
+    assert unlinked not in "\n".join(lines)
+    assert decaying_names == [eligible]
+
+
+def test_monitor_lines_are_capped(replay_database, monkeypatch):
+    username = f"telegram_monitor_cap_{uuid4().hex[:8]}"
+    names = ["A cap bot", "B cap bot", "C cap bot"]
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            await _seed_monitor_bots(
+                connection, username, [(name, "running", True) for name in names],
+            )
+
+            async def monitor_for_bot(connection, bot):
+                return _monitor_result("ok")
+
+            monkeypatch.setattr(telegram.monitor, "monitor_for_bot", monitor_for_bot)
+            monkeypatch.setattr(telegram, "MAX_ALERT_LINES", 1)
+            return await telegram.monitor_lines(connection)
+
+    lines, decaying_names = _run_replay(replay_database, scenario)
+    assert lines == [
+        "A cap bot (BTCUSDT 1d): ổn",
+        "… và 2 bot khác",
+    ]
+    assert decaying_names == []
+
+
+def test_report_suppresses_live_pnl_after_a_credential_change(sent, monkeypatch):
     day = datetime(2031, 5, 2, tzinfo=timezone.utc).date()
     previous_created_at = datetime(2031, 5, 1, 0, 0, tzinfo=timezone.utc)
     current_created_at = datetime(2031, 5, 2, 0, 0, tzinfo=timezone.utc)
+
+    async def no_monitor_lines(connection):
+        return [], []
+
+    monkeypatch.setattr(telegram, "monitor_lines", no_monitor_lines)
 
     async def scenario(engine):
         username = auth.admin_username()

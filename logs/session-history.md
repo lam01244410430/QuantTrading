@@ -866,3 +866,88 @@ qtq2 database/Redis runtime values and matching its BFF network. API/worker/web
 container IDs and start times were unchanged; `quanttrading-*` was untouched.
 PR #84 CI monitoring was paused at the lead's request after its initial
 snapshot of 2 passed, 0 failed, 4 pending and 1 skipped.
+
+## 2026-12-13 — Alpha A6c rotation decay monitor
+
+Extended ADR 032's read-only decay monitor to rotation bots, including the
+paper hedge. The monitor now uses the shared research gate, aligns every
+configured symbol, attaches funding through the worker path, and shadows
+`simulate_rotation` with `start = anchor = len(warmup)`. Parity matches
+per-timestamp `(action, symbol, leg)` multisets, labels spot/hedge fills,
+excludes rebalance fills and the newest live bar, and reports optional hedge
+action counts. Added pure tests, a Compose-gated bot/shadow hedge lifecycle
+parity test, and owner-scoped API coverage; updated OpenAPI, EN/VI/ZH, docs,
+and working memory. Local `test_monitor.py` passed 20 tests with 3
+Compose-gated skips; the qtq2 tests service passed all 23 tests. Ruff,
+typecheck, focused Vitest (23 tests), production build and `git diff --check`
+passed. The first full Compose rerun exposed a misindented retry loop in the
+test harness (1 failed, 22 passed); after correcting the indentation, the full
+file passed. Visual inspection reached the bot cards, but the running qtq2 API
+does not expose the monitor route, so the monitor-result layout could not be
+verified there.
+
+## 2026-12-13 — A6c monitor review fixes
+
+Fixed three rotation-monitor findings in separate commits: each symbol's
+warm-up now ends before that symbol's first live row; the replay anchor keeps
+the bot's `first_live_open + k * rebalance_bars * interval` phase when a
+1,500-bar window or gap moves the live start; and the shadow passes the bot's
+tuned parameters through `params_at`. ADR 032 documents cadence alignment and
+the approximate parity after gaps. Regressions cover a missing first clock
+candle in the loader, an off-cycle capped window with cadence-aligned intents,
+and forwarding `risk_aversion: 15`.
+
+Local `backend/tests/test_monitor.py` passed 22 tests with four Compose-gated
+skips. The qtq2 tests service passed all 26 tests with no skips; only the tests
+image was rebuilt and run with `--no-deps`. `.venv/bin/ruff check backend` and
+`git diff --check` passed. The first local run exposed an integer-vs-datetime
+timestamp comparison in the new cadence test; the fixture now compares epoch
+seconds. An initial separate Compose invocation did not inherit the runtime
+settings; the inline rerun used the existing qtq2 database/Redis/JWT settings
+and matching `172.31.0.0/28` BFF network and passed. qtq2 API, worker, and web
+containers remained running; `quanttrading-*` was untouched. PR #85 CI remains
+paused; no CI failure had been diagnosed before the pause.
+
+## 2026-12-13 — A6c leading alignment-gap review fix
+
+Fixed the accepted PR #85 review finding in the rotation-only path: the monitor
+compares the first raw clock-symbol candle at or after `first_live_open` with
+the aligned `live_start` and flags a gap if alignment moved the start later.
+The regression removes ETH's first live candle, checks the resulting gap and
+later aligned start, and verifies parity counts use later aligned candles.
+Single-coin behavior is unchanged.
+
+Local `backend/tests/test_monitor.py` passed 23 tests with four Compose-gated
+skips; the qtq2 tests service passed all 27 tests. Ruff and `git diff --check`
+passed. Only the qtq2 tests image was rebuilt and run with `--no-deps`. The
+qtq2 API, worker and web IDs were unchanged; `quanttrading-*` was untouched.
+PR #85 CI remains paused at the `9f05608` snapshot: four passed, zero failed,
+two pending and one skipped.
+
+## 2026-12-13 — A6c cap-aware alignment-gap review fix
+
+Adjusted rotation's leading-gap check to use the newest
+`MONITOR_MAX_LIVE_BARS` raw clock candles at or after `first_live_open`, matching
+the cap applied to aligned live candidates. This avoids flagging a gap merely
+because older raw candles fell outside the capped live window. A pure test
+monkeypatches the cap with complete aligned history and confirms `gap` stays
+false; the missing-non-clock-candle regression remains passing.
+
+Local `backend/tests/test_monitor.py` passed 24 tests with four Compose-gated
+skips; the qtq2 tests service passed all 28 tests. Ruff and `git diff --check`
+passed. Only the qtq2 tests image was rebuilt and run with `--no-deps`; qtq2
+API, worker and web IDs were unchanged, and `quanttrading-*` was untouched.
+PR #85 CI was paused at the `0f05050` snapshot: two passed, zero failed, four
+pending and one skipped. No CI checks were run after the push.
+
+## 2026-12-13 — Daily A6b Telegram report
+
+On stacked branch `devin/1797173926-telegram-a6b-report` from A6c `77ba8a0`,
+extracted `monitor_for_bot(connection, bot)` while retaining the API's
+owner-scoped fetch and 404 behavior. The daily Telegram report now lists
+running, researched supported bots, repeats a decay warning while decay
+persists, and sends monitor-only reports without equity snapshots. Each bot is
+evaluated in a nested transaction so one failure does not hide other results.
+Updated ADR 032, API contract, roadmap and project memory; added isolated
+report tests. No order, bot-control, transition-state, or migration path was
+added. CI is intentionally not checked after the push.

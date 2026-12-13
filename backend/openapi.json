@@ -910,6 +910,17 @@
             ],
             "title": "Gap"
           },
+          "hedge_actions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Actions"
+          },
           "ic_horizon": {
             "anyOf": [
               {
@@ -1103,6 +1114,7 @@
           "decisions_matched",
           "decisions_missed",
           "decisions_extra",
+          "hedge_actions",
           "risk_exits",
           "differences"
         ],
@@ -1140,6 +1152,32 @@
               }
             ],
             "title": "Expected"
+          },
+          "leg": {
+            "anyOf": [
+              {
+                "enum": [
+                  "spot",
+                  "hedge"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leg"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
           },
           "time": {
             "description": "UTC Unix seconds",
