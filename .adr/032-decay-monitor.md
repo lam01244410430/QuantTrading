@@ -1,4 +1,4 @@
-# ADR 028: Bot decay monitor
+# ADR 032: Bot decay monitor
 
 ## Status
 
@@ -19,8 +19,10 @@ compares a bot's live period with its research run and flags decay.
   changes or cancels an order.
 - Scope: bots with a linked succeeded walk-forward run (`research` is not null)
   and strategy `sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`,
-  `momentum` or `composite`. Otherwise `status = "no_research"` and every
-  metric is null. Consensus has no research, so it is always `no_research`.
+  `momentum` or `composite`. A bot without a linked run (consensus always,
+  or a deleted run) gets `status = "no_research"`; a rotation bot (ADR 029,
+  multi-coin with hedging) gets `status = "unsupported"`. Every metric is
+  null in both cases.
 - **Live window:** the bot's closed candles with `open_ts >= live_start`,
   where `live_start` = the first candle open after `paper_bots.created_at`
   (the first bar the bot could decide on), up to the newest closed candle,
@@ -41,9 +43,12 @@ compares a bot's live period with its research run and flags decay.
   `paper_bot_intents` (`open_ts`, `action`) in the same window.
   `decisions_matched`, `decisions_missed` (shadow decided, bot did not),
   `decisions_extra` (bot decided, shadow did not), and the first 10
-  differences `{time, expected, actual}`. Stops, restarts, risk halts or
-  failed orders can cause differences; parity is reported, not part of the
-  decay rule.
+  differences `{time, expected, actual}`. Only strategy intents count:
+  intents with `detail` null whose `open_ts` is a candle open. Risk exits
+  (`detail` `stop_loss` / `btc_guard`, keyed at check time) are excluded and
+  counted as `risk_exits`. Stops, restarts, risk halts, risk exits or failed
+  orders can cause differences; parity is reported, not part of the decay
+  rule.
 - **Return decay test:** with research out-of-sample Sharpe `S_R`
   (`walk_forward.out_of_sample_sharpe`), live Sharpe `S_L`, `n` live bars and
   `B = BARS_PER_YEAR[interval]`:
@@ -77,7 +82,7 @@ compares a bot's live period with its research run and flags decay.
 - Numbers are decimal strings with 4 decimals (z and IC), as in study reports.
 - UI: each bot card in the Bots panel has a "Decay monitor" line. It loads the
   monitor on demand (button) and shows:
-  - the status badge (`ok` / `decay` / `insufficient data` / `no research`);
+  - the status badge (`ok` / `decay` / `insufficient data` / `no research` / `unsupported`);
   - live bars;
   - live versus research Sharpe with `sharpe_z`;
   - live versus research IC with `ic_z` (composite);

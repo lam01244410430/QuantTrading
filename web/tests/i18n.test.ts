@@ -38,6 +38,20 @@ describe("i18n", () => {
     expect(tStatus(translator("zh"), "something_new")).toBe("something_new");
   });
 
+  it("localizes every decay monitor status and the monitor action", () => {
+    const keys = [
+      "bots.monitor.button",
+      "bots.monitor.status.ok",
+      "bots.monitor.status.decay",
+      "bots.monitor.status.insufficient_data",
+      "bots.monitor.status.no_research",
+      "bots.monitor.status.unsupported",
+    ] as const;
+    for (const locale of ["en", "vi", "zh"] as const) {
+      for (const key of keys) expect(translate(locale, key)).not.toBe(key);
+    }
+  });
+
   it("localizes paper order errors and keeps English by default", () => {
     expect(paperOrderError(409, "risk_halted")).toMatch(/halted/i);
     expect(paperOrderError(409, "risk_halted", translator("vi"))).toContain("Giao dịch đang bị dừng");

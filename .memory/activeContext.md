@@ -1,5 +1,21 @@
 # Active context
 
+**2026-12-13 — Alpha A6b bot decay monitor.** Implemented ADR 032 as a
+read-only monitor with an owner-scoped API, pure metric computation, and an
+on-demand bot-card view in EN/VI/ZH. Rotation bots are `unsupported`; bots with
+no linked research are `no_research`. Parity compares only strategy intents
+at candle opens, excluding and counting `stop_loss`/`btc_guard` risk exits.
+The live window uses the newest gap-free run and ADR bounds. Updated OpenAPI,
+API/roadmap docs and session history. A6 is complete except rotation and
+logistic bots, which remain out of scope.
+The qtq2 Compose test run passed 110 tests with zero skips. The local backend
+run initially had 95 passes, 14 skips and one overlap-correction test failure;
+the test was corrected to use raw ICs and its focused rerun passed. Ruff,
+web typecheck, related Vitest suites (23 passed), and production build passed;
+after the monitor timestamp fix, the paper-bots suite passed 9 tests and
+typecheck/build passed again. The final monitor card was visually checked at
+1440px; screenshot: `/home/ubuntu/screenshots/ss_8d8fd798.png`.
+
 **2026-12-09 — Research Lab and provenance.** ADR 028 adds a local, chronological
 holdout with frozen walk-forward parameters and a fee/slippage grid. Successful
 worker runs store their manifests in the existing result JSONB. Bot research

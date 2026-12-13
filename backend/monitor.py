@@ -1,4 +1,4 @@
-"""Read-only bot decay and decision-parity monitoring (ADR 028)."""
+"""Read-only bot decay and decision-parity monitoring (ADR 032)."""
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
@@ -50,9 +50,9 @@ def _seconds(value) -> int:
     return int(_utc(value).timestamp())
 
 
-def _empty_monitor() -> BotMonitor:
+def _empty_monitor(status: str = "no_research") -> BotMonitor:
     return BotMonitor(
-        status="no_research",
+        status=status,
         reasons=[],
         live_start=None,
         live_bars=None,
@@ -70,6 +70,7 @@ def _empty_monitor() -> BotMonitor:
         decisions_matched=None,
         decisions_missed=None,
         decisions_extra=None,
+        risk_exits=None,
         differences=[],
     )
 
@@ -82,7 +83,12 @@ def _research_range(run: Mapping) -> tuple[datetime, datetime] | None:
 
 
 def _has_research(bot: Mapping, run: Mapping | None) -> bool:
-    if not run or run.get("status") != "succeeded" or bot.get("strategy") not in MONITOR_STRATEGIES:
+    if (
+        not bot.get("research_run_id")
+        or not run
+        or run.get("status") != "succeeded"
+        or bot.get("strategy") not in MONITOR_STRATEGIES
+    ):
         return False
     request = run.get("request") or {}
     if not request.get("walk_forward") or _research_range(run) is None:
@@ -118,16 +124,23 @@ def _contiguous_warmup(
 def _decision_counts(
     expected: Sequence[tuple[datetime, str]],
     intents: Sequence[Mapping],
+    live_opens: set[datetime],
     start: datetime,
     end: datetime,
-) -> tuple[int, int, int, list[BotMonitorDifference]]:
+) -> tuple[int, int, int, int, list[BotMonitorDifference]]:
     expected_by_time: dict[datetime, Counter] = {}
     actual_by_time: dict[datetime, Counter] = {}
+    risk_exits = 0
     for timestamp, action in expected:
         expected_by_time.setdefault(_utc(timestamp), Counter())[action] += 1
     for intent in intents:
         timestamp = _utc(intent["open_ts"])
-        if start <= timestamp <= end and intent["action"] in ("BUY", "SELL"):
+        if not start <= timestamp <= end:
+            continue
+        if intent.get("detail") in ("stop_loss", "btc_guard"):
+            risk_exits += 1
+            continue
+        if intent.get("detail") is None and timestamp in live_opens and intent["action"] in ("BUY", "SELL"):
             actual_by_time.setdefault(timestamp, Counter())[intent["action"]] += 1
 
     matched = missed = extra = 0
@@ -156,7 +169,7 @@ def _decision_counts(
                 BotMonitorDifference(time=_seconds(timestamp), expected=None, actual=action)
                 for action in additional
             )
-    return matched, missed, extra, differences[:10]
+    return matched, missed, extra, risk_exits, differences[:10]
 
 
 def _composite_scores(bars: Sequence[Mapping], spec: CompositeSignalSpec) -> list[float | None]:
@@ -193,6 +206,8 @@ def compute_monitor(
     research_bars: Sequence[Mapping],
     intents: Sequence[Mapping],
 ) -> BotMonitor:
+    if bot.get("strategy") == "rotation":
+        return _empty_monitor("unsupported")
     if not _has_research(bot, run):
         return _empty_monitor()
 
@@ -319,11 +334,15 @@ def compute_monitor(
             live_ic = None
 
     if live:
-        matched, missed, extra, differences = _decision_counts(
-            expected, intents, live_start, _utc(live[-1]["open_ts"]),
+        matched, missed, extra, risk_exits, differences = _decision_counts(
+            expected,
+            intents,
+            {_utc(row["open_ts"]) for row in live},
+            live_start,
+            _utc(live[-1]["open_ts"]),
         )
     else:
-        matched, missed, extra, differences = 0, 0, 0, []
+        matched, missed, extra, risk_exits, differences = 0, 0, 0, 0, []
 
     reasons: list[str] = []
     if count >= MONITOR_MIN_BARS:
@@ -356,6 +375,7 @@ def compute_monitor(
         decisions_matched=matched,
         decisions_missed=missed,
         decisions_extra=extra,
+        risk_exits=risk_exits,
         differences=differences,
     )
 
@@ -368,6 +388,8 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
         ))).mappings().first()
         if bot is None:
             raise HTTPException(404, detail="Not found")
+        if bot["strategy"] == "rotation":
+            return _empty_monitor("unsupported")
         if bot["research_run_id"] is None or bot["strategy"] not in MONITOR_STRATEGIES:
             return _empty_monitor()
         run = (await connection.execute(select(
@@ -381,7 +403,6 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
             return _empty_monitor()
 
         interval = bot["interval"]
-        interval_seconds = INTERVAL_SECONDS[interval]
         live_rows = list(reversed((await connection.execute(select(candles).where(
             candles.c.exchange == market.EXCHANGE,
             candles.c.market == market.MARKET,
@@ -402,7 +423,7 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
                 candles.c.open_ts < live_rows[0]["open_ts"],
             ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
             intents = (await connection.execute(select(
-                paper_bot_intents.c.open_ts, paper_bot_intents.c.action,
+                paper_bot_intents.c.open_ts, paper_bot_intents.c.action, paper_bot_intents.c.detail,
             ).where(
                 paper_bot_intents.c.bot_id == bot_id,
                 paper_bot_intents.c.open_ts >= live_rows[0]["open_ts"],
@@ -432,7 +453,6 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
             ).order_by(candles.c.open_ts))).mappings().all()
             research_bars = [*research_warmup, *research_oos]
 
-        request = run["request"]
         spec = (
             CompositeSignalSpec.model_validate(bot["signal_spec"])
             if bot["strategy"] == "composite" else None

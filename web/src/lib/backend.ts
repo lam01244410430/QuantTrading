@@ -20,6 +20,7 @@ import type {
   PaperBot,
   PaperBotRequest,
   PaperBotEvent,
+  BotMonitor,
   StudyDetail,
   StudyRequest,
   StudyRun,
@@ -407,4 +408,10 @@ export async function listPaperBotEvents(sessionToken: string, id: string, limit
     `/api/v1/paper/bots/${encodeURIComponent(id)}/events?limit=${Math.max(1, Math.min(100, limit))}`,
     { sessionToken, fetchImpl },
   );
+}
+
+export async function getPaperBotMonitor(sessionToken: string, id: string, fetchImpl?: typeof fetch) {
+  return backendFetch<BotMonitor>(`/api/v1/paper/bots/${encodeURIComponent(id)}/monitor`, {
+    sessionToken, fetchImpl,
+  });
 }

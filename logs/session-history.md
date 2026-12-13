@@ -818,3 +818,22 @@ Core passed 163 tests and Ruff 0.8.6 passed. The disposable Compose run passed
 omits robustness, while the create/start gate receives the full saved result.
 Editing the response query requires approval under the task's restriction on
 `backend/bots.py`. The temporary Compose stack, volumes and `.env` were removed.
+
+## 2026-12-13 — Alpha roadmap A6b decay monitor
+
+Implemented ADR 032's read-only paper-bot monitor with pure calculations,
+owner-scoped API/BFF routes, and an on-demand EN/VI/ZH bot-card display.
+Rotation bots return `unsupported`; missing linked research returns
+`no_research`. Parity compares strategy intents at candle opens and excludes
+`stop_loss`/`btc_guard` risk exits, which are counted separately. Updated
+OpenAPI, API/roadmap docs and working memory.
+
+The qtq2 tests service passed 110 tests with zero skips; the Compose-gated
+cases ran without restarting API/worker/web. The local backend run initially
+reported 95 passed, 14 skipped and one overlap-correction test failure; the
+test's expected z was corrected to use raw IC values and the focused rerun
+passed. Ruff passed. Web typecheck, 23 related Vitest tests and production
+build passed; after correcting Unix-second timestamp formatting, the
+paper-bots suite passed 9 tests and typecheck/build passed again. The final
+monitor card was visually checked at 1440px
+(`/home/ubuntu/screenshots/ss_8d8fd798.png`).

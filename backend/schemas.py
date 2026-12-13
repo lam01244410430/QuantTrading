@@ -457,7 +457,7 @@ class BotMonitorDifference(BaseModel):
 
 
 class BotMonitor(BaseModel):
-    status: Literal["ok", "decay", "insufficient_data", "no_research"]
+    status: Literal["ok", "decay", "insufficient_data", "no_research", "unsupported"]
     reasons: list[Literal["sharpe", "ic"]]
     live_start: ChartTime | None
     live_bars: int | None
@@ -475,6 +475,7 @@ class BotMonitor(BaseModel):
     decisions_matched: int | None
     decisions_missed: int | None
     decisions_extra: int | None
+    risk_exits: int | None
     differences: list[BotMonitorDifference]
 
 

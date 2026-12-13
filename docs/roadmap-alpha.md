@@ -1,7 +1,8 @@
 # Roadmap: alpha research
 
-**Status:** A5 implemented. Each phase lands as its own PR and updates this file, an
-ADR where an architectural choice changes, `.memory/` and
+**Status:** A6b implemented. A6 is complete for supported non-rotation bots;
+rotation and logistic bots remain out of scope. Each phase lands as its own PR
+and updates this file, an ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
 sizing, portfolio, research gate), which made results trustworthy; this
@@ -127,3 +128,21 @@ whether it helps.
   informational. Composite is paper-only; rotation and logistic bots remain
   out of scope. A6b decay monitoring is next.
 - Definitions are in [ADR 027](../.adr/027-composite-paper-bots.md).
+
+## Phase A6b — Signal decay monitoring (implemented)
+
+- `backend/monitor.py` computes a read-only `BotMonitor` from the linked
+  successful walk-forward run, closed candles and strategy intents. No
+  migration or trading-path change is required.
+- A shadow replay uses `simulate_coin` with the linked request's costs and
+  sizing. Composite parity records the frozen-score decision callback along
+  the simulated position path; live and research IC use A1 forward returns
+  and Spearman correlation with the ADR's overlap correction.
+- Live analysis is bounded to the newest 1,500 bars and 1,000 warm-up bars,
+  then to the newest gap-free run. Strategy intents are candle-aligned and
+  `detail:null`; stop-loss/BTC-guard exits are reported separately.
+- `GET /paper/bots/{id}/monitor` and the on-demand Bots-panel monitor expose
+  status, decay metrics and parity. Missing/deleted research returns
+  `no_research`; rotation bots return `unsupported`. Rotation and logistic
+  bots remain out of scope.
+- Definitions are in [ADR 032](../.adr/032-decay-monitor.md).
