@@ -2,19 +2,21 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
 from . import exchange, live, market, trading
 from .composite import composite_signal
-from .database import backtests, candles, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import backtests, candles, funding_rates, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_rotation_decisions, paper_trade_orders
 from .funding import attach_funding
+from .rotation import rotation_selection
 from .schemas import (
     LIVE_BOT_ENTRY_NOTIONAL_USDT, CompositeSignalSpec, LiveOrderRequest, PaperBot,
-    PaperBotCreate, PaperBotEventList, PaperOrderRequest,
+    PaperBotCreate, PaperBotEventList, PaperOrderRequest, RotationRequest, rotation_parameter_grid,
 )
 from .sizing import ATR_PERIOD, entry_budget
 from .walk_forward import research_approval, verdict
@@ -26,6 +28,15 @@ INTERVALS = {"1m": timedelta(minutes=1), "15m": timedelta(minutes=15), "1h": tim
              "4h": timedelta(hours=4), "1d": timedelta(days=1)}
 GUARD_SYMBOL = "BTCUSDT"
 GUARD_WINDOW = timedelta(hours=1)
+# Hedge execution (design/short-hedge §7.1): a paper short-BTC perpetual is
+# simulated, never sent to an exchange. Its intents carry market="futures"
+# (the market column has no check constraint) and detail hedge_open /
+# hedge_close; the position lives in bot state under "hedge", never in
+# state.positions. No futures adapter, no futures keys, no live venue.
+HEDGE_MARKET = "futures"
+HEDGE_OPEN_DETAIL = "hedge_open"
+HEDGE_CLOSE_DETAIL = "hedge_close"
+HEDGE_DETAILS = (HEDGE_OPEN_DETAIL, HEDGE_CLOSE_DETAIL)
 logger = logging.getLogger(__name__)
 
 
@@ -33,11 +44,15 @@ def _floor8(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.00000001"), rounding=ROUND_DOWN)
 
 
-async def _event(connection, bot_id, candle_ts, action, *, order_id=None, detail=None, now):
-    await connection.execute(insert(paper_bot_events).values(
-        id=uuid4(), bot_id=bot_id, candle_open_ts=candle_ts, action=action,
+async def _event(connection, bot, candle_ts, action, *, order_id=None, detail=None, now):
+    statement = insert(paper_bot_events).values(
+        id=uuid4(), bot_id=bot["id"], candle_open_ts=candle_ts, action=action,
         order_id=order_id, detail=detail, created_at=now,
-    ))
+    )
+    if bot["strategy"] == "rotation":
+        # The event log has one row per candle. Each symbol's result is recorded on its intent.
+        statement = statement.on_conflict_do_nothing(index_elements=["bot_id", "candle_open_ts"])
+    await connection.execute(statement)
 
 
 async def run_paper_bots(engine, now: datetime | None = None, books=None, adapter=None) -> int:
@@ -78,6 +93,7 @@ async def on_candle(connection, event_id, current, _signal, now: datetime | None
 async def _set_state(connection, bot, now, **changes):
     state = {key: value for key, value in {**bot["state"], **changes}.items() if value is not None}
     await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(state=state, updated_at=now))
+    return state
 
 
 async def _btc_drop(connection, params, now: datetime) -> bool:
@@ -160,6 +176,315 @@ async def guard(connection, bot_id, now: datetime) -> bool:
     return True
 
 
+async def _closed_bars(connection, symbol, timeframe, limit, *, end=None):
+    query = select(candles).where(
+        candles.c.exchange == market.EXCHANGE,
+        candles.c.market == market.MARKET,
+        candles.c.symbol == symbol,
+        candles.c.timeframe == timeframe,
+        candles.c.is_closed.is_(True),
+    )
+    if end is not None:
+        query = query.where(candles.c.open_ts <= end)
+    rows = (await connection.execute(query.order_by(candles.c.open_ts.desc()).limit(limit))).mappings().all()
+    return list(reversed(rows))
+
+
+def _hedge_state(bot) -> dict:
+    """The bot's hedge ledger from state, or {} when it never hedged.
+
+    Open shape: {"status": "open", "symbol", "side": "SHORT", "entry_price",
+    "qty", "notional", "margin", "opened_ts", "funding_pnl",
+    "funding_last_ms"}. Flat shape: {"status": "flat", "symbol", "side",
+    "funding_pnl", "funding_last_ms", "last_close_reason",
+    "last_close_price", "last_close_ts", "last_realised_pnl",
+    "confirm_bars"}. Amounts are decimal strings, like positions.
+    """
+    hedge = bot["state"].get("hedge")
+    return dict(hedge) if isinstance(hedge, dict) else {}
+
+
+def _hedge_is_open(hedge) -> bool:
+    return hedge.get("status") == "open" and Decimal(hedge.get("qty", "0")) > 0
+
+
+# Fixed namespace for hedge lifecycle IDs in the movement journal. The ID is
+# derived, never stored in bot state, so a hedge opened before journaling
+# (or before a reconciliation baseline) joins to its later movements by the
+# same bot ID + opened_ts pair. paper_reconcile derives it identically.
+HEDGE_POSITION_NAMESPACE = UUID("6f1c2b8e-4a5d-4c3b-9e2f-7a8b9c0d1e2f")
+
+
+def _hedge_position_id(bot_id, opened_ts: str) -> UUID:
+    return uuid5(HEDGE_POSITION_NAMESPACE, f"{bot_id}:{opened_ts}")
+
+
+def _tail(rows, interval):
+    """The trailing stretch of `rows` with no gap (the decide clock)."""
+    start = len(rows) - 1
+    while start > 0 and rows[start]["open_ts"] - rows[start - 1]["open_ts"] == interval:
+        start -= 1
+    return rows[start:]
+
+
+def _sma_series(closes, period):
+    """SMA ending at each bar, None where the window is incomplete."""
+    out = []
+    running = Decimal("0")
+    for index, close in enumerate(closes):
+        running += close
+        if index >= period:
+            running -= closes[index - period]
+        out.append(running / period if index >= period - 1 else None)
+    return out
+
+
+def _bearish_streak(closes, smas, index) -> int:
+    """Consecutive closes below their SMA ending at `index` (engine rule)."""
+    count = 0
+    for position in range(index, -1, -1):
+        average = smas[position]
+        if average is None or closes[position] >= average:
+            break
+        count += 1
+    return count
+
+
+async def _pending_hedge_intent(connection, bot_id) -> bool:
+    return bool(await connection.scalar(select(func.count()).select_from(paper_bot_intents).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+        paper_bot_intents.c.detail.in_(HEDGE_DETAILS),
+    )))
+
+
+async def _pending_rotation_sell(connection, bot_id) -> bool:
+    return bool(await connection.scalar(select(func.count()).select_from(paper_bot_intents).where(
+        paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
+        paper_bot_intents.c.detail == "rotation", paper_bot_intents.c.action == "SELL",
+    )))
+
+
+async def _accrue_hedge_funding(connection, bot, hedge, up_to_ms, now):
+    """Settle funding prints since the watermark into the paper USDT balance.
+
+    One print per 8h: a positive rate pays the short, a negative rate
+    charges it, on the notional fixed at open. The charge is floored at
+    the free balance so a funding print can never push the paper account
+    negative; `funding_pnl` records what actually moved. The watermark
+    advances only past prints actually seen, so a late-arriving print is
+    still settled on the next call instead of being skipped.
+    """
+    last_ms = int(hedge.get("funding_last_ms") or 0)
+    if up_to_ms <= last_ms:
+        return hedge
+    rows = (await connection.execute(
+        select(funding_rates.c.funding_time, funding_rates.c.rate).where(
+            funding_rates.c.symbol == hedge["symbol"],
+            funding_rates.c.funding_time > datetime.fromtimestamp(last_ms / 1000, timezone.utc),
+            funding_rates.c.funding_time <= datetime.fromtimestamp(up_to_ms / 1000, timezone.utc),
+        ).order_by(funding_rates.c.funding_time)
+    )).mappings().all()
+    if not rows:
+        return hedge
+    notional = Decimal(hedge["notional"])
+    amount = sum((notional * Decimal(row["rate"]) for row in rows), Decimal("0"))
+    await trading._ensure_balances(connection, bot["username"], set())
+    # Read free USDT under the balance lock, in the same asset order paper
+    # settlement locks, so the clamp and the journal row below are atomic
+    # against concurrent spot settlement for this owner.
+    balances = await trading._lock_balances(connection, bot["username"])
+    free = Decimal(balances[market.QUOTE_ASSET]["free"])
+    applied = max(-free, amount)
+    if applied != amount:
+        logger.warning(
+            "Hedge funding charge clamped to the free balance bot_id=%s amount=%s applied=%s",
+            bot["id"], amount, applied,
+        )
+    if applied:
+        await connection.execute(update(paper_balances).where(
+            paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
+        ).values(free=free + applied))
+    last = max(int(row["funding_time"].timestamp() * 1000) for row in rows)
+    position_id = _hedge_position_id(bot["id"], hedge["opened_ts"])
+    await trading._journal_movement(
+        connection,
+        event_key=f"hedge_funding:{position_id}:{last}",
+        username=bot["username"],
+        bot_id=bot["id"],
+        order_id=None,
+        occurred_at=now,
+        kind="hedge_funding",
+        free_delta=applied,
+        locked_delta=Decimal("0"),
+        fee_usdt=Decimal("0"),
+        detail={
+            "hedge_position_id": str(position_id), "symbol": hedge["symbol"],
+            "qty": hedge["qty"], "notional": hedge["notional"],
+            "prints": [
+                {"funding_time": row["funding_time"].isoformat(),
+                 "rate": format(Decimal(row["rate"]), "f")}
+                for row in rows
+            ],
+            "amount": format(amount, "f"), "applied": format(applied, "f"),
+            "clamped": applied != amount,
+            "watermark_before_ms": last_ms, "watermark_after_ms": last,
+        },
+    )
+    total = Decimal(hedge.get("funding_pnl", "0")) + applied
+    return {**hedge, "funding_pnl": format(total, "f"), "funding_last_ms": last}
+
+
+async def _hedge_tick(connection, bot, spec, bars, latest, interval, now):
+    """Funding accrual plus the stop/reclaim exits for an open hedge.
+
+    Runs on every new candle, like the backtest checks the stop on every
+    bar. Returns (hedge dict, whether a hedge_close intent was created).
+    The caller persists the returned dict: funding moves even on bars
+    where no exit fires.
+    """
+    hedge = _hedge_state(bot)
+    if not _hedge_is_open(hedge):
+        return hedge, False
+    config = spec.hedge
+    btc_rows = _tail(bars[config.hedge_symbol], interval)
+    if not btc_rows:
+        return hedge, False
+    close_ms = (
+        int(btc_rows[-1]["open_ts"].timestamp() * 1000) + int(interval.total_seconds() * 1000) - 1
+    )
+    hedge = await _accrue_hedge_funding(connection, bot, hedge, close_ms, now)
+    closes = [Decimal(bar["close"]) for bar in btc_rows]
+    smas = _sma_series(closes, spec.regime_sma)
+    index = len(closes) - 1
+    if smas[index] is None:
+        return hedge, False
+    entry = Decimal(hedge["entry_price"])
+    # Stop first (design §4.3 priority), then reclaim. The stop uses the
+    # closed bar's high as the mark-price proxy, like the backtest: the bot
+    # only decides on closed candles, so an intra-day squeeze is seen at
+    # the next close, not live. The reason sticks in state once decided:
+    # if the close intent is cancelled before it settles (stale candle),
+    # the next tick recreates it instead of silently dropping the stop.
+    reason = hedge.get("close_reason")
+    if reason is None:
+        if Decimal(btc_rows[index]["high"]) >= entry * (Decimal("1") + config.hedge_stop_pct):
+            reason = "hedge_stop"
+        elif closes[index] >= smas[index]:
+            reason = "hedge_reclaim"
+    if reason is None:
+        return hedge, False
+    hedge = {**hedge, "close_reason": reason}
+    if await _pending_hedge_intent(connection, bot["id"]):
+        return hedge, False
+    created = await connection.scalar(insert(paper_bot_intents).values(
+        id=uuid4(), bot_id=bot["id"], exchange=market.EXCHANGE, market=HEDGE_MARKET,
+        symbol=config.hedge_symbol, timeframe=bot["interval"], open_ts=latest,
+        action="BUY", status="pending", detail=HEDGE_CLOSE_DETAIL, created_at=now,
+    ).on_conflict_do_nothing().returning(paper_bot_intents.c.id))
+    return hedge, created is not None
+
+
+async def _hedge_open_tick(connection, bot, spec, bars, latest, interval, now, remaining_longs) -> bool:
+    """Open the single short at a rebalance bar (the backtest's open rule).
+
+    Only with no longs left after this rebalance, no hedge open, no hedge
+    intent already waiting, and enough consecutive bearish closes. The
+    execution still re-checks the no-longs rule when the intent settles,
+    because the rebalance sells only land after decide returns.
+    """
+    if remaining_longs:
+        return False
+    if await _pending_hedge_intent(connection, bot["id"]):
+        return False
+    config = spec.hedge
+    btc_rows = _tail(bars[config.hedge_symbol], interval)
+    if not btc_rows:
+        return False
+    closes = [Decimal(bar["close"]) for bar in btc_rows]
+    smas = _sma_series(closes, spec.regime_sma)
+    index = len(closes) - 1
+    if smas[index] is None:
+        return False
+    if _bearish_streak(closes, smas, index) < config.hedge_confirm_bars:
+        return False
+    created = await connection.scalar(insert(paper_bot_intents).values(
+        id=uuid4(), bot_id=bot["id"], exchange=market.EXCHANGE, market=HEDGE_MARKET,
+        symbol=config.hedge_symbol, timeframe=bot["interval"], open_ts=latest,
+        action="SELL", status="pending", detail=HEDGE_OPEN_DETAIL, created_at=now,
+    ).on_conflict_do_nothing().returning(paper_bot_intents.c.id))
+    return created is not None
+
+
+async def _decide_rotation(connection, bot, rows, interval, now):
+    latest = rows[-1]["open_ts"]
+    spec = RotationRequest.model_validate(bot["rotation_spec"])
+    bars = {bot["symbol"]: rows}
+    for symbol in spec.symbols[1:]:
+        bars[symbol] = await _closed_bars(connection, symbol, bot["interval"], 1500, end=latest)
+    hedge = _hedge_state(bot)
+    hedge_created = False
+    hedge_enabled = (
+        bot["venue"] == "paper" and spec.hedge is not None and spec.hedge.enabled
+    )
+    if hedge_enabled:
+        hedge, hedge_created = await _hedge_tick(connection, bot, spec, bars, latest, interval, now)
+        if hedge != _hedge_state(bot):
+            await _set_state(connection, bot, now, hedge=hedge)
+            bot = {**bot, "state": {**bot["state"], "hedge": hedge}}
+    last = bot["state"].get("last_rebalance_open_ts")
+    if last and latest - datetime.fromisoformat(last) < bot["params"]["rebalance_bars"] * interval:
+        return hedge_created
+    weights, usable, empty_reason = rotation_selection(spec, bot["params"], bars, latest, interval)
+    if not usable:
+        return hedge_created
+
+    held = {symbol for symbol, qty in bot["state"].get("positions", {}).items() if Decimal(qty) > 0}
+    sells = sorted((held - weights.keys()) & usable)
+    buys = [symbol for symbol in weights if symbol not in held]
+    # An unsent intent belongs to its original target. Already submitted orders still have to settle.
+    await connection.execute(update(paper_bot_intents).where(
+        paper_bot_intents.c.bot_id == bot["id"], paper_bot_intents.c.status == "pending",
+        paper_bot_intents.c.open_ts < latest,
+        paper_bot_intents.c.id.not_in(select(live_orders.c.id).where(live_orders.c.bot_id == bot["id"])),
+    ).values(status="cancelled", detail="rotation_rebalanced", executed_at=now))
+    intents = [
+        dict(id=uuid4(), bot_id=bot["id"], exchange=market.EXCHANGE, market=market.MARKET,
+             symbol=symbol, timeframe=bot["interval"], open_ts=latest, action=action,
+             status="pending", detail="rotation", created_at=now)
+        for action, symbols in (("SELL", sells), ("BUY", buys)) for symbol in symbols
+    ]
+    created = None
+    if intents:
+        created = await connection.scalar(insert(paper_bot_intents).values(intents)
+                                          .on_conflict_do_nothing().returning(paper_bot_intents.c.id))
+    state = await _set_state(connection, bot, now, target={symbol: format(weight, "f") for symbol, weight in weights.items()},
+                     last_rebalance_open_ts=latest.isoformat(), hedge=hedge)
+    bot = {**bot, "state": state}
+    if hedge_enabled and not _hedge_is_open(hedge):
+        # The hedge opens only once this rebalance leaves no longs: the
+        # sells above are intents until they settle, so the check counts
+        # what this rebalance sells as already gone.
+        remaining = held - set(sells)
+        if not remaining and not buys:
+            hedge_created = await _hedge_open_tick(
+                connection, bot, spec, bars, latest, interval, now, remaining,
+            ) or hedge_created
+    if (
+        bot["venue"] == "paper" and not weights and not held and not intents
+        and not hedge_created and not _hedge_is_open(hedge)
+        and not await _pending(connection, bot["id"])
+    ):
+        # Due rebalance on sufficient data that targeted and held nothing,
+        # hedge closed, nothing waiting: record the stand-aside explicitly
+        # so a quiet day is evidence, not absence. Observe-only; the unique
+        # key dedupes repeat ticks on the same candle.
+        await connection.execute(insert(paper_rotation_decisions).values(
+            bot_id=bot["id"], candle_open_ts=latest, recorded_at=now,
+            outcome="stand_aside", reason=empty_reason,
+        ).on_conflict_do_nothing(index_elements=["bot_id", "candle_open_ts"]))
+    return created is not None or hedge_created
+
+
 async def decide(connection, bot_id, now: datetime) -> bool:
     """Advance one bot to the newest closed candle and record its intent, if any."""
     bot = (await connection.execute(
@@ -170,20 +495,14 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     if bot is None:
         return False
     # An exchange bot's holdings live at the exchange; they are checked when the intent executes.
-    position = Decimal(bot["position_qty"]) if bot["venue"] != "paper" else await _position(connection, bot, now)
+    rotation = bot["strategy"] == "rotation"
+    position = Decimal(bot["position_qty"])
+    if not rotation and bot["venue"] == "paper":
+        position = await _position(connection, bot, now)
     interval = INTERVALS[bot["interval"]]
-    rows = (await connection.execute(
-        select(candles).where(
-            candles.c.exchange == market.EXCHANGE,
-            candles.c.market == market.MARKET,
-            candles.c.symbol == bot["symbol"],
-            candles.c.timeframe == bot["interval"],
-            candles.c.is_closed.is_(True),
-        ).order_by(candles.c.open_ts.desc()).limit(
-            1500 if bot["strategy"] == "composite" else 500
-        )
-    )).mappings().all()
-    rows = list(reversed(rows))
+    rows = await _closed_bars(
+        connection, bot["symbol"], bot["interval"], 1500 if rotation or bot["strategy"] == "composite" else 500,
+    )
     if not rows:
         return False
     segment_start = len(rows) - 1
@@ -213,6 +532,8 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     await connection.execute(update(paper_bots).where(
         paper_bots.c.id == bot_id,
     ).values(last_candle_open_ts=latest["open_ts"], updated_at=now))
+    if rotation:
+        return await _decide_rotation(connection, bot, rows, interval, now)
     closes = [Decimal(row["close"]) for row in rows]
     if bot["strategy"] == "consensus":
         if position <= 0 and len(rows) < CONSENSUS_WARMUP:
@@ -253,11 +574,11 @@ async def decide(connection, bot_id, now: datetime) -> bool:
     return created is not None
 
 
-async def _balance(connection, bot):
+async def _balance(connection, bot, symbol):
     row = (await connection.execute(
         select(paper_balances.c.free, paper_balances.c.locked).where(
             paper_balances.c.username == bot["username"],
-            paper_balances.c.asset == market.base_asset(bot["symbol"]),
+            paper_balances.c.asset == market.base_asset(symbol),
         )
     )).mappings().first()
     if row is None:
@@ -265,14 +586,37 @@ async def _balance(connection, bot):
     return Decimal(row["free"]), Decimal(row["free"]) + Decimal(row["locked"])
 
 
-async def _position(connection, bot, now):
+def _position_qty(bot, symbol):
+    if bot["strategy"] == "rotation":
+        return Decimal(bot["state"].get("positions", {}).get(symbol, "0"))
+    return Decimal(bot["position_qty"])
+
+
+async def _record_position(connection, bot, symbol, position, now):
+    if bot["strategy"] == "rotation":
+        positions = dict(bot["state"].get("positions", {}))
+        if position > 0:
+            positions[symbol] = format(position, "f")
+        else:
+            positions.pop(symbol, None)
+        state = await _set_state(
+            connection, bot, now, positions=positions, exiting=bot["state"].get("exiting") if positions else None,
+        )
+        return {**bot, "state": state}
+    await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
+        position_qty=position, updated_at=now,
+    ))
+    return {**bot, "position_qty": position}
+
+
+async def _position(connection, bot, now, symbol=None):
     """The bot's position, clamped to what the account still holds."""
-    _, held = await _balance(connection, bot)
-    position = min(Decimal(bot["position_qty"]), held)
-    if position != Decimal(bot["position_qty"]):
-        await connection.execute(update(paper_bots).where(
-            paper_bots.c.id == bot["id"],
-        ).values(position_qty=position, updated_at=now))
+    symbol = symbol or bot["symbol"]
+    _, held = await _balance(connection, bot, symbol)
+    booked = _position_qty(bot, symbol)
+    position = min(booked, held)
+    if position != booked:
+        await _record_position(connection, bot, symbol, position, now)
     return position
 
 
@@ -284,6 +628,7 @@ async def execute_intents(engine, now: datetime | None = None, books=None, adapt
     """
     now = now or datetime.now(timezone.utc)
     placed, failed = 0, []
+    rotation_buy = (paper_bot_intents.c.detail == "rotation") & (paper_bot_intents.c.action == "BUY")
     async with trading.open_books(books) as books:
         while True:
             try:
@@ -292,7 +637,9 @@ async def execute_intents(engine, now: datetime | None = None, books=None, adapt
                         select(paper_bot_intents).where(
                             paper_bot_intents.c.status == "pending",
                             paper_bot_intents.c.id.not_in(failed),
-                        ).order_by(paper_bot_intents.c.created_at, paper_bot_intents.c.id)
+                        ).order_by(
+                            paper_bot_intents.c.created_at, rotation_buy.is_(True), paper_bot_intents.c.id,
+                        )
                         .limit(1).with_for_update(skip_locked=True)
                     )).mappings().first()
                     if intent is None:
@@ -308,6 +655,207 @@ async def execute_intents(engine, now: datetime | None = None, books=None, adapt
                     return placed
 
 
+async def _close_hedge_position(connection, bot, hedge, price, now, reason) -> dict | None:
+    """Settle an open paper short at `price` (1x isolated margin).
+
+    Funding is accrued through now first, then the margin is released and
+    the realised P&L (entry minus exit, less the futures taker fee on the
+    close) is booked to the free USDT balance. Returns the flat hedge dict
+    to persist, or None when no hedge was open. The caller owns the event
+    and intent bookkeeping; the balance move and the state update commit
+    with the caller's transaction.
+    """
+    if not _hedge_is_open(hedge):
+        return None
+    hedge = await _accrue_hedge_funding(connection, bot, hedge, int(now.timestamp() * 1000), now)
+    quantity = Decimal(hedge["qty"])
+    entry = Decimal(hedge["entry_price"])
+    notional = Decimal(hedge["notional"])
+    config = RotationRequest.model_validate(bot["rotation_spec"]).hedge
+    fee = quantity * price * config.futures_fee_rate
+    realised = quantity * (entry - price) - fee
+    await trading._ensure_balances(connection, bot["username"], set())
+    balances = await trading._lock_balances(connection, bot["username"])
+    usdt = balances[market.QUOTE_ASSET]
+    release = min(notional, Decimal(usdt["locked"]))
+    free_delta = release + realised
+    clamped = False
+    if Decimal(usdt["free"]) + free_delta < 0:
+        # Unreachable at 1x with a 10% stop (the loss is bounded by the
+        # margin), but never let a settlement push the balance negative.
+        logger.warning(
+            "Hedge close settlement clamped to the free balance bot_id=%s realised=%s",
+            bot["id"], realised,
+        )
+        free_delta = -Decimal(usdt["free"])
+        clamped = True
+    await trading._move(connection, bot["username"], balances, market.QUOTE_ASSET, free_delta, -release)
+    position_id = _hedge_position_id(bot["id"], hedge["opened_ts"])
+    await trading._journal_movement(
+        connection,
+        event_key=f"hedge_close:{position_id}",
+        username=bot["username"],
+        bot_id=bot["id"],
+        order_id=None,
+        occurred_at=now,
+        kind="hedge_close",
+        free_delta=trading._quantize(free_delta),
+        locked_delta=trading._quantize(-release),
+        fee_usdt=trading._quantize(fee),
+        detail={
+            "hedge_position_id": str(position_id), "symbol": hedge["symbol"],
+            "qty": hedge["qty"], "entry_price": hedge["entry_price"],
+            "exit_price": format(price, "f"), "notional": hedge["notional"],
+            "margin_released": format(release, "f"),
+            "realised_pnl": format(realised, "f"),
+            "funding_pnl": hedge.get("funding_pnl", "0"),
+            "clamped": clamped, "reason": reason,
+        },
+    )
+    return {
+        "status": "flat", "symbol": hedge["symbol"], "side": "SHORT",
+        "funding_pnl": hedge.get("funding_pnl", "0"),
+        "funding_last_ms": hedge.get("funding_last_ms"),
+        "last_close_reason": reason,
+        "last_close_price": format(price, "f"),
+        "last_close_ts": now.isoformat(),
+        "last_realised_pnl": format(realised, "f"),
+        "confirm_bars": 0,
+    }
+
+
+async def _settle_open_hedge(connection, bot, now, reason) -> bool:
+    """Close an open paper hedge when its bot stops or is deleted.
+
+    Best effort: without any price at all the hedge stays open in state
+    (a made-up fill would be worse) and the caller decides what to do.
+    The price is the latest 1m close, falling back to the latest closed
+    bar at the bot's interval.
+    """
+    hedge = _hedge_state(bot)
+    if not _hedge_is_open(hedge):
+        return True
+    if bot["venue"] != "paper":
+        return False
+    config = RotationRequest.model_validate(bot["rotation_spec"]).hedge
+    if config is None or not config.enabled:
+        return False
+    try:
+        price = await trading._required_price(connection, config.hedge_symbol, now)
+    except HTTPException:
+        latest = (await connection.execute(select(candles.c.close).where(
+            candles.c.exchange == market.EXCHANGE, candles.c.market == market.MARKET,
+            candles.c.symbol == config.hedge_symbol, candles.c.timeframe == bot["interval"],
+            candles.c.is_closed.is_(True),
+        ).order_by(candles.c.open_ts.desc()).limit(1))).scalar_one_or_none()
+        if latest is None:
+            logger.warning("Cannot settle open hedge without a price bot_id=%s", bot["id"])
+            return False
+        price = Decimal(latest)
+    flat = await _close_hedge_position(connection, bot, hedge, price, now, reason)
+    if flat is None:
+        return False
+    # No bot event: the event log keys one row per candle, and this close
+    # belongs to no candle; the flat state below is the audit trail.
+    await _set_state(connection, bot, now, hedge=flat)
+    return True
+
+
+async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | None:
+    """Simulate a paper short-perpetual fill for a hedge intent.
+
+    No spot order and no exchange call: the fill is booked straight into
+    the paper USDT balance and the bot's hedge state (design/short-hedge
+    §7.1). Returns None to leave the intent pending when the price is
+    unknown or the open cannot settle yet (the rebalance sells have not
+    landed, so the no-longs rule still holds).
+    """
+    if bot["venue"] != "paper":
+        return await reject("hedge_futures_unavailable")
+    config = RotationRequest.model_validate(bot["rotation_spec"]).hedge
+    if config is None or not config.enabled:
+        return await reject("hedge_disabled")
+    hedge = _hedge_state(bot)
+    symbol = config.hedge_symbol
+    try:
+        price = await trading._required_price(connection, symbol, now)
+    except HTTPException:
+        return None
+    if intent["detail"] == HEDGE_OPEN_DETAIL:
+        if _hedge_is_open(hedge):
+            await close("cancelled", "hedge_open")
+            return 0
+        if await _pending_rotation_sell(connection, bot["id"]):
+            return None
+        if any(Decimal(qty) > 0 for qty in bot["state"].get("positions", {}).values()):
+            return None
+        await trading._ensure_balances(connection, bot["username"], set())
+        balances = await trading._lock_balances(connection, bot["username"])
+        usdt = balances[market.QUOTE_ASSET]
+        # The hedge sizes on the bot's equity: the shared paper USDT plus
+        # its own spot holdings (zero here — the open rule already checked
+        # that no longs are held).
+        equity = Decimal(usdt["free"]) + Decimal(usdt["locked"])
+        notional = equity * config.hedge_pct
+        quantity = _floor8(notional / price)
+        fee = notional * config.futures_fee_rate
+        if quantity <= 0 or equity <= 0 or Decimal(usdt["free"]) < notional + fee:
+            return await reject("insufficient_balance")
+        await trading._move(
+            connection, bot["username"], balances, market.QUOTE_ASSET,
+            -(notional + fee), notional,
+        )
+        opened_ts = intent["open_ts"].isoformat()
+        position_id = _hedge_position_id(bot["id"], opened_ts)
+        await trading._journal_movement(
+            connection,
+            event_key=f"hedge_open:{position_id}",
+            username=bot["username"],
+            bot_id=bot["id"],
+            order_id=None,
+            occurred_at=now,
+            kind="hedge_open",
+            free_delta=trading._quantize(-(notional + fee)),
+            locked_delta=trading._quantize(notional),
+            fee_usdt=trading._quantize(fee),
+            detail={
+                "hedge_position_id": str(position_id), "symbol": symbol,
+                "qty": format(quantity, "f"), "price": format(price, "f"),
+                "notional": format(notional, "f"), "margin": format(notional, "f"),
+                "opened_ts": opened_ts,
+            },
+        )
+        close_ms = (
+            int(intent["open_ts"].timestamp() * 1000)
+            + int(INTERVALS[intent["timeframe"]].total_seconds() * 1000) - 1
+        )
+        await _set_state(connection, bot, now, hedge={
+            "status": "open", "symbol": symbol, "side": "SHORT",
+            "entry_price": format(price, "f"), "qty": format(quantity, "f"),
+            "notional": format(notional, "f"), "margin": format(notional, "f"),
+            "opened_ts": opened_ts,
+            "funding_pnl": "0", "funding_last_ms": close_ms,
+        })
+        await _event(connection, bot, intent["open_ts"], "SELL", detail=HEDGE_OPEN_DETAIL, now=now)
+        await close("placed", HEDGE_OPEN_DETAIL)
+        return 1
+    if intent["detail"] == HEDGE_CLOSE_DETAIL:
+        if not _hedge_is_open(hedge):
+            await close("cancelled", "hedge_closed")
+            return 0
+        flat = await _close_hedge_position(
+            connection, bot, hedge, price, now, hedge.get("close_reason") or "hedge_close",
+        )
+        if flat is None:
+            await close("cancelled", "hedge_closed")
+            return 0
+        await _set_state(connection, bot, now, hedge=flat)
+        await _event(connection, bot, intent["open_ts"], "BUY", detail=HEDGE_CLOSE_DETAIL, now=now)
+        await close("placed", HEDGE_CLOSE_DETAIL)
+        return 1
+    return await reject("hedge_unknown_intent")
+
+
 async def _execute(engine, connection, intent, now, books, adapter) -> int | None:
     async def close(status, detail=None, order_id=None):
         await connection.execute(update(paper_bot_intents).where(
@@ -315,7 +863,7 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         ).values(status=status, detail=detail, order_id=order_id, executed_at=now))
 
     async def reject(detail):
-        await _event(connection, intent["bot_id"], intent["open_ts"], "REJECTED", detail=detail, now=now)
+        await _event(connection, bot, intent["open_ts"], "REJECTED", detail=detail, now=now)
         await close("rejected", detail)
         return 0
 
@@ -341,29 +889,34 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
     if intent["open_ts"] + interval < now - interval * 2:
         await close("expired", "stale_candle")
         return 0
+    if intent["detail"] in HEDGE_DETAILS:
+        # Simulated futures leg: never a spot order, never an exchange call.
+        return await _execute_hedge(connection, intent, bot, now, close, reject)
     action = intent["action"]
     if action == "BUY" and bot["strategy"] == "consensus" and await _btc_drop(connection, bot["params"], now):
         # Bitcoin started falling while the entry waited.
         return await reject("btc_guard")
     if bot["venue"] != "paper":
         return await _execute_exchange(engine, connection, intent, bot, now, adapter, close, reject)
-    position_qty = await _position(connection, bot, now)
+    rotation = bot["strategy"] == "rotation"
+    symbol = intent["symbol"] if rotation else bot["symbol"]
+    position_qty = await _position(connection, bot, now, symbol)
     if action == "BUY" and position_qty > 0:
         # An earlier intent already opened the position while this one waited.
         await close("cancelled", "position_open")
         return 0
     if action == "BUY":
         try:
-            await trading._required_price(connection, bot["symbol"], now)
+            await trading._required_price(connection, symbol, now)
         except HTTPException as error:
             return await reject(str(error.detail)[:64])
         # Size from the asks the order will walk, not the last close.
-        book = await books.get(bot["symbol"])
+        book = await books.get(symbol)
         if book is None:
             return await reject("depth_unavailable")
         budget = await _risk_budget(connection, bot, intent)
         if budget is None:
-            return await reject("volatility_unavailable")
+            return await reject("rotation_weight_missing" if rotation else "volatility_unavailable")
         if bot["strategy"] == "consensus":
             await trading._ensure_balances(connection, bot["username"], {market.QUOTE_ASSET})
             free = await connection.scalar(select(paper_balances.c.free).where(
@@ -374,12 +927,12 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
         if quantity <= 0:
             return await reject("insufficient_liquidity")
     else:
-        free_quantity, _ = await _balance(connection, bot)
+        free_quantity, _ = await _balance(connection, bot, symbol)
         quantity = _floor8(min(position_qty * _sell_share(intent), free_quantity))
         if quantity <= 0:
             return await reject("insufficient_balance")
     body = PaperOrderRequest(
-        symbol=bot["symbol"], side=action, type="MARKET", quantity=format(quantity, "f"),
+        symbol=symbol, side=action, type="MARKET", quantity=format(quantity, "f"),
     )
     try:
         async with connection.begin_nested():
@@ -388,14 +941,13 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
             )
     except HTTPException as error:
         return await reject(str(error.detail)[:64])
-    position = position_qty + quantity if action == "BUY" else max(Decimal("0"), position_qty - quantity)
-    await connection.execute(update(paper_bots).where(
-        paper_bots.c.id == bot["id"],
-    ).values(position_qty=position, updated_at=now))
+    filled = Decimal(order["filled_quantity"]) if rotation else quantity
+    position = position_qty + filled if action == "BUY" else max(Decimal("0"), position_qty - filled)
+    await _record_position(connection, bot, symbol, position, now)
     if bot["strategy"] == "consensus":
         price = order["fill_price"] or await trading._required_price(connection, bot["symbol"], now)
         await _book_entry(connection, bot, intent, position, price, now)
-    await _event(connection, bot["id"], intent["open_ts"], action, order_id=order["id"], detail=intent["detail"], now=now)
+    await _event(connection, bot, intent["open_ts"], action, order_id=order["id"], detail=intent["detail"], now=now)
     await close("placed", intent["detail"], order_id=order["id"])
     return 1
 
@@ -403,13 +955,16 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
 async def _risk_budget(connection, bot, intent) -> Decimal | None:
     """The bot's order budget scaled by the volatility at the intent's candle; None when it cannot be measured."""
     budget = Decimal(bot["order_notional_usdt"])
+    if bot["strategy"] == "rotation":
+        weight = bot["state"].get("target", {}).get(intent["symbol"])
+        return budget * Decimal(weight) if weight is not None else None
     if bot["risk_pct"] is None:
         return budget
     rows = (await connection.execute(
         select(candles.c.high, candles.c.low, candles.c.close).where(
             candles.c.exchange == market.EXCHANGE,
             candles.c.market == market.MARKET,
-            candles.c.symbol == bot["symbol"],
+            candles.c.symbol == intent["symbol"],
             candles.c.timeframe == bot["interval"],
             candles.c.is_closed.is_(True),
             candles.c.open_ts <= intent["open_ts"],
@@ -444,7 +999,9 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject, f
     """Book the outcome of the exchange order sent for an intent; None while it is unknown."""
     if order["status"] in ("pending_submit", "unknown"):
         return None
-    filled, action, position = Decimal(order["filled_quantity"]), intent["action"], Decimal(bot["position_qty"])
+    rotation = bot["strategy"] == "rotation"
+    symbol = intent["symbol"] if rotation else bot["symbol"]
+    filled, action, position = Decimal(order["filled_quantity"]), intent["action"], _position_qty(bot, symbol)
     if filled <= 0:
         return await reject((order["reject_reason"] or f"order_{order['status']}")[:64])
     position = position + filled if action == "BUY" else max(Decimal("0"), position - filled)
@@ -455,15 +1012,13 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject, f
         average_price = Decimal(order["quote_quantity"]) / filled
         if remainder < filters.min_quantity or remainder * average_price < filters.min_notional:
             position = Decimal("0")
-    await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
-        position_qty=position, updated_at=now,
-    ))
+    await _record_position(connection, bot, symbol, position, now)
     if bot["strategy"] == "consensus":
         price = Decimal(order["quote_quantity"]) / filled or await trading._required_price(connection, bot["symbol"], now)
         await _book_entry(connection, bot, intent, position, price, now)
-    elif bot["venue"] != "paper" and position <= 0:
+    elif not rotation and bot["venue"] != "paper" and position <= 0:
         await _set_state(connection, bot, now, exiting=None)
-    await _event(connection, bot["id"], intent["open_ts"], action, detail=intent["detail"] or "exchange", now=now)
+    await _event(connection, bot, intent["open_ts"], action, detail=intent["detail"] or "exchange", now=now)
     await close("placed", "exchange")
     return 1
 
@@ -484,8 +1039,9 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         # A sandbox bot never trades real money and a real-money bot never trades the sandbox:
         # the bot's position belongs to the other account and is left as it is.
         return await reject("live_bots_disabled")
-    action, symbol = intent["action"], bot["symbol"]
-    position = Decimal(bot["position_qty"])
+    rotation = bot["strategy"] == "rotation"
+    action, symbol = intent["action"], intent["symbol"] if rotation else bot["symbol"]
+    position = _position_qty(bot, symbol)
     if action == "BUY" and position > 0:
         await close("cancelled", "position_open")
         return 0
@@ -504,7 +1060,7 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             price = await trading._required_price(connection, symbol, now)
             budget = await _risk_budget(connection, bot, intent)
             if budget is None:
-                return await reject("volatility_unavailable")
+                return await reject("rotation_weight_missing" if rotation else "volatility_unavailable")
             if real_money:
                 # A fixed entry, sized so that its worst fill inside the price band stays under it.
                 budget = LIVE_BOT_ENTRY_NOTIONAL_USDT
@@ -520,10 +1076,7 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             if base["free"] + base["locked"] < position:
                 # The account holds less than was booked (a fee taken in the coin): the bot cannot own more.
                 position = base["free"] + base["locked"]
-                await connection.execute(update(paper_bots).where(paper_bots.c.id == bot["id"]).values(
-                    position_qty=position, updated_at=now,
-                ))
-                bot = {**bot, "position_qty": position}
+                bot = await _record_position(connection, bot, symbol, position, now)
             quantity = min(position * _sell_share(intent), base["free"])
             if _sell_share(intent) < 1:
                 # A half the exchange would refuse as too small is sold as the whole position.
@@ -539,12 +1092,10 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             held = floor(min(position, base["free"] + base["locked"]))
             if held <= 0 or held < filters.min_quantity:
                 # The account no longer holds a sellable lot: the position is closed for the bot.
-                await connection.execute(update(paper_bots).where(
-                    paper_bots.c.id == bot["id"],
-                ).values(position_qty=Decimal("0"), updated_at=now))
+                await _record_position(connection, bot, symbol, Decimal("0"), now)
                 if bot["strategy"] == "consensus":
                     await _book_entry(connection, bot, intent, Decimal("0"), None, now)
-                elif bot["venue"] != "paper":
+                elif not rotation and bot["venue"] != "paper":
                     await _set_state(connection, bot, now, exiting=None)
                 return await reject("filter_lot_size")
             # The holdings are reserved by another open order; the position stays.
@@ -597,6 +1148,9 @@ async def _bot_models(connection, username, *, bot_id=None):
     research_history = select(backtests.c.result["history"]).where(
         backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
     ).scalar_subquery()
+    research_robustness = select(backtests.c.result["robustness"]).where(
+        backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
+    ).scalar_subquery()
     research_request = select(backtests.c.request).where(
         backtests.c.id == paper_bots.c.research_run_id, backtests.c.status == "succeeded",
     ).scalar_subquery()
@@ -608,6 +1162,7 @@ async def _bot_models(connection, username, *, bot_id=None):
         (func.count(paper_trade_orders.c.id) + live_count).label("orders_count"),
         report.label("report"),
         research_history.label("research_history"),
+        research_robustness.label("research_robustness"),
         research_request.label("research_request"),
         research_created_at.label("research_created_at"),
     ).outerjoin(paper_trade_orders, paper_trade_orders.c.bot_id == paper_bots.c.id)
@@ -622,21 +1177,25 @@ async def _bot_models(connection, username, *, bot_id=None):
                  else format(value.normalize(), "f") if key == "risk_pct" and value is not None else value)
            for key, value in row.items()
            if key not in (
-               "orders_count", "report", "research_history", "research_request", "research_created_at",
-               "research_run_id",
+               "orders_count", "report", "research_history", "research_robustness", "research_request",
+               "research_created_at", "research_run_id",
            )},
         "orders_count": row["orders_count"],
         "research": _research(
             row["research_run_id"], row["report"], row["research_request"], row["research_created_at"],
-            row["research_history"],
+            row["research_history"], row["research_robustness"],
         ),
     }) for row in rows]
 
 
-def _research(run_id, report, request, created_at, history):
+def _research(run_id, report, request, created_at, history, robustness):
     if not report:
         return None
-    run_row = {"request": request, "result": {"walk_forward": report, "history": history}, "created_at": created_at}
+    run_row = {
+        "request": request,
+        "result": {"walk_forward": report, "history": history, "robustness": robustness},
+        "created_at": created_at,
+    }
     approval_reason = research_approval(run_row, datetime.now(timezone.utc))
     return {
         "run_id": run_id, "verdict": verdict(report), "folds": len(report["folds"]),
@@ -649,8 +1208,35 @@ def _research_value(body, key):
     return body.get(key) if isinstance(body, Mapping) else getattr(body, key)
 
 
+def _rotation_request(body):
+    if isinstance(body, Mapping):
+        return body.get("rotation") or body.get("rotation_spec")
+    return body.rotation
+
+
+def _rotation_params(run, spec):
+    params = run["result"]["walk_forward"]["folds"][-1].get("params")
+    # Step-2 portfolio runs also record the per-fold grid values
+    # risk_aversion (5/15) and cvar_limit_pct (3/4); the fixed keys stay
+    # mandatory and every value must be an int in its registered set.
+    if (
+        not isinstance(params, dict)
+        or not {"period", "top_k", "rebalance_bars"} <= params.keys()
+        <= {"period", "top_k", "rebalance_bars", "risk_aversion", "cvar_limit_pct"}
+        or any(type(value) is not int for value in params.values())
+        or ("risk_aversion" in params and params["risk_aversion"] not in (5, 15))
+        or ("cvar_limit_pct" in params and params["cvar_limit_pct"] not in (3, 4))
+    ):
+        raise HTTPException(409, detail="research_mismatch")
+    try:
+        rotation_parameter_grid(spec, {key: [value] for key, value in params.items()})
+    except ValueError as error:
+        raise HTTPException(409, detail="research_mismatch") from error
+    return params
+
+
 async def _check_research(connection, username, body):
-    """The run must be this user's finished walk-forward of the same market whose last window chose `body.params`."""
+    """Match the user's finished walk-forward to the bot's market and strategy."""
     run = (await connection.execute(select(
         backtests.c.request, backtests.c.result, backtests.c.created_at,
     ).where(
@@ -659,8 +1245,9 @@ async def _check_research(connection, username, body):
     ))).mappings().first()
     request = run and (run["request"] or {})
     composite_bot = _research_value(body, "strategy") == "composite"
+    rotation_bot = _research_value(body, "strategy") == "rotation"
     if run and (
-        request.get("rotation")
+        bool(request.get("rotation")) != rotation_bot
         or (not composite_bot and (request.get("composite") or request.get("logistic")))
         or (composite_bot and not request.get("composite"))
     ):
@@ -669,6 +1256,17 @@ async def _check_research(connection, username, body):
     if not report or not report["folds"]:
         raise HTTPException(409, detail="research_not_found")
     request = run["request"]
+    if rotation_bot:
+        try:
+            requested = RotationRequest.model_validate(_rotation_request(body)).model_dump(mode="json")
+            researched = RotationRequest.model_validate(request["rotation"]).model_dump(mode="json")
+        except ValidationError as error:
+            raise HTTPException(409, detail="research_mismatch") from error
+        if requested != researched or any(
+            request.get(key) != _research_value(body, key) for key in ("symbol", "interval")
+        ):
+            raise HTTPException(409, detail="research_mismatch")
+        return run
     if composite_bot:
         if not (run["result"] or {}).get("composite"):
             raise HTTPException(409, detail="research_not_found")
@@ -746,6 +1344,10 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
             signal_spec = _composite_signal_spec(run)
             values["params"] = {"zscore_bars": signal_spec.zscore_bars}
             values["signal_spec"] = signal_spec.model_dump(mode="json")
+        elif body.strategy == "rotation":
+            values["rotation_spec"] = body.rotation.model_dump(mode="json")
+            del values["rotation"]
+            values["params"] = _rotation_params(run, body.rotation)
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",
             position_qty=Decimal("0"),
@@ -775,6 +1377,7 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
                     "strategy": bot["strategy"],
                     "risk_pct": bot["risk_pct"],
                     "params": bot["params"],
+                    "rotation": bot["rotation_spec"],
                 }
                 run = await _check_research(connection, username, research_request)
                 if bot["strategy"] == "composite" and (
@@ -804,6 +1407,8 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
         values = {"status": status, "updated_at": now}
         if research_link is not None:
             values["research_run_id"] = research_link
+            if bot["strategy"] == "rotation":
+                values["params"] = _rotation_params(run, RotationRequest.model_validate(bot["rotation_spec"]))
         await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
             **values,
             **({"last_candle_open_ts": await _baseline_open(
@@ -811,6 +1416,11 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             )}
                if status == "running" else {}),
         ))
+        if status == "stopped" and bot["strategy"] == "rotation":
+            # Design §4.3: a stopped bot must not leave an orphan short
+            # behind. The close settles at the current price; without any
+            # price it stays open in state and resumes on restart.
+            await _settle_open_hedge(connection, bot, now, "bot_stopped")
         # Decisions made before a stop or restart must not trade afterwards.
         await connection.execute(update(paper_bot_intents).where(
             paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
@@ -835,6 +1445,7 @@ async def _holds_position(bot, adapter) -> bool:
 
 
 async def remove_bot(engine, username, bot_id, adapter=None):
+    now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         bot = (await connection.execute(select(paper_bots).where(
             paper_bots.c.id == bot_id, paper_bots.c.username == username,
@@ -843,6 +1454,12 @@ async def remove_bot(engine, username, bot_id, adapter=None):
             raise HTTPException(404, detail="Not found")
         if bot["status"] == "running":
             raise HTTPException(409, detail="bot_running")
+        if bot["strategy"] == "rotation" and _hedge_is_open(_hedge_state(bot)):
+            # Deleting the row would strand the locked margin in the paper
+            # account. Settle the short first; without any price the bot
+            # cannot be deleted until it can be closed.
+            if not await _settle_open_hedge(connection, bot, now, "bot_deleted"):
+                raise HTTPException(409, detail="hedge_open")
         if bot["venue"] == "live" and Decimal(bot["position_qty"]) > 0 and await _holds_position(bot, adapter):
             # Its position counts toward the real-money ceiling until the bot sells it,
             # or until the account no longer holds the coin (sold by hand).

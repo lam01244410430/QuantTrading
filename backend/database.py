@@ -179,6 +179,7 @@ paper_bots = Table(
     Column("strategy", String(32), nullable=False),
     Column("params", JSONB, nullable=False),
     Column("signal_spec", JSONB),
+    Column("rotation_spec", JSONB),
     Column("order_notional_usdt", Numeric, nullable=False),
     Column("status", String(12), nullable=False),
     Column("position_qty", Numeric, nullable=False, server_default="0"),
@@ -192,7 +193,8 @@ paper_bots = Table(
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     CheckConstraint("interval IN ('1m', '15m', '1h', '4h', '1d')", name="ck_paper_bots_interval"),
     CheckConstraint(
-        "strategy IN ('sma_cross', 'rsi_reversion', 'ma_deviation', 'consensus', 'breakout', 'momentum', 'composite')",
+        "strategy IN ('sma_cross', 'rsi_reversion', 'ma_deviation', 'consensus', 'breakout', 'momentum', "
+        "'composite', 'rotation')",
         name="ck_paper_bots_strategy",
     ),
     CheckConstraint("order_notional_usdt > 0"),
@@ -257,6 +259,64 @@ Index(
     paper_trade_orders.c.username,
     paper_trade_orders.c.created_at.desc(),
     paper_trade_orders.c.id,
+)
+# Append-only journal of paper-account balance movements (spot settlement
+# batches and hedge open/funding/close), written in the same transaction as
+# the balance move it records. bot_id/order_id carry no foreign key so the
+# trace survives bot or order deletion; username likewise outlives the admin.
+# free_delta/locked_delta are the USDT cash deltas; base-asset deltas for
+# spot settlements live in detail. History before migration 0033 is not
+# journaled and cannot be reconstructed from fills and hedge state alone.
+paper_account_movements = Table(
+    "paper_account_movements",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=True),
+    Column("event_key", String(160), nullable=False, unique=True),
+    Column("username", String(128), nullable=False),
+    Column("bot_id", UUID),
+    Column("order_id", UUID),
+    Column("occurred_at", DateTime(timezone=True), nullable=False),
+    Column("kind", String(24), nullable=False),
+    Column("free_delta", Numeric, nullable=False),
+    Column("locked_delta", Numeric, nullable=False),
+    Column("fee_usdt", Numeric, nullable=False, server_default="0"),
+    Column("detail", JSONB, nullable=False),
+    CheckConstraint(
+        "kind IN ('spot_settlement', 'hedge_open', 'hedge_funding', 'hedge_close')",
+        name="ck_paper_account_movements_kind",
+    ),
+    CheckConstraint("fee_usdt >= 0", name="ck_paper_account_movements_fee"),
+)
+Index(
+    "ix_paper_account_movements_owner_occurred",
+    paper_account_movements.c.username,
+    paper_account_movements.c.occurred_at,
+    paper_account_movements.c.id,
+)
+Index(
+    "ix_paper_account_movements_bot_occurred",
+    paper_account_movements.c.bot_id,
+    paper_account_movements.c.occurred_at,
+)
+# Explicit stand-aside marks for paper rotation bots: one row per decision
+# candle where the bot was due to rebalance, had sufficient data, and held
+# and targeted nothing with the hedge closed and no intent waiting. Written
+# in the decision transaction from migration 0034 onward only; earlier
+# empty-target decisions left no mark and stay unknown, never inferred.
+# bot_id carries no foreign key so the trace survives bot deletion.
+paper_rotation_decisions = Table(
+    "paper_rotation_decisions",
+    metadata,
+    Column("bot_id", UUID, nullable=False),
+    Column("candle_open_ts", DateTime(timezone=True), nullable=False),
+    Column("recorded_at", DateTime(timezone=True), nullable=False),
+    Column("outcome", String(24), nullable=False),
+    Column("reason", String(64), nullable=False),
+    CheckConstraint(
+        "outcome IN ('stand_aside')",
+        name="ck_paper_rotation_decisions_outcome",
+    ),
+    UniqueConstraint("bot_id", "candle_open_ts"),
 )
 paper_bot_events = Table(
     "paper_bot_events",

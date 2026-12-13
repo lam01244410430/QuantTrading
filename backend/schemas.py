@@ -10,11 +10,14 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    SerializerFunctionWrapHandler,
     StrictBool,
     StrictInt,
     field_validator,
+    model_serializer,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from quanttrading.validation import Rejected, parameters
 
@@ -303,10 +306,10 @@ STRATEGY_PARAMS = {
     "momentum": MomentumParams,
     "consensus": ConsensusParams,
 }
-Strategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus"]
-BotStrategy = Literal[
-    "sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus", "composite",
+BacktestStrategy = Literal[
+    "sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus",
 ]
+Strategy = Literal[BacktestStrategy, "composite", "rotation"]
 
 
 # Real-money bots (ADR 017): constants, not configuration.
@@ -396,15 +399,6 @@ class CompositeBotCreate(PaperBotBase):
         return value
 
 
-PaperBotCreate = Annotated[
-    Union[
-        SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, BreakoutBotCreate, MomentumBotCreate,
-        ConsensusBotCreate, CompositeBotCreate,
-    ],
-    Field(discriminator="strategy"),
-]
-
-
 class BotResearch(BaseModel):
     """Out-of-sample result of the walk-forward run a bot's parameters come from."""
     run_id: UUID
@@ -422,7 +416,7 @@ class PaperBot(BaseModel):
     name: str
     symbol: PaperSymbol
     interval: BotInterval
-    strategy: BotStrategy
+    strategy: Strategy
     params: dict[str, int]
     order_notional_usdt: Price
     status: Literal["running", "stopped"]
@@ -430,6 +424,7 @@ class PaperBot(BaseModel):
     venue: Literal["paper", "exchange", "live"]
     risk_pct: SignedDecimal | None = None
     signal_spec: "CompositeSignalSpec | None" = None
+    rotation_spec: "RotationRequest | None" = None
     # None: no walk-forward run backs the parameters (never linked, or the run was deleted).
     research: BotResearch | None = None
     last_candle_open_ts: datetime | None
@@ -762,9 +757,6 @@ class CompositeSignalSpec(BaseModel):
         return self
 
 
-PaperBot.model_rebuild(_types_namespace={"CompositeSignalSpec": CompositeSignalSpec})
-
-
 class LogisticFeature(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -804,6 +796,69 @@ class LogisticStrategy(BaseModel):
         return self
 
 
+class HedgeConfig(BaseModel):
+    """Short-BTC hedge overlay for a rotation backtest (design/short-hedge §6).
+
+    Disabled unless `enabled` is true. One short BTCUSDT USDⓈ-M perpetual,
+    1x isolated, notional capped at 50% of equity; opened only in a bad
+    regime with no longs open, closed on a stop or a regime reclaim.
+    `futures_fee_rate` is the real Binance USDⓈ-M taker fee for a regular
+    (VIP0) account: 0.0005, verified 2026-12-10.
+
+    Round-5 exit options (docs/research-deflated-sharpe-plan-round5.md),
+    all optional and off by default so earlier configs run unchanged:
+    `hedge_trailing_pct` closes the short when the BTC daily close rises
+    that far above the lowest close since the position opened (the trough);
+    `hedge_partial_pct` closes only that fraction on the trailing trigger
+    (one-shot per position; the rest waits for stop/reclaim);
+    `hedge_allow_longs` lets the rotation select longs while a hedge is
+    open (overlay; the regime gate is bypassed only while hedge_qty > 0).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool = False
+    hedge_pct: Decimal = Decimal("0.25")
+    hedge_confirm_bars: Annotated[StrictInt, Field(ge=1, le=500)] = 3
+    hedge_stop_pct: Decimal = Decimal("0.10")
+    hedge_symbol: Literal["BTCUSDT"] = "BTCUSDT"
+    futures_fee_rate: Decimal = Decimal("0.0005")
+    hedge_trailing_pct: Decimal | None = None
+    hedge_partial_pct: Decimal | None = None
+    hedge_allow_longs: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_hedge(self) -> "HedgeConfig":
+        if not Decimal("0") < self.hedge_pct <= Decimal("0.5"):
+            raise ValueError("hedge_pct must be between 0 (exclusive) and 0.5")
+        if self.hedge_stop_pct <= 0:
+            raise ValueError("hedge_stop_pct must be positive")
+        if self.futures_fee_rate < 0:
+            raise ValueError("futures_fee_rate must not be negative")
+        if self.hedge_trailing_pct is not None and self.hedge_trailing_pct <= 0:
+            raise ValueError("hedge_trailing_pct must be positive")
+        if self.hedge_partial_pct is not None:
+            if self.hedge_trailing_pct is None:
+                raise ValueError("hedge_partial_pct requires hedge_trailing_pct")
+            if not Decimal("0") < self.hedge_partial_pct < 1:
+                raise ValueError("hedge_partial_pct must be between 0 and 1")
+        return self
+
+
+class RiskGateConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    var_limit: float = 0.03
+    cvar_limit: float = 0.03
+    stress_limit: float = 0.12
+
+    @model_validator(mode="after")
+    def validate_limits(self) -> "RiskGateConfig":
+        if self.var_limit != 0.03 or self.cvar_limit not in (0.03, 0.04) or self.stress_limit != 0.12:
+            raise ValueError("risk gate requires VaR 0.03, CVaR 0.03 or 0.04, and stress 0.12")
+        return self
+
+
 class RotationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -817,6 +872,26 @@ class RotationRequest(BaseModel):
     absolute_filter: StrictBool = False
     regime_sma: Annotated[StrictInt, Field(ge=2, le=500)] | None = None
     composite: CompositeScore | None = None
+    hedge: HedgeConfig | None = None
+    # Policy v2 offline breadth/cap enforcement (plan v3 §7.2.9, draft
+    # step-1b §5): breadth >= 8 at the anchor and every rebalance plus
+    # post-fill cap reconciliation (45%/symbol, 90% total, 50% turnover).
+    # Default False preserves the legacy engine behaviour for existing
+    # callers; the quant-upgrade research path (Q7-B and the R2b-60
+    # comparator) opts in through the same code path.
+    enforce_policy_caps: StrictBool = False
+    allocation: Literal["equal", "mean_variance"] = "equal"
+    risk_aversion: float | None = None
+    risk_gate: RiskGateConfig | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_rotation(self, handler: SerializerFunctionWrapHandler):
+        """Preserve the stored and API representation of legacy rotation requests."""
+        data = handler(self)
+        if self.allocation == "equal":
+            for name in ("allocation", "risk_aversion", "risk_gate"):
+                data.pop(name, None)
+        return data
 
     @model_validator(mode="after")
     def validate_rotation(self) -> "RotationRequest":
@@ -845,7 +920,66 @@ class RotationRequest(BaseModel):
             raise ValueError("absolute_filter requires a signed feature")
         if self.regime_sma is not None and "BTCUSDT" not in self.symbols:
             raise ValueError("regime_sma requires BTCUSDT in the rotation symbols")
+        if self.hedge is not None and self.hedge.enabled:
+            if self.regime_sma is None:
+                raise ValueError("hedge requires regime_sma")
+            if self.hedge.hedge_symbol not in self.symbols:
+                raise ValueError("hedge symbol must be in the rotation symbols")
+        if self.enforce_policy_caps and len(self.symbols) < 8:
+            raise ValueError("policy caps require at least 8 symbols")
+        if self.allocation == "mean_variance":
+            if self.risk_aversion not in (5, 15):
+                raise ValueError("mean_variance requires risk_aversion of 5 or 15")
+            if not self.enforce_policy_caps:
+                raise ValueError("mean_variance requires enforce_policy_caps=True")
+        elif self.risk_aversion is not None or self.risk_gate is not None:
+            raise ValueError("risk_aversion and risk_gate require mean_variance allocation")
         return self
+
+
+PaperBot.model_rebuild()
+
+
+class RotationBotCreate(PaperBotBase):
+    strategy: Literal["rotation"]
+    rotation: RotationRequest
+    research_run_id: UUID
+    venue: Literal["paper", "exchange"] = "paper"
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_rotation_request(cls, value):
+        if isinstance(value, dict):
+            if "params" in value:
+                raise PydanticCustomError("rotation_bot_request", "rotation: parameters come from the research run")
+            if "risk_pct" in value:
+                raise PydanticCustomError("rotation_bot_request", "rotation: risk_pct is not supported")
+            if value.get("venue") == "live":
+                raise PydanticCustomError("rotation_bot_request", "rotation: paper and testnet bots only")
+            rotation = value.get("rotation")
+            feature = rotation.get("feature") if isinstance(rotation, dict) else getattr(rotation, "feature", None)
+            if feature == "composite":
+                raise PydanticCustomError("rotation_bot_request", "rotation: composite features are not supported")
+            if feature in ("funding_rate", "taker_buy_ratio"):
+                raise PydanticCustomError("rotation_bot_request", f"rotation: {feature} is not supported")
+            if value.get("research_run_id") is None:
+                raise PydanticCustomError("rotation_bot_request", "rotation: research run is required")
+        return value
+
+    @model_validator(mode="after")
+    def validate_clock_symbol(self):
+        if self.rotation.symbols[0] != self.symbol:
+            raise PydanticCustomError("rotation_bot_request", "rotation: symbols must start with the bot symbol")
+        return self
+
+
+PaperBotCreate = Annotated[
+    Union[
+        SmaCrossBotCreate, RsiReversionBotCreate, MaDeviationBotCreate, BreakoutBotCreate, MomentumBotCreate,
+        ConsensusBotCreate, CompositeBotCreate, RotationBotCreate,
+    ],
+    Field(discriminator="strategy"),
+]
 
 
 def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]]) -> list[dict[str, int]]:
@@ -855,6 +989,17 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
         {"top_k", "rebalance_bars"} if rotation.feature == "composite"
         else {"period", "top_k", "rebalance_bars"}
     )
+    # Plan v3 §2.2/§2.3 (step-2 portfolio program): the mean-variance allocator
+    # and the VaR/CVaR risk gate are searched per fold like any other rotation
+    # parameter, so one walk-forward run can select them on train and trade OOS
+    # with the selected tuple per fold. risk_aversion varies the allocator
+    # (lambda in {5, 15}); cvar_limit_pct varies the risk-gate CVaR95 limit
+    # (L in {3, 4} percent, mapped to 0.03/0.04). Both are integers so
+    # WalkForwardRequest.grid (StrictInt) can express them.
+    if rotation.feature != "composite" and rotation.allocation == "mean_variance":
+        allowed = allowed | {"risk_aversion"}
+        if rotation.risk_gate is not None:
+            allowed = allowed | {"cvar_limit_pct"}
     unknown = sorted(set(names) - allowed)
     if unknown:
         prefix = "composite: " if rotation.feature == "composite" else ""
@@ -867,6 +1012,18 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
             minimum, maximum = STUDY_FEATURE_PERIODS[rotation.feature]
         elif name == "top_k":
             minimum, maximum = 1, len(rotation.symbols)
+        elif name == "risk_aversion":
+            if rotation.allocation != "mean_variance":
+                raise ValueError("rotation grid risk_aversion requires mean_variance allocation")
+            if any(value not in (5, 15) for value in values):
+                raise ValueError("rotation grid values for risk_aversion must be 5 or 15")
+            minimum, maximum = 5, 15
+        elif name == "cvar_limit_pct":
+            if rotation.risk_gate is None:
+                raise ValueError("rotation grid cvar_limit_pct requires a risk gate")
+            if any(value not in (3, 4) for value in values):
+                raise ValueError("rotation grid values for cvar_limit_pct must be 3 or 4")
+            minimum, maximum = 3, 4
         else:
             minimum, maximum = 1, 500
         if any(not minimum <= value <= maximum for value in values):
@@ -881,6 +1038,10 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
     }
     if rotation.feature != "composite":
         base["period"] = rotation.period
+    if rotation.allocation == "mean_variance" and rotation.risk_aversion is not None:
+        base["risk_aversion"] = int(rotation.risk_aversion)
+    if rotation.risk_gate is not None:
+        base["cvar_limit_pct"] = int(round(rotation.risk_gate.cvar_limit * 100))
     return [base | dict(zip(names, values, strict=True)) for values in product(*ordered_values)]
 
 
@@ -892,7 +1053,7 @@ class BacktestRequest(BaseModel):
     starting_capital: Annotated[str, Field(pattern=r"^[0-9]{1,10}(?:\.[0-9]{1,2})?$")] = "10000.00"
     position_size: str = "50"
     fee_rate: Annotated[str, Field(pattern=r"^[0-9]{1,2}(?:\.[0-9]{1,8})?$")] = "0.001"
-    strategy: Strategy | None = None
+    strategy: BacktestStrategy | None = None
     params: dict[str, object] | None = None
     composite: CompositeStrategy | None = None
     logistic: LogisticStrategy | None = None
@@ -1230,7 +1391,7 @@ class SimulatedFill(BaseModel):
     cash_after: Price
     # Portfolio runs only: the coin traded, and whether its signal or a rebalance caused the fill.
     symbol: str | None = None
-    kind: Literal["signal", "rebalance"] | None = None
+    kind: Literal["signal", "rebalance", "hedge_open", "hedge_close"] | None = None
 
 
 class WalkForwardSegment(BaseModel):
@@ -1261,6 +1422,38 @@ class WalkForwardReport(BaseModel):
     profitable_folds: int
     # Annualised variance of the train Sharpe across the tried parameter sets, mean over folds.
     sharpe_variance: SignedDecimal | None = None
+
+
+class ResearchLabHoldout(WalkForwardSegment):
+    bars: int
+    start_time: ChartTime
+    end_time: ChartTime
+
+
+class ResearchLabCostScenario(WalkForwardSegment):
+    fee_rate: Price
+    slippage_bps: Price
+
+
+class ResearchLabReport(BaseModel):
+    walk_forward: WalkForwardReport
+    holdout: ResearchLabHoldout
+    frozen_params: dict[str, int]
+    frozen_data_sha256: str
+    frozen_at: str
+    cost_scenarios: list[ResearchLabCostScenario]
+    break_even_fee_rate: str | None
+    break_even_slippage_bps: str | None
+
+
+class Manifest(BaseModel):
+    manifest_version: Literal[1]
+    created_at: str
+    config: dict
+    config_sha256: str
+    data_sha256: str
+    code_version: str
+    extra: dict
 
 
 class Robustness(BaseModel):
@@ -1405,6 +1598,27 @@ class PortfolioReport(BaseModel):
     correlation: list[list[SignedDecimal | None]]
 
 
+class RotationRiskIntent(BaseModel):
+    """One detailed-simulation spot decision (Vibe-Trading learnings item 1).
+
+    Weights are capital fractions as decimal text. `proposed_weights` is
+    the raw allocator target after the allocation coefficient, before the
+    VaR scale, reduce-only, next-open and clipping gates; None means the
+    decision exited or was blocked before a target existed. Spot
+    allocator/gate intents only — hedge opens are not recorded here.
+    """
+
+    decision_bar_open_ts: ChartTime
+    fold_index: int | None = None
+    halted_before: bool
+    reduce_only_before: bool
+    pre_weights: dict[str, Price]
+    proposed_weights: dict[str, Price] | None
+    increase_symbols: list[str]
+    executed_increase_symbols: list[str]
+    reason: str | None = None
+
+
 class RotationReport(BaseModel):
     feature: RotationFeatureName
     period: int | None
@@ -1417,6 +1631,47 @@ class RotationReport(BaseModel):
     cash_rebalances: int
     held_rebalances: dict[str, int]
     last_selection: list[str]
+    # Hedge overlay (design/short-hedge §6); None when the hedge is disabled.
+    hedge_fills: int | None = None
+    hedge_realized_pnl: SignedDecimal | None = None
+    hedge_funding_pnl: SignedDecimal | None = None
+    hedge_max_adverse_excursion_pct: SignedDecimal | None = None
+    hedge_bars_open: int | None = None
+    # Policy v2 offline breadth/cap diagnostics (plan v3 §7.2.9); defaults
+    # keep older results valid, and all stay at their defaults when
+    # enforce_policy_caps is off.
+    policy_caps_enforced: bool = False
+    breadth_skipped_rebalances: int = 0
+    breadth_skip_reasons: list[str] = []
+    policy_notes: list[str] = []
+    cap_breach_rebalances: int = 0
+    turnover_breach_rebalances: int = 0
+    post_fill_breach_pct: SignedDecimal | None = None
+    max_pre_fill_drift_pct: SignedDecimal | None = None
+    post_fill_reconciliation_sells: int = 0
+    gate_eligible: bool | None = None
+    allocation: str | None = None
+    allocation_solver_failures: int | None = None
+    allocation_fallback_rebalances: int | None = None
+    # Item 1 evidence: rebalances that entered the solver block (the
+    # solve-rate denominator) and per-decision spot risk intents. None
+    # means not recorded (older reports, non-allocator runs); 0 / []
+    # mean recorded with none eligible / none in scope.
+    allocation_eligible_rebalances: int | None = None
+    risk_intents: list[RotationRiskIntent] | None = None
+    risk_halt_latched: bool | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_rotation(self, handler: SerializerFunctionWrapHandler):
+        """Emit allocator diagnostics only for opt-in reports."""
+        data = handler(self)
+        if self.allocation is None:
+            for name in (
+                "allocation", "allocation_solver_failures", "allocation_fallback_rebalances",
+                "allocation_eligible_rebalances", "risk_intents", "risk_halt_latched",
+            ):
+                data.pop(name, None)
+        return data
 
 
 class CompositeFoldReport(BaseModel):
@@ -1468,6 +1723,8 @@ class BacktestResult(BaseModel):
     rotation: RotationReport | None = None
     composite: CompositeReport | None = None
     logistic: LogisticReport | None = None
+    research_lab: ResearchLabReport | None = None
+    manifest: Manifest | None = None
 
 
 class BacktestDetail(BacktestRun):

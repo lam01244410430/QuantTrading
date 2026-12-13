@@ -185,10 +185,12 @@ the client limit and window. Redis unavailability blocks new logins with
 `503`. In Compose, `web` (`web/server.mjs`) captures each client's real TCP
 socket peer and overwrites `X-Forwarded-For` when calling `api`, never passing
 the client's header through. `docker-compose.yml` assigns `web` the static IP
-`172.30.0.10` on the `bff` network and defaults `QT_TRUSTED_PROXY_CIDRS` to
-`172.30.0.10/32` so only the BFF is trusted (keep Uvicorn's `--no-proxy-headers`
-enabled). When hosting the BFF outside Compose, set `QT_TRUSTED_PROXY_CIDRS`
-to the BFF's exact backend-facing IP/CIDR.
+`172.30.0.10` on the `bff` network. Caddy (`172.30.0.11`) also proxies
+`/api/v1/*` straight to `api`, so `docker-compose.yml` defaults
+`QT_TRUSTED_PROXY_CIDRS` to `172.30.0.10/32,172.30.0.11/32` and both the
+BFF and Caddy are trusted (keep Uvicorn's `--no-proxy-headers` enabled).
+When hosting the BFF outside Compose, set `QT_TRUSTED_PROXY_CIDRS` to the
+BFF's and Caddy's exact backend-facing IPs/CIDRs.
 
 ### Run the synthetic paper replay
 

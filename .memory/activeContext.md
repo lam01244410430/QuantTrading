@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-09 — Research Lab and provenance.** ADR 028 adds a local, chronological
+holdout with frozen walk-forward parameters and a fee/slippage grid. Successful
+worker runs store their manifests in the existing result JSONB. Bot research
+approval now requires recorded trials and a deflated-Sharpe probability of at
+least 0.6 after the existing checks. Lam confirmed 0.5 on 2026-12-10 and
+raised it to 0.6 the same day.
+Core and Ruff passed. Three Compose tests fail because the bot response query
+omits the saved robustness block. The create/start gate receives the full
+result. Updating the response query requires permission to edit `backend/bots.py`.
+
 **2026-12-08 — Alpha A6a composite paper bots.** Implemented ADR 027's
 paper-only composite bot schema, frozen signal spec, matching research gate,
 1,500-bar decision path and shared A3 scoring. Added migration 0031, funding

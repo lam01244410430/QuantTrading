@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "owner": "paper-fixture",
+  "venue": "binance-spot",
+  "as_of_utc": "2026-01-01T00:03:00Z",
+  "baseline": {
+    "baseline_id": "start",
+    "as_of_utc": "2026-01-01T00:00:00Z",
+    "cash_usdt": "10000",
+    "positions": {}
+  },
+  "balances": [
+    {"asset": "USDT", "free": "9854.745", "locked": "0"},
+    {"asset": "BTC", "free": "1.5", "locked": "0"}
+  ],
+  "orders": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "username": "paper-fixture",
+      "symbol": "BTCUSDT",
+      "side": "BUY",
+      "type": "MARKET",
+      "status": "filled",
+      "created_at": "2026-01-01T00:01:00Z",
+      "updated_at": "2026-01-01T00:01:00Z",
+      "quantity": "2",
+      "filled_quantity": "2",
+      "reserved": "0",
+      "fee": "0.2",
+      "fill_price": "100"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "bot_id": "00000000-0000-0000-0000-000000000003",
+      "symbol": "BTCUSDT",
+      "side": "SELL",
+      "type": "MARKET",
+      "status": "filled",
+      "created_at": "2026-01-01T00:02:00Z",
+      "updated_at": "2026-01-01T00:02:00Z",
+      "quantity": "0.5",
+      "filled_quantity": "0.5",
+      "reserved": "0",
+      "fee": "0.055",
+      "fill_price": "110"
+    }
+  ],
+  "fills": [
+    {
+      "order_id": "00000000-0000-0000-0000-000000000001",
+      "seq": 1,
+      "filled_at": "2026-01-01T00:01:00Z",
+      "price": "100",
+      "quantity": "2",
+      "fee": "0.2",
+      "liquidity": "taker"
+    },
+    {
+      "order_id": "00000000-0000-0000-0000-000000000002",
+      "seq": 1,
+      "filled_at": "2026-01-01T00:02:00Z",
+      "price": "110",
+      "quantity": "0.5",
+      "fee": "0.055",
+      "liquidity": "taker"
+    }
+  ],
+  "marks": {"BTCUSDT": {"price": "110", "as_of_utc": "2026-01-01T00:03:00Z"}},
+  "hedge": null
+}

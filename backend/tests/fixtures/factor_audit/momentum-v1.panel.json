@@ -1,0 +1,32 @@
+{
+  "trend": {
+    "period": 1,
+    "bars": [
+      {"close": 100}, {"close": 110}, {"close": 121}, {"close": 108.9},
+      {"close": 108.9}, {"close": 130.68}, {"close": 117.612}
+    ]
+  },
+  "two_bar": {
+    "period": 2,
+    "bars": [
+      {"close": 100}, {"close": 110}, {"close": 121}, {"close": 110},
+      {"close": 100}, {"close": 120}, {"close": 120}
+    ]
+  },
+  "flat": {
+    "period": 1,
+    "bars": [{"close": 80}, {"close": 80}, {"close": 80}, {"close": 80}]
+  },
+  "missing_bar": {
+    "period": 1,
+    "bars": [
+      {"open_ts": 0, "close": 100}, {"open_ts": 120, "close": 110},
+      {"open_ts": 180, "close": 99}
+    ]
+  },
+  "missing_close": {"period": 1, "bars": [{"close": 100}, {}]},
+  "null_close": {"period": 1, "bars": [{"close": null}, {"close": 100}]},
+  "long_warmup": {"period": 500, "bars": [{"close": 100}, {"close": 110}]},
+  "period_below_minimum": {"period": 0, "bars": [{"close": 100}]},
+  "period_above_maximum": {"period": 501, "bars": [{"close": 100}]}
+}

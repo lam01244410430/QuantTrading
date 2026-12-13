@@ -2034,10 +2034,13 @@ def _insert_research_run(*, sharpe="1.2", efficiency="0.8", profitable=4, params
     }
 
     async def add(connection):
-        result = {"walk_forward": {
-            "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
-            "profitable_folds": profitable,
-        }}
+        result = {
+            "walk_forward": {
+                "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe, "efficiency": efficiency,
+                "profitable_folds": profitable,
+            },
+            "robustness": {"trials": 6, "deflated_sharpe": "0.6000"},
+        }
         if history is not None:
             result["history"] = history
         await connection.execute(insert(backtests).values(

@@ -13,6 +13,7 @@ USER 10001:10001
 FROM runtime AS test
 USER root
 COPY docker-compose.yml docker-compose.yml
+COPY deploy/caddy/Caddyfile deploy/caddy/Caddyfile
 COPY requirements-dev.txt requirements-dev.txt
 RUN python -m pip install --no-cache-dir -r requirements-dev.txt
 USER 10001:10001

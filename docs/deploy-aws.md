@@ -24,12 +24,14 @@ completed deployment.
 Internet (HTTPS :443 / HTTP :80)
   -> Caddy (172.30.0.11 on Compose `bff` network, auto-TLS for $QT_DOMAIN)
        sets X-Forwarded-For, X-Forwarded-Host, X-Forwarded-Proto
+       proxies /api/v1/* straight to api:8000 (the BFF has no /api/v1/* route)
   -> web BFF (172.30.0.10 on `bff`, no host port, COOKIE_SECURE=true)
        QT_WEB_TRUSTED_PROXY_CIDRS=172.30.0.11/32
        resolves rightmost untrusted XFF hop, verifies CSRF Origin against
        X-Forwarded-Host only from Caddy, overwrites upstream X-Forwarded-For
   -> api FastAPI (default + `bff`, no host port, --no-proxy-headers)
-       QT_TRUSTED_PROXY_CIDRS=172.30.0.10/32
+       QT_TRUSTED_PROXY_CIDRS=172.30.0.10/32,172.30.0.11/32 (BFF + Caddy,
+       because Caddy is also a direct forwarding hop for /api/v1/*)
        enforces per-client + global login throttle in Redis
   -> postgres (TimescaleDB) + redis + worker (internal `default` network only)
 ```

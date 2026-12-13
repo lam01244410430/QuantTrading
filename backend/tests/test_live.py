@@ -1229,10 +1229,13 @@ async def _approved_research_run(connection, params, *, now=None, strategy="sma_
             "symbol": "BTCUSDT", "interval": "15m", "strategy": strategy,
             "fee_rate": fee_rate, "slippage_bps": slippage_bps,
         },
-        result={"walk_forward": {
-            "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe,
-            "efficiency": efficiency, "profitable_folds": profitable_folds,
-        }},
+        result={
+            "walk_forward": {
+                "folds": [fold, fold, fold, fold], "out_of_sample_sharpe": sharpe,
+                "efficiency": efficiency, "profitable_folds": profitable_folds,
+            },
+            "robustness": {"trials": 6, "deflated_sharpe": "0.6000"},
+        },
     ))
     return run_id
 

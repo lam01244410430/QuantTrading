@@ -92,9 +92,13 @@ LOGIN_RESPONSES = UNAUTHORIZED | {
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
+    rotation_errors = [
+        {key: error[key] for key in ("loc", "msg", "type")}
+        for error in _error.errors() if error["type"] == "rotation_bot_request"
+    ]
     return JSONResponse(
         status_code=422,
-        content={"detail": [{"loc": [], "msg": "Invalid request", "type": "invalid_request"}]},
+        content={"detail": rotation_errors or [{"loc": [], "msg": "Invalid request", "type": "invalid_request"}]},
     )
 
 

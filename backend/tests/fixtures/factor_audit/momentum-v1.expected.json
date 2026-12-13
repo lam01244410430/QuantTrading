@@ -1,0 +1,11 @@
+{
+  "trend": [null, 0.1, 0.1, -0.1, 0, 0.2, -0.1],
+  "two_bar": [null, null, 0.21, 0, -0.173553719008264463, 0.090909090909090909, 0.2],
+  "flat": [null, 0, 0, 0],
+  "missing_bar": [null, 0.1, -0.1],
+  "missing_close": "KeyError",
+  "null_close": "TypeError",
+  "long_warmup": [null, null],
+  "period_below_minimum": "ValueError",
+  "period_above_maximum": "ValueError"
+}

@@ -1,0 +1,171 @@
+{
+  "candidate": "C5",
+  "config": {
+    "candidate": "C5",
+    "strategy": "ma_deviation",
+    "grid": {
+      "period": [
+        25
+      ],
+      "entry_pct": [
+        5
+      ],
+      "exit_pct": [
+        0
+      ],
+      "stop_pct": [
+        10
+      ]
+    },
+    "symbol": "BTCUSDT",
+    "interval": "1d",
+    "holdout_bars": 365,
+    "fee_rate": "0.001",
+    "slippage_bps": "5",
+    "train_bars": 300,
+    "test_bars": 100,
+    "objective": "sharpe"
+  },
+  "data": {
+    "source": "binance-spot public klines (data-api.binance.vision, no key)",
+    "bars": 2168,
+    "first_bar": "2021-01-01T00:00:00+00:00",
+    "last_bar": "2026-12-08T00:00:00+00:00",
+    "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb"
+  },
+  "trials_new": 1,
+  "trials_cumulative": 19,
+  "gate": 0.6,
+  "manifest": {
+    "manifest_version": 1,
+    "created_at": "2026-12-09T16:18:55.308480+00:00",
+    "config": {
+      "candidate": "C5",
+      "fee_rate": "0.001",
+      "grid": {
+        "entry_pct": [
+          5
+        ],
+        "exit_pct": [
+          0
+        ],
+        "period": [
+          25
+        ],
+        "stop_pct": [
+          10
+        ]
+      },
+      "holdout_bars": 365,
+      "interval": "1d",
+      "objective": "sharpe",
+      "slippage_bps": "5",
+      "strategy": "ma_deviation",
+      "symbol": "BTCUSDT",
+      "test_bars": 100,
+      "train_bars": 300
+    },
+    "config_sha256": "42420da223eb4d37967620b0d9ba260d72004a534f9351b02b7122cb5658355f",
+    "data_sha256": "96cf519d2cb5c3e2a7c3a72eb698782ddbfc4dc618de334b042cc4e792f672eb",
+    "code_version": "9c7b2e2a814e2f51aaa8836ac0af487680b673ad",
+    "extra": {}
+  },
+  "oos_sharpe": "-0.0447",
+  "in_sample_sharpe": "-0.0096",
+  "efficiency": null,
+  "profitable_folds": 6,
+  "folds": 15,
+  "fills_oos": 98,
+  "combinations": 1,
+  "sharpe_variance": "0.0000",
+  "frozen_params": {
+    "entry_pct": 5,
+    "exit_pct": 0,
+    "period": 25,
+    "stop_pct": 10
+  },
+  "frozen_data_sha256": "4357f1aa2d2126a7a7402a67fb851926a3e97af42507fb1f39c5b888a470b352",
+  "holdout": {
+    "sharpe": "-1.7161",
+    "return_pct": "-34.2082",
+    "fills": 16,
+    "bars": 365,
+    "start_time": 1765238400,
+    "end_time": 1796688000
+  },
+  "break_even_fee_rate": null,
+  "break_even_slippage_bps": null,
+  "cost_scenarios": [
+    {
+      "fee_rate": "0.0005",
+      "slippage_bps": "0",
+      "sharpe": "0.0590",
+      "return_pct": "-11.4129",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.0005",
+      "slippage_bps": "5",
+      "sharpe": "0.0126",
+      "return_pct": "-17.0709",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.0005",
+      "slippage_bps": "10",
+      "sharpe": "-0.0338",
+      "return_pct": "-22.3675",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.001",
+      "slippage_bps": "0",
+      "sharpe": "0.0126",
+      "return_pct": "-17.0709",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.001",
+      "slippage_bps": "5",
+      "sharpe": "-0.0338",
+      "return_pct": "-22.3675",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.001",
+      "slippage_bps": "10",
+      "sharpe": "-0.0802",
+      "return_pct": "-27.3258",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.002",
+      "slippage_bps": "0",
+      "sharpe": "-0.0802",
+      "return_pct": "-27.3258",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.002",
+      "slippage_bps": "5",
+      "sharpe": "-0.1266",
+      "return_pct": "-31.9675",
+      "fills": 132
+    },
+    {
+      "fee_rate": "0.002",
+      "slippage_bps": "10",
+      "sharpe": "-0.1729",
+      "return_pct": "-36.3126",
+      "fills": 132
+    }
+  ],
+  "robustness": {
+    "deflated_sharpe": "0.4639",
+    "trades": 49,
+    "sharpe_low": "-0.7414",
+    "sharpe_high": "0.7940"
+  },
+  "passes_gate": false,
+  "seconds": 0.8
+}

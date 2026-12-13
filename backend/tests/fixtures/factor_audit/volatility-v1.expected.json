@@ -1,0 +1,11 @@
+{
+  "two_returns": [null, null, 0.980258143468547192, 0.490129071734273596, 0.490129071734273596, 0, 0, 0.980258143468547192],
+  "three_returns": [null, null, null, 0.693147180559945309, 0.693147180559945309, 0.400188711284314559, 0, 0.800377422568629118],
+  "flat": [null, null, 0, 0],
+  "missing_bar": [null, null, 0.980258143468547192],
+  "missing_close": "KeyError",
+  "null_close": "TypeError",
+  "long_warmup": [null, null],
+  "period_below_minimum": "ValueError",
+  "period_above_maximum": "ValueError"
+}

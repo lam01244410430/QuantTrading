@@ -16,10 +16,11 @@ from .coin_backtest import simulate_coin
 from .composite import simulate_composite, walk_forward_composite
 from .database import candles, create_engine
 from .logistic import walk_forward_logistic
+from .manifest import build_manifest
 from .portfolio import align, simulate_portfolio
 from .funding import attach_funding
 from .metrics import BARS_PER_YEAR, compute_metrics
-from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage
+from .schemas import RANGE_MAX_BARS, BacktestRequest, BacktestResult, HistoryCoverage, Manifest
 from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
@@ -78,6 +79,11 @@ def coverage_of(rows, interval: str) -> HistoryCoverage | None:
 
 def _needs_funding(request: BacktestRequest) -> bool:
     if request.rotation:
+        # A hedge run needs BTC funding prints even though its feature is
+        # momentum: the engine raises "hedge requires funding data" without
+        # them (design/short-hedge §6).
+        if request.rotation.hedge is not None and request.rotation.hedge.enabled:
+            return True
         if request.rotation.feature == "composite":
             return any(
                 component.feature == "funding_rate"
@@ -196,12 +202,24 @@ async def run_backtest(ctx, run_id: str) -> None:
                                 connection, request.symbol, request.interval, rows,
                             )
                 if request.rotation:
+                    # The hedge leg accrues funding on the hedge symbol's
+                    # prints (BTCUSDT); the buckets were attached above by
+                    # _needs_funding. Without them the engine refuses a hedge
+                    # run, so a disabled hedge passes None and runs unchanged.
+                    funding_btc = None
+                    if request.rotation.hedge is not None and request.rotation.hedge.enabled:
+                        funding_btc = [
+                            bar["funding"] for bar in series[request.rotation.hedge.hedge_symbol]
+                        ]
                     simulate = (
                         partial(
                             walk_forward_rotation, rotation=request.rotation, search=search,
-                            interval=request.interval,
+                            interval=request.interval, funding_btc=funding_btc,
                         )
-                        if search else partial(simulate_rotation, rotation=request.rotation, interval=request.interval)
+                        if search else partial(
+                            simulate_rotation, rotation=request.rotation, interval=request.interval,
+                            funding_btc=funding_btc,
+                        )
                     )
                     result = await asyncio.to_thread(
                         simulate,
@@ -299,6 +317,11 @@ async def run_backtest(ctx, run_id: str) -> None:
     except TimeoutError:
         await runs.finish_run(engine, rid, error="job_timeout")
     else:
+        manifest = await asyncio.to_thread(
+            build_manifest, config=request.model_dump(mode="json"),
+            data_sha256=getattr(result.summary, "input_sha256", None) or "unknown",
+        )
+        result = result.model_copy(update={"manifest": Manifest(**manifest)})
         await runs.finish_run(engine, rid, result=result.model_dump(mode="json"))
 
 
