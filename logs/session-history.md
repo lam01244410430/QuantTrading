@@ -818,3 +818,51 @@ Core passed 163 tests and Ruff 0.8.6 passed. The disposable Compose run passed
 omits robustness, while the create/start gate receives the full saved result.
 Editing the response query requires approval under the task's restriction on
 `backend/bots.py`. The temporary Compose stack, volumes and `.env` were removed.
+
+## 2026-12-13 — Alpha roadmap A6b decay monitor
+
+Implemented ADR 032's read-only paper-bot monitor with pure calculations,
+owner-scoped API/BFF routes, and an on-demand EN/VI/ZH bot-card display.
+Rotation bots return `unsupported`; missing linked research returns
+`no_research`. Parity compares strategy intents at candle opens and excludes
+`stop_loss`/`btc_guard` risk exits, which are counted separately. Updated
+OpenAPI, API/roadmap docs and working memory.
+
+The qtq2 tests service passed 110 tests with zero skips; the Compose-gated
+cases ran without restarting API/worker/web. The local backend run initially
+reported 95 passed, 14 skipped and one overlap-correction test failure; the
+test's expected z was corrected to use raw IC values and the focused rerun
+passed. Ruff passed. Web typecheck, 23 related Vitest tests and production
+build passed; after correcting Unix-second timestamp formatting, the
+paper-bots suite passed 9 tests and typecheck/build passed again. The final
+monitor card was visually checked at 1440px
+(`/home/ubuntu/screenshots/ss_8d8fd798.png`).
+
+## 2026-12-13 — A6b newest-bar parity review fix
+
+Limited shadow parity to the penultimate live candle because the newest closed
+bar's next-open fill has not occurred; one-bar live windows now report no
+parity. Added regression coverage for a matching SMA BUY intent on the newest
+bar and clarified ADR 032. Local `test_monitor.py` passed (14 passed, one
+Compose skip); the qtq2 tests service passed all 15 tests. Ruff and
+`git diff --check` passed. The qtq2 API, worker and web container IDs and start
+times were unchanged.
+
+## 2026-12-13 — A6b review: intent details and mid-candle start
+
+Parity now counts strategy intents on live candle opens regardless of status
+or detail, excluding only `stop_loss` and `btc_guard`. Live start now uses the
+existing bot interval-floor helper so a candle in progress at creation is
+included in both the pure calculation and database loader. Tests cover an
+exchange-filled intent, a rejected intent with a reason detail, and a
+mid-candle BUY matched by the shadow path. Local `test_monitor.py` passed
+(16 passed, one Compose skip); the qtq2 tests service passed all 17 tests.
+Ruff passed.
+
+The first qtq2 run exposed a missing explicit nullable `research_run_id` in a
+multi-row bot fixture; the fixture was corrected and the rerun passed. Only
+the qtq2 tests image was rebuilt and run with `--no-deps`, using the running
+qtq2 database/Redis runtime values and matching its BFF network. API/worker/web
+container IDs and start times were unchanged; `quanttrading-*` was untouched.
+PR #84 CI monitoring was paused at the lead's request after its initial
+snapshot of 2 passed, 0 failed, 4 pending and 1 skipped.

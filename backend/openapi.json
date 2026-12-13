@@ -857,6 +857,304 @@
         "title": "BacktestSummary",
         "type": "object"
       },
+      "BotMonitor": {
+        "properties": {
+          "decisions_extra": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Extra"
+          },
+          "decisions_matched": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Matched"
+          },
+          "decisions_missed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisions Missed"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/BotMonitorDifference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "ic_horizon": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic Horizon"
+          },
+          "ic_pairs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic Pairs"
+          },
+          "ic_z": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ic Z"
+          },
+          "live_bars": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Bars"
+          },
+          "live_fills": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Fills"
+          },
+          "live_ic": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Ic"
+          },
+          "live_return_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Return Pct"
+          },
+          "live_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Sharpe"
+          },
+          "live_start": {
+            "anyOf": [
+              {
+                "description": "UTC Unix seconds",
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Start"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "sharpe",
+                "ic"
+              ],
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "research_ic": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Ic"
+          },
+          "research_sharpe": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research Sharpe"
+          },
+          "risk_exits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Exits"
+          },
+          "sharpe_z": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe Z"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "decay",
+              "insufficient_data",
+              "no_research",
+              "unsupported"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "reasons",
+          "live_start",
+          "live_bars",
+          "gap",
+          "live_return_pct",
+          "live_sharpe",
+          "research_sharpe",
+          "sharpe_z",
+          "live_fills",
+          "live_ic",
+          "research_ic",
+          "ic_z",
+          "ic_pairs",
+          "ic_horizon",
+          "decisions_matched",
+          "decisions_missed",
+          "decisions_extra",
+          "risk_exits",
+          "differences"
+        ],
+        "title": "BotMonitor",
+        "type": "object"
+      },
+      "BotMonitorDifference": {
+        "properties": {
+          "actual": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BUY",
+                  "SELL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "enum": [
+                  "BUY",
+                  "SELL"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "time": {
+            "description": "UTC Unix seconds",
+            "title": "Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "time",
+          "expected",
+          "actual"
+        ],
+        "title": "BotMonitorDifference",
+        "type": "object"
+      },
       "BotResearch": {
         "description": "Out-of-sample result of the walk-forward run a bot's parameters come from.",
         "properties": {
@@ -10200,6 +10498,60 @@
           }
         ],
         "summary": "Paper Bot Events",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/bots/{id}/monitor": {
+      "get": {
+        "operationId": "paper_bot_monitor_api_v1_paper_bots__id__monitor_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotMonitor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Paper Bot Monitor",
         "tags": [
           "paper"
         ]

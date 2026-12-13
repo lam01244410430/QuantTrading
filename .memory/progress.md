@@ -1,5 +1,25 @@
 # Progress
 
+- Alpha A6b decay monitoring is implemented per ADR 032: read-only owner-scoped
+  API and BFF route, pure decay metrics, strategy-intent parity with risk exits
+  excluded/countable, and localized on-demand bot-card UI. Rotation is reported
+  unsupported; missing linked research is gated as `no_research`. qtq2
+  Compose-gated tests passed (110, zero skipped). The local backend run had
+  95 passes, 14 skips and one overlap-correction test failure; the test was
+  corrected to derive expected z from raw ICs and its focused rerun passed.
+  Ruff, web typecheck, 23 related Vitest tests and production build passed; the
+  post-timestamp-fix paper-bots suite passed 9 tests and typecheck/build passed
+  again. The UI was visually checked at 1440px; see
+  `/home/ubuntu/screenshots/ss_8d8fd798.png`. A6 is complete except rotation
+  and logistic bots, which are out of scope. A parity follow-up caps comparison
+  at the penultimate live bar and skips windows shorter than two bars; local
+  monitor tests passed (14, one Compose skip), qtq2 monitor tests passed (15),
+  Ruff and diff checks passed, and API/worker/web containers were unchanged.
+  PR #84 review follow-ups now count all non-risk strategy intents at live
+  candle opens regardless of status/detail, and include the candle in progress
+  at bot creation. Local monitor tests passed (16, one Compose skip); qtq2
+  passed 17 including the Compose API/read-only regression. Ruff passed.
+
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability
   threshold was confirmed by Lam on 2026-12-10, then raised to 0.6 the same day. Core passed 163 tests
@@ -17,8 +37,8 @@
   0031, all 93 targeted gated tests passed across the full run and migration
   rerun, including one-bar parity. Ruff, web typecheck, 38 Vitest tests and
   production build passed. ADR 027 notes stored weights' four-decimal
-  precision and possible differences near thresholds. A6b decay monitoring is
-  next; rotation and logistic bots remain out of scope.
+  precision and possible differences near thresholds. A6b decay monitoring
+  completes A6; rotation and logistic bots remain out of scope.
 
 - Added the Vietnamese project documentation set in `docs/tai-lieu-du-an/`,
   linked it from the root README and beginner dashboard guide, and corrected

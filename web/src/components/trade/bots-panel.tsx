@@ -12,7 +12,7 @@ import { validRiskPct } from "@/lib/contract";
 import { LIVE_BOT_CAPITAL_USDT, LIVE_BOT_ENTRY_NOTIONAL_USDT, validatePaperBot } from "@/lib/paper-bot-contract";
 import { paperOrderError } from "@/lib/paper-order-errors";
 import type {
-  BacktestDetail, BacktestRun, CompositeSignalSpec, PaperBot, PaperBotEvent, PaperBotStrategy,
+  BacktestDetail, BacktestRun, BotMonitor, CompositeSignalSpec, PaperBot, PaperBotEvent, PaperBotStrategy,
 } from "@/lib/types";
 import { tStatus } from "@/lib/i18n/translate";
 import { useI18n } from "@/components/locale-provider";
@@ -25,6 +25,9 @@ const SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSD
 export function BotsPanel({ pollMs }: { pollMs: number }) {
   const [bots, setBots] = React.useState<PaperBot[]>([]);
   const [events, setEvents] = React.useState<PaperBotEvent[]>([]);
+  const [monitors, setMonitors] = React.useState<Record<string, BotMonitor>>({});
+  const [monitorLoading, setMonitorLoading] = React.useState<Record<string, boolean>>({});
+  const [monitorErrors, setMonitorErrors] = React.useState<Record<string, string>>({});
   const [selected, setSelected] = React.useState<string | null>(null);
   const [name, setName] = React.useState("");
   const [symbol, setSymbol] = React.useState(SYMBOLS[0]);
@@ -87,6 +90,24 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
     if (response.ok) setRuns(data.runs ?? []);
   }, []);
   React.useEffect(() => { void loadRuns(); }, [loadRuns]);
+
+  async function loadMonitor(id: string) {
+    setMonitorLoading((current) => ({ ...current, [id]: true }));
+    setMonitorErrors((current) => ({ ...current, [id]: "" }));
+    try {
+      const response = await fetch(`/api/paper/bots/${id}/monitor`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({})) as { monitor?: BotMonitor };
+      if (!response.ok || !data.monitor) {
+        setMonitorErrors((current) => ({ ...current, [id]: t("bots.monitor.error") }));
+        return;
+      }
+      setMonitors((current) => ({ ...current, [id]: data.monitor! }));
+    } catch {
+      setMonitorErrors((current) => ({ ...current, [id]: t("bots.monitor.error") }));
+    } finally {
+      setMonitorLoading((current) => ({ ...current, [id]: false }));
+    }
+  }
 
   async function pickResearch(id: string) {
     setError("");
@@ -319,6 +340,9 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           ...(bot.venue === "live" ? { password: botPassword } : {}),
           ...(needsResearch && startResearchRunId ? { research_run_id: startResearchRunId } : {}),
         };
+        const monitor = monitors[bot.id];
+        const monitorBadge = monitor?.status === "ok" ? "positive"
+          : monitor?.status === "decay" ? "warning" : "default";
         return <div key={bot.id} className="rounded border p-3">
         <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setSelected(selected === bot.id ? null : bot.id)}>
           <span><b>{bot.name}</b>{bot.venue === "exchange" && <Badge className="ml-2">{t("bots.sandboxBadge")}</Badge>}{bot.venue === "live" && <Badge className="ml-2" variant="negative">{t("bots.liveBadge")}</Badge>} · {bot.symbol} · {bot.interval} · {paramsSummary}{bot.risk_pct ? ` · ${t("sizing.badge", { pct: bot.risk_pct })}` : ""}
@@ -350,7 +374,44 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
           </label>}
           {bot.status === "running" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void action(`/api/paper/bots/${bot.id}/stop`, "POST")}>{t("bots.stop")}</Button> : <Button size="sm" variant="outline" disabled={busy || (bot.venue === "live" && !botPassword) || (needsResearch && !startResearchRunId)} onClick={() => void action(`/api/paper/bots/${bot.id}/start`, "POST", Object.keys(startBody).length ? startBody : undefined)}>{t("bots.start")}</Button>}
           <Button size="sm" variant="outline" disabled={busy || bot.status === "running"} onClick={() => void action(`/api/paper/bots/${bot.id}`, "DELETE")}>{t("common.delete")}</Button>
+          <Button size="sm" variant="outline" disabled={monitorLoading[bot.id]} onClick={() => void loadMonitor(bot.id)} data-testid="bot-monitor-load">
+            {monitorLoading[bot.id] ? t("bots.monitor.loading") : t("bots.monitor.button")}
+          </Button>
         </div>
+        {monitorErrors[bot.id] && <p className="mt-2 text-xs text-negative" role="alert">{monitorErrors[bot.id]}</p>}
+        {monitor && <div className="mt-2 max-w-full rounded border p-2 text-xs" data-testid="bot-monitor">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={monitorBadge} data-testid="bot-monitor-status">{t(`bots.monitor.status.${monitor.status}`)}</Badge>
+            {monitor.reasons.map((reason) => <Badge key={reason} variant="warning">{t(`bots.monitor.reason.${reason}`)}</Badge>)}
+            {monitor.gap !== null && <Badge variant={monitor.gap ? "warning" : "default"}>
+              {t(monitor.gap ? "bots.monitor.gap" : "bots.monitor.noGap")}
+            </Badge>}
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-3 xl:grid-cols-4">
+            <p className="min-w-0 break-words">{t("bots.monitor.liveStart")}: <span className="font-mono">{formatDateTime(monitor.live_start === null ? null : monitor.live_start * 1000, locale)}</span></p>
+            <p>{t("bots.monitor.liveBars")}: <span className="font-mono">{monitor.live_bars ?? "—"}</span></p>
+            <p>{t("bots.monitor.liveReturn")}: <span className="font-mono">{monitor.live_return_pct ?? "—"}</span></p>
+            <p>{t("bots.monitor.liveFills")}: <span className="font-mono">{monitor.live_fills ?? "—"}</span></p>
+            <p>{t("bots.monitor.liveSharpe")}: <span className="font-mono">{monitor.live_sharpe ?? "—"}</span></p>
+            <p>{t("bots.monitor.researchSharpe")}: <span className="font-mono">{monitor.research_sharpe ?? "—"}</span></p>
+            <p>{t("bots.monitor.sharpeZ")}: <span className="font-mono">{monitor.sharpe_z ?? "—"}</span></p>
+            <p>{t("bots.monitor.liveIc")}: <span className="font-mono">{monitor.live_ic ?? "—"}</span></p>
+            <p>{t("bots.monitor.researchIc")}: <span className="font-mono">{monitor.research_ic ?? "—"}</span></p>
+            <p>{t("bots.monitor.icZ")}: <span className="font-mono">{monitor.ic_z ?? "—"}</span></p>
+            <p>{t("bots.monitor.icPairs")}: <span className="font-mono">{monitor.ic_pairs ?? "—"}</span></p>
+            <p>{t("bots.monitor.icHorizon")}: <span className="font-mono">{monitor.ic_horizon ?? "—"}</span></p>
+            <p>{t("bots.monitor.matched")}: <span className="font-mono">{monitor.decisions_matched ?? "—"}</span></p>
+            <p>{t("bots.monitor.missed")}: <span className="font-mono">{monitor.decisions_missed ?? "—"}</span></p>
+            <p>{t("bots.monitor.extra")}: <span className="font-mono">{monitor.decisions_extra ?? "—"}</span></p>
+            <p>{t("bots.monitor.riskExits")}: <span className="font-mono">{monitor.risk_exits ?? "—"}</span></p>
+          </div>
+          {monitor.differences.length > 0 && <div className="mt-2">
+            <p className="font-medium">{t("bots.monitor.differences")}</p>
+            {monitor.differences.map((difference, index) => <p key={`${difference.time}-${index}`} className="break-words text-text-muted">
+              {formatDateTime(difference.time * 1000, locale)} · {t("bots.monitor.expected")}: {difference.expected ?? "—"} · {t("bots.monitor.actual")}: {difference.actual ?? "—"}
+            </p>)}
+          </div>}
+        </div>}
         {bot.research?.verdict === "good" ? null : <p className="mt-2 text-xs text-[var(--warning)]" role="note" data-testid="bot-research-warning">{t(`research.warn.${bot.research?.verdict ?? "none"}`)}</p>}
         {selected === bot.id && <div className="mt-3 border-t pt-2 text-xs">
           {bot.research && <p className="mb-1 text-text-muted" data-testid="bot-research-detail">{t("research.detail", { sharpe: formatRatio(bot.research.out_of_sample_sharpe), efficiency: formatRatio(bot.research.efficiency), profitable: bot.research.profitable_folds, folds: bot.research.folds })}</p>}

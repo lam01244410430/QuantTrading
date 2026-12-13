@@ -17,7 +17,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, credentials, events, exchange, history, knowledge, live, market, runs, streams, studies, trading
+from . import auth, bots, credentials, events, exchange, history, knowledge, live, market, monitor, runs, streams, studies, trading
 from . import training, training_store
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
@@ -28,7 +28,7 @@ from .schemas import (
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
     PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
-    PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList,
+    PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList, BotMonitor,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
     GlobalHaltStatus, LiveAccount, LiveActivity, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
@@ -415,6 +415,11 @@ async def paper_bot_events(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> PaperBotEventList:
     return await bots.list_events(request.app.state.engine, admin.admin.username, id, limit)
+
+
+@router.get("/paper/bots/{id}/monitor", tags=["paper"], responses=UNAUTHORIZED | NOT_FOUND)
+async def paper_bot_monitor(id: UUID, request: Request, admin: CurrentAdmin) -> BotMonitor:
+    return await monitor.bot_monitor(request.app.state.engine, admin.admin.username, id)
 
 
 @router.post(

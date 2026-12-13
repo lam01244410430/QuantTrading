@@ -554,6 +554,34 @@ export interface PaperBotEvent {
   detail: string | null;
   created_at: string;
 }
+export type BotMonitorStatus = "ok" | "decay" | "insufficient_data" | "no_research" | "unsupported";
+export interface BotMonitorDifference {
+  time: number;
+  expected: "BUY" | "SELL" | null;
+  actual: "BUY" | "SELL" | null;
+}
+export interface BotMonitor {
+  status: BotMonitorStatus;
+  reasons: ("sharpe" | "ic")[];
+  live_start: number | null;
+  live_bars: number | null;
+  gap: boolean | null;
+  live_return_pct: string | null;
+  live_sharpe: string | null;
+  research_sharpe: string | null;
+  sharpe_z: string | null;
+  live_fills: number | null;
+  live_ic: string | null;
+  research_ic: string | null;
+  ic_z: string | null;
+  ic_pairs: number | null;
+  ic_horizon: number | null;
+  decisions_matched: number | null;
+  decisions_missed: number | null;
+  decisions_extra: number | null;
+  risk_exits: number | null;
+  differences: BotMonitorDifference[];
+}
 
 export interface PaperTradeOrder {
   id: string;

@@ -450,6 +450,35 @@ class PaperBotEventList(BaseModel):
     events: list[PaperBotEvent]
 
 
+class BotMonitorDifference(BaseModel):
+    time: ChartTime
+    expected: Literal["BUY", "SELL"] | None
+    actual: Literal["BUY", "SELL"] | None
+
+
+class BotMonitor(BaseModel):
+    status: Literal["ok", "decay", "insufficient_data", "no_research", "unsupported"]
+    reasons: list[Literal["sharpe", "ic"]]
+    live_start: ChartTime | None
+    live_bars: int | None
+    gap: bool | None
+    live_return_pct: SignedDecimal | None
+    live_sharpe: SignedDecimal | None
+    research_sharpe: SignedDecimal | None
+    sharpe_z: SignedDecimal | None
+    live_fills: int | None
+    live_ic: SignedDecimal | None
+    research_ic: SignedDecimal | None
+    ic_z: SignedDecimal | None
+    ic_pairs: int | None
+    ic_horizon: int | None
+    decisions_matched: int | None
+    decisions_missed: int | None
+    decisions_extra: int | None
+    risk_exits: int | None
+    differences: list[BotMonitorDifference]
+
+
 class KnowledgeSourceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
