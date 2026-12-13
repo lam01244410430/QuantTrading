@@ -5484,6 +5484,17 @@
             ],
             "title": "Allocation"
           },
+          "allocation_eligible_rebalances": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Eligible Rebalances"
+          },
           "allocation_fallback_rebalances": {
             "anyOf": [
               {
@@ -5733,6 +5744,20 @@
               }
             ],
             "title": "Risk Halt Latched"
+          },
+          "risk_intents": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RotationRiskIntent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Intents"
           },
           "top_k": {
             "title": "Top K",
@@ -6105,6 +6130,94 @@
           "feature"
         ],
         "title": "RotationRequest",
+        "type": "object"
+      },
+      "RotationRiskIntent": {
+        "description": "One detailed-simulation spot decision (Vibe-Trading learnings item 1).\n\nWeights are capital fractions as decimal text. `proposed_weights` is\nthe raw allocator target after the allocation coefficient, before the\nVaR scale, reduce-only, next-open and clipping gates; None means the\ndecision exited or was blocked before a target existed. Spot\nallocator/gate intents only \u2014 hedge opens are not recorded here.",
+        "properties": {
+          "decision_bar_open_ts": {
+            "description": "UTC Unix seconds",
+            "title": "Decision Bar Open Ts",
+            "type": "integer"
+          },
+          "executed_increase_symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Executed Increase Symbols",
+            "type": "array"
+          },
+          "fold_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fold Index"
+          },
+          "halted_before": {
+            "title": "Halted Before",
+            "type": "boolean"
+          },
+          "increase_symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Increase Symbols",
+            "type": "array"
+          },
+          "pre_weights": {
+            "additionalProperties": {
+              "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+              "type": "string"
+            },
+            "title": "Pre Weights",
+            "type": "object"
+          },
+          "proposed_weights": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Weights"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reduce_only_before": {
+            "title": "Reduce Only Before",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "decision_bar_open_ts",
+          "halted_before",
+          "reduce_only_before",
+          "pre_weights",
+          "proposed_weights",
+          "increase_symbols",
+          "executed_increase_symbols"
+        ],
+        "title": "RotationRiskIntent",
         "type": "object"
       },
       "RsiReversionBotCreate": {

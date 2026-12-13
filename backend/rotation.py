@@ -20,8 +20,8 @@ from .portfolio import align, correlations
 from .robustness import trade_returns
 from .schemas import (
     INTERVAL_SECONDS, BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
-    RotationReport, RotationRequest, SimulatedFill, WalkForwardFold, WalkForwardReport, WalkForwardRequest,
-    rotation_parameter_grid,
+    RotationReport, RotationRequest, RotationRiskIntent, SimulatedFill, WalkForwardFold, WalkForwardReport,
+    WalkForwardRequest, rotation_parameter_grid,
 )
 from .sizing import ATR_PERIOD, atr_share
 from .walk_forward import _efficiency, _segment, _text as _walk_forward_text, fold_starts
@@ -99,11 +99,43 @@ class _Simulation:
     policy_notes: list[str] | None = None
     allocation_solver_failures: int = 0
     allocation_fallback_rebalances: int = 0
+    # Item 1 evidence: solver-block entries (solve-rate denominator) and
+    # detailed-simulation spot risk intents; None intents = not recorded.
+    allocation_eligible_rebalances: int = 0
+    risk_intents: list[RotationRiskIntent] | None = None
     risk_halt_latched: bool = False
 
 
 def _rounded(value: Decimal) -> str:
     return format(value.quantize(_REPORT_QUANTUM, rounding=ROUND_HALF_EVEN), "f")
+
+
+def _weight_text(weight: float | Decimal) -> str:
+    """Capital-fraction weight as plain decimal text (never exponent form)."""
+    return format(Decimal(str(weight)).normalize(), "f")
+
+
+def allocation_solve_rate(report: RotationReport) -> dict:
+    """Offline solve-rate evidence from a rotation report (item 1).
+
+    The denominator is the recorded count of rebalances that entered the
+    solver block. Missing or inconsistent counts are missing evidence,
+    an empty sample can never pass, and the 99% threshold is compared in
+    integers so no float rounding decides the gate.
+    """
+    eligible = report.allocation_eligible_rebalances
+    failures = report.allocation_solver_failures
+    evidence = {"eligible": eligible, "failures": failures, "successes": None, "rate": None}
+    if eligible is None or failures is None or eligible < 0 or failures < 0 or failures > eligible:
+        return evidence | {"status": "missing_evidence"}
+    if eligible == 0:
+        return evidence | {"status": "no_eligible_rebalances", "successes": 0}
+    successes = eligible - failures
+    return evidence | {
+        "status": "pass" if 100 * successes >= 99 * eligible else "fail",
+        "successes": successes,
+        "rate": _text(Decimal(successes) / Decimal(eligible)),
+    }
 
 
 def _rotation_request(rotation: RotationRequest | Mapping) -> RotationRequest:
@@ -460,6 +492,7 @@ def _simulate_core(
     params_at: Callable[[int], Mapping[str, int]] | None,
     detailed: bool,
     composite_weights_at: Callable[[int], Sequence[float] | None] | None = None,
+    fold_at: Callable[[int], int] | None = None,
 ) -> _Simulation:
     symbols = prepared.symbols
     clock = prepared.series[symbols[0]]
@@ -504,6 +537,66 @@ def _simulate_core(
         risk_state = portfolio_risk.RiskState(float(capital)) if risk_gate else None
         interval_seconds = INTERVAL_SECONDS[interval] if mean_variance else 0
         allocation_solver_failures = allocation_fallback_rebalances = 0
+        allocation_eligible_rebalances = 0
+        # Item 1 intent evidence: detailed mean-variance simulations only,
+        # at most one row per decision bar, spot allocator/gate scope.
+        record_intents = detailed and mean_variance
+        risk_intents: list[RotationRiskIntent] = []
+        intent_state: dict = {"pending": None, "fill_start": 0}
+
+        def start_intent(
+            index: int,
+            pre_weights: Mapping[str, float],
+            proposed_weights: Mapping[str, Decimal] | None,
+            reason: str | None,
+        ) -> None:
+            if not record_intents or intent_state["pending"] is not None:
+                return
+            proposed = (
+                None if proposed_weights is None
+                else {symbol: _weight_text(proposed_weights.get(symbol, Decimal("0"))) for symbol in symbols}
+            )
+            increases = [
+                symbol for symbol in symbols
+                if proposed is not None
+                and Decimal(proposed[symbol]) > Decimal(str(pre_weights.get(symbol, 0.0))) + Decimal("1e-12")
+            ]
+            intent_state["pending"] = {
+                "decision_bar_open_ts": _timestamp(clock[index]["open_ts"]),
+                "fold_index": fold_at(index) if fold_at is not None else None,
+                "halted_before": bool(risk_state and risk_state.halted),
+                "reduce_only_before": bool(risk_state and risk_state.reduce_only),
+                "pre_weights": {
+                    symbol: _weight_text(pre_weights.get(symbol, 0.0)) for symbol in symbols
+                },
+                "proposed_weights": proposed,
+                "increase_symbols": increases,
+                "reason": reason,
+            }
+
+        def add_intent_reason(reason: str | None) -> None:
+            pending = intent_state["pending"]
+            if pending is None or not reason:
+                return
+            reasons = pending["reason"].split("+") if pending["reason"] else []
+            if reason not in reasons:
+                pending["reason"] = "+".join([*reasons, reason])
+
+        def finish_intent() -> None:
+            pending = intent_state["pending"]
+            if pending is None:
+                return
+            intent_state["pending"] = None
+            bought = {
+                fill.symbol for fill in fills[intent_state["fill_start"]:]
+                if fill.side == "BUY" and fill.kind in ("signal", "rebalance")
+            }
+            risk_intents.append(RotationRiskIntent(
+                **pending,
+                executed_increase_symbols=[
+                    symbol for symbol in pending["increase_symbols"] if symbol in bought
+                ],
+            ))
         stress_indices = {}
         if risk_gate and interval == "1d":
             for bar_index, bar in enumerate(clock[:end]):
@@ -854,6 +947,7 @@ def _simulate_core(
 
         record_equity(start)
         for index in range(start, end - 1):
+            intent_state["fill_start"] = len(fills)
             if risk_state and risk_state.halted and not any(positions.values()) and hedge_qty <= 0:
                 record_equity(index + 1)
                 continue
@@ -948,7 +1042,21 @@ def _simulate_core(
                         f"{_iso_date(clock[index]['open_ts'])}: breadth {breadth} < "
                         f"{_MIN_POLICY_BREADTH}, rebalance skipped, positions held"
                     )
+                    if mean_variance:
+                        # A block that skips a due rebalance is intent
+                        # evidence with no target formed.
+                        pre = (
+                            {
+                                symbol: float(
+                                    positions[symbol] * prepared.closes[symbol][index] / decision_equity
+                                )
+                                for symbol in symbols
+                            }
+                            if decision_equity > 0 else {}
+                        )
+                        start_intent(index, pre, None, "breadth_skip")
                     if not risk_monitoring:
+                        finish_intent()
                         record_equity(index + 1)
                         continue
                     scheduled = False
@@ -997,12 +1105,19 @@ def _simulate_core(
                 if liquidating or regime_exit or equity <= 0:
                     mv_weights = {}
                     block_buys = mandatory_reduction = True
+                    if scheduled or liquidating:
+                        start_intent(
+                            index, previous, {},
+                            "risk_halt" if liquidating
+                            else "regime_exit" if regime_exit else "insufficient_equity",
+                        )
                 elif scheduled:
                     history = _close_returns(prepared, index, allocator.LOOKBACK, interval_seconds)
                     if history is None:
                         hold = block_buys = True
                         allocation_fallback_rebalances += 1
                         policy_notes.append(f"{date}: allocation fallback: missing close history; increases blocked")
+                        start_intent(index, previous, None, "missing_close_history")
                     else:
                         mv_weights, diagnostics = allocator.allocate_mean_variance(
                             {symbol: scores[symbol] for symbol in selected}, history, symbols, previous,
@@ -1013,6 +1128,19 @@ def _simulate_core(
                             # request value when the params carry no grid key.
                             risk_aversion=params.get("risk_aversion", rotation.risk_aversion),
                             top_k=params["top_k"],
+                        )
+                        if diagnostics["solver_attempted"]:
+                            allocation_eligible_rebalances += 1
+                        # Raw target after the allocation coefficient,
+                        # before VaR scale / reduce-only / next-open gates.
+                        start_intent(
+                            index, previous,
+                            {
+                                symbol: Decimal(str(weight)) * allocation
+                                for symbol, weight in mv_weights.items()
+                            },
+                            diagnostics["solver_status"]
+                            if diagnostics["fallback"] or diagnostics["mandatory_exit"] else None,
                         )
                         if diagnostics["fallback"]:
                             allocation_fallback_rebalances += 1
@@ -1045,8 +1173,23 @@ def _simulate_core(
                     decision = forecast_decision(mv_weights, risk_history, scenarios, cvar_limit=cvar_limit)
                     scale = decision["scale"]
                     if not scheduled and scale == 1:
+                        finish_intent()
                         record_equity(index + 1)
                         continue
+                    if not scheduled and scale < 1:
+                        # Forced mid-period reduction: the pre-scale target
+                        # is the held book, so no increase is proposed.
+                        start_intent(
+                            index, previous,
+                            {symbol: Decimal(str(previous.get(symbol, 0.0))) for symbol in symbols},
+                            "risk_scale",
+                        )
+                    if scale < 1:
+                        add_intent_reason("risk_scale")
+                    if not decision["allow_increase"]:
+                        add_intent_reason(decision["reason"] or "risk_gate_block")
+                    if risk_state.reduce_only:
+                        add_intent_reason("reduce_only")
                     mv_weights = portfolio_risk.apply_scale(mv_weights, scale)
                     mandatory_reduction |= scale < 1
                     block_buys |= not decision["allow_increase"] or risk_state.reduce_only or not scheduled
@@ -1077,6 +1220,7 @@ def _simulate_core(
                 if has_gap or any(mark is None for mark in marks.values()):
                     block_buys = True
                     policy_notes.append(f"{date}: next-open gap or missing mark; increases blocked")
+                    add_intent_reason("next_open_gap")
                 open_values = policy_values(marks)
                 open_equity = cash + sum(open_values.values(), Decimal("0"))
                 if open_equity > 0 and (
@@ -1085,6 +1229,7 @@ def _simulate_core(
                 ):
                     breached_position = block_buys = mandatory_reduction = True
                     policy_notes.append(f"{date}: next-open cap drift; increases deferred")
+                    add_intent_reason("next_open_cap_drift")
             # Only read on the policy path (turnover budget + verification).
             had_positions = policy and any(positions[symbol] > 0 for symbol in symbols)
             # Policy v2: record the pre-fill drift (close targets vs close
@@ -1154,6 +1299,7 @@ def _simulate_core(
                     breached_position = True
                     if mean_variance:
                         block_buys = mandatory_reduction = True
+                        add_intent_reason("cap_reconciliation")
                 # The 50% turnover budget covers this rebalance's sells +
                 # buys; mandatory sells already spent part of it, so BUYs
                 # are deferred when the sells alone used it up. Forming a
@@ -1236,6 +1382,7 @@ def _simulate_core(
                                 f"{date}: pending BUY {symbol} blocked after SELL reconciliation, "
                                 f"binding={pretrade['binding']}, reason={pretrade['reason']}"
                             )
+                            add_intent_reason("pretrade_risk_block")
                             continue
                     spent = trade(symbol, "BUY", quantity, price, index)
                     rebalance_buy_notional += spent
@@ -1307,6 +1454,7 @@ def _simulate_core(
                 hedge_can_open = not mean_variance or safe_fill_price(hedge.hedge_symbol, "SELL", index) is not None
                 if hedge_can_open and not longs_open and bearish_streak(index) >= hedge.hedge_confirm_bars:
                     open_hedge(index)
+            finish_intent()
             record_equity(index + 1)
 
     return _Simulation(
@@ -1325,6 +1473,8 @@ def _simulate_core(
         policy_notes=policy_notes,
         allocation_solver_failures=allocation_solver_failures,
         allocation_fallback_rebalances=allocation_fallback_rebalances,
+        allocation_eligible_rebalances=allocation_eligible_rebalances,
+        risk_intents=risk_intents if record_intents else None,
         risk_halt_latched=bool(risk_state and risk_state.halted),
     )
 
@@ -1464,6 +1614,8 @@ def _result(
             "allocation": rotation.allocation,
             "allocation_solver_failures": simulation.allocation_solver_failures,
             "allocation_fallback_rebalances": simulation.allocation_fallback_rebalances,
+            "allocation_eligible_rebalances": simulation.allocation_eligible_rebalances,
+            "risk_intents": simulation.risk_intents,
             "risk_halt_latched": simulation.risk_halt_latched,
         } if rotation.allocation == "mean_variance" else {}),
     )
@@ -1672,6 +1824,7 @@ def walk_forward_rotation(
             composite_weights_at=(
                 composite_weights_at if composite_score is not None else None
             ),
+            fold_at=lambda index: fold_for_decision(index) + 1,
         )
         curve = simulation.equities
         times = [point.time for point in simulation.curve]

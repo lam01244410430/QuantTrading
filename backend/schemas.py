@@ -1596,6 +1596,27 @@ class PortfolioReport(BaseModel):
     correlation: list[list[SignedDecimal | None]]
 
 
+class RotationRiskIntent(BaseModel):
+    """One detailed-simulation spot decision (Vibe-Trading learnings item 1).
+
+    Weights are capital fractions as decimal text. `proposed_weights` is
+    the raw allocator target after the allocation coefficient, before the
+    VaR scale, reduce-only, next-open and clipping gates; None means the
+    decision exited or was blocked before a target existed. Spot
+    allocator/gate intents only — hedge opens are not recorded here.
+    """
+
+    decision_bar_open_ts: ChartTime
+    fold_index: int | None = None
+    halted_before: bool
+    reduce_only_before: bool
+    pre_weights: dict[str, Price]
+    proposed_weights: dict[str, Price] | None
+    increase_symbols: list[str]
+    executed_increase_symbols: list[str]
+    reason: str | None = None
+
+
 class RotationReport(BaseModel):
     feature: RotationFeatureName
     period: int | None
@@ -1630,6 +1651,12 @@ class RotationReport(BaseModel):
     allocation: str | None = None
     allocation_solver_failures: int | None = None
     allocation_fallback_rebalances: int | None = None
+    # Item 1 evidence: rebalances that entered the solver block (the
+    # solve-rate denominator) and per-decision spot risk intents. None
+    # means not recorded (older reports, non-allocator runs); 0 / []
+    # mean recorded with none eligible / none in scope.
+    allocation_eligible_rebalances: int | None = None
+    risk_intents: list[RotationRiskIntent] | None = None
     risk_halt_latched: bool | None = None
 
     @model_serializer(mode="wrap")
@@ -1638,7 +1665,8 @@ class RotationReport(BaseModel):
         data = handler(self)
         if self.allocation is None:
             for name in (
-                "allocation", "allocation_solver_failures", "allocation_fallback_rebalances", "risk_halt_latched",
+                "allocation", "allocation_solver_failures", "allocation_fallback_rebalances",
+                "allocation_eligible_rebalances", "risk_intents", "risk_halt_latched",
             ):
                 data.pop(name, None)
         return data
