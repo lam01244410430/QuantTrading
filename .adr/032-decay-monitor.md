@@ -44,7 +44,8 @@ compares a bot's live period with its research run and flags decay.
   `decisions_matched`, `decisions_missed` (shadow decided, bot did not),
   `decisions_extra` (bot decided, shadow did not), and the first 10
   differences `{time, expected, actual}`. Only strategy intents count:
-  intents with `detail` null whose `open_ts` is a candle open. Risk exits
+  intents whose `open_ts` is a candle open, whatever their status or detail
+  (an exchange fill sets `detail = "exchange"`), except risk exits. Risk exits
   (`detail` `stop_loss` / `btc_guard`, keyed at check time) are excluded and
   counted as `risk_exits`. The newest closed bar is excluded because its
   next-open fill has not happened yet. Stops, restarts, risk halts, risk exits

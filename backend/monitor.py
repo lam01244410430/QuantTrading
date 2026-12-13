@@ -140,7 +140,7 @@ def _decision_counts(
         if intent.get("detail") in ("stop_loss", "btc_guard"):
             risk_exits += 1
             continue
-        if intent.get("detail") is None and timestamp in live_opens and intent["action"] in ("BUY", "SELL"):
+        if timestamp in live_opens and intent["action"] in ("BUY", "SELL"):
             actual_by_time.setdefault(timestamp, Counter())[intent["action"]] += 1
 
     matched = missed = extra = 0

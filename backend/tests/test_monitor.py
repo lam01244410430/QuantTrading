@@ -275,7 +275,6 @@ def test_strategy_intent_parity_excludes_risk_and_off_candle_intents(monkeypatch
     ignored_intents = [
         {"open_ts": risk_time, "action": "SELL", "detail": "stop_loss"},
         {"open_ts": bars[-2]["open_ts"], "action": "SELL", "detail": "btc_guard"},
-        {"open_ts": bars[-2]["open_ts"], "action": "BUY", "detail": "rotation"},
         {"open_ts": bars[-2]["open_ts"] + timedelta(hours=1), "action": "BUY", "detail": None},
     ]
 
@@ -311,6 +310,33 @@ def test_strategy_intent_parity_excludes_risk_and_off_candle_intents(monkeypatch
     assert extra.decisions_extra == 1
     assert extra.risk_exits == 2
     assert len(extra.differences) <= 10
+
+
+def test_exchange_filled_and_rejected_intents_count_as_strategy_decisions(monkeypatch):
+    bars = _swing_bars()
+    bot = _bot("sma_cross", bars[29]["open_ts"], params={"fast": 2, "slow": 4})
+    run = _run("sma_cross", bars[5]["open_ts"], bars[20]["open_ts"])
+    captured = _capture_expected(monkeypatch, bot, run, bars)
+    monitor.compute_monitor(bot, run, bars, bars, [])
+    expected = list(captured)
+    assert len(expected) >= 2
+
+    intents = []
+    for index, (timestamp, action) in enumerate(expected):
+        detail = "exchange" if index == 0 else "insufficient_balance" if index == 1 else None
+        status = "placed" if index == 0 else "rejected" if index == 1 else "pending"
+        intents.append({
+            "open_ts": timestamp,
+            "action": action,
+            "detail": detail,
+            "status": status,
+        })
+
+    result = monitor.compute_monitor(bot, run, bars, bars, intents)
+
+    assert result.decisions_matched == len(expected)
+    assert result.decisions_missed == 0
+    assert result.decisions_extra == 0
 
 
 @pytest.mark.parametrize("created_at", [ORIGIN - STEP, ORIGIN + STEP * 38])
