@@ -837,3 +837,13 @@ build passed; after correcting Unix-second timestamp formatting, the
 paper-bots suite passed 9 tests and typecheck/build passed again. The final
 monitor card was visually checked at 1440px
 (`/home/ubuntu/screenshots/ss_8d8fd798.png`).
+
+## 2026-12-13 — A6b newest-bar parity review fix
+
+Limited shadow parity to the penultimate live candle because the newest closed
+bar's next-open fill has not occurred; one-bar live windows now report no
+parity. Added regression coverage for a matching SMA BUY intent on the newest
+bar and clarified ADR 032. Local `test_monitor.py` passed (14 passed, one
+Compose skip); the qtq2 tests service passed all 15 tests. Ruff and
+`git diff --check` passed. The qtq2 API, worker and web container IDs and start
+times were unchanged.

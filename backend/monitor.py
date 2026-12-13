@@ -333,13 +333,13 @@ def compute_monitor(
         else:
             live_ic = None
 
-    if live:
+    if len(live) >= 2:
         matched, missed, extra, risk_exits, differences = _decision_counts(
             expected,
             intents,
             {_utc(row["open_ts"]) for row in live},
             live_start,
-            _utc(live[-1]["open_ts"]),
+            _utc(live[-2]["open_ts"]),
         )
     else:
         matched, missed, extra, risk_exits, differences = 0, 0, 0, 0, []

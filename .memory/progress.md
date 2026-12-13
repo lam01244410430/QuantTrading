@@ -11,7 +11,10 @@
   post-timestamp-fix paper-bots suite passed 9 tests and typecheck/build passed
   again. The UI was visually checked at 1440px; see
   `/home/ubuntu/screenshots/ss_8d8fd798.png`. A6 is complete except rotation
-  and logistic bots, which are out of scope.
+  and logistic bots, which are out of scope. A parity follow-up caps comparison
+  at the penultimate live bar and skips windows shorter than two bars; local
+  monitor tests passed (14, one Compose skip), qtq2 monitor tests passed (15),
+  Ruff and diff checks passed, and API/worker/web containers were unchanged.
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability

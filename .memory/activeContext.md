@@ -15,6 +15,10 @@ web typecheck, related Vitest suites (23 passed), and production build passed;
 after the monitor timestamp fix, the paper-bots suite passed 9 tests and
 typecheck/build passed again. The final monitor card was visually checked at
 1440px; screenshot: `/home/ubuntu/screenshots/ss_8d8fd798.png`.
+A parity review follow-up excludes the newest live bar (and skips parity with
+fewer than two live bars). The monitor test file passed locally (14 passed,
+one Compose skip) and through qtq2 (15 passed); Ruff and diff checks passed.
+The qtq2 API, worker and web containers retained their IDs and start times.
 
 **2026-12-09 — Research Lab and provenance.** ADR 028 adds a local, chronological
 holdout with frozen walk-forward parameters and a fee/slippage grid. Successful

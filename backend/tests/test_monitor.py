@@ -267,7 +267,7 @@ def test_strategy_intent_parity_excludes_risk_and_off_candle_intents(monkeypatch
         bar["open_ts"] for bar in bars if bar["open_ts"] > bot["created_at"]
         and bar["open_ts"] not in expected_times
     )
-    risk_time = bars[-1]["open_ts"]
+    risk_time = bars[-2]["open_ts"]
     strategy_intents = [
         {"open_ts": timestamp, "action": action, "detail": None}
         for timestamp, action in expected
@@ -311,6 +311,30 @@ def test_strategy_intent_parity_excludes_risk_and_off_candle_intents(monkeypatch
     assert extra.decisions_extra == 1
     assert extra.risk_exits == 2
     assert len(extra.differences) <= 10
+
+
+@pytest.mark.parametrize("created_at", [ORIGIN - STEP, ORIGIN + STEP * 38])
+def test_newest_live_bar_strategy_intent_is_not_counted(created_at):
+    bars = _bars([Decimal("100")] * 39 + [Decimal("110")])
+    bot = _bot("sma_cross", created_at, params={"fast": 2, "slow": 4})
+    run = _run("sma_cross", bars[5]["open_ts"], bars[20]["open_ts"])
+    values = monitor.indicators("sma_cross", bot["params"], [bar["close"] for bar in bars])
+    action = monitor.decide("sma_cross", bot["params"], values[-1], bars[-1]["close"], False)
+    assert action == "BUY"
+
+    result = monitor.compute_monitor(
+        bot,
+        run,
+        bars,
+        bars,
+        [{"open_ts": bars[-1]["open_ts"], "action": action, "detail": None}],
+    )
+
+    assert result.decisions_matched == 0
+    assert result.decisions_missed == 0
+    assert result.decisions_extra == 0
+    assert result.risk_exits == 0
+    assert result.differences == []
 
 
 def test_live_ic_uses_only_defined_forward_targets_and_research_is_bounded():

@@ -46,9 +46,10 @@ compares a bot's live period with its research run and flags decay.
   differences `{time, expected, actual}`. Only strategy intents count:
   intents with `detail` null whose `open_ts` is a candle open. Risk exits
   (`detail` `stop_loss` / `btc_guard`, keyed at check time) are excluded and
-  counted as `risk_exits`. Stops, restarts, risk halts, risk exits or failed
-  orders can cause differences; parity is reported, not part of the decay
-  rule.
+  counted as `risk_exits`. The newest closed bar is excluded because its
+  next-open fill has not happened yet. Stops, restarts, risk halts, risk exits
+  or failed orders can cause differences; parity is reported, not part of the
+  decay rule.
 - **Return decay test:** with research out-of-sample Sharpe `S_R`
   (`walk_forward.out_of_sample_sharpe`), live Sharpe `S_L`, `n` live bars and
   `B = BARS_PER_YEAR[interval]`:
