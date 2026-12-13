@@ -867,6 +867,25 @@ container IDs and start times were unchanged; `quanttrading-*` was untouched.
 PR #84 CI monitoring was paused at the lead's request after its initial
 snapshot of 2 passed, 0 failed, 4 pending and 1 skipped.
 
+## 2026-12-13 — Q9 paper execution-cost calibration
+
+Implemented ADR 033 on independent branch
+`devin/1797174895-q9-execution-cost-calibration`, based on `origin/main` at
+`98620ab`. Added an owner-scoped execution-cost summary over linked spot bot
+MARKET fills, using the same-symbol/interval next-open candle as the backtest
+reference; missing references are counted. The non-SYNTH backtest form shows
+localized measured/insufficient-sample hints and applies suggestions only on
+explicit user action. Updated OpenAPI, API/roadmap documentation, `.memory/`,
+and this session log.
+
+Local `backend/tests/test_execution_costs.py` passed 7 tests with 2
+Compose-gated skips. The qtq2 tests service passed all 9 tests with no skips.
+`.venv/bin/ruff check backend`, web typecheck, the focused i18n suite (12
+tests), and the production build passed. Only the tests image was rebuilt and
+run with `--no-deps`; qtq2 API, worker, web, Redis, and Postgres container IDs
+were unchanged. `quanttrading-*` was untouched. The form was not visually
+checked, and no CI was run.
+
 ## 2026-12-13 — Alpha A6c rotation decay monitor
 
 Extended ADR 032's read-only decay monitor to rotation bots, including the

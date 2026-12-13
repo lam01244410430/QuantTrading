@@ -1,5 +1,18 @@
 # Active context
 
+**2026-12-13 — Q9 paper execution-cost calibration.** Implemented ADR 033 on
+independent branch `devin/1797174895-q9-execution-cost-calibration`, based on
+`origin/main` at `98620ab`. The authenticated owner-scoped endpoint summarizes
+linked spot bot MARKET fills against the next-interval candle open; the
+non-SYNTH backtest form offers localized, manually applied fee/slippage
+suggestions after 30 referenced fills. This remains advisory and does not
+change orders, bots, risk controls, or historical run costs. Regenerated
+OpenAPI and updated API/roadmap docs. Local execution-cost tests passed
+(7 passed, 2 Compose-gated skips); the qtq2 tests service passed all 9 tests.
+Ruff, web typecheck, 12 i18n tests and production build passed. Only the tests
+image was rebuilt; qtq2 runtime container IDs were unchanged. No UI visual
+check or CI run was performed.
+
 **2026-12-13 — Daily A6b Telegram report.** The stacked Telegram branch extracts
 `monitor_for_bot(connection, bot)` without changing owner-scoped API lookup,
 then adds the read-only monitor lines and repeat-while-decaying warning to the

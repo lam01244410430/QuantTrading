@@ -17,12 +17,12 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, credentials, events, exchange, history, knowledge, live, market, monitor, runs, streams, studies, trading
+from . import auth, bots, credentials, events, exchange, execution_costs, history, knowledge, live, market, monitor, runs, streams, studies, trading
 from . import training, training_store
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
-    BacktestInterval, HistoryCoverage, PaperSymbol,
+    BacktestInterval, ExecutionCosts, HistoryCoverage, PaperSymbol,
     Admin, BacktestDetail, BacktestList, BacktestRequest, BacktestRun,
     StudyDetail, StudyList, StudyRequest, StudyRun,
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
@@ -334,6 +334,17 @@ async def list_markets(request: Request, _admin: CurrentAdmin) -> MarketList:
 @router.get("/paper/account", tags=["paper"], responses=UNAUTHORIZED)
 async def paper_account(request: Request, admin: CurrentAdmin) -> PaperAccount:
     return await trading.get_account(request.app.state.engine, admin.admin.username)
+
+
+@router.get("/paper/execution-costs", tags=["paper"], responses=UNAUTHORIZED)
+async def paper_execution_costs(
+    request: Request,
+    admin: CurrentAdmin,
+    lookback_days: Annotated[int, Query(ge=1, le=365)] = 90,
+) -> ExecutionCosts:
+    return await execution_costs.execution_costs(
+        request.app.state.engine, admin.admin.username, lookback_days,
+    )
 
 
 @router.get("/paper/risk", tags=["paper"], responses=UNAUTHORIZED)

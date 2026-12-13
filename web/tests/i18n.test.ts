@@ -54,6 +54,19 @@ describe("i18n", () => {
     }
   });
 
+  it("localizes execution-cost calibration hints and apply action", () => {
+    const values = { fills: 42, days: 90, fee: "0.00100000", mean: "5.20", p90: "12.50" };
+    expect(translate("vi", "backtest.executionCostMeasured", values)).toBe(
+      "Đo từ 42 lệnh paper đã khớp (90 ngày): phí 0.00100000, trượt giá TB 5.20 bps (p90 12.50)",
+    );
+    expect(translate("vi", "backtest.executionCostInsufficient", { fills: 12, min: 30 })).toBe(
+      "Chưa đủ mẫu để hiệu chỉnh (12/30 lệnh paper)",
+    );
+    for (const locale of ["en", "vi", "zh"] as const) {
+      expect(translate(locale, "backtest.executionCostApply")).not.toBe("backtest.executionCostApply");
+    }
+  });
+
   it("localizes paper order errors and keeps English by default", () => {
     expect(paperOrderError(409, "risk_halted")).toMatch(/halted/i);
     expect(paperOrderError(409, "risk_halted", translator("vi"))).toContain("Giao dịch đang bị dừng");

@@ -21,6 +21,7 @@ import type {
   BacktestRun,
   Candle,
   ContractIssue,
+  ExecutionCosts,
   Interval,
   RunStatus,
 } from "@/lib/types";
@@ -222,6 +223,7 @@ export function DashboardClient({
   const [slippageBps, setSlippageBps] = React.useState(
     initialDetail?.request.slippage_bps ?? (symbol === "SYNTH" ? "0" : "5")
   );
+  const [executionCosts, setExecutionCosts] = React.useState<ExecutionCosts | null>(null);
 
   const [runs, setRuns] = React.useState<BacktestRun[]>(initialRuns);
   const [activeRun, setActiveRun] = React.useState<BacktestDetail | null>(initialDetail);
@@ -247,6 +249,31 @@ export function DashboardClient({
       pollAbortRef.current?.abort();
     };
   }, []);
+
+  React.useEffect(() => {
+    if (symbol === "SYNTH") {
+      setExecutionCosts(null);
+      return;
+    }
+    let active = true;
+    fetch("/api/paper/execution-costs?lookback_days=90", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return (await response.json().catch(() => null)) as {
+          ok?: boolean;
+          costs?: ExecutionCosts;
+        } | null;
+      })
+      .then((payload) => {
+        if (active) setExecutionCosts(payload?.ok && payload.costs ? payload.costs : null);
+      })
+      .catch(() => {
+        if (active) setExecutionCosts(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [symbol]);
 
   const loadCandlesForRun = React.useCallback(
     async (run: BacktestDetail, signal?: AbortSignal) => {
@@ -937,6 +964,45 @@ export function DashboardClient({
                     className="font-mono" inputMode="decimal" required />
                   <p className="text-meta text-[var(--text-muted)]">{t("backtest.slippageHint")}</p>
                 </div>}
+                {symbol !== "SYNTH" && executionCosts && (
+                  <div className="flex flex-wrap items-center gap-2 text-meta text-[var(--text-muted)]">
+                    {executionCosts.overall.fills >= executionCosts.min_fills
+                      && executionCosts.suggested_fee_rate !== null
+                      && executionCosts.suggested_slippage_bps !== null
+                      && executionCosts.overall.slippage_bps_mean !== null
+                      && executionCosts.overall.slippage_bps_p90 !== null ? (
+                        <>
+                          <span>
+                            {t("backtest.executionCostMeasured", {
+                              fills: executionCosts.overall.fills,
+                              days: executionCosts.lookback_days,
+                              fee: executionCosts.suggested_fee_rate,
+                              mean: executionCosts.overall.slippage_bps_mean,
+                              p90: executionCosts.overall.slippage_bps_p90,
+                            })}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setFeeRate(executionCosts.suggested_fee_rate!);
+                              setSlippageBps(executionCosts.suggested_slippage_bps!);
+                            }}
+                          >
+                            {t("backtest.executionCostApply")}
+                          </Button>
+                        </>
+                      ) : (
+                        <span>
+                          {t("backtest.executionCostInsufficient", {
+                            fills: executionCosts.overall.fills,
+                            min: executionCosts.min_fills,
+                          })}
+                        </span>
+                      )}
+                  </div>
+                )}
 
                 {fieldIssues.length > 0 ? (
                   <div

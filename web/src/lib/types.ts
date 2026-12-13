@@ -503,6 +503,29 @@ export interface PaperRiskSettingsUpdate {
   daily_loss_limit_usdt: string;
 }
 
+export interface ExecutionCostRow {
+  symbol: string | null;
+  interval: string | null;
+  fills: number;
+  slippage_bps_mean: string | null;
+  slippage_bps_median: string | null;
+  slippage_bps_p10: string | null;
+  slippage_bps_p90: string | null;
+  slippage_bps_stderr: string | null;
+  fee_rate_mean: string | null;
+  delay_seconds_median: string | null;
+}
+
+export interface ExecutionCosts {
+  lookback_days: number;
+  min_fills: number;
+  overall: ExecutionCostRow;
+  rows: ExecutionCostRow[];
+  excluded_no_reference: number;
+  suggested_fee_rate: string | null;
+  suggested_slippage_bps: string | null;
+}
+
 export type PaperBotInterval = "1m" | "15m" | "1h" | "4h" | "1d";
 export type PaperBotStrategy = BacktestStrategy | "composite";
 export interface PaperBotRequest {
