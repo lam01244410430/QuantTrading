@@ -303,3 +303,72 @@ def test_job_rejects_incomplete_or_reversed_date_range(tmp_path, bundle, date_ar
     assert run.returncode != 0
     assert "date" in run.stderr
     assert not out_dir.exists()
+
+
+def _decision(bot_id, **extra):
+    return {
+        "bot_id": bot_id, "candle_open_ts": STAMP, "recorded_at": "2026-12-04T00:01:00Z",
+        "outcome": "stand_aside", "reason": "btc_regime", **extra,
+    }
+
+
+def _quiet_bundle(**extra):
+    return {
+        "scope": {"owner": OWNER, "j1_bot_id": J1, "r2b_bot_id": R2B},
+        "as_of_utc": AS_OF,
+        "bots": [
+            {"id": J1, "username": OWNER, "venue": "paper"},
+            {"id": R2B, "username": OWNER, "venue": "paper"},
+        ],
+        "intents": [], "orders": [], "fills": [], **extra,
+    }
+
+
+def test_stand_aside_recorded_day_is_distinguished_from_no_evidence(tmp_path):
+    source = write_input(tmp_path, _quiet_bundle(decisions=[_decision(J1)]))
+
+    path, = paper_bot_report.export_daily(source, DAY, DAY, tmp_path / "output")
+    row = _row(path)
+    assert row["j1_stand_aside"] == "true"
+    assert row["j1_evidence"] == "stand_aside_recorded"
+    assert row["r2b_stand_aside"] == ""
+    assert row["r2b_evidence"] == "no_evidence"
+
+
+def test_stand_aside_coverage_marks_only_the_recorded_day(tmp_path):
+    from datetime import timedelta
+
+    source = write_input(tmp_path, _quiet_bundle(decisions=[_decision(J1)]))
+
+    paths = paper_bot_report.export_daily(
+        source, DAY - timedelta(days=1), DAY + timedelta(days=1), tmp_path / "output")
+    rows = [_row(path) for path in paths]
+    assert [row["j1_stand_aside"] for row in rows] == ["", "true", ""]
+    assert [row["j1_evidence"] for row in rows] == [
+        "no_evidence", "stand_aside_recorded", "no_evidence",
+    ]
+
+
+def test_stand_aside_scope_filters_foreign_decisions(tmp_path):
+    source = write_input(tmp_path, _quiet_bundle(decisions=[
+        _decision(OTHER),
+        _decision(J1, username="someone-else"),
+        _decision(J1, venue="exchange"),
+        _decision(J1, outcome="rebalanced"),
+        _decision(J1, recorded_at="2026-12-06T00:00:00Z"),
+        _decision(R2B, candle_open_ts="2026-12-06T00:00:00Z"),
+    ]))
+
+    path, = paper_bot_report.export_daily(source, DAY, DAY, tmp_path / "output")
+    row = _row(path)
+    assert row["j1_stand_aside"] == row["r2b_stand_aside"] == ""
+    assert row["j1_evidence"] == row["r2b_evidence"] == "no_evidence"
+
+
+def test_stand_aside_legacy_bundle_without_decisions_is_unchanged(tmp_path, bundle):
+    source = write_input(tmp_path, bundle)
+
+    path, = paper_bot_report.export_daily(source, DAY, DAY, tmp_path / "output")
+    row = _row(path)
+    assert row["j1_stand_aside"] == row["r2b_stand_aside"] == ""
+    assert row["j1_evidence"] == row["r2b_evidence"] == "observed"

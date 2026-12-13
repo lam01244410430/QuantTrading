@@ -348,7 +348,13 @@ def rotation_anchor(series, rotation: RotationRequest | Mapping) -> int | None:
 
 
 def rotation_selection(spec, params, series_by_symbol, latest_open_ts, interval):
-    """Rank the latest aligned bars and report which symbols can be rebalanced."""
+    """Rank the latest aligned bars and report which symbols can be rebalanced.
+
+    The third value names why the target is empty: "insufficient_data" when
+    no symbol has enough aligned history, "btc_regime" when the regime gate
+    emptied the target, "no_eligible_targets" when no usable symbol passed
+    selection, and None when the target is non-empty.
+    """
     period = params["period"]
     feature_bars = period if spec.feature in ("ma_gap", "range_position") else period + 1
     minimum = max(feature_bars, spec.regime_sma or 0)
@@ -369,7 +375,7 @@ def rotation_selection(spec, params, series_by_symbol, latest_open_ts, interval)
         if len(bars) - start >= minimum:
             eligible[symbol] = bars[start:]
     if not eligible:
-        return {}, set()
+        return {}, set(), "insufficient_data"
 
     aligned = align(eligible)
     usable, candidates, shares = set(), [], {}
@@ -387,10 +393,10 @@ def rotation_selection(spec, params, series_by_symbol, latest_open_ts, interval)
             candidates.append((symbol, value))
 
     if bearish:
-        return {}, usable
+        return {}, usable, "btc_regime"
     with localcontext(ACCOUNTING):
         _, weights = _rank(spec, params["top_k"], candidates, shares)
-    return weights, usable
+    return weights, usable, None if weights else "no_eligible_targets"
 
 
 def _passes_absolute_filter(rotation, value):

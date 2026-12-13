@@ -14,7 +14,7 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import bots, market, trading
-from backend.database import admins, backtests, candles, paper_balances, paper_bot_intents, paper_bots, paper_trade_orders
+from backend.database import admins, backtests, candles, paper_balances, paper_bot_intents, paper_bots, paper_rotation_decisions, paper_trade_orders
 from backend.main import app, session
 from backend.schemas import PaperBotCreate, RotationBotCreate, RotationRequest
 
@@ -325,12 +325,160 @@ def test_rotation_bot_migration_round_trip(replay_database):
 def test_rotation_selection_uses_frozen_period_and_preserves_empty_regime_decision():
     spec = RotationRequest.model_validate({**ROTATION, "symbols": SYMBOLS})
     bars = {symbol: [_bar(symbol, index) for index in range(210)] for symbol in SYMBOLS}
-    weights, usable = bots.rotation_selection(spec, FROZEN_PARAMS, bars, START + DAY * 209, DAY)
+    weights, usable, reason = bots.rotation_selection(spec, FROZEN_PARAMS, bars, START + DAY * 209, DAY)
     assert weights == {"BTCUSDT": Decimal("0.5"), "ETHUSDT": Decimal("0.5")}
     assert usable == set(SYMBOLS)
-    assert bots.rotation_selection(spec, FROZEN_PARAMS, bars, START + DAY * 39, DAY) == ({}, set())
+    assert reason is None
+    assert bots.rotation_selection(spec, FROZEN_PARAMS, bars, START + DAY * 39, DAY) == (
+        {}, set(), "insufficient_data",
+    )
 
     bars = {symbol: [_bar(symbol, index) for index in range(225)] for symbol in SYMBOLS}
-    weights, usable = bots.rotation_selection(spec, FROZEN_PARAMS, bars, START + DAY * 224, DAY)
+    weights, usable, reason = bots.rotation_selection(spec, FROZEN_PARAMS, bars, START + DAY * 224, DAY)
     assert weights == {}
     assert usable == set(SYMBOLS)
+    assert reason == "btc_regime"
+
+
+def _flat_bar(symbol, index):
+    return {**_bar(symbol, index), "open": 100, "close": 100, "high": 101, "low": 99}
+
+
+async def _seed_candles(connection, count, bar=_bar):
+    await connection.execute(insert(candles), [
+        bar(symbol, index) for symbol in SYMBOLS for index in range(count)
+    ])
+
+
+async def _decisions(connection, bot_id):
+    return (await connection.execute(select(paper_rotation_decisions).where(
+        paper_rotation_decisions.c.bot_id == bot_id,
+    ).order_by(paper_rotation_decisions.c.candle_open_ts))).mappings().all()
+
+
+@requires_database
+def test_records_stand_aside_on_btc_regime_exactly_once(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection)
+            await _seed_candles(connection, 225)
+
+            assert await bots.decide(connection, bot_id, START + DAY * 225) is False
+            marks = await _decisions(connection, bot_id)
+            assert len(marks) == 1
+            assert marks[0]["candle_open_ts"] == START + DAY * 224
+            assert marks[0]["outcome"] == "stand_aside"
+            assert marks[0]["reason"] == "btc_regime"
+            assert marks[0]["recorded_at"] == START + DAY * 225
+
+            # A retry that lost the decision state re-decides the same
+            # candle; the unique key keeps exactly one mark.
+            state = await connection.scalar(
+                select(paper_bots.c.state).where(paper_bots.c.id == bot_id))
+            state = {key: value for key, value in state.items()
+                     if key != "last_rebalance_open_ts"}
+            await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
+                state=state, last_candle_open_ts=None,
+            ))
+            assert await bots.decide(connection, bot_id, START + DAY * 225) is False
+            assert len(await _decisions(connection, bot_id)) == 1
+
+            # Not yet due for the next rebalance: no mark for these candles.
+            await connection.execute(insert(candles), [
+                _bar(symbol, index) for symbol in SYMBOLS for index in range(225, 228)
+            ])
+            assert await bots.decide(connection, bot_id, START + DAY * 228) is False
+            assert len(await _decisions(connection, bot_id)) == 1
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_records_stand_aside_no_eligible_targets(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection)
+            await _seed_candles(connection, 210, _flat_bar)
+
+            assert await bots.decide(connection, bot_id, START + DAY * 210) is False
+            marks = await _decisions(connection, bot_id)
+            assert len(marks) == 1
+            assert marks[0]["candle_open_ts"] == START + DAY * 209
+            assert marks[0]["reason"] == "no_eligible_targets"
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_records_stand_aside_not_on_insufficient_data(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection)
+            await _seed_candles(connection, 40)
+
+            assert await bots.decide(connection, bot_id, START + DAY * 40) is False
+            assert await _decisions(connection, bot_id) == []
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_records_stand_aside_not_when_target_nonempty(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection)
+            await _seed_candles(connection, 210)
+
+            assert await bots.decide(connection, bot_id, START + DAY * 210) is True
+            assert await _decisions(connection, bot_id) == []
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_records_stand_aside_not_when_position_held(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection, state={"positions": {"ETHUSDT": "1"}})
+            await _seed_candles(connection, 225)
+
+            assert await bots.decide(connection, bot_id, START + DAY * 225) is True
+            assert await _decisions(connection, bot_id) == []
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_records_stand_aside_not_with_pending_intent(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection)
+            await _seed_candles(connection, 225)
+            await connection.execute(insert(paper_bot_intents).values(
+                id=uuid4(), bot_id=bot_id, exchange=market.EXCHANGE, market=market.MARKET,
+                symbol="ETHUSDT", timeframe="1d", open_ts=START + DAY * 224,
+                action="BUY", detail="rotation",
+            ))
+
+            assert await bots.decide(connection, bot_id, START + DAY * 225) is False
+            assert await _decisions(connection, bot_id) == []
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_records_stand_aside_not_when_hedge_open(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection, state={"hedge": {
+                "status": "open", "symbol": "BTCUSDT", "side": "SHORT",
+                "entry_price": "324", "qty": "1", "notional": "324", "margin": "324",
+                "opened_ts": (START + DAY * 217).isoformat(),
+                "funding_pnl": "0", "funding_last_ms": 0,
+            }})
+            await _seed_candles(connection, 225)
+
+            assert await bots.decide(connection, bot_id, START + DAY * 225) is False
+            assert await _decisions(connection, bot_id) == []
+
+    _with_database(replay_database, scenario)
