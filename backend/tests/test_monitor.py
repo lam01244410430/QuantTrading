@@ -413,9 +413,26 @@ def test_rotation_monitor_preserves_rebalance_phase_when_window_slides(monkeypat
             high=max(previous_close, close) + Decimal("1"),
             low=min(previous_close, close) - Decimal("1"),
         )
+    def btc_close(index):
+        return (
+            Decimal("100") - Decimal(index) / 10
+            if index <= 70
+            else Decimal("100") + Decimal(index - 71)
+        )
+
+    for index, row in enumerate(bars["BTCUSDT"]):
+        close = btc_close(index)
+        previous_close = btc_close(index - 1) if index else close
+        row.update(
+            open=previous_close,
+            close=close,
+            high=max(previous_close, close) + Decimal("1"),
+            low=min(previous_close, close) - Decimal("1"),
+        )
     monkeypatch.setattr(monitor, "MONITOR_MAX_LIVE_BARS", 30)
     spec = _rotation_spec()
     spec["rebalance_bars"] = 3
+    spec["regime_sma"] = 3
     params = {"period": 2, "top_k": 1, "rebalance_bars": 3}
     bot = _bot("rotation", ORIGIN + STEP * 20, params=params) | {"rotation_spec": spec}
     run = _rotation_run(spec, bars["BTCUSDT"][0]["open_ts"], bars["BTCUSDT"][-1]["open_ts"])
@@ -435,7 +452,8 @@ def test_rotation_monitor_preserves_rebalance_phase_when_window_slides(monkeypat
         start=20,
         anchor=20,
     )
-    live_start = bars["BTCUSDT"][70]["open_ts"]
+    live_start = int(bars["BTCUSDT"][70]["open_ts"].timestamp())
+    live_end = int(bars["BTCUSDT"][-2]["open_ts"].timestamp())
     intents = [
         {
             "open_ts": fill.signal_time,
@@ -446,12 +464,32 @@ def test_rotation_monitor_preserves_rebalance_phase_when_window_slides(monkeypat
         }
         for fill in full_simulation.fills
         if fill.kind == "signal"
-        and live_start <= fill.signal_time <= bars["BTCUSDT"][-2]["open_ts"]
+        and live_start <= fill.signal_time <= live_end
     ]
 
-    assert any(intent["open_ts"] == bars["BTCUSDT"][71]["open_ts"] for intent in intents)
+    expected_signal_time = int(bars["BTCUSDT"][71]["open_ts"].timestamp())
+    assert any(intent["open_ts"] == expected_signal_time for intent in intents)
     result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], intents)
     assert result.decisions_missed == result.decisions_extra == 0
+
+
+def test_rotation_monitor_passes_tuned_params_at(monkeypatch):
+    bars = _rotation_bars(60)
+    spec = _rotation_spec()
+    bot = _rotation_bot(ORIGIN + STEP * 20)
+    bot["params"]["risk_aversion"] = 15
+    run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
+    original_simulate_rotation = monitor.simulate_rotation
+    observed = {}
+
+    def simulate_rotation_spy(*args, **kwargs):
+        observed["params"] = kwargs["params_at"](kwargs["start"])
+        return original_simulate_rotation(*args, **kwargs)
+
+    monkeypatch.setattr(monitor, "simulate_rotation", simulate_rotation_spy)
+    monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+
+    assert observed["params"] == bot["params"]
 
 
 def test_fewer_than_thirty_live_bars_is_insufficient_data():

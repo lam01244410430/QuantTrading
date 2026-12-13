@@ -2,13 +2,16 @@
 
 - Alpha A6c extends ADR 032's read-only monitor to rotation bots with hedge
   parity: rotations use the shared owner-matched research gate, aligned symbol
-  candles, worker funding buckets, and `simulate_rotation` anchored at the
-  first live candle. Multiset parity is keyed by action, symbol and leg;
-  rebalance fills and the newest live bar are excluded. Schema, UI, OpenAPI,
-  ADR and API/roadmap docs are updated. Local monitor tests passed (20, 3
-  Compose-gated skips); qtq2 tests passed (23). Ruff, web typecheck, focused
-  Vitest and production build passed. The monitor-result visual check remains
-  incomplete because the running qtq2 API does not expose the endpoint.
+  candles, worker funding buckets, and a cadence-aligned `simulate_rotation`
+  anchor. Multiset parity is keyed by action, symbol and leg; rebalance fills
+  and the newest live bar are excluded. Review fixes bound warm-up rows per
+  symbol, preserve rebalance phase when the live window slides, and pass tuned
+  parameters through `params_at`. Local monitor tests passed (22, 4
+  Compose-gated skips); qtq2 tests passed (26). Ruff and diff-check passed; the
+  qtq2 app containers remained running and `quanttrading-*` was untouched.
+  Schema, UI, OpenAPI, ADR and API/roadmap docs are updated. The monitor-result
+  visual check remains incomplete because the running qtq2 API does not expose
+  the endpoint, and PR #85 CI remains paused.
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability

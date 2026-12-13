@@ -3,16 +3,17 @@
 **2026-12-13 — Alpha A6c rotation decay monitor.** Extended ADR 032's
 read-only monitor to rotation bots, including hedge parity. Rotations use the
 same successful owner-matched research gate, aligned per-symbol candles, the
-worker's funding attachment, and a shadow replay anchored at the first live
-rebalance. Parity matches `(action, symbol, leg)` and excludes rebalance fills
-and the newest live bar; spot/hedge differences and optional hedge-action
-counts are displayed in EN/VI/ZH. Verification results will be added after the
-focused local and qtq2 test runs. Local monitor tests passed (20, 3
-Compose-gated skips); the qtq2 tests service passed all 23 tests. Ruff,
-typecheck, focused Vitest, and production build passed. The monitor-result
-visual check remains incomplete because the running qtq2 API does not expose
-the endpoint. A6 is complete for supported bots; logistic bot attachment
-remains out of scope.
+worker's funding attachment, and a cadence-aligned shadow anchor. Parity
+matches `(action, symbol, leg)` and excludes rebalance fills and the newest
+live bar; spot/hedge differences and optional hedge-action counts are
+displayed in EN/VI/ZH. Review fixes now bound warm-up rows per symbol, preserve
+rebalance phase when the live window slides, and pass tuned parameters through
+`params_at`. Local monitor tests passed (22, 4 Compose-gated skips); the qtq2
+tests service passed all 26 tests. Ruff and diff-check passed. The qtq2 app
+containers remained running; `quanttrading-*` was untouched. PR #85 CI remains
+paused. The monitor-result visual check remains incomplete because the running
+qtq2 API does not expose the endpoint. A6 is complete for supported bots;
+logistic bot attachment remains out of scope.
 
 **2026-12-09 — Research Lab and provenance.** ADR 028 adds a local, chronological
 holdout with frozen walk-forward parameters and a fee/slippage grid. Successful

@@ -885,3 +885,25 @@ test harness (1 failed, 22 passed); after correcting the indentation, the full
 file passed. Visual inspection reached the bot cards, but the running qtq2 API
 does not expose the monitor route, so the monitor-result layout could not be
 verified there.
+
+## 2026-12-13 — A6c monitor review fixes
+
+Fixed three rotation-monitor findings in separate commits: each symbol's
+warm-up now ends before that symbol's first live row; the replay anchor keeps
+the bot's `first_live_open + k * rebalance_bars * interval` phase when a
+1,500-bar window or gap moves the live start; and the shadow passes the bot's
+tuned parameters through `params_at`. ADR 032 documents cadence alignment and
+the approximate parity after gaps. Regressions cover a missing first clock
+candle in the loader, an off-cycle capped window with cadence-aligned intents,
+and forwarding `risk_aversion: 15`.
+
+Local `backend/tests/test_monitor.py` passed 22 tests with four Compose-gated
+skips. The qtq2 tests service passed all 26 tests with no skips; only the tests
+image was rebuilt and run with `--no-deps`. `.venv/bin/ruff check backend` and
+`git diff --check` passed. The first local run exposed an integer-vs-datetime
+timestamp comparison in the new cadence test; the fixture now compares epoch
+seconds. An initial separate Compose invocation did not inherit the runtime
+settings; the inline rerun used the existing qtq2 database/Redis/JWT settings
+and matching `172.31.0.0/28` BFF network and passed. qtq2 API, worker, and web
+containers remained running; `quanttrading-*` was untouched. PR #85 CI remains
+paused; no CI failure had been diagnosed before the pause.
