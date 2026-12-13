@@ -12,6 +12,7 @@ import httpx
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from . import monitor
 from .database import (
     audit_log, live_equity_snapshots, paper_bot_events, paper_bots, paper_equity_snapshots, paper_trade_orders,
     telegram_state,
@@ -33,6 +34,13 @@ SYSTEM_HALT_ACTIONS = {
 USER_HALT_ACTIONS = {
     "paper.halt": "DỪNG GIAO DỊCH (paper)",
     "risk.halt": "DỪNG GIAO DỊCH (sàn)",
+}
+STATUS_VI = {
+    "ok": "ổn",
+    "decay": "SUY YẾU",
+    "insufficient_data": "chưa đủ dữ liệu",
+    "no_research": "chưa có nghiên cứu",
+    "unsupported": "chưa hỗ trợ",
 }
 
 
@@ -105,12 +113,57 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
     return lines
 
 
+async def monitor_lines(connection) -> tuple[list[str], list[str]]:
+    bots = (await connection.execute(select(paper_bots).where(
+        paper_bots.c.status == "running",
+        paper_bots.c.research_run_id.is_not(None),
+        paper_bots.c.strategy.in_(monitor.MONITOR_STRATEGIES),
+    ).order_by(paper_bots.c.username, paper_bots.c.name))).mappings().all()
+    lines = []
+    decaying_names = []
+    for bot in bots:
+        try:
+            async with connection.begin_nested():
+                result = await monitor.monitor_for_bot(connection, bot)
+        except Exception:
+            logger.exception("A6b Telegram monitor calculation failed")
+            lines.append(f"{bot['name']}: lỗi tính theo dõi")
+            continue
+        line = f"{bot['name']} ({bot['symbol']} {bot['interval']}): {STATUS_VI[result.status]}"
+        if result.live_bars is not None:
+            line += f", {result.live_bars}/{monitor.MONITOR_MIN_BARS} nến"
+        if result.sharpe_z is not None:
+            line += (
+                f", Sharpe {result.live_sharpe} so với {result.research_sharpe}"
+                f" (z {result.sharpe_z})"
+            )
+        if result.ic_z is not None:
+            line += f", IC z {result.ic_z}"
+        if result.decisions_matched is not None:
+            line += (
+                f", khớp {result.decisions_matched}, thiếu {result.decisions_missed},"
+                f" thừa {result.decisions_extra}"
+            )
+        if result.hedge_actions is not None:
+            line += f", hedge {result.hedge_actions}"
+        lines.append(line)
+        if result.status == "decay":
+            decaying_names.append(bot["name"])
+    if len(lines) > MAX_ALERT_LINES:
+        lines = lines[:MAX_ALERT_LINES] + [f"… và {len(lines) - MAX_ALERT_LINES} bot khác"]
+    return lines, decaying_names
+
+
 async def report(connection, day) -> str | None:
     """PnL of the UTC day before `day`, from the opening equity snapshots of both days."""
     previous = day - timedelta(days=1)
     start = datetime.combine(previous, time(), timezone.utc)
     end = datetime.combine(day, time(), timezone.utc)
     lines = [f"Báo cáo ngày {previous.isoformat()} (UTC)"]
+    bot_lines, decaying_names = await monitor_lines(connection)
+    if decaying_names:
+        lines.append(f"CẢNH BÁO A6b: {len(decaying_names)} bot suy yếu: {', '.join(decaying_names)}")
+    equity_line_start = len(lines)
 
     async def equity(table, label, *where, guard_credentials=False):
         columns = [table.c.username, table.c.day, table.c.equity_usdt]
@@ -158,24 +211,28 @@ async def report(connection, day) -> str | None:
             live_equity_snapshots.c.sandbox == sandbox,
             guard_credentials=True,
         )
-    if len(lines) == 1:
+    has_equity = len(lines) > equity_line_start
+    if not has_equity and not bot_lines:
         return None
 
-    filled = await connection.scalar(select(func.count()).where(
-        paper_trade_orders.c.status == "filled",
-        paper_trade_orders.c.filled_at >= start, paper_trade_orders.c.filled_at < end,
-    ))
-    counts = dict((await connection.execute(
-        select(paper_bot_events.c.action, func.count())
-        .where(paper_bot_events.c.created_at >= start, paper_bot_events.c.created_at < end)
-        .group_by(paper_bot_events.c.action)
-    )).all())
-    running = await connection.scalar(select(func.count()).where(paper_bots.c.status == "running"))
-    lines.append(f"Lệnh paper khớp: {filled}")
-    lines.append(
-        f"Bot: {running} đang chạy; {counts.get('BUY', 0)} mua, {counts.get('SELL', 0)} bán, "
-        f"{counts.get('REJECTED', 0)} bị từ chối"
-    )
+    if has_equity:
+        filled = await connection.scalar(select(func.count()).where(
+            paper_trade_orders.c.status == "filled",
+            paper_trade_orders.c.filled_at >= start, paper_trade_orders.c.filled_at < end,
+        ))
+        counts = dict((await connection.execute(
+            select(paper_bot_events.c.action, func.count())
+            .where(paper_bot_events.c.created_at >= start, paper_bot_events.c.created_at < end)
+            .group_by(paper_bot_events.c.action)
+        )).all())
+        running = await connection.scalar(select(func.count()).where(paper_bots.c.status == "running"))
+        lines.append(f"Lệnh paper khớp: {filled}")
+        lines.append(
+            f"Bot: {running} đang chạy; {counts.get('BUY', 0)} mua, {counts.get('SELL', 0)} bán, "
+            f"{counts.get('REJECTED', 0)} bị từ chối"
+        )
+    if bot_lines:
+        lines.extend(["Theo dõi suy yếu (A6b):", *bot_lines])
     return "\n".join(lines)
 
 

@@ -460,6 +460,8 @@ export const en = {
   "bots.monitor.matched": "Matched",
   "bots.monitor.missed": "Missed",
   "bots.monitor.extra": "Extra",
+  "bots.monitor.hedgeActions": "Hedge actions",
+  "bots.monitor.hedge": "Hedge",
   "bots.monitor.riskExits": "Risk exits",
   "bots.monitor.differences": "Decision differences",
   "bots.monitor.expected": "Expected",

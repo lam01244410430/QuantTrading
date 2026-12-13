@@ -403,12 +403,16 @@ export function BotsPanel({ pollMs }: { pollMs: number }) {
             <p>{t("bots.monitor.matched")}: <span className="font-mono">{monitor.decisions_matched ?? "—"}</span></p>
             <p>{t("bots.monitor.missed")}: <span className="font-mono">{monitor.decisions_missed ?? "—"}</span></p>
             <p>{t("bots.monitor.extra")}: <span className="font-mono">{monitor.decisions_extra ?? "—"}</span></p>
+            {monitor.hedge_actions !== null && <p>{t("bots.monitor.hedgeActions")}: <span className="font-mono">{monitor.hedge_actions}</span></p>}
             <p>{t("bots.monitor.riskExits")}: <span className="font-mono">{monitor.risk_exits ?? "—"}</span></p>
           </div>
           {monitor.differences.length > 0 && <div className="mt-2">
             <p className="font-medium">{t("bots.monitor.differences")}</p>
-            {monitor.differences.map((difference, index) => <p key={`${difference.time}-${index}`} className="break-words text-text-muted">
-              {formatDateTime(difference.time * 1000, locale)} · {t("bots.monitor.expected")}: {difference.expected ?? "—"} · {t("bots.monitor.actual")}: {difference.actual ?? "—"}
+            {monitor.differences.map((difference, index) => <p key={`${difference.time}-${index}`} className="flex flex-wrap items-center gap-1 break-words text-text-muted">
+              {formatDateTime(difference.time * 1000, locale)}
+              {difference.symbol && <Badge>{difference.symbol}</Badge>}
+              {difference.leg === "hedge" && <Badge>{t("bots.monitor.hedge")}</Badge>}
+              · {t("bots.monitor.expected")}: {difference.expected ?? "—"} · {t("bots.monitor.actual")}: {difference.actual ?? "—"}
             </p>)}
           </div>}
         </div>}

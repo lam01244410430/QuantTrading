@@ -46,6 +46,8 @@ describe("i18n", () => {
       "bots.monitor.status.insufficient_data",
       "bots.monitor.status.no_research",
       "bots.monitor.status.unsupported",
+      "bots.monitor.hedgeActions",
+      "bots.monitor.hedge",
     ] as const;
     for (const locale of ["en", "vi", "zh"] as const) {
       for (const key of keys) expect(translate(locale, key)).not.toBe(key);

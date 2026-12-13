@@ -582,6 +582,8 @@ export interface BotMonitorDifference {
   time: number;
   expected: "BUY" | "SELL" | null;
   actual: "BUY" | "SELL" | null;
+  symbol: string | null;
+  leg: "spot" | "hedge" | null;
 }
 export interface BotMonitor {
   status: BotMonitorStatus;
@@ -602,6 +604,7 @@ export interface BotMonitor {
   decisions_matched: number | null;
   decisions_missed: number | null;
   decisions_extra: number | null;
+  hedge_actions: number | null;
   risk_exits: number | null;
   differences: BotMonitorDifference[];
 }

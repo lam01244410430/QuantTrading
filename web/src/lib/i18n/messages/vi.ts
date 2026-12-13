@@ -462,6 +462,8 @@ export const vi: Record<MessageKey, string> = {
   "bots.monitor.matched": "Khớp",
   "bots.monitor.missed": "Thiếu",
   "bots.monitor.extra": "Thừa",
+  "bots.monitor.hedgeActions": "Thao tác phòng hộ",
+  "bots.monitor.hedge": "Phòng hộ",
   "bots.monitor.riskExits": "Thoát do rủi ro",
   "bots.monitor.differences": "Quyết định khác biệt",
   "bots.monitor.expected": "Dự kiến",
