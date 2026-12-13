@@ -306,8 +306,10 @@ STRATEGY_PARAMS = {
     "momentum": MomentumParams,
     "consensus": ConsensusParams,
 }
-BacktestStrategy = Literal["sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus", "composite"]
-Strategy = Literal[BacktestStrategy, "rotation"]
+BacktestStrategy = Literal[
+    "sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "consensus",
+]
+Strategy = Literal[BacktestStrategy, "composite", "rotation"]
 
 
 # Real-money bots (ADR 017): constants, not configuration.

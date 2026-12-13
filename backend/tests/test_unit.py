@@ -39,6 +39,20 @@ def test_openapi_matches_published_contract():
     assert app.openapi() == json.loads(schema.read_text())
 
 
+def test_backtest_rejects_composite_strategy_without_composite_score(monkeypatch):
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        session,
+        lambda: auth.Session(id="test-session", admin=Admin(username="unit_admin")),
+    )
+    response = TestClient(app).post("/api/v1/backtests", json={
+        "symbol": "BTCUSDT",
+        "strategy": "composite",
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["type"] == "invalid_request"
+
+
 def test_worker_cron_jobs_can_be_disabled_for_compose_tests():
     assert worker_cron_jobs(disabled=True) == []
     active = worker_cron_jobs(disabled=False)
