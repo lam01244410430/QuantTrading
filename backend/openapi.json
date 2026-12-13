@@ -5251,6 +5251,28 @@
         "title": "ResearchLabReport",
         "type": "object"
       },
+      "RiskGateConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "cvar_limit": {
+            "default": 0.03,
+            "title": "Cvar Limit",
+            "type": "number"
+          },
+          "stress_limit": {
+            "default": 0.12,
+            "title": "Stress Limit",
+            "type": "number"
+          },
+          "var_limit": {
+            "default": 0.03,
+            "title": "Var Limit",
+            "type": "number"
+          }
+        },
+        "title": "RiskGateConfig",
+        "type": "object"
+      },
       "Robustness": {
         "description": "Resampling statistics of a coin run; intervals are 5th to 95th percentile.",
         "properties": {
@@ -5451,10 +5473,61 @@
             "title": "Absolute Filter",
             "type": "boolean"
           },
+          "allocation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation"
+          },
+          "allocation_fallback_rebalances": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Fallback Rebalances"
+          },
+          "allocation_solver_failures": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocation Solver Failures"
+          },
           "average_holdings": {
             "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
             "title": "Average Holdings",
             "type": "string"
+          },
+          "breadth_skip_reasons": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Breadth Skip Reasons",
+            "type": "array"
+          },
+          "breadth_skipped_rebalances": {
+            "default": 0,
+            "title": "Breadth Skipped Rebalances",
+            "type": "integer"
+          },
+          "cap_breach_rebalances": {
+            "default": 0,
+            "title": "Cap Breach Rebalances",
+            "type": "integer"
           },
           "cash_rebalances": {
             "title": "Cash Rebalances",
@@ -5502,6 +5575,17 @@
               }
             ],
             "title": "Feature"
+          },
+          "gate_eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gate Eligible"
           },
           "hedge_bars_open": {
             "anyOf": [
@@ -5575,6 +5659,18 @@
             "title": "Last Selection",
             "type": "array"
           },
+          "max_pre_fill_drift_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Pre Fill Drift Pct"
+          },
           "period": {
             "anyOf": [
               {
@@ -5585,6 +5681,36 @@
               }
             ],
             "title": "Period"
+          },
+          "policy_caps_enforced": {
+            "default": false,
+            "title": "Policy Caps Enforced",
+            "type": "boolean"
+          },
+          "policy_notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Policy Notes",
+            "type": "array"
+          },
+          "post_fill_breach_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Fill Breach Pct"
+          },
+          "post_fill_reconciliation_sells": {
+            "default": 0,
+            "title": "Post Fill Reconciliation Sells",
+            "type": "integer"
           },
           "regime_sma": {
             "anyOf": [
@@ -5597,8 +5723,24 @@
             ],
             "title": "Regime Sma"
           },
+          "risk_halt_latched": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Halt Latched"
+          },
           "top_k": {
             "title": "Top K",
+            "type": "integer"
+          },
+          "turnover_breach_rebalances": {
+            "default": 0,
+            "title": "Turnover Breach Rebalances",
             "type": "integer"
           }
         },
@@ -5625,6 +5767,15 @@
             "title": "Absolute Filter",
             "type": "boolean"
           },
+          "allocation": {
+            "default": "equal",
+            "enum": [
+              "equal",
+              "mean_variance"
+            ],
+            "title": "Allocation",
+            "type": "string"
+          },
           "composite": {
             "anyOf": [
               {
@@ -5643,6 +5794,11 @@
             ],
             "title": "Direction",
             "type": "string"
+          },
+          "enforce_policy_caps": {
+            "default": false,
+            "title": "Enforce Policy Caps",
+            "type": "boolean"
           },
           "feature": {
             "anyOf": [
@@ -5711,6 +5867,27 @@
             ],
             "title": "Regime Sma"
           },
+          "risk_aversion": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Aversion"
+          },
+          "risk_gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskGateConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "symbols": {
             "items": {
               "enum": [
@@ -5764,6 +5941,15 @@
             "title": "Absolute Filter",
             "type": "boolean"
           },
+          "allocation": {
+            "default": "equal",
+            "enum": [
+              "equal",
+              "mean_variance"
+            ],
+            "title": "Allocation",
+            "type": "string"
+          },
           "composite": {
             "anyOf": [
               {
@@ -5782,6 +5968,11 @@
             ],
             "title": "Direction",
             "type": "string"
+          },
+          "enforce_policy_caps": {
+            "default": false,
+            "title": "Enforce Policy Caps",
+            "type": "boolean"
           },
           "feature": {
             "anyOf": [
@@ -5849,6 +6040,27 @@
               }
             ],
             "title": "Regime Sma"
+          },
+          "risk_aversion": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Aversion"
+          },
+          "risk_gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskGateConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "symbols": {
             "items": {
