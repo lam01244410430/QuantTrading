@@ -1,6 +1,6 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions), through `0031_composite_bots` (after `0030_non_price_data`). Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions), through `0033_paper_account_movements` (after `0032_rotation_bots`). Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -18,6 +18,7 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions), through
 | `paper_balances` | Composite PK `(username varchar(128), asset varchar(16))`; username → admins (cascade); `free numeric >= 0`, `locked numeric >= 0`. Lazily seeded with 10000 USDT. |
 | `paper_trade_orders` | `id uuid` PK; `username` → admins (cascade); `symbol varchar(16)`; `side BUY/SELL`; `type MARKET/LIMIT/STOP_LIMIT`; `quantity numeric > 0`; nullable positive `limit_price`, `stop_price`, and `triggered_at`; nullable `bot_id` → `paper_bots.id` (`SET NULL`); prices required by order type; reservation/status/fill fields. Owner/time/id descending listing index. |
 | `paper_risk_settings` | `username` PK → admins (cascade); `max_order_notional_usdt numeric > 0 DEFAULT 5000`; `max_position_pct numeric` in `(0,100] DEFAULT 50`; `daily_loss_limit_usdt numeric > 0 DEFAULT 500`; `halted boolean DEFAULT false`; nullable `halted_at`; `updated_at timestamptz DEFAULT now()`. Lazily created per paper account. |
+| `paper_account_movements` | `id bigint` PK; unique `event_key varchar(160)`; `username varchar(128)` (no FK); nullable `bot_id uuid`, `order_id uuid` (no FK, so the trace survives bot/order deletion); `occurred_at timestamptz`; `kind varchar(24)` constrained to `spot_settlement`/`hedge_open`/`hedge_funding`/`hedge_close`; `free_delta, locked_delta numeric` (USDT cash deltas actually applied); `fee_usdt numeric >= 0 DEFAULT 0`; versioned `detail jsonb`. Indexes `(username, occurred_at, id)` and `(bot_id, occurred_at)`. Migration `0033`. |
 | `paper_equity_snapshots` | Composite PK `(username, day)`; username → admins (cascade); `day date` is the UTC calendar day; `equity_usdt numeric`; `created_at timestamptz DEFAULT now()`. One immutable day-start equity snapshot per user and UTC day. |
 | `paper_bots` | `id uuid` PK; `username` → admins (cascade); name, allowlisted symbol, interval, strategy constrained to supported strategies including `composite`, JSONB params, nullable JSONB `signal_spec` (frozen components, decimal-string weights, z-score window and thresholds for A3 composite bots; migration `0031`), JSONB `state` (consensus entry price, voters, last halving; migration `0020`), positive order notional, nullable `risk_pct` in `(0,100]` (volatility sizing; migration `0022`), nullable `research_run_id` → backtest_runs (set null; migration `0023`), running/stopped status, nonnegative position quantity, nullable candle baseline, and timestamps. Index `(username, created_at)`. |
 | `paper_bot_events` | `id uuid` PK; `bot_id` → `paper_bots.id` (cascade); candle open time; action BUY/SELL/REJECTED; nullable order ID → `paper_trade_orders.id` (`SET NULL`); nullable detail; creation time. Unique `(bot_id, candle_open_ts)`. |
@@ -42,3 +43,24 @@ search index, and per-user query history.
 Migration `0031_composite_bots` adds nullable `paper_bots.signal_spec` and
 allows the `composite` strategy; downgrade deletes composite bots before
 dropping the column and restoring the prior strategy constraint.
+
+Migration `0033_paper_account_movements` adds the append-only movement
+journal. From that migration onward, every paper balance movement is
+journaled in the same transaction as the balance change, under the balance
+lock, so per-owner row order matches accounting order and a rollback leaves
+no row: spot settlement batches (`spot:{order_id}:{first_seq}-{last_seq}`),
+hedge open/close (`hedge_open:`/`hedge_close:{hedge_position_id}`, the
+lifecycle ID being uuid5 of bot ID + `opened_ts`), and hedge funding batches
+(`hedge_funding:{hedge_position_id}:{watermark_ms}`, recording the prints
+used, the pre-clamp amount and the amount actually applied; stop/delete
+hedge closes journal with their reason like any other close). The journal
+is observe-only: it records amounts the existing settle paths already move
+and never changes them. Reserve placement/release (free ↔ locked) is not
+journaled; the reconciler audits the free/locked split from open-order
+reserves plus open hedge margin. History before `0033` — earlier spot
+fills and any hedge opened before journaling, including its margin lock —
+has no journal rows and cannot be reconstructed from fills and hedge state
+alone; reconciliation of such accounts needs a baseline (balances,
+reserves, open hedge, journal marker, checksum) taken at or after the
+migration, and bundles carrying only legacy hedge history report a
+coverage gap instead of claiming full-account verification.
