@@ -10,9 +10,11 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    SerializerFunctionWrapHandler,
     StrictBool,
     StrictInt,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -841,6 +843,20 @@ class HedgeConfig(BaseModel):
         return self
 
 
+class RiskGateConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    var_limit: float = 0.03
+    cvar_limit: float = 0.03
+    stress_limit: float = 0.12
+
+    @model_validator(mode="after")
+    def validate_limits(self) -> "RiskGateConfig":
+        if self.var_limit != 0.03 or self.cvar_limit not in (0.03, 0.04) or self.stress_limit != 0.12:
+            raise ValueError("risk gate requires VaR 0.03, CVaR 0.03 or 0.04, and stress 0.12")
+        return self
+
+
 class RotationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -855,6 +871,25 @@ class RotationRequest(BaseModel):
     regime_sma: Annotated[StrictInt, Field(ge=2, le=500)] | None = None
     composite: CompositeScore | None = None
     hedge: HedgeConfig | None = None
+    # Policy v2 offline breadth/cap enforcement (plan v3 §7.2.9, draft
+    # step-1b §5): breadth >= 8 at the anchor and every rebalance plus
+    # post-fill cap reconciliation (45%/symbol, 90% total, 50% turnover).
+    # Default False preserves the legacy engine behaviour for existing
+    # callers; the quant-upgrade research path (Q7-B and the R2b-60
+    # comparator) opts in through the same code path.
+    enforce_policy_caps: StrictBool = False
+    allocation: Literal["equal", "mean_variance"] = "equal"
+    risk_aversion: float | None = None
+    risk_gate: RiskGateConfig | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_rotation(self, handler: SerializerFunctionWrapHandler):
+        """Preserve the stored and API representation of legacy rotation requests."""
+        data = handler(self)
+        if self.allocation == "equal":
+            for name in ("allocation", "risk_aversion", "risk_gate"):
+                data.pop(name, None)
+        return data
 
     @model_validator(mode="after")
     def validate_rotation(self) -> "RotationRequest":
@@ -888,6 +923,15 @@ class RotationRequest(BaseModel):
                 raise ValueError("hedge requires regime_sma")
             if self.hedge.hedge_symbol not in self.symbols:
                 raise ValueError("hedge symbol must be in the rotation symbols")
+        if self.enforce_policy_caps and len(self.symbols) < 8:
+            raise ValueError("policy caps require at least 8 symbols")
+        if self.allocation == "mean_variance":
+            if self.risk_aversion not in (5, 15):
+                raise ValueError("mean_variance requires risk_aversion of 5 or 15")
+            if not self.enforce_policy_caps:
+                raise ValueError("mean_variance requires enforce_policy_caps=True")
+        elif self.risk_aversion is not None or self.risk_gate is not None:
+            raise ValueError("risk_aversion and risk_gate require mean_variance allocation")
         return self
 
 
@@ -943,6 +987,17 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
         {"top_k", "rebalance_bars"} if rotation.feature == "composite"
         else {"period", "top_k", "rebalance_bars"}
     )
+    # Plan v3 §2.2/§2.3 (step-2 portfolio program): the mean-variance allocator
+    # and the VaR/CVaR risk gate are searched per fold like any other rotation
+    # parameter, so one walk-forward run can select them on train and trade OOS
+    # with the selected tuple per fold. risk_aversion varies the allocator
+    # (lambda in {5, 15}); cvar_limit_pct varies the risk-gate CVaR95 limit
+    # (L in {3, 4} percent, mapped to 0.03/0.04). Both are integers so
+    # WalkForwardRequest.grid (StrictInt) can express them.
+    if rotation.feature != "composite" and rotation.allocation == "mean_variance":
+        allowed = allowed | {"risk_aversion"}
+        if rotation.risk_gate is not None:
+            allowed = allowed | {"cvar_limit_pct"}
     unknown = sorted(set(names) - allowed)
     if unknown:
         prefix = "composite: " if rotation.feature == "composite" else ""
@@ -955,6 +1010,18 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
             minimum, maximum = STUDY_FEATURE_PERIODS[rotation.feature]
         elif name == "top_k":
             minimum, maximum = 1, len(rotation.symbols)
+        elif name == "risk_aversion":
+            if rotation.allocation != "mean_variance":
+                raise ValueError("rotation grid risk_aversion requires mean_variance allocation")
+            if any(value not in (5, 15) for value in values):
+                raise ValueError("rotation grid values for risk_aversion must be 5 or 15")
+            minimum, maximum = 5, 15
+        elif name == "cvar_limit_pct":
+            if rotation.risk_gate is None:
+                raise ValueError("rotation grid cvar_limit_pct requires a risk gate")
+            if any(value not in (3, 4) for value in values):
+                raise ValueError("rotation grid values for cvar_limit_pct must be 3 or 4")
+            minimum, maximum = 3, 4
         else:
             minimum, maximum = 1, 500
         if any(not minimum <= value <= maximum for value in values):
@@ -969,6 +1036,10 @@ def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]
     }
     if rotation.feature != "composite":
         base["period"] = rotation.period
+    if rotation.allocation == "mean_variance" and rotation.risk_aversion is not None:
+        base["risk_aversion"] = int(rotation.risk_aversion)
+    if rotation.risk_gate is not None:
+        base["cvar_limit_pct"] = int(round(rotation.risk_gate.cvar_limit * 100))
     return [base | dict(zip(names, values, strict=True)) for values in product(*ordered_values)]
 
 
@@ -1543,6 +1614,34 @@ class RotationReport(BaseModel):
     hedge_funding_pnl: SignedDecimal | None = None
     hedge_max_adverse_excursion_pct: SignedDecimal | None = None
     hedge_bars_open: int | None = None
+    # Policy v2 offline breadth/cap diagnostics (plan v3 §7.2.9); defaults
+    # keep older results valid, and all stay at their defaults when
+    # enforce_policy_caps is off.
+    policy_caps_enforced: bool = False
+    breadth_skipped_rebalances: int = 0
+    breadth_skip_reasons: list[str] = []
+    policy_notes: list[str] = []
+    cap_breach_rebalances: int = 0
+    turnover_breach_rebalances: int = 0
+    post_fill_breach_pct: SignedDecimal | None = None
+    max_pre_fill_drift_pct: SignedDecimal | None = None
+    post_fill_reconciliation_sells: int = 0
+    gate_eligible: bool | None = None
+    allocation: str | None = None
+    allocation_solver_failures: int | None = None
+    allocation_fallback_rebalances: int | None = None
+    risk_halt_latched: bool | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_rotation(self, handler: SerializerFunctionWrapHandler):
+        """Emit allocator diagnostics only for opt-in reports."""
+        data = handler(self)
+        if self.allocation is None:
+            for name in (
+                "allocation", "allocation_solver_failures", "allocation_fallback_rebalances", "risk_halt_latched",
+            ):
+                data.pop(name, None)
+        return data
 
 
 class CompositeFoldReport(BaseModel):
