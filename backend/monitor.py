@@ -568,15 +568,17 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
             if clock_live:
                 live_start = clock_live[0]["open_ts"]
                 for symbol in rotation.symbols:
+                    symbol_live = live_by_symbol[symbol]
+                    warmup_end = symbol_live[0]["open_ts"] if symbol_live else live_start
                     warmup = list(reversed((await connection.execute(select(candles).where(
                         candles.c.exchange == market.EXCHANGE,
                         candles.c.market == market.MARKET,
                         candles.c.symbol == symbol,
                         candles.c.timeframe == interval,
                         candles.c.is_closed.is_(True),
-                        candles.c.open_ts < live_start,
+                        candles.c.open_ts < warmup_end,
                     ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
-                    bars_by_symbol[symbol] = [*warmup, *live_by_symbol[symbol]]
+                    bars_by_symbol[symbol] = [*warmup, *symbol_live]
                 intents = (await connection.execute(select(
                     paper_bot_intents.c.open_ts,
                     paper_bot_intents.c.action,

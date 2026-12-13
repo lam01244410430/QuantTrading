@@ -1036,3 +1036,69 @@ def test_rotation_monitor_api_is_owner_scoped(replay_database, monkeypatch):
     assert owned.status_code == 200
     assert owned.json()["status"] != "unsupported"
     assert other_response.status_code == missing.status_code == 404
+
+
+@pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
+def test_rotation_monitor_handles_per_symbol_live_start(replay_database, monkeypatch):
+    owner = f"monitor_rotation_window_{uuid4().hex[:8]}"
+    bot_id, research_id = uuid4(), uuid4()
+    spec = _rotation_spec()
+    series = _rotation_bars(40)
+    created_at = series["BTCUSDT"][5]["open_ts"]
+    run = _rotation_run(
+        spec,
+        series["BTCUSDT"][0]["open_ts"],
+        series["BTCUSDT"][-1]["open_ts"],
+    )
+
+    async def scenario():
+        engine = create_async_engine(replay_database, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(insert(admins).values(username=owner, password_hash="test"))
+                await connection.execute(insert(backtests).values(
+                    id=research_id,
+                    username=owner,
+                    status="succeeded",
+                    request=run["request"],
+                    result=run["result"],
+                ))
+                await connection.execute(insert(paper_bots).values(
+                    id=bot_id,
+                    username=owner,
+                    name="Staggered rotation monitor",
+                    symbol="BTCUSDT",
+                    interval="1d",
+                    strategy="rotation",
+                    rotation_spec=spec,
+                    params={"period": 2, "top_k": 1, "rebalance_bars": 1},
+                    order_notional_usdt=Decimal("100"),
+                    status="stopped",
+                    created_at=created_at,
+                    research_run_id=research_id,
+                ))
+                await connection.execute(insert(candles), [
+                    _database_candle(symbol, row)
+                    for symbol in ROTATION_SYMBOLS
+                    for index, row in enumerate(series[symbol])
+                    if not (symbol == "BTCUSDT" and index == 5)
+                ])
+            monkeypatch.setattr(app.state, "engine", engine, raising=False)
+            monkeypatch.setitem(
+                app.dependency_overrides,
+                session,
+                lambda: auth.Session(
+                    id="rotation-monitor-window-test",
+                    admin=Admin(username=owner),
+                ),
+            )
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                return await client.get(f"/api/v1/paper/bots/{bot_id}/monitor")
+        finally:
+            await engine.dispose()
+
+    response = asyncio.run(scenario())
+    assert response.status_code == 200
+    assert response.json()["status"] != "unsupported"
