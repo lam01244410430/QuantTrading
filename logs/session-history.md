@@ -923,3 +923,19 @@ passed. Only the qtq2 tests image was rebuilt and run with `--no-deps`. The
 qtq2 API, worker and web IDs were unchanged; `quanttrading-*` was untouched.
 PR #85 CI remains paused at the `9f05608` snapshot: four passed, zero failed,
 two pending and one skipped.
+
+## 2026-12-13 — A6c cap-aware alignment-gap review fix
+
+Adjusted rotation's leading-gap check to use the newest
+`MONITOR_MAX_LIVE_BARS` raw clock candles at or after `first_live_open`, matching
+the cap applied to aligned live candidates. This avoids flagging a gap merely
+because older raw candles fell outside the capped live window. A pure test
+monkeypatches the cap with complete aligned history and confirms `gap` stays
+false; the missing-non-clock-candle regression remains passing.
+
+Local `backend/tests/test_monitor.py` passed 24 tests with four Compose-gated
+skips; the qtq2 tests service passed all 28 tests. Ruff and `git diff --check`
+passed. Only the qtq2 tests image was rebuilt and run with `--no-deps`; qtq2
+API, worker and web IDs were unchanged, and `quanttrading-*` was untouched.
+PR #85 CI was paused at the `0f05050` snapshot: two passed, zero failed, four
+pending and one skipped. No CI checks were run after the push.

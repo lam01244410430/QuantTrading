@@ -7,12 +7,14 @@
   and the newest live bar are excluded. Review fixes bound warm-up rows per
   symbol, preserve rebalance phase when the live window slides, pass tuned
   parameters through `params_at`, and flag a leading gap when a raw clock
-  candle precedes the aligned live start. Local monitor tests passed (23, 4
-  Compose-gated skips); qtq2 tests passed (27). Ruff and diff-check passed; the
-  qtq2 app containers remained running and `quanttrading-*` was untouched.
+  candle in the newest capped clock window precedes the aligned live start,
+  avoiding a false gap when the cap advances the window. Local monitor tests
+  passed (24, 4 Compose-gated skips); qtq2 tests passed (28). Ruff and
+  diff-check passed; qtq2 app containers remained running and `quanttrading-*`
+  was untouched.
   Schema, UI, OpenAPI, ADR and API/roadmap docs are updated. The monitor-result
   visual check remains incomplete because the running qtq2 API does not expose
-  the endpoint, and PR #85 CI remains paused at 4 passed, 0 failed, 2 pending,
+  the endpoint, and PR #85 CI remains paused at 2 passed, 0 failed, 4 pending,
   1 skipped.
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests

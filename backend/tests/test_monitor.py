@@ -320,6 +320,20 @@ def test_rotation_alignment_gap_flags_missing_non_clock_live_candle():
     assert result.differences[0].time == int(bars["BTCUSDT"][23]["open_ts"].timestamp())
 
 
+def test_rotation_capped_aligned_history_does_not_flag_gap(monkeypatch):
+    bars = _rotation_bars(60)
+    monkeypatch.setattr(monitor, "MONITOR_MAX_LIVE_BARS", 10)
+    spec = _rotation_spec()
+    bot = _rotation_bot(ORIGIN + STEP * 20)
+    run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
+
+    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+
+    assert result.gap is False
+    assert result.live_start == int(bars["BTCUSDT"][-10]["open_ts"].timestamp())
+    assert result.live_bars == 10
+
+
 def test_rotation_missing_buy_reports_the_symbol_and_spot_leg():
     bars = _rotation_bars()
     spec = _rotation_spec()

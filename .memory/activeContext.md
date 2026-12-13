@@ -1,5 +1,16 @@
 # Active context
 
+**2026-12-13 — A6c cap-aware alignment-gap review fix.** The rotation-only gap
+check now compares `live_start` against the first of the newest
+`MONITOR_MAX_LIVE_BARS` raw clock candles at or after `first_live_open`, avoiding
+a false gap when the live window cap advances its start. A pure capped-history
+test confirms complete alignment reports no gap; the missing-non-clock-candle
+test still passes. Local monitor tests passed (24, 4 Compose-gated skips);
+qtq2 tests passed all 28. Ruff and diff-check passed; only the qtq2 tests image
+was rebuilt/run with `--no-deps`, and qtq2 API/worker/web stayed running.
+`quanttrading-*` was untouched. PR #85 CI was paused at the `0f05050` snapshot
+(2 passed, 0 failed, 4 pending, 1 skipped); no post-push checks were run.
+
 **2026-12-13 — A6c leading alignment-gap review fix.** Rotation monitoring now
 flags a leading gap when the first raw clock-symbol candle at or after
 `first_live_open` precedes the aligned `live_start`; single-coin behavior and

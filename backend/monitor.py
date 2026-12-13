@@ -284,16 +284,14 @@ def compute_monitor(
     unaligned_clock_start = None
     if rotation_spec is not None:
         unaligned_clock = sorted(
-            bars.get(bot["symbol"], ()),
-            key=lambda row: _utc(row["open_ts"]),
-        )
-        unaligned_clock_start = next(
             (
-                _utc(row["open_ts"])
-                for row in unaligned_clock
+                row for row in bars.get(bot["symbol"], ())
                 if _utc(row["open_ts"]) >= first_live_open
             ),
-            None,
+            key=lambda row: _utc(row["open_ts"]),
+        )[-MONITOR_MAX_LIVE_BARS:]
+        unaligned_clock_start = (
+            _utc(unaligned_clock[0]["open_ts"]) if unaligned_clock else None
         )
         aligned_series = align({
             symbol: sorted(
