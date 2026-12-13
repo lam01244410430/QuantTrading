@@ -15,8 +15,8 @@ from quanttrading.engine import ACCOUNTING
 from quanttrading.execution import TAKER, FeeModel, Fill, SlippageModel, resting_fill, totals, walk_book
 
 from .database import (
-    audit_log, candles, paper_balances, paper_bots, paper_equity_snapshots, paper_risk_settings,
-    paper_trade_fills, paper_trade_orders, trading_controls,
+    audit_log, candles, paper_account_movements, paper_balances, paper_bots, paper_equity_snapshots,
+    paper_risk_settings, paper_trade_fills, paper_trade_orders, trading_controls,
 )
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, MarketDataUnavailable, base_asset, live_market_data
 from .schemas import (
@@ -316,6 +316,32 @@ async def _move(connection, username: str, balances, asset: str, free: Decimal, 
     await _set_balance(connection, username, asset, balance["free"], balance["locked"])
 
 
+async def _journal_movement(
+    connection, *, event_key: str, username: str, bot_id, order_id, occurred_at: datetime,
+    kind: str, free_delta: Decimal, locked_delta: Decimal, fee_usdt: Decimal, detail: dict,
+) -> None:
+    """Append one paper-account movement row in the caller's transaction.
+
+    Observe-only: the journal records a balance move that already happened
+    under the balance lock, so per-owner row order matches accounting order
+    and a rollback leaves no row. The unique event_key makes a replayed
+    settlement fail loudly instead of double-journaling. free_delta and
+    locked_delta are the USDT cash deltas actually applied.
+    """
+    await connection.execute(insert(paper_account_movements).values(
+        event_key=event_key,
+        username=username,
+        bot_id=bot_id,
+        order_id=order_id,
+        occurred_at=occurred_at,
+        kind=kind,
+        free_delta=free_delta,
+        locked_delta=locked_delta,
+        fee_usdt=fee_usdt,
+        detail={"schema_version": 1, **detail},
+    ))
+
+
 async def _apply_fills(connection, order, fills: list[Fill], balances, now: datetime):
     """Settle `fills` on `order` and return the updated row, or None when the reservation cannot cover them."""
     username, base = order["username"], base_asset(order["symbol"])
@@ -330,6 +356,10 @@ async def _apply_fills(connection, order, fills: list[Fill], balances, now: date
         filled = filled_before + quantity
         reserved = Decimal(order["reserved"])
         done = quantity >= remaining
+        # USDT cash deltas for the movement journal, filled in per branch
+        # below with exactly the amounts passed to _move.
+        usdt_free_delta = usdt_locked_delta = Decimal("0")
+        base_free_delta = base_locked_delta = Decimal("0")
         if order["side"] == "BUY":
             if resting:
                 release = reserved if done else (reserved * quantity / remaining).quantize(
@@ -347,22 +377,28 @@ async def _apply_fills(connection, order, fills: list[Fill], balances, now: date
                 if release > reserved or balances[QUOTE_ASSET]["locked"] < release:
                     return None
                 reserved -= release
+                usdt_free_delta, usdt_locked_delta = release - total, -release
                 await _move(connection, username, balances, QUOTE_ASSET, release - total, -release)
             else:
                 if balances[QUOTE_ASSET]["free"] < total:
                     raise HTTPException(409, detail="insufficient_balance")
+                usdt_free_delta = -total
                 await _move(connection, username, balances, QUOTE_ASSET, -total, Decimal("0"))
+            base_free_delta = quantity
             await _move(connection, username, balances, base, quantity, Decimal("0"))
         else:
             if resting:
                 if balances[base]["locked"] < quantity:
                     return None
                 reserved = remaining - quantity
+                base_locked_delta = -quantity
                 await _move(connection, username, balances, base, Decimal("0"), -quantity)
             else:
                 if balances[base]["free"] < quantity:
                     raise HTTPException(409, detail="insufficient_balance")
+                base_free_delta = -quantity
                 await _move(connection, username, balances, base, -quantity, Decimal("0"))
+            usdt_free_delta = notional - fee
             await _move(connection, username, balances, QUOTE_ASSET, notional - fee, Decimal("0"))
         average = _quantize(
             (Decimal(order["fill_price"] or 0) * filled_before + notional) / filled
@@ -379,6 +415,25 @@ async def _apply_fills(connection, order, fills: list[Fill], balances, now: date
         }
         for index, (fill, fill_fee) in enumerate(zip(fills, fees), 1)
     ])
+    await _journal_movement(
+        connection,
+        event_key=f"spot:{order['id']}:{seq + 1}-{seq + len(fills)}",
+        username=username,
+        bot_id=order["bot_id"],
+        order_id=order["id"],
+        occurred_at=now,
+        kind="spot_settlement",
+        free_delta=usdt_free_delta,
+        locked_delta=usdt_locked_delta,
+        fee_usdt=fee,
+        detail={
+            "symbol": order["symbol"], "side": order["side"], "type": order["type"],
+            "base_asset": base, "quantity": _text(quantity), "notional": _text(notional),
+            "first_fill_seq": seq + 1, "last_fill_seq": seq + len(fills),
+            "base_free_delta": _text(base_free_delta),
+            "base_locked_delta": _text(base_locked_delta),
+        },
+    )
     return (await connection.execute(
         update(paper_trade_orders)
         .where(paper_trade_orders.c.id == order["id"])

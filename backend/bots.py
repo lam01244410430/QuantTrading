@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -208,6 +208,17 @@ def _hedge_is_open(hedge) -> bool:
     return hedge.get("status") == "open" and Decimal(hedge.get("qty", "0")) > 0
 
 
+# Fixed namespace for hedge lifecycle IDs in the movement journal. The ID is
+# derived, never stored in bot state, so a hedge opened before journaling
+# (or before a reconciliation baseline) joins to its later movements by the
+# same bot ID + opened_ts pair. paper_reconcile derives it identically.
+HEDGE_POSITION_NAMESPACE = UUID("6f1c2b8e-4a5d-4c3b-9e2f-7a8b9c0d1e2f")
+
+
+def _hedge_position_id(bot_id, opened_ts: str) -> UUID:
+    return uuid5(HEDGE_POSITION_NAMESPACE, f"{bot_id}:{opened_ts}")
+
+
 def _tail(rows, interval):
     """The trailing stretch of `rows` with no gap (the decide clock)."""
     start = len(rows) - 1
@@ -278,10 +289,12 @@ async def _accrue_hedge_funding(connection, bot, hedge, up_to_ms, now):
     notional = Decimal(hedge["notional"])
     amount = sum((notional * Decimal(row["rate"]) for row in rows), Decimal("0"))
     await trading._ensure_balances(connection, bot["username"], set())
-    free = await connection.scalar(select(paper_balances.c.free).where(
-        paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
-    )) or Decimal("0")
-    applied = max(-Decimal(free), amount)
+    # Read free USDT under the balance lock, in the same asset order paper
+    # settlement locks, so the clamp and the journal row below are atomic
+    # against concurrent spot settlement for this owner.
+    balances = await trading._lock_balances(connection, bot["username"])
+    free = Decimal(balances[market.QUOTE_ASSET]["free"])
+    applied = max(-free, amount)
     if applied != amount:
         logger.warning(
             "Hedge funding charge clamped to the free balance bot_id=%s amount=%s applied=%s",
@@ -290,9 +303,34 @@ async def _accrue_hedge_funding(connection, bot, hedge, up_to_ms, now):
     if applied:
         await connection.execute(update(paper_balances).where(
             paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
-        ).values(free=Decimal(free) + applied))
-    total = Decimal(hedge.get("funding_pnl", "0")) + applied
+        ).values(free=free + applied))
     last = max(int(row["funding_time"].timestamp() * 1000) for row in rows)
+    position_id = _hedge_position_id(bot["id"], hedge["opened_ts"])
+    await trading._journal_movement(
+        connection,
+        event_key=f"hedge_funding:{position_id}:{last}",
+        username=bot["username"],
+        bot_id=bot["id"],
+        order_id=None,
+        occurred_at=now,
+        kind="hedge_funding",
+        free_delta=applied,
+        locked_delta=Decimal("0"),
+        fee_usdt=Decimal("0"),
+        detail={
+            "hedge_position_id": str(position_id), "symbol": hedge["symbol"],
+            "qty": hedge["qty"], "notional": hedge["notional"],
+            "prints": [
+                {"funding_time": row["funding_time"].isoformat(),
+                 "rate": format(Decimal(row["rate"]), "f")}
+                for row in rows
+            ],
+            "amount": format(amount, "f"), "applied": format(applied, "f"),
+            "clamped": applied != amount,
+            "watermark_before_ms": last_ms, "watermark_after_ms": last,
+        },
+    )
+    total = Decimal(hedge.get("funding_pnl", "0")) + applied
     return {**hedge, "funding_pnl": format(total, "f"), "funding_last_ms": last}
 
 
@@ -628,6 +666,7 @@ async def _close_hedge_position(connection, bot, hedge, price, now, reason) -> d
     usdt = balances[market.QUOTE_ASSET]
     release = min(notional, Decimal(usdt["locked"]))
     free_delta = release + realised
+    clamped = False
     if Decimal(usdt["free"]) + free_delta < 0:
         # Unreachable at 1x with a 10% stop (the loss is bounded by the
         # margin), but never let a settlement push the balance negative.
@@ -636,7 +675,30 @@ async def _close_hedge_position(connection, bot, hedge, price, now, reason) -> d
             bot["id"], realised,
         )
         free_delta = -Decimal(usdt["free"])
+        clamped = True
     await trading._move(connection, bot["username"], balances, market.QUOTE_ASSET, free_delta, -release)
+    position_id = _hedge_position_id(bot["id"], hedge["opened_ts"])
+    await trading._journal_movement(
+        connection,
+        event_key=f"hedge_close:{position_id}",
+        username=bot["username"],
+        bot_id=bot["id"],
+        order_id=None,
+        occurred_at=now,
+        kind="hedge_close",
+        free_delta=trading._quantize(free_delta),
+        locked_delta=trading._quantize(-release),
+        fee_usdt=trading._quantize(fee),
+        detail={
+            "hedge_position_id": str(position_id), "symbol": hedge["symbol"],
+            "qty": hedge["qty"], "entry_price": hedge["entry_price"],
+            "exit_price": format(price, "f"), "notional": hedge["notional"],
+            "margin_released": format(release, "f"),
+            "realised_pnl": format(realised, "f"),
+            "funding_pnl": hedge.get("funding_pnl", "0"),
+            "clamped": clamped, "reason": reason,
+        },
+    )
     return {
         "status": "flat", "symbol": hedge["symbol"], "side": "SHORT",
         "funding_pnl": hedge.get("funding_pnl", "0"),
@@ -730,6 +792,26 @@ async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | N
             connection, bot["username"], balances, market.QUOTE_ASSET,
             -(notional + fee), notional,
         )
+        opened_ts = intent["open_ts"].isoformat()
+        position_id = _hedge_position_id(bot["id"], opened_ts)
+        await trading._journal_movement(
+            connection,
+            event_key=f"hedge_open:{position_id}",
+            username=bot["username"],
+            bot_id=bot["id"],
+            order_id=None,
+            occurred_at=now,
+            kind="hedge_open",
+            free_delta=trading._quantize(-(notional + fee)),
+            locked_delta=trading._quantize(notional),
+            fee_usdt=trading._quantize(fee),
+            detail={
+                "hedge_position_id": str(position_id), "symbol": symbol,
+                "qty": format(quantity, "f"), "price": format(price, "f"),
+                "notional": format(notional, "f"), "margin": format(notional, "f"),
+                "opened_ts": opened_ts,
+            },
+        )
         close_ms = (
             int(intent["open_ts"].timestamp() * 1000)
             + int(INTERVALS[intent["timeframe"]].total_seconds() * 1000) - 1
@@ -738,7 +820,7 @@ async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | N
             "status": "open", "symbol": symbol, "side": "SHORT",
             "entry_price": format(price, "f"), "qty": format(quantity, "f"),
             "notional": format(notional, "f"), "margin": format(notional, "f"),
-            "opened_ts": intent["open_ts"].isoformat(),
+            "opened_ts": opened_ts,
             "funding_pnl": "0", "funding_last_ms": close_ms,
         })
         await _event(connection, bot, intent["open_ts"], "SELL", detail=HEDGE_OPEN_DETAIL, now=now)
