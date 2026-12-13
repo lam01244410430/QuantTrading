@@ -939,3 +939,15 @@ passed. Only the qtq2 tests image was rebuilt and run with `--no-deps`; qtq2
 API, worker and web IDs were unchanged, and `quanttrading-*` was untouched.
 PR #85 CI was paused at the `0f05050` snapshot: two passed, zero failed, four
 pending and one skipped. No CI checks were run after the push.
+
+## 2026-12-13 — Daily A6b Telegram report
+
+On stacked branch `devin/1797173926-telegram-a6b-report` from A6c `77ba8a0`,
+extracted `monitor_for_bot(connection, bot)` while retaining the API's
+owner-scoped fetch and 404 behavior. The daily Telegram report now lists
+running, researched supported bots, repeats a decay warning while decay
+persists, and sends monitor-only reports without equity snapshots. Each bot is
+evaluated in a nested transaction so one failure does not hide other results.
+Updated ADR 032, API contract, roadmap and project memory; added isolated
+report tests. No order, bot-control, transition-state, or migration path was
+added. CI is intentionally not checked after the push.

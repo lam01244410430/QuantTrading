@@ -292,8 +292,12 @@ Telegram notifications (worker only, no API): with `QT_TELEGRAM_BOT_TOKEN` and
 `QT_TELEGRAM_CHAT_ID` set, `backend/telegram.py: tick` runs every minute and
 sends bot orders and refusals and trading halts committed since the last tick,
 with alerts arriving about 5 minutes after the event, and once per UTC day
-after 00:05 the previous day's PnL from the opening equity snapshots. It reads
-only; without both values it does nothing.
+after 00:05 the previous day's PnL from the opening equity snapshots plus a
+read-only A6b status section for running, researched supported bots. Decaying
+bots are named in a warning immediately below the title; it repeats each UTC
+day while decay persists. The monitor section is sent even without equity
+snapshots and cannot change bot or order state. Without both values the worker
+does nothing.
 
 Optional backend configuration: `QT_FIRECRAWL_API_KEY`,
 `QT_GCP_PROJECT`, `QT_VERTEX_LOCATION` (default `global`),

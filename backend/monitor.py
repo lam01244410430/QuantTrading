@@ -551,6 +551,139 @@ def compute_monitor(
     )
 
 
+async def monitor_for_bot(connection, bot: Mapping) -> BotMonitor:
+    if bot["research_run_id"] is None or bot["strategy"] == "consensus":
+        return _empty_monitor()
+    if bot["strategy"] not in MONITOR_STRATEGIES:
+        return _empty_monitor("unsupported")
+    run = (await connection.execute(select(
+        backtests.c.status, backtests.c.request, backtests.c.result,
+    ).where(
+        backtests.c.id == bot["research_run_id"],
+        backtests.c.username == bot["username"],
+        backtests.c.status == "succeeded",
+    ))).mappings().first()
+    if not _has_research(bot, run):
+        return _empty_monitor()
+
+    interval = bot["interval"]
+    first_live_open = _floor_utc(_utc(bot["created_at"]), INTERVALS[interval])
+    if bot["strategy"] == "rotation":
+        rotation = RotationRequest.model_validate(bot["rotation_spec"])
+        live_by_symbol = {}
+        for symbol in rotation.symbols:
+            live_by_symbol[symbol] = list(reversed((await connection.execute(select(candles).where(
+                candles.c.exchange == market.EXCHANGE,
+                candles.c.market == market.MARKET,
+                candles.c.symbol == symbol,
+                candles.c.timeframe == interval,
+                candles.c.is_closed.is_(True),
+                candles.c.open_ts >= first_live_open,
+            ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_LIVE_BARS))).mappings().all()))
+        clock_live = live_by_symbol[bot["symbol"]]
+        bars_by_symbol = {}
+        intents: list[Mapping] = []
+        if clock_live:
+            live_start = clock_live[0]["open_ts"]
+            for symbol in rotation.symbols:
+                symbol_live = live_by_symbol[symbol]
+                warmup_end = symbol_live[0]["open_ts"] if symbol_live else live_start
+                warmup = list(reversed((await connection.execute(select(candles).where(
+                    candles.c.exchange == market.EXCHANGE,
+                    candles.c.market == market.MARKET,
+                    candles.c.symbol == symbol,
+                    candles.c.timeframe == interval,
+                    candles.c.is_closed.is_(True),
+                    candles.c.open_ts < warmup_end,
+                ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
+                bars_by_symbol[symbol] = [*warmup, *symbol_live]
+            intents = (await connection.execute(select(
+                paper_bot_intents.c.open_ts,
+                paper_bot_intents.c.action,
+                paper_bot_intents.c.detail,
+                paper_bot_intents.c.market,
+                paper_bot_intents.c.symbol,
+            ).where(
+                paper_bot_intents.c.bot_id == bot["id"],
+                paper_bot_intents.c.open_ts >= live_start,
+                paper_bot_intents.c.open_ts <= clock_live[-1]["open_ts"],
+            ))).mappings().all()
+        else:
+            bars_by_symbol = live_by_symbol
+        bars_by_symbol = align(bars_by_symbol)
+        if rotation.hedge is not None and rotation.hedge.enabled:
+            for symbol, symbol_rows in bars_by_symbol.items():
+                bars_by_symbol[symbol] = await attach_funding(
+                    connection, symbol, interval, symbol_rows,
+                )
+        return compute_monitor(bot, run, bars_by_symbol, [], intents)
+
+    live_rows = list(reversed((await connection.execute(select(candles).where(
+        candles.c.exchange == market.EXCHANGE,
+        candles.c.market == market.MARKET,
+        candles.c.symbol == bot["symbol"],
+        candles.c.timeframe == interval,
+        candles.c.is_closed.is_(True),
+        candles.c.open_ts >= first_live_open,
+    ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_LIVE_BARS))).mappings().all()))
+    warmup_rows: list[Mapping] = []
+    intents: list[Mapping] = []
+    if live_rows:
+        warmup_rows = list(reversed((await connection.execute(select(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == bot["symbol"],
+            candles.c.timeframe == interval,
+            candles.c.is_closed.is_(True),
+            candles.c.open_ts < live_rows[0]["open_ts"],
+        ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
+        intents = (await connection.execute(select(
+            paper_bot_intents.c.open_ts,
+            paper_bot_intents.c.action,
+            paper_bot_intents.c.detail,
+            paper_bot_intents.c.market,
+            paper_bot_intents.c.symbol,
+        ).where(
+            paper_bot_intents.c.bot_id == bot["id"],
+            paper_bot_intents.c.open_ts >= live_rows[0]["open_ts"],
+            paper_bot_intents.c.open_ts <= live_rows[-1]["open_ts"],
+        ))).mappings().all()
+    bars = [*warmup_rows, *live_rows]
+
+    research_bars: list[Mapping] = []
+    if bot["strategy"] == "composite":
+        research_start, research_end = _research_range(run)
+        research_warmup = list(reversed((await connection.execute(select(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == bot["symbol"],
+            candles.c.timeframe == interval,
+            candles.c.is_closed.is_(True),
+            candles.c.open_ts < research_start,
+        ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
+        research_oos = (await connection.execute(select(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == bot["symbol"],
+            candles.c.timeframe == interval,
+            candles.c.is_closed.is_(True),
+            candles.c.open_ts >= research_start,
+            candles.c.open_ts <= research_end,
+        ).order_by(candles.c.open_ts))).mappings().all()
+        research_bars = [*research_warmup, *research_oos]
+
+    spec = (
+        CompositeSignalSpec.model_validate(bot["signal_spec"])
+        if bot["strategy"] == "composite" else None
+    )
+    if spec and any(component.feature == "funding_rate" for component in spec.components):
+        bars = await attach_funding(connection, bot["symbol"], interval, bars)
+        research_bars = await attach_funding(
+            connection, bot["symbol"], interval, research_bars,
+        )
+    return compute_monitor(bot, run, bars, research_bars, intents)
+
+
 async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
     async with engine.connect() as connection:
         bot = (await connection.execute(select(paper_bots).where(
@@ -559,133 +692,4 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
         ))).mappings().first()
         if bot is None:
             raise HTTPException(404, detail="Not found")
-        if bot["research_run_id"] is None or bot["strategy"] == "consensus":
-            return _empty_monitor()
-        if bot["strategy"] not in MONITOR_STRATEGIES:
-            return _empty_monitor("unsupported")
-        run = (await connection.execute(select(
-            backtests.c.status, backtests.c.request, backtests.c.result,
-        ).where(
-            backtests.c.id == bot["research_run_id"],
-            backtests.c.username == username,
-            backtests.c.status == "succeeded",
-        ))).mappings().first()
-        if not _has_research(bot, run):
-            return _empty_monitor()
-
-        interval = bot["interval"]
-        first_live_open = _floor_utc(_utc(bot["created_at"]), INTERVALS[interval])
-        if bot["strategy"] == "rotation":
-            rotation = RotationRequest.model_validate(bot["rotation_spec"])
-            live_by_symbol = {}
-            for symbol in rotation.symbols:
-                live_by_symbol[symbol] = list(reversed((await connection.execute(select(candles).where(
-                    candles.c.exchange == market.EXCHANGE,
-                    candles.c.market == market.MARKET,
-                    candles.c.symbol == symbol,
-                    candles.c.timeframe == interval,
-                    candles.c.is_closed.is_(True),
-                    candles.c.open_ts >= first_live_open,
-                ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_LIVE_BARS))).mappings().all()))
-            clock_live = live_by_symbol[bot["symbol"]]
-            bars_by_symbol = {}
-            intents: list[Mapping] = []
-            if clock_live:
-                live_start = clock_live[0]["open_ts"]
-                for symbol in rotation.symbols:
-                    symbol_live = live_by_symbol[symbol]
-                    warmup_end = symbol_live[0]["open_ts"] if symbol_live else live_start
-                    warmup = list(reversed((await connection.execute(select(candles).where(
-                        candles.c.exchange == market.EXCHANGE,
-                        candles.c.market == market.MARKET,
-                        candles.c.symbol == symbol,
-                        candles.c.timeframe == interval,
-                        candles.c.is_closed.is_(True),
-                        candles.c.open_ts < warmup_end,
-                    ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
-                    bars_by_symbol[symbol] = [*warmup, *symbol_live]
-                intents = (await connection.execute(select(
-                    paper_bot_intents.c.open_ts,
-                    paper_bot_intents.c.action,
-                    paper_bot_intents.c.detail,
-                    paper_bot_intents.c.market,
-                    paper_bot_intents.c.symbol,
-                ).where(
-                    paper_bot_intents.c.bot_id == bot_id,
-                    paper_bot_intents.c.open_ts >= live_start,
-                    paper_bot_intents.c.open_ts <= clock_live[-1]["open_ts"],
-                ))).mappings().all()
-            else:
-                bars_by_symbol = live_by_symbol
-            bars_by_symbol = align(bars_by_symbol)
-            if rotation.hedge is not None and rotation.hedge.enabled:
-                for symbol, symbol_rows in bars_by_symbol.items():
-                    bars_by_symbol[symbol] = await attach_funding(
-                        connection, symbol, interval, symbol_rows,
-                    )
-            return compute_monitor(bot, run, bars_by_symbol, [], intents)
-
-        live_rows = list(reversed((await connection.execute(select(candles).where(
-            candles.c.exchange == market.EXCHANGE,
-            candles.c.market == market.MARKET,
-            candles.c.symbol == bot["symbol"],
-            candles.c.timeframe == interval,
-            candles.c.is_closed.is_(True),
-            candles.c.open_ts >= first_live_open,
-        ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_LIVE_BARS))).mappings().all()))
-        warmup_rows: list[Mapping] = []
-        intents: list[Mapping] = []
-        if live_rows:
-            warmup_rows = list(reversed((await connection.execute(select(candles).where(
-                candles.c.exchange == market.EXCHANGE,
-                candles.c.market == market.MARKET,
-                candles.c.symbol == bot["symbol"],
-                candles.c.timeframe == interval,
-                candles.c.is_closed.is_(True),
-                candles.c.open_ts < live_rows[0]["open_ts"],
-            ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
-            intents = (await connection.execute(select(
-                paper_bot_intents.c.open_ts,
-                paper_bot_intents.c.action,
-                paper_bot_intents.c.detail,
-                paper_bot_intents.c.market,
-                paper_bot_intents.c.symbol,
-            ).where(
-                paper_bot_intents.c.bot_id == bot_id,
-                paper_bot_intents.c.open_ts >= live_rows[0]["open_ts"],
-                paper_bot_intents.c.open_ts <= live_rows[-1]["open_ts"],
-            ))).mappings().all()
-        bars = [*warmup_rows, *live_rows]
-
-        research_bars: list[Mapping] = []
-        if bot["strategy"] == "composite":
-            research_start, research_end = _research_range(run)
-            research_warmup = list(reversed((await connection.execute(select(candles).where(
-                candles.c.exchange == market.EXCHANGE,
-                candles.c.market == market.MARKET,
-                candles.c.symbol == bot["symbol"],
-                candles.c.timeframe == interval,
-                candles.c.is_closed.is_(True),
-                candles.c.open_ts < research_start,
-            ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
-            research_oos = (await connection.execute(select(candles).where(
-                candles.c.exchange == market.EXCHANGE,
-                candles.c.market == market.MARKET,
-                candles.c.symbol == bot["symbol"],
-                candles.c.timeframe == interval,
-                candles.c.is_closed.is_(True),
-                candles.c.open_ts >= research_start,
-                candles.c.open_ts <= research_end,
-            ).order_by(candles.c.open_ts))).mappings().all()
-            research_bars = [*research_warmup, *research_oos]
-
-        spec = (
-            CompositeSignalSpec.model_validate(bot["signal_spec"])
-            if bot["strategy"] == "composite" else None
-        )
-        if spec and any(component.feature == "funding_rate" for component in spec.components):
-            bars = await attach_funding(connection, bot["symbol"], interval, bars)
-            research_bars = await attach_funding(
-                connection, bot["symbol"], interval, research_bars,
-            )
-        return compute_monitor(bot, run, bars, research_bars, intents)
+        return await monitor_for_bot(connection, bot)

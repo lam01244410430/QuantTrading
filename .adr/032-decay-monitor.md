@@ -116,6 +116,13 @@ the same monitor to multi-symbol rotation bots, including the paper hedge.
   - rotation difference symbols and a hedge tag when the leg is hedge.
   EN/VI/ZH.
 
+## Daily Telegram report
+
+The worker adds a read-only A6b monitor section to its daily UTC Telegram report
+after 00:05. A decay warning repeats each UTC day while a bot remains decaying;
+there is no transition state or migration. The report never changes bots,
+intents or orders.
+
 ## Consequences
 
 - A user sees when a bot's live behaviour falls significantly below its

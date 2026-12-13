@@ -1,5 +1,11 @@
 # Progress
 
+- A6b now appends a read-only monitor section to the daily UTC Telegram report;
+  decay alerts repeat each day until the bot recovers. Monitor-only reports do
+  not require equity snapshots, and per-bot calculation failures are isolated.
+  The `monitor_for_bot(connection, bot)` extraction preserves owner-scoped
+  lookup/404 handling and uses the bot's username for research ownership.
+
 - Alpha A6c extends ADR 032's read-only monitor to rotation bots with hedge
   parity: rotations use the shared owner-matched research gate, aligned symbol
   candles, worker funding buckets, and a cadence-aligned `simulate_rotation`

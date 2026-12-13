@@ -1,5 +1,11 @@
 # Active context
 
+**2026-12-13 — Daily A6b Telegram report.** The stacked Telegram branch extracts
+`monitor_for_bot(connection, bot)` without changing owner-scoped API lookup,
+then adds the read-only monitor lines and repeat-while-decaying warning to the
+daily UTC report. Monitor-only reports are sent without equity snapshots; bot
+calculation errors are isolated per nested transaction.
+
 **2026-12-13 — A6c cap-aware alignment-gap review fix.** The rotation-only gap
 check now compares `live_start` against the first of the newest
 `MONITOR_MAX_LIVE_BARS` raw clock candles at or after `first_live_open`, avoiding
