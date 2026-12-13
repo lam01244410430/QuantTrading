@@ -24,6 +24,11 @@ describe("ema", () => {
     // period 3, k=0.5; seed (1+2+3)/3=2; next 4*0.5+2*0.5=3; next 5*0.5+3*0.5=4
     expect(ema([1, 2, 3, 4, 5], 3)).toEqual([null, null, 2, 3, 4]);
   });
+
+  it("plots the seed point when period equals the series length", () => {
+    expect(ema([1, 2, 3], 3)).toEqual([null, null, 2]);
+    expect(sma([1, 2, 3], 3)).toEqual([null, null, 2]);
+  });
 });
 
 describe("bollinger", () => {
@@ -45,7 +50,22 @@ describe("vwap", () => {
       candle(day + 3600, 20, 22, 18, 20, 300), // typical 20; (10*100+20*300)/400 = 17.5
       candle(day + 86400, 30, 32, 28, 30, 50), // new day: typical 30 alone
     ];
-    expect(vwap(candles)).toEqual([10, 17.5, 30]);
+    const result = vwap(candles);
+    expect(result.values).toEqual([10, 17.5, 30]);
+    expect(result.partialCurrentDay).toBe(false);
+  });
+
+  it("flags a current day that starts mid-day in the loaded data", () => {
+    const day = 86400 * 20000;
+    // Series begins at 10:00 UTC: earlier volume is missing, anchor is the
+    // first loaded candle, and the caller must label it as partial.
+    const partial = vwap([candle(day + 36000, 10, 12, 8, 10, 100), candle(day + 39600, 20, 22, 18, 20, 300)]);
+    expect(partial.values).toEqual([10, 17.5]);
+    expect(partial.partialCurrentDay).toBe(true);
+    // Previous day present but midnight candle missing: still partial.
+    const gap = vwap([candle(day - 3600, 10, 12, 8, 10), candle(day + 3600, 10, 12, 8, 10)]);
+    expect(gap.partialCurrentDay).toBe(true);
+    expect(vwap([])).toEqual({ values: [], partialCurrentDay: false });
   });
 });
 
@@ -138,17 +158,34 @@ describe("fibonacciLevels", () => {
 describe("pivotPoints", () => {
   it("uses classic floor-trader formulas on the previous UTC day", () => {
     // Previous day H=110 L=90 C=100: P=100, R1=2*100−90=110, S1=2*100−110=90,
-    // R2=100+20=120, S2=100−20=80
+    // R2=100+20=120, S2=100−20=80 (daily candles: one candle covers the day)
     const day = 86400 * 20000;
     const candles = [
       candle(day, 95, 110, 90, 100),
       candle(day + 86400, 101, 105, 99, 102),
     ];
-    expect(pivotPoints(candles)).toEqual({ p: 100, r1: 110, s1: 90, r2: 120, s2: 80 });
+    expect(pivotPoints(candles, 86400)).toEqual({ p: 100, r1: 110, s1: 90, r2: 120, s2: 80 });
   });
 
   it("returns null when the previous day is absent", () => {
-    expect(pivotPoints([candle(86400 * 20000, 1, 2, 0.5, 1.5)])).toBeNull();
+    expect(pivotPoints([candle(86400 * 20000, 1, 2, 0.5, 1.5)], 3600)).toBeNull();
+  });
+
+  it("returns null when the previous day is only partially covered", () => {
+    const day = 86400 * 20000;
+    const hourly = (startHour: number, hours: number) =>
+      Array.from({ length: hours }, (_, i) => candle(day + (startHour + i) * 3600, 95, 110, 90, 100));
+    const today = [candle(day + 86400, 101, 105, 99, 102)];
+    // Full previous day: 24 hourly candles from 00:00.
+    expect(pivotPoints([...hourly(0, 24), ...today], 3600)).not.toBeNull();
+    // Starts mid-day (early hours missing): H/L/C would be wrong.
+    expect(pivotPoints([...hourly(6, 18), ...today], 3600)).toBeNull();
+    // Ends before the day boundary (close is not the day close).
+    expect(pivotPoints([...hourly(0, 20), ...today], 3600)).toBeNull();
+    // Gap in the middle.
+    expect(pivotPoints([...hourly(0, 12), ...hourly(13, 11), ...today], 3600)).toBeNull();
+    // Weekly candles can never give a previous-day OHLC.
+    expect(pivotPoints([candle(day, 95, 110, 90, 100), ...today], 604800)).toBeNull();
   });
 });
 
@@ -206,5 +243,18 @@ describe("ta-settings", () => {
     expect(loadTaSettings("1d", storage)).toEqual(DEFAULT_TA_SETTINGS);
     store.set(taSettingsKey("1h"), "{corrupt");
     expect(loadTaSettings("1h", storage)).toEqual(DEFAULT_TA_SETTINGS);
+  });
+
+  it("falls back to in-memory settings when storage throws", () => {
+    // Blocked cookies / private mode: getItem and setItem both throw.
+    const blocked = {
+      getItem: (): string | null => { throw new Error("SecurityError"); },
+      setItem: (): void => { throw new Error("SecurityError"); },
+    };
+    expect(loadTaSettings("4h", blocked)).toEqual(DEFAULT_TA_SETTINGS);
+    const changed = applyPreset(DEFAULT_TA_SETTINGS, "simple");
+    expect(() => saveTaSettings("4h", changed, blocked)).not.toThrow();
+    // Session copy survives even though storage never accepted the write.
+    expect(loadTaSettings("4h", blocked)).toEqual(changed);
   });
 });

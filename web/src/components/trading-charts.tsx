@@ -357,6 +357,10 @@ interface LegendItem {
   color?: string;
 }
 
+const MARKET_INTERVAL_SECONDS: Record<MarketInterval, number> = {
+  "1m": 60, "15m": 900, "1h": 3600, "4h": 14400, "1d": 86400, "1w": 604800,
+};
+
 export function MarketCandleChart({
   candles,
   symbol,
@@ -394,11 +398,11 @@ export function MarketCandleChart({
   // Settings persist per interval; load before saving so a stored value is
   // never overwritten by the default during mount or an interval switch.
   React.useEffect(() => {
-    setSettings(loadTaSettings(interval, window.localStorage));
+    setSettings(loadTaSettings(interval));
     setSettingsInterval(interval);
   }, [interval]);
   React.useEffect(() => {
-    if (settingsInterval === interval) saveTaSettings(interval, settings, window.localStorage);
+    if (settingsInterval === interval) saveTaSettings(interval, settings);
   }, [interval, settings, settingsInterval]);
 
   React.useEffect(() => {
@@ -516,9 +520,12 @@ export function MarketCandleChart({
       });
     }
     if (settings.vwap.on) {
-      const values = vwap(numeric);
+      const { values, partialCurrentDay } = vwap(numeric);
       addLine(values, TA_LINE_COLORS.vwap);
-      legendItems.push({ label: `VWAP ${formatPrice(lastValue(values))}`, color: TA_LINE_COLORS.vwap });
+      legendItems.push({
+        label: `${partialCurrentDay ? t("chart.ta.vwapPartial") : "VWAP"} ${formatPrice(lastValue(values))}`,
+        color: TA_LINE_COLORS.vwap,
+      });
     }
     if (settings.ichimoku.on) {
       const cloud = ichimoku(numeric);
@@ -587,7 +594,7 @@ export function MarketCandleChart({
       }
     }
     if (settings.pivot.on) {
-      const pivots = pivotPoints(numeric);
+      const pivots = pivotPoints(numeric, MARKET_INTERVAL_SECONDS[interval]);
       if (pivots) {
         ([["R2", pivots.r2], ["R1", pivots.r1], ["P", pivots.p], ["S1", pivots.s1], ["S2", pivots.s2]] as const)
           .forEach(([title, price]) => {
@@ -823,7 +830,7 @@ export function MarketCandleChart({
         )}
         {panelOpen && (
           <div className="absolute right-3 top-1 z-20 max-h-[calc(100%-0.5rem)] overflow-y-auto">
-            <TaSettingsPanel settings={settings} onChange={setSettings} t={t} />
+            <TaSettingsPanel settings={settings} onChange={setSettings} t={t} candleCount={candles.length} />
           </div>
         )}
       </CardContent>

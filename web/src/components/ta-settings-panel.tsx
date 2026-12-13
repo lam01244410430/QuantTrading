@@ -94,12 +94,15 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
 }
 
 export function TaSettingsPanel({
-  settings, onChange, t,
+  settings, onChange, t, candleCount,
 }: {
   settings: TaSettings;
   onChange: (next: TaSettings) => void;
   t: Translate;
+  /** Loaded candle count: period inputs clamp to it so a period can always plot. */
+  candleCount: number;
 }) {
+  const maxPeriod = Math.max(2, Math.min(500, candleCount));
   const activePreset = matchingPreset(settings);
   const patch = (next: Partial<TaSettings>) => onChange({ ...settings, ...next });
   const periodInputs = (
@@ -112,7 +115,7 @@ export function TaSettingsPanel({
         key={index}
         value={period}
         min={2}
-        max={500}
+        max={maxPeriod}
         ariaLabel={`${label} ${index + 1}`}
         onCommit={(value) => {
           const next = [...periods] as [number, number, number];
@@ -155,7 +158,7 @@ export function TaSettingsPanel({
         </Row>
         <Row label={t("chart.ta.bollinger")} checked={settings.bollinger.on}
           onToggle={(on) => patch({ bollinger: { ...settings.bollinger, on } })}>
-          <NumInput value={settings.bollinger.period} min={2} max={500} ariaLabel={t("chart.ta.bollinger")}
+          <NumInput value={settings.bollinger.period} min={2} max={maxPeriod} ariaLabel={t("chart.ta.bollinger")}
             onCommit={(period) => patch({ bollinger: { ...settings.bollinger, period } })} />
           <NumInput value={settings.bollinger.mult} min={0.5} max={5} step={0.5} ariaLabel={`${t("chart.ta.bollinger")} σ`}
             onCommit={(mult) => patch({ bollinger: { ...settings.bollinger, mult } })} />
@@ -186,25 +189,25 @@ export function TaSettingsPanel({
       <Group title={t("chart.ta.group.momentum")}>
         <Row label={t("chart.ta.rsi")} checked={settings.rsi.on}
           onToggle={(on) => patch({ rsi: { ...settings.rsi, on } })}>
-          <NumInput value={settings.rsi.period} min={2} max={500} ariaLabel={t("chart.ta.rsi")}
+          <NumInput value={settings.rsi.period} min={2} max={Math.max(2, maxPeriod - 1)} ariaLabel={t("chart.ta.rsi")}
             onCommit={(period) => patch({ rsi: { ...settings.rsi, period } })} />
         </Row>
         <Row label={t("chart.ta.macd")} checked={settings.macd.on}
           onToggle={(on) => patch({ macd: { ...settings.macd, on } })}>
           {(["fast", "slow", "signal"] as const).map((key) => (
-            <NumInput key={key} value={settings.macd[key]} min={2} max={500}
+            <NumInput key={key} value={settings.macd[key]} min={2} max={maxPeriod}
               ariaLabel={`${t("chart.ta.macd")} ${key}`}
               onCommit={(value) => patch({ macd: { ...settings.macd, [key]: value } })} />
           ))}
         </Row>
         <Row label={t("chart.ta.stochastic")} checked={settings.stochastic.on}
           onToggle={(on) => patch({ stochastic: { ...settings.stochastic, on } })}>
-          <NumInput value={settings.stochastic.period} min={2} max={500} ariaLabel={t("chart.ta.stochastic")}
+          <NumInput value={settings.stochastic.period} min={2} max={maxPeriod} ariaLabel={t("chart.ta.stochastic")}
             onCommit={(period) => patch({ stochastic: { ...settings.stochastic, period } })} />
         </Row>
         <Row label={t("chart.ta.atr")} checked={settings.atr.on}
           onToggle={(on) => patch({ atr: { ...settings.atr, on } })}>
-          <NumInput value={settings.atr.period} min={2} max={500} ariaLabel={t("chart.ta.atr")}
+          <NumInput value={settings.atr.period} min={2} max={maxPeriod} ariaLabel={t("chart.ta.atr")}
             onCommit={(period) => patch({ atr: { ...settings.atr, period } })} />
         </Row>
       </Group>

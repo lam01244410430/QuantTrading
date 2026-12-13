@@ -84,8 +84,12 @@ export function bollinger(
  * VWAP (volume-weighted average price), standard intraday definition:
  * cumulative Σ(typical price × volume) / Σ(volume), where typical price =
  * (high + low + close) / 3, anchored (reset) at each UTC day start.
+ * When the loaded candles start mid-day, that day's anchor is the first
+ * loaded candle instead of the day start and earlier volume is missing;
+ * `partialCurrentDay` flags that for the latest day so the caller can
+ * label the legend honestly instead of presenting a full-session VWAP.
  */
-export function vwap(candles: NumericCandle[]): IndicatorSeries {
+export function vwap(candles: NumericCandle[]): { values: IndicatorSeries; partialCurrentDay: boolean } {
   const out = blank(candles.length);
   let day = -1;
   let priceVolume = 0;
@@ -102,7 +106,11 @@ export function vwap(candles: NumericCandle[]): IndicatorSeries {
     volume += candles[i].volume;
     out[i] = volume > 0 ? priceVolume / volume : null;
   }
-  return out;
+  const last = candles.at(-1);
+  const partialCurrentDay = last !== undefined
+    && candles.find((candle) => Math.floor(candle.time / 86400) === Math.floor(last.time / 86400))!.time
+      > Math.floor(last.time / 86400) * 86400;
+  return { values: out, partialCurrentDay };
 }
 
 function midpoint(candles: NumericCandle[], end: number, period: number): number | null {
@@ -347,16 +355,27 @@ export function fibonacciLevels(
 /**
  * Classic floor-trader pivot points from the previous UTC day's OHLC in the
  * loaded candles: P = (H + L + C) / 3, R1 = 2P − L, S1 = 2P − H,
- * R2 = P + (H − L), S2 = P − (H − L). Returns null when the previous day is
- * not present in the data (caller omits the component entirely).
+ * R2 = P + (H − L), S2 = P − (H − L). The formulas need the full previous
+ * day, so this returns null (caller omits the component entirely) unless
+ * the previous day is completely covered at the given candle interval:
+ * first candle at the day start, last candle ending at the day boundary,
+ * and no missing candles in between. Intervals longer than a day (weekly
+ * candles) never qualify.
  */
 export function pivotPoints(
   candles: NumericCandle[],
+  intervalSeconds: number,
 ): { p: number; r1: number; s1: number; r2: number; s2: number } | null {
-  if (candles.length === 0) return null;
+  if (candles.length === 0 || intervalSeconds < 1 || intervalSeconds > 86400) return null;
   const lastDay = Math.floor(candles[candles.length - 1].time / 86400);
+  const dayStart = (lastDay - 1) * 86400;
   const previous = candles.filter((candle) => Math.floor(candle.time / 86400) === lastDay - 1);
   if (previous.length === 0) return null;
+  const coversStart = previous[0].time - dayStart < intervalSeconds;
+  const coversEnd = previous[previous.length - 1].time + intervalSeconds >= dayStart + 86400;
+  const expected = 86400 / intervalSeconds;
+  const complete = Number.isInteger(expected) ? previous.length >= expected : coversStart && coversEnd;
+  if (!coversStart || !coversEnd || !complete) return null;
   const high = Math.max(...previous.map((candle) => candle.high));
   const low = Math.min(...previous.map((candle) => candle.low));
   const close = previous[previous.length - 1].close;

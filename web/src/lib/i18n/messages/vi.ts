@@ -540,6 +540,7 @@ export const vi: Record<MessageKey, string> = {
   "chart.ta.sma": "SMA",
   "chart.ta.bollinger": "Bollinger Bands",
   "chart.ta.vwap": "VWAP",
+  "chart.ta.vwapPartial": "VWAP (từ dữ liệu đã tải)",
   "chart.ta.ichimoku": "Ichimoku Cloud",
   "chart.ta.srAuto": "Tự động từ đỉnh/đáy swing",
   "chart.ta.srLevels": "Số mức mỗi phía",
