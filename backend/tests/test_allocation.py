@@ -119,6 +119,64 @@ def test_missing_returns_fail_closed(returns):
     assert info["fallback"]
 
 
+def test_solver_attempted_only_inside_solver_block():
+    # Success, including the all-cash optimum, counts as attempted.
+    _, info = allocate_mean_variance(
+        {"A": 2, "B": 2}, np.zeros((90, 2)), ["A", "B"], {}, risk_aversion=5,
+    )
+    assert info["solver_attempted"] is True and info["solver_success"] is True
+    weights, info = allocate_mean_variance(
+        {"A": -2, "B": -2}, np.zeros((90, 2)), ["A", "B"], {}, risk_aversion=5,
+    )
+    assert info["solver_attempted"] is True and info["solver_success"] is True
+    assert sum(weights.values()) == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.parametrize(("failure", "status"), [
+    ("raise", "fallback:solver_exception"),
+    ("unsuccessful", "fallback:solver_failure"),
+    ("invalid", "fallback:invalid_solution"),
+    ("residual", "fallback:constraint_residual"),
+])
+def test_solver_attempted_on_every_failure_status(monkeypatch, failure, status):
+    from scipy import optimize
+
+    def solve(*args, **kwargs):
+        if failure == "raise":
+            raise RuntimeError("fixture solver failure")
+        return SimpleNamespace(
+            success=failure in ("invalid", "residual"), message="fixture result", nit=3,
+            x=np.array([np.nan, 0, 0, 0]) if failure == "invalid" else np.array([0.45, 0.45, 0, 0]),
+        )
+
+    monkeypatch.setattr(optimize, "minimize", solve)
+    _, info = allocate_mean_variance(
+        {"A": 2, "B": 2}, np.zeros((90, 2)), ["A", "B"], {"A": 0.2},
+        risk_aversion=5,
+    )
+    assert info["solver_status"] == status
+    assert info["solver_attempted"] is True
+    assert info["solver_success"] is False
+
+
+@pytest.mark.parametrize(("scores", "returns", "symbols", "previous", "kwargs"), [
+    ({"A": 2}, np.zeros((89, 2)), ["A", "B"], {}, {}),  # insufficient history
+    ({"A": 2}, np.full((90, 2), np.nan), ["A", "B"], {}, {}),  # invalid covariance
+    ({"A": 2}, np.zeros((90, 2)), ["A", "B"], {"A": 0.6}, {}),  # mandatory exit
+    ({"A": 2}, np.zeros((90, 2)), ["A", "B"], {"A": -0.1}, {}),  # invalid previous
+    ({"A": 2}, np.zeros((90, 2)), ["A", "B"], {}, {"risk_aversion": 0}),
+    ({"A": 2}, np.zeros((90, 2)), ["A", "B"], {}, {"top_k": 3}),
+    ({"A": 2}, np.zeros((90, 2)), ["A", "A"], {}, {}),  # duplicate symbols
+])
+def test_solver_not_attempted_before_solver_block(scores, returns, symbols, previous, kwargs):
+    _, info = allocate_mean_variance(
+        scores, returns, symbols, previous,
+        risk_aversion=kwargs.pop("risk_aversion", 5), **kwargs,
+    )
+    assert info["solver_attempted"] is False
+    assert info["solver_success"] is False
+
+
 def _series(count=100):
     return {
         symbol: bars(growing(rate, count=count))

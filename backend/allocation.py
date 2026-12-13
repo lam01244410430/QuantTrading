@@ -58,6 +58,7 @@ def allocate_mean_variance(
 
     diagnostics = {
         "solver_status": "failed",
+        "solver_attempted": False,
         "solver_success": False,
         "solver_message": "",
         "condition_number": 0.0,
@@ -163,6 +164,12 @@ def allocate_mean_variance(
     def slack(x: np.ndarray) -> np.ndarray:
         return limits + jacobian @ x
 
+    # Solve-rate denominator (Vibe-Trading learnings item 1): the attempt
+    # counts from entry into the solver block, before the scipy import, so
+    # import/call exceptions stay in the denominator. Every fallback above
+    # (invalid inputs, insufficient history/covariance, mandatory exit)
+    # returns with solver_attempted False and stays outside the sample.
+    diagnostics["solver_attempted"] = True
     try:
         from scipy import optimize
 
