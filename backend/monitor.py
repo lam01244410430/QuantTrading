@@ -11,6 +11,7 @@ from quanttrading.metrics import sharpe
 
 from . import market
 from .alpha_study import _forward_returns, _spearman
+from .bots import INTERVALS, _floor_utc
 from .coin_backtest import simulate_coin
 from .composite import _decision, _time_series_scores_for_bars
 from .database import backtests, candles, paper_bot_intents, paper_bots
@@ -220,8 +221,9 @@ def compute_monitor(
     research_sharpe_text = _decimal_text(research_sharpe)
     interval_seconds = INTERVAL_SECONDS[bot["interval"]]
     created_at = _utc(bot["created_at"])
+    first_live_open = _floor_utc(created_at, INTERVALS[bot["interval"]])
     candidates = sorted(
-        (row for row in bars if _utc(row["open_ts"]) > created_at),
+        (row for row in bars if _utc(row["open_ts"]) >= first_live_open),
         key=lambda row: _utc(row["open_ts"]),
     )[-MONITOR_MAX_LIVE_BARS:]
     gaps = [
@@ -403,13 +405,14 @@ async def bot_monitor(engine, username: str, bot_id) -> BotMonitor:
             return _empty_monitor()
 
         interval = bot["interval"]
+        first_live_open = _floor_utc(_utc(bot["created_at"]), INTERVALS[interval])
         live_rows = list(reversed((await connection.execute(select(candles).where(
             candles.c.exchange == market.EXCHANGE,
             candles.c.market == market.MARKET,
             candles.c.symbol == bot["symbol"],
             candles.c.timeframe == interval,
             candles.c.is_closed.is_(True),
-            candles.c.open_ts > bot["created_at"],
+            candles.c.open_ts >= first_live_open,
         ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_LIVE_BARS))).mappings().all()))
         warmup_rows: list[Mapping] = []
         intents: list[Mapping] = []

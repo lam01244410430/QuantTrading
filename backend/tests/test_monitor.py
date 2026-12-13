@@ -13,10 +13,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
-from backend import auth, monitor
+from backend import auth, market, monitor
 from backend.alpha_study import _forward_returns, _spearman
 from backend.composite import _time_series_scores_for_bars
-from backend.database import admins, paper_bots, paper_bot_intents, paper_trade_orders
+from backend.database import (
+    admins, backtests, candles, paper_bots, paper_bot_intents, paper_trade_orders,
+)
 from backend.main import app, session
 from backend.metrics import BARS_PER_YEAR
 from backend.schemas import Admin, CompositeSignalSpec
@@ -169,7 +171,7 @@ def test_rotation_monitor_is_unsupported_with_null_metrics():
 
 def test_fewer_than_thirty_live_bars_is_insufficient_data():
     bars = _random_bars(60)
-    bot = _bot("sma_cross", bars[30]["open_ts"])
+    bot = _bot("sma_cross", bars[31]["open_ts"])
     run = _run("sma_cross", bars[5]["open_ts"], bars[20]["open_ts"])
     result = monitor.compute_monitor(bot, run, bars, bars, [])
     assert result.status == "insufficient_data"
@@ -363,6 +365,29 @@ def test_newest_live_bar_strategy_intent_is_not_counted(created_at):
     assert result.differences == []
 
 
+def test_mid_candle_creation_includes_first_decision_candle_in_shadow(monkeypatch):
+    bars = _bars([Decimal("100")] * 38 + [Decimal("110")] * 5)
+    first_live = bars[38]["open_ts"]
+    bot = _bot("sma_cross", first_live + timedelta(hours=12), params={"fast": 2, "slow": 4})
+    run = _run("sma_cross", bars[5]["open_ts"], bars[20]["open_ts"])
+    captured = _capture_expected(monkeypatch, bot, run, bars)
+    result = monitor.compute_monitor(
+        bot,
+        run,
+        bars,
+        bars,
+        [{"open_ts": first_live, "action": "BUY", "detail": None}],
+    )
+
+    assert (first_live, "BUY") in captured
+    assert result.live_start == int(first_live.timestamp())
+    assert result.live_bars == len(bars) - 38
+    assert result.live_fills == 1
+    assert result.decisions_matched == 1
+    assert result.decisions_missed == 0
+    assert result.decisions_extra == 0
+
+
 def test_live_ic_uses_only_defined_forward_targets_and_research_is_bounded():
     bars, spec, research_start, research_end, live_start = _planted_bars(live_direction=1)
     bot = _bot("composite", bars[live_start - 1]["open_ts"], signal_spec=spec.model_dump(mode="json"))
@@ -403,7 +428,7 @@ def test_ic_overlap_correction_uses_live_pairs_divided_by_horizon():
     live_targets = _forward_returns(bars, result.ic_horizon)
     live_pairs = [
         (live_scores[index], live_targets[index])
-        for index in range(180, len(bars))
+        for index in range(179, len(bars))
         if live_scores[index] is not None and live_targets[index] is not None
     ]
     research_bars = bars[:151]
@@ -432,7 +457,7 @@ def test_newest_gap_free_live_run_is_used_and_gap_is_reported():
     bot = _bot("sma_cross", ORIGIN + STEP * 19)
     run = _run("sma_cross", bars[5]["open_ts"], bars[15]["open_ts"])
     result = monitor.compute_monitor(bot, run, bars, bars, [])
-    expected_live = [bar for bar in bars if bar["open_ts"] > bot["created_at"]]
+    expected_live = [bar for bar in bars if bar["open_ts"] >= bot["created_at"]]
     gap_index = next(
         index for index in range(1, len(expected_live))
         if expected_live[index]["open_ts"] - expected_live[index - 1]["open_ts"] != STEP
@@ -448,6 +473,10 @@ def test_monitor_api_is_owner_scoped_and_read_only(replay_database, monkeypatch)
     owner = environ["QT_ADMIN_USERNAME"]
     other = f"monitor_other_{uuid4().hex[:8]}"
     owned_id, other_id, missing_id = uuid4(), uuid4(), uuid4()
+    research_id = uuid4()
+    bars = _bars([Decimal("100")] * 38 + [Decimal("110")] * 5)
+    first_live = bars[38]["open_ts"]
+    created_at = first_live + timedelta(hours=12)
 
     async def scenario():
         engine = create_async_engine(replay_database, poolclass=NullPool)
@@ -468,20 +497,64 @@ def test_monitor_api_is_owner_scoped_and_read_only(replay_database, monkeypatch)
                     {"username": owner, "password_hash": "test"},
                     {"username": other, "password_hash": "test"},
                 ]).on_conflict_do_nothing())
+                await connection.execute(insert(backtests).values(
+                    id=research_id,
+                    username=owner,
+                    status="succeeded",
+                    request={
+                        "walk_forward": {"train_bars": 100},
+                        "strategy": "sma_cross",
+                        "allocation_pct": "100",
+                        "fee_rate": "0",
+                        "slippage_bps": "0",
+                        "starting_capital": "1000",
+                    },
+                    result={"walk_forward": {
+                        "folds": [{
+                            "test_start": bars[5]["open_ts"].isoformat(),
+                            "test_end": bars[20]["open_ts"].isoformat(),
+                        }],
+                        "out_of_sample_sharpe": "0.0000",
+                    }},
+                ))
                 await connection.execute(insert(paper_bots), [
                     {
                         "id": owned_id, "username": owner, "name": "Owned monitor test",
                         "symbol": "BTCUSDT", "interval": "1d", "strategy": "sma_cross",
                         "params": {"fast": 2, "slow": 4}, "order_notional_usdt": Decimal("100"),
-                        "status": "stopped", "created_at": ORIGIN,
+                        "status": "stopped", "created_at": created_at, "research_run_id": research_id,
                     },
                     {
                         "id": other_id, "username": other, "name": "Other monitor test",
                         "symbol": "BTCUSDT", "interval": "1d", "strategy": "sma_cross",
                         "params": {"fast": 2, "slow": 4}, "order_notional_usdt": Decimal("100"),
-                        "status": "stopped", "created_at": ORIGIN,
+                        "status": "stopped", "created_at": ORIGIN, "research_run_id": None,
                     },
                 ])
+                await connection.execute(insert(candles), [
+                    {
+                        **bar,
+                        "exchange": market.EXCHANGE,
+                        "market": market.MARKET,
+                        "symbol": "BTCUSDT",
+                        "timeframe": "1d",
+                        "is_closed": True,
+                        "signal": 0,
+                    }
+                    for bar in bars
+                ])
+                await connection.execute(insert(paper_bot_intents).values(
+                    id=uuid4(),
+                    bot_id=owned_id,
+                    exchange=market.EXCHANGE,
+                    market=market.MARKET,
+                    symbol="BTCUSDT",
+                    timeframe="1d",
+                    open_ts=first_live,
+                    action="BUY",
+                    status="placed",
+                    detail="exchange",
+                ))
             before = await snapshot()
             monkeypatch.setattr(app.state, "engine", engine, raising=False)
             monkeypatch.setitem(
@@ -496,7 +569,9 @@ def test_monitor_api_is_owner_scoped_and_read_only(replay_database, monkeypatch)
                 other_response = await client.get(f"/api/v1/paper/bots/{other_id}/monitor")
                 missing = await client.get(f"/api/v1/paper/bots/{missing_id}/monitor")
             assert owned.status_code == 200
-            assert owned.json()["status"] == "no_research"
+            assert owned.json()["live_start"] == int(first_live.timestamp())
+            assert owned.json()["decisions_matched"] == 1
+            assert owned.json()["live_fills"] == 1
             assert other_response.status_code == missing.status_code == 404
             after = await snapshot()
             return before, after
@@ -505,4 +580,4 @@ def test_monitor_api_is_owner_scoped_and_read_only(replay_database, monkeypatch)
 
     before, after = asyncio.run(scenario())
     assert before == after
-    assert (len(after[0]), len(after[1]), len(after[2])) == (2, 0, 0)
+    assert (len(after[0]), len(after[1]), len(after[2])) == (2, 1, 0)

@@ -847,3 +847,22 @@ bar and clarified ADR 032. Local `test_monitor.py` passed (14 passed, one
 Compose skip); the qtq2 tests service passed all 15 tests. Ruff and
 `git diff --check` passed. The qtq2 API, worker and web container IDs and start
 times were unchanged.
+
+## 2026-12-13 — A6b review: intent details and mid-candle start
+
+Parity now counts strategy intents on live candle opens regardless of status
+or detail, excluding only `stop_loss` and `btc_guard`. Live start now uses the
+existing bot interval-floor helper so a candle in progress at creation is
+included in both the pure calculation and database loader. Tests cover an
+exchange-filled intent, a rejected intent with a reason detail, and a
+mid-candle BUY matched by the shadow path. Local `test_monitor.py` passed
+(16 passed, one Compose skip); the qtq2 tests service passed all 17 tests.
+Ruff passed.
+
+The first qtq2 run exposed a missing explicit nullable `research_run_id` in a
+multi-row bot fixture; the fixture was corrected and the rerun passed. Only
+the qtq2 tests image was rebuilt and run with `--no-deps`, using the running
+qtq2 database/Redis runtime values and matching its BFF network. API/worker/web
+container IDs and start times were unchanged; `quanttrading-*` was untouched.
+PR #84 CI monitoring was paused at the lead's request after its initial
+snapshot of 2 passed, 0 failed, 4 pending and 1 skipped.

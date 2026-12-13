@@ -24,8 +24,9 @@ compares a bot's live period with its research run and flags decay.
   multi-coin with hedging) gets `status = "unsupported"`. Every metric is
   null in both cases.
 - **Live window:** the bot's closed candles with `open_ts >= live_start`,
-  where `live_start` = the first candle open after `paper_bots.created_at`
-  (the first bar the bot could decide on), up to the newest closed candle,
+  where `live_start` = the open of the candle in progress at
+  `paper_bots.created_at` (the first candle the bot decides on, per
+  `_baseline_open`), up to the newest closed candle,
   capped at the newest 1,500 live bars. Indicator warm-up uses up to 1,000
   bars before `live_start`. If the live window has a gap (missing bars), the
   monitor uses only the newest gap-free run and reports `gap = true`.

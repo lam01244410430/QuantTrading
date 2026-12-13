@@ -15,6 +15,10 @@
   at the penultimate live bar and skips windows shorter than two bars; local
   monitor tests passed (14, one Compose skip), qtq2 monitor tests passed (15),
   Ruff and diff checks passed, and API/worker/web containers were unchanged.
+  PR #84 review follow-ups now count all non-risk strategy intents at live
+  candle opens regardless of status/detail, and include the candle in progress
+  at bot creation. Local monitor tests passed (16, one Compose skip); qtq2
+  passed 17 including the Compose API/read-only regression. Ruff passed.
 
 - ADR 028 implements offline Research Lab, canonical configuration manifests
   on worker backtests and trial-aware deflated-Sharpe approval. The 0.5 probability

@@ -19,6 +19,10 @@ A parity review follow-up excludes the newest live bar (and skips parity with
 fewer than two live bars). The monitor test file passed locally (14 passed,
 one Compose skip) and through qtq2 (15 passed); Ruff and diff checks passed.
 The qtq2 API, worker and web containers retained their IDs and start times.
+A PR #84 follow-up counts every non-risk strategy intent at a live candle open
+regardless of status or detail, and starts the live window at the interval
+floor of bot creation time. Local monitor tests passed (16, one Compose skip);
+qtq2 passed 17, including the mid-candle API regression. Ruff passed.
 
 **2026-12-09 — Research Lab and provenance.** ADR 028 adds a local, chronological
 holdout with frozen walk-forward parameters and a fee/slippage grid. Successful
