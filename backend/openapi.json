@@ -2030,6 +2030,184 @@
         "title": "EquityPoint",
         "type": "object"
       },
+      "ExecutionCostRow": {
+        "properties": {
+          "delay_seconds_median": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delay Seconds Median"
+          },
+          "fee_rate_mean": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Rate Mean"
+          },
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval"
+          },
+          "slippage_bps_mean": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Bps Mean"
+          },
+          "slippage_bps_median": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Bps Median"
+          },
+          "slippage_bps_p10": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Bps P10"
+          },
+          "slippage_bps_p90": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Bps P90"
+          },
+          "slippage_bps_stderr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Bps Stderr"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "fills"
+        ],
+        "title": "ExecutionCostRow",
+        "type": "object"
+      },
+      "ExecutionCosts": {
+        "properties": {
+          "excluded_no_reference": {
+            "title": "Excluded No Reference",
+            "type": "integer"
+          },
+          "lookback_days": {
+            "title": "Lookback Days",
+            "type": "integer"
+          },
+          "min_fills": {
+            "title": "Min Fills",
+            "type": "integer"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/ExecutionCostRow"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionCostRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "suggested_fee_rate": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Fee Rate"
+          },
+          "suggested_slippage_bps": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Slippage Bps"
+          }
+        },
+        "required": [
+          "lookback_days",
+          "min_fills",
+          "overall",
+          "rows",
+          "excluded_no_reference"
+        ],
+        "title": "ExecutionCosts",
+        "type": "object"
+      },
       "GlobalHaltStatus": {
         "properties": {
           "cancelled_orders": {
@@ -10700,6 +10878,59 @@
           }
         ],
         "summary": "Stop Paper Bot",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/execution-costs": {
+      "get": {
+        "operationId": "paper_execution_costs_api_v1_paper_execution_costs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lookback_days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 365,
+              "minimum": 1,
+              "title": "Lookback Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionCosts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Paper Execution Costs",
         "tags": [
           "paper"
         ]

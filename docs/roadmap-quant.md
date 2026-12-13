@@ -1,6 +1,6 @@
 # Roadmap: from rule-based bots to a quantitative research workflow
 
-**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) Q4 ([ADR 018](../.adr/018-volatility-sizing.md)) Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)) and Q6 ([ADR 020](../.adr/020-research-gate.md)) are implemented. Each phase lands as its own
+**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) Q4 ([ADR 018](../.adr/018-volatility-sizing.md)) Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)), Q6 ([ADR 020](../.adr/020-research-gate.md)), and Q9 ([ADR 033](../.adr/033-execution-cost-calibration.md)) are implemented. Each phase lands as its own
 PR and updates this file, an ADR where an architectural choice changes,
 `.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
 beside [roadmap-live](roadmap-live.md), which covers market streams,
@@ -32,9 +32,11 @@ explicitly opt-in real-money action.
 | Q4 | Risk-based sizing | Volatility-targeted position size (ATR / realised volatility) as an alternative to `allocation_pct`, in backtests and paper bots through the same function. | Backtest and paper bot produce the same quantity for the same bars (parity test). |
 | Q5 | Portfolio backtest | Several symbols on one capital base: equal-weight and inverse-volatility allocation, periodic rebalance, correlation matrix, portfolio Sharpe/drawdown. | Single-symbol portfolio reproduces the existing coin backtest exactly. |
 | Q6 | Research-to-bot gate | Exchange/live bots require a linked, matching, recent walk-forward run that passes verdict, fold, fill and cost thresholds; the UI shows approval state and reason. | Paper bots remain unaffected by approval; consensus exchange/live bots are refused because consensus has no walk-forward run. |
+| Q9 | Execution-cost calibration | Measure shortfall, fees and fill delay from recent owner-scoped paper bot MARKET fills; expose optional backtest fee/slippage suggestions. | Suggestions require at least 30 referenced fills, satisfy backtest input formats, and are applied only by explicit user action. |
 
 Order: Q1 → Q2 → Q3 → Q4 → Q5 → Q6. Q2 comes before Q3 because resampling
-on ≤ 1000 bars gives intervals too wide to be useful.
+on ≤ 1000 bars gives intervals too wide to be useful. Q9 adds a read-only,
+post-execution calibration loop; it does not modify bots, orders, or saved runs.
 
 ## Phase Q1 — Parameter search and walk-forward
 
@@ -86,3 +88,19 @@ on ≤ 1000 bars gives intervals too wide to be useful.
 - `consensus` cannot link research and remains refused on exchange/live venue
   with `research_required`; walk-forward-supported strategies may use live
   under ADR 017's fixed entry and capital caps.
+
+## Phase Q9 — Execution-cost calibration
+
+- `backend/execution_costs.py` samples linked paper-bot intent and filled
+  MARKET-order pairs for the authenticated owner. Spot fills are measured
+  against the open of the same symbol/interval candle at the next interval;
+  manual orders, futures hedge intents and fills without a reference candle do
+  not enter the summary.
+- Reports overall and per-symbol/interval slippage distribution, standard
+  error, mean fee rate and median delay. Quantiles use linear interpolation at
+  rank `(n − 1) × p`; shortfall is relative to the backtest next-open fill and
+  includes depth walk and latency drift.
+- The dashboard's non-SYNTH backtest form offers measured fee and slippage
+  values only after 30 referenced fills and applies them only after an
+  explicit click. This is advisory; it never changes orders, bots, risk
+  controls, or historical run requests/manifests.

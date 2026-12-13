@@ -166,6 +166,7 @@ with no available price. Amounts are decimal strings.
 | Method and path | Contract |
 | --- | --- |
 | `GET /api/v1/paper/account` | `{balances:[{asset,free,locked}],equity_usdt,starting_usdt,pnl_usdt}`. |
+| `GET /api/v1/paper/execution-costs?lookback_days=90` | Owner-scoped `ExecutionCosts`; lookback defaults to 90 days and is bounded 1–365. Samples are linked spot bot-intent MARKET fills, compared with the same symbol/interval candle open at the next interval; missing references are counted. Overall and symbol/interval summaries include mean, median, p10/p90 slippage, standard error, fee rate and median delay. Suggestions are returned only with at least 30 referenced fills and are advisory; the BFF returns `{ok:true,costs}` (ADR 033). |
 | `GET /api/v1/paper/risk` | Returns per-admin limits, halt state, UTC day-start equity, current equity, daily PnL and remaining loss allowance. |
 | `PUT /api/v1/paper/risk` | Strict decimal strings for `max_order_notional_usdt`, `max_position_pct`, and `daily_loss_limit_usdt`; all >0, notional/loss ≤1,000,000 and position ≤100. Unknown fields are rejected. |
 | `POST /api/v1/paper/risk/halt` | Sets halt state/time, cancels all open orders and releases reservations atomically; returns status and `cancelled_orders`. |

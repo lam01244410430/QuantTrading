@@ -1,5 +1,16 @@
 # Progress
 
+- Q9 execution-cost calibration is implemented per ADR 033 on independent
+  branch `devin/1797174895-q9-execution-cost-calibration` from `origin/main`
+  at `98620ab`. The owner-scoped endpoint measures linked spot bot MARKET fills
+  against the next-interval candle open; backtest fee/slippage suggestions
+  require 30 referenced fills and are applied only on user action. Historical
+  requests/manifests and bot/order behavior remain unchanged. OpenAPI, API and
+  roadmap docs, localized EN/VI/ZH form hints and project memory are updated.
+  Local tests passed (7, 2 Compose-gated skips); qtq2 tests passed all 9 with
+  no skips. Ruff, web typecheck, 12 i18n tests and production build passed.
+  Only the tests image was rebuilt, with qtq2 runtime container IDs unchanged.
+
 - Alpha A6b decay monitoring is implemented per ADR 032: read-only owner-scoped
   API and BFF route, pure decay metrics, strategy-intent parity with risk exits
   excluded/countable, and localized on-demand bot-card UI. Rotation is reported

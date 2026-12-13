@@ -646,6 +646,29 @@ class PaperTradeOrderList(BaseModel):
     orders: list[PaperTradeOrder]
 
 
+class ExecutionCostRow(BaseModel):
+    symbol: str | None = None
+    interval: str | None = None
+    fills: int
+    slippage_bps_mean: SignedDecimal | None = None
+    slippage_bps_median: SignedDecimal | None = None
+    slippage_bps_p10: SignedDecimal | None = None
+    slippage_bps_p90: SignedDecimal | None = None
+    slippage_bps_stderr: Price | None = None
+    fee_rate_mean: Price | None = None
+    delay_seconds_median: SignedDecimal | None = None
+
+
+class ExecutionCosts(BaseModel):
+    lookback_days: int
+    min_fills: int
+    overall: ExecutionCostRow
+    rows: list[ExecutionCostRow]
+    excluded_no_reference: int
+    suggested_fee_rate: Price | None = None
+    suggested_slippage_bps: Price | None = None
+
+
 WALK_FORWARD_MAX_BARS = 1000
 WALK_FORWARD_BUDGET = 250_000
 COMPOSITE_WALK_FORWARD_BUDGET = 125_000

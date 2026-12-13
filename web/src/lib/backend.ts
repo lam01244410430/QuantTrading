@@ -12,6 +12,7 @@ import type {
   MarketTrades,
   MarketInterval,
   PaperAccount,
+  ExecutionCosts,
   PaperOrderRequest,
   PaperOrderStatus,
   PaperRiskSettingsUpdate,
@@ -312,6 +313,18 @@ export async function fetchPaperAccount(
   fetchImpl?: typeof fetch
 ): Promise<BackendResult<PaperAccount>> {
   return backendFetch("/api/v1/paper/account", { sessionToken, fetchImpl });
+}
+
+export async function fetchPaperExecutionCosts(
+  sessionToken: string,
+  lookbackDays = 90,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<ExecutionCosts>> {
+  const params = new URLSearchParams({ lookback_days: String(lookbackDays) });
+  return backendFetch(`/api/v1/paper/execution-costs?${params.toString()}`, {
+    sessionToken,
+    fetchImpl,
+  });
 }
 
 export async function listPaperOrders(
