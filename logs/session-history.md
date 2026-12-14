@@ -977,3 +977,15 @@ After deploying A6c, the Telegram report and Q9 (`dca81a8`), production showed
 `Sharpe None` for bots that have a z-score but no live Sharpe yet (zero-variance
 live returns). The daily report now prints `Sharpe —` in that case; the
 no-equity monitor-report test asserts the dash.
+
+## 2026-12-14 — Cap paper hedge sizing at bot capital
+
+Paper bots share one USDT account, so sizing every BTC hedge from the whole
+balance let a small bot consume capital budgeted to other bots. `HEDGE_OPEN`
+now uses `min(shared free+locked paper USDT, bot order_notional_usdt)` as its
+equity basis before applying `hedge_pct`. J1 4h's 2,000 USDT budget therefore
+opens a 500 USDT hedge at 25%, rather than roughly 2,500 from the shared
+account. J1 1d's 10,000 USDT budget remains approximately account-sized at
+roughly 2,500. The backtest's own-equity hedge sizing is unchanged. Updated
+ADR 031 and the API contract; added tests for the bot-budget and shared-account
+caps.

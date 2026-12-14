@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-14 — Paper rotation hedge capital cap.** Paper `HEDGE_OPEN` now
+sizes from `min(shared free+locked USDT, bot order_notional_usdt)` before
+applying `hedge_pct`, so one bot cannot use the shared account as every bot's
+capital budget. The J1 4h bot with a 2,000 USDT budget now opens a 500 USDT
+hedge at 25%; the J1 1d bot's 10,000 USDT budget remains approximately
+account-sized. The backtest's own-equity sizing is unchanged.
+
 **2026-12-14 — Telegram Sharpe dash.** A6c, the daily A6b Telegram report and
 Q9 are deployed (`dca81a8`). The Telegram monitor line prints `Sharpe —` instead
 of `Sharpe None` when live Sharpe is undefined.

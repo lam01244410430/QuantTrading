@@ -66,11 +66,12 @@ Intents and fills (design §7.1):
   `market` column has no check constraint, so no migration was needed.
 - `_execute` routes them to a paper-only simulated fill that never
   touches `trading._place_order` or any exchange call: the open locks
-  `hedge_pct` of equity (shared paper USDT + the bot's own spot
-  holdings, zero by the open rule) as 1x isolated margin in the paper
-  USDT balance and pays the futures taker fee; the close releases the
-  margin with realised P&L less the close fee and settles funding
-  through now. The fill price is the latest 1m close
+  `hedge_pct` of the bot's capital, capped by shared paper USDT
+  (`min(shared free+locked USDT, order_notional_usdt)`), as 1x isolated
+  margin in the paper USDT balance and pays the futures taker fee. The
+  open rule ensures there are no spot holdings. The close releases the
+  margin with realised P&L less the close fee and settles funding through
+  now. The fill price is the latest 1m close
   (`trading._required_price`); an unknown price leaves the intent
   pending instead of booking a made-up fill.
 - The hedge lives in bot state under `hedge` (open: entry/qty/notional/
@@ -98,10 +99,11 @@ Intents and fills (design §7.1):
   design records in §7 (live stop needs a conditional order on the
   exchange; paper has none). The paper bot therefore measures the
   decision logic, not the exact live fill.
-- Hedge equity is the user's shared paper USDT balance plus the bot's
-  own spot holdings. With several bots sharing one paper account, each
-  bot's hedge sizes on the shared balance, not on a per-bot sub-account
-  (the paper account has no per-bot cash).
+- At open, effective hedge equity is the lesser of shared free+locked
+  paper USDT and the bot's `order_notional_usdt`; the no-long open rule
+  means there are no spot holdings to include. This keeps the shared
+  account as the settlement pool without allowing one bot to size its
+  hedge against other bots' capital budgets.
 - No manual hedge-close endpoint: a hedge closes on stop/reclaim, on
   bot stop, or on bot delete (settle). A stopped bot's hedge freezes
   (no funding accrual, no stop) until restart.
