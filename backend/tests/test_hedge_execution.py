@@ -130,7 +130,7 @@ async def _usdt(connection):
     return Decimal(row["free"]), Decimal(row["locked"])
 
 
-async def _open_hedge(engine, bot_id):
+async def _open_hedge(engine, bot_id, expected_notional=Decimal("2500")):
     """Decide at the first bearish bar (index 6) and execute the open fill at 98."""
     now = START + DAY * 7
     async with engine.begin() as connection:
@@ -148,14 +148,13 @@ async def _open_hedge(engine, bot_id):
         hedge = state["hedge"]
         assert hedge["status"] == "open"
         assert Decimal(hedge["entry_price"]) == Decimal("98")
-        assert Decimal(hedge["notional"]) == Decimal("2500")
-        assert Decimal(hedge["margin"]) == Decimal("2500")
-        assert Decimal(hedge["qty"]) == pytest.approx(
-            Decimal("2500") / Decimal("98"), abs=Decimal("0.00000001"),
-        )
+        assert Decimal(hedge["notional"]) == expected_notional
+        assert Decimal(hedge["margin"]) == expected_notional
+        assert Decimal(hedge["qty"]) == bots._floor8(expected_notional / Decimal("98"))
         free, locked = await _usdt(connection)
-        assert free == Decimal("10000") - Decimal("2500") - Decimal("2500") * Decimal("0.0005")
-        assert locked == Decimal("2500")
+        fee = expected_notional * Decimal("0.0005")
+        assert free == Decimal("10000") - expected_notional - fee
+        assert locked == expected_notional
         assert (await connection.execute(select(paper_trade_orders.c.id).where(
             paper_trade_orders.c.bot_id == bot_id,
         ))).all() == []
@@ -181,6 +180,34 @@ def test_hedge_opens_after_confirm_and_books_isolated_margin(replay_database):
             await _seed_bars(connection, 0, 6)
             await _seed_funding(connection)
         await _open_hedge(engine, bot_id)
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_hedge_notional_uses_bot_cap(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(
+                connection, order_notional_usdt=Decimal("2000"),
+            )
+            await _seed_bars(connection, 0, 6)
+            await _seed_funding(connection)
+        await _open_hedge(engine, bot_id, expected_notional=Decimal("500"))
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_hedge_notional_is_capped_by_shared_usdt(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(
+                connection, order_notional_usdt=Decimal("20000"),
+            )
+            await _seed_bars(connection, 0, 6)
+            await _seed_funding(connection)
+        await _open_hedge(engine, bot_id, expected_notional=Decimal("2500"))
 
     _with_database(replay_database, scenario)
 

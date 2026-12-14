@@ -792,10 +792,12 @@ async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | N
         await trading._ensure_balances(connection, bot["username"], set())
         balances = await trading._lock_balances(connection, bot["username"])
         usdt = balances[market.QUOTE_ASSET]
-        # The hedge sizes on the bot's equity: the shared paper USDT plus
-        # its own spot holdings (zero here — the open rule already checked
-        # that no longs are held).
-        equity = Decimal(usdt["free"]) + Decimal(usdt["locked"])
+        # Size on this bot's capital (order notional), capped by shared USDT;
+        # the open rule already ensures no spot holdings.
+        equity = min(
+            Decimal(usdt["free"]) + Decimal(usdt["locked"]),
+            Decimal(bot["order_notional_usdt"]),
+        )
         notional = equity * config.hedge_pct
         quantity = _floor8(notional / price)
         fee = notional * config.futures_fee_rate

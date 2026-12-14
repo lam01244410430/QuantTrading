@@ -1,5 +1,13 @@
 # Progress
 
+- Paper rotation hedges now cap their effective equity at the lesser of
+  shared free+locked paper USDT and the bot's `order_notional_usdt`. This
+  mirrors the backtest's own-capital sizing without changing research logic:
+  J1 4h (2,000 USDT budget, 25% hedge) opens 500 USDT rather than using the
+  shared account's roughly 2,500; J1 1d remains roughly 2,500 when its budget
+  is 10,000 USDT and the account is about 10,000. Added database regressions
+  for a low bot cap and an account-balance cap.
+
 - Q9 execution-cost calibration is implemented per ADR 033 on independent
   branch `devin/1797174895-q9-execution-cost-calibration` from `origin/main`
   at `98620ab`. The owner-scoped endpoint measures linked spot bot MARKET fills
