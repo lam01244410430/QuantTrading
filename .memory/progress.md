@@ -1,5 +1,17 @@
 # Progress
 
+- Rotation runtime fidelity is implemented behind ADR 038. Rotation targets
+  use `order_notional_usdt` as the fixed total budget base; decisions emit
+  delta-aware idempotent BUY/SELL intents carrying target notional and policy
+  version; paper/testnet execution recalculates quantities from actual holdings
+  and free balances to handle partial fills/restarts; runtime mean-variance uses
+  the shared allocator with previous weights and diagnostics; invalid/binding
+  VaR/CVaR/stress states block increases and permit reduce-only trims/exits;
+  mid-period risk reductions do not alter the rebalance clock; typed manifest
+  provenance is bound on creation/relink and operator-visible in bot state.
+  Migration 0035 adds nullable target/policy intent columns. Composite factor
+  rotation remains outside runtime admission.
+
 - Q7-A governance infrastructure is implemented behind ADR 036: canonical
   pre-registration artifacts, exact trial configuration hashes, hash-chained
   JSONL ledger validation/appends, idempotent same-config retry reservations,
@@ -248,3 +260,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] PR #63 review follow-up: retry non-paper non-consensus exits until flat, clear exit state on flat positions, and book sub-lot/under-minimum-notional SELL dust as zero for every strategy. Fake-exchange regressions cover zero/partial fills, later re-entry, paper isolation and consensus dust; production was not changed.
 - [x] Add 1m paper bot candles and widen the persisted interval constraint without changing backtest intervals or exchange/live research gating; Compose backend tests (85), Ruff, web Vitest (7) and typecheck passed.
 - [x] Q7-A rotation freeze/evaluate separation (ADR 037): deterministic frozen rotation artifacts, prefix-fingerprint verification, one-shot holdout evaluation, runner freeze/evaluate stages, same-clock R2b-60 comparator metadata, typed manifest policy/freeze provenance. H1 remains locked; no real batch or bot/order action.
+- [x] Rotation runtime delta/risk fidelity (ADR 038, migration `0035`): fixed total-budget target notionals, increase/trim/entry/exit intents, execution-time quantity recalculation, mean-variance runtime allocation, reduce-only risk overlay/pre-submit checks, typed manifest provenance and operator-visible state diagnostics. Monitor spot parity uses a fixed-budget runtime shadow separate from compounding research performance. Live rotation remains refused.
