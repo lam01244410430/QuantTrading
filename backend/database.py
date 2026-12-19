@@ -346,6 +346,8 @@ paper_bot_intents = Table(
     Column("status", String(12), nullable=False, server_default="pending"),
     Column("order_id", ForeignKey("paper_trade_orders.id", ondelete="SET NULL")),
     Column("detail", String(64)),
+    Column("target_notional", Numeric),
+    Column("policy_version", String(64)),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     Column("executed_at", DateTime(timezone=True)),
     CheckConstraint("action IN ('BUY', 'SELL')", name="ck_paper_bot_intents_action"),

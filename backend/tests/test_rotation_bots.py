@@ -1,8 +1,10 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 from os import environ
 from subprocess import run
+from types import SimpleNamespace
 from sys import executable
 from uuid import uuid4
 
@@ -10,10 +12,12 @@ import httpx
 import pytest
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import bots, market, trading
+from backend.manifest import build_manifest
+from backend.research_data import canonical_json_bytes
 from backend.database import admins, backtests, candles, paper_balances, paper_bot_intents, paper_bots, paper_rotation_decisions, paper_trade_orders
 from backend.main import app, session
 from backend.schemas import PaperBotCreate, RotationBotCreate, RotationRequest
@@ -237,6 +241,10 @@ def test_rotation_rebalances_momentum_then_stands_aside_on_btc_regime(replay_dat
 
             state = await rebalance_at(209, {("BTCUSDT", "BUY"), ("ETHUSDT", "BUY")})
             assert state["target"] == {"BTCUSDT": "0.5", "ETHUSDT": "0.5"}
+            assert state["target_notional"] == {"BTCUSDT": "50.0", "ETHUSDT": "50.0"}
+            assert state["policy_version"] == bots.ROTATION_RUNTIME_POLICY_VERSION
+            assert state["budget_semantics"] == "order_notional_total_budget"
+            assert state["evidence_class"] == "operational_observation"
             assert state["last_rebalance_open_ts"] == (START + DAY * 209).isoformat()
             await book_holdings(state, "BTCUSDT", "ETHUSDT")
 
@@ -244,7 +252,7 @@ def test_rotation_rebalances_momentum_then_stands_aside_on_btc_regime(replay_dat
                 _bar(symbol, index) for symbol in SYMBOLS for index in range(210, 217)
                 if (symbol, index) != ("ETHUSDT", 216)
             ])
-            state = await rebalance_at(216, {("BNBUSDT", "BUY")})
+            state = await rebalance_at(216, {("BTCUSDT", "SELL"), ("BNBUSDT", "BUY")})
             assert state["positions"] == {"BTCUSDT": "1", "ETHUSDT": "1"}
             assert set(state["target"]) == {"BTCUSDT", "BNBUSDT"}
 
@@ -252,7 +260,9 @@ def test_rotation_rebalances_momentum_then_stands_aside_on_btc_regime(replay_dat
             await connection.execute(insert(candles), [
                 _bar(symbol, index) for symbol in SYMBOLS for index in range(217, 224)
             ])
-            state = await rebalance_at(223, {("BTCUSDT", "SELL"), ("BNBUSDT", "BUY")})
+            state = await rebalance_at(223, {
+                ("BTCUSDT", "SELL"), ("ETHUSDT", "SELL"), ("BNBUSDT", "BUY"),
+            })
             assert state["target"] == {"ETHUSDT": "0.5", "BNBUSDT": "0.5"}
             await book_holdings(state, "ETHUSDT", "BNBUSDT")
 
@@ -285,7 +295,8 @@ def test_paper_rotation_executes_multiple_orders_for_one_candle(replay_database)
             ])
             await connection.execute(insert(paper_bot_intents), [
                 dict(id=uuid4(), bot_id=bot_id, exchange=market.EXCHANGE, market=market.MARKET,
-                     symbol=symbol, timeframe="1d", open_ts=latest, action="BUY", detail="rotation")
+                     symbol=symbol, timeframe="1d", open_ts=latest, action="BUY", detail="rotation",
+                     target_notional=Decimal("50"), policy_version=bots.ROTATION_RUNTIME_POLICY_VERSION)
                 for symbol in symbols
             ])
 
@@ -306,6 +317,106 @@ def test_paper_rotation_executes_multiple_orders_for_one_candle(replay_database)
 
 
 @requires_database
+def test_paper_rotation_delta_intents_increase_and_trim_to_target(replay_database):
+    async def scenario(engine):
+        latest = START + 209 * DAY
+        now = latest + DAY
+        books = trading.Books(books={symbol: {
+            "bids": [(Decimal("100"), Decimal("100"))], "asks": [(Decimal("100"), Decimal("100"))],
+        } for symbol in ("ETHUSDT", "BNBUSDT")})
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection, state={
+                "positions": {"ETHUSDT": "0.25", "BNBUSDT": "0.5"},
+            })
+            await connection.execute(insert(paper_balances), [
+                {"username": USER, "asset": "ETH", "free": Decimal("0.25"), "locked": Decimal("0")},
+                {"username": USER, "asset": "BNB", "free": Decimal("0.5"), "locked": Decimal("0")},
+            ])
+            await connection.execute(insert(candles), [
+                {**_bar(symbol, 209), "timeframe": "1m", "open_ts": now, "close": 100}
+                for symbol in ("ETHUSDT", "BNBUSDT")
+            ])
+            await connection.execute(insert(paper_bot_intents), [
+                dict(id=uuid4(), bot_id=bot_id, exchange=market.EXCHANGE, market=market.MARKET,
+                     symbol="ETHUSDT", timeframe="1d", open_ts=latest, action="BUY", detail="rotation",
+                     target_notional=Decimal("50"), policy_version=bots.ROTATION_RUNTIME_POLICY_VERSION),
+                dict(id=uuid4(), bot_id=bot_id, exchange=market.EXCHANGE, market=market.MARKET,
+                     symbol="BNBUSDT", timeframe="1d", open_ts=latest, action="SELL", detail="rotation",
+                     target_notional=Decimal("20"), policy_version=bots.ROTATION_RUNTIME_POLICY_VERSION),
+            ])
+
+        assert await bots.execute_intents(engine, now, books=books) == 2
+        async with engine.connect() as connection:
+            state = await connection.scalar(select(paper_bots.c.state).where(paper_bots.c.id == bot_id))
+            assert {symbol: Decimal(qty) for symbol, qty in state["positions"].items()} == {
+                "ETHUSDT": Decimal("0.5"), "BNBUSDT": Decimal("0.2"),
+            }
+            orders = (await connection.execute(select(
+                paper_trade_orders.c.symbol, paper_trade_orders.c.side, paper_trade_orders.c.quantity,
+            ).where(paper_trade_orders.c.bot_id == bot_id))).all()
+            assert {(row.symbol, row.side): row.quantity for row in orders} == {
+                ("ETHUSDT", "BUY"): Decimal("0.25"),
+                ("BNBUSDT", "SELL"): Decimal("0.3"),
+            }
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_rotation_midperiod_invalid_risk_reduces_once_without_rebalance_clock(replay_database):
+    async def scenario(engine):
+        risk_rotation = {
+            **ROTATION,
+            "allocation": "mean_variance",
+            "risk_aversion": 5,
+            "risk_gate": {},
+            "enforce_policy_caps": True,
+        }
+        params = {**FROZEN_PARAMS, "risk_aversion": 5, "cvar_limit_pct": 3}
+        latest = START + DAY * 49
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(
+                connection,
+                rotation_spec=risk_rotation,
+                params=params,
+                state={
+                    "positions": {"BTCUSDT": "1"},
+                    "target": {},
+                    "last_rebalance_open_ts": latest.isoformat(),
+                },
+            )
+            await connection.execute(insert(candles), [
+                _trending_bar(symbol, index)
+                for symbol in ROTATION["symbols"] for index in range(50)
+            ])
+
+            assert await bots.decide(connection, bot_id, latest + DAY) is True
+            intents = (await connection.execute(select(paper_bot_intents).where(
+                paper_bot_intents.c.bot_id == bot_id,
+            ))).all()
+            assert len(intents) == 1
+            assert (intents[0].symbol, intents[0].action) == ("BTCUSDT", "SELL")
+            assert intents[0].detail == bots.ROTATION_RISK_DETAIL
+            assert Decimal(intents[0].target_notional) == 0
+            assert intents[0].policy_version == bots.ROTATION_RUNTIME_POLICY_VERSION
+            state = await connection.scalar(select(paper_bots.c.state).where(paper_bots.c.id == bot_id))
+            assert state["last_rebalance_open_ts"] == latest.isoformat()
+            assert state["risk"]["reason"] == "missing_close_history"
+            assert state["risk"]["reduce_only"] is True
+
+            await connection.execute(insert(candles), [
+                _trending_bar(symbol, 50) for symbol in ROTATION["symbols"]
+            ])
+            assert await bots.decide(connection, bot_id, latest + DAY * 2) is False
+            count = await connection.scalar(select(
+                func.count(paper_bot_intents.c.id),
+            ).where(paper_bot_intents.c.bot_id == bot_id))
+            assert count == 1
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
 def test_rotation_bot_migration_round_trip(replay_database):
     async def scenario(engine):
         async with engine.begin() as connection:
@@ -320,6 +431,163 @@ def test_rotation_bot_migration_round_trip(replay_database):
             await connection.execute(select(paper_bots.c.rotation_spec).limit(1))
 
     _with_database(replay_database, scenario)
+
+
+def _trending_bar(symbol, index):
+    offset = ROTATION["symbols"].index(symbol)
+    price = 100 * 1.02 ** index + offset * 10
+    return {
+        **_bar("BTCUSDT", index),
+        "symbol": symbol,
+        "open": price,
+        "close": price,
+        "high": price * 1.01,
+        "low": price * 0.99,
+    }
+
+
+def test_rotation_research_provenance_binds_typed_manifest_and_rejects_param_mismatch():
+    params = {"period": 60, "top_k": 2, "rebalance_bars": 7}
+    config = {"rotation": ROTATION, "walk_forward": {"train_bars": 50, "test_bars": 10}}
+    frozen_hash = sha256(canonical_json_bytes(params)).hexdigest()
+    manifest = build_manifest(
+        config=config, data_sha256="input", policy_version="rotation-policy-v2",
+        freeze_sha256="f" * 64, frozen_params_sha256=frozen_hash, data_fingerprint_v2="d" * 64,
+    )
+    run = {"request": config, "result": {"manifest": manifest, "summary": {"input_sha256": "input"}}}
+    provenance = bots._rotation_research_provenance(run, params)
+    assert provenance == {
+        "policy_version": "rotation-policy-v2",
+        "freeze_sha256": "f" * 64,
+        "frozen_params_sha256": frozen_hash,
+        "data_fingerprint_v2": "d" * 64,
+        "budget_semantics": "order_notional_total_budget",
+    }
+
+    manifest["frozen_params_sha256"] = "0" * 64
+    with pytest.raises(HTTPException) as error:
+        bots._rotation_research_provenance(run, params)
+    assert error.value.status_code == 409
+    assert error.value.detail == "research_mismatch"
+
+
+def test_rotation_delta_actions_cover_increase_trim_exit_and_entry():
+    actions = bots._rotation_delta_actions(
+        {"BTCUSDT": Decimal("1"), "BNBUSDT": Decimal("1")},
+        {"BTCUSDT": Decimal("120"), "ETHUSDT": Decimal("30"), "BNBUSDT": Decimal("0")},
+        {"BTCUSDT": Decimal("100"), "ETHUSDT": Decimal("100"), "BNBUSDT": Decimal("100")},
+        {"BTCUSDT", "ETHUSDT", "BNBUSDT"},
+    )
+    assert actions == {"BTCUSDT": "BUY", "BNBUSDT": "SELL", "ETHUSDT": "BUY"}
+
+
+def test_rotation_risk_overlay_missing_history_is_reduce_only():
+    spec = RotationRequest.model_validate({
+        **ROTATION,
+        "allocation": "mean_variance",
+        "risk_aversion": 5,
+        "risk_gate": {},
+        "enforce_policy_caps": True,
+    })
+    bars = {symbol: [_trending_bar(symbol, index) for index in range(50)] for symbol in ROTATION["symbols"]}
+    adjusted, diagnostics = bots._rotation_risk_overlay(
+        spec, {"risk_aversion": 5, "cvar_limit_pct": 3}, bars,
+        {"BTCUSDT": Decimal("0.4")}, {"BTCUSDT": Decimal("0.5"), "ETHUSDT": Decimal("0.2")},
+        Decimal("100"), DAY,
+    )
+    assert diagnostics["valid"] is False
+    assert diagnostics["reduce_only"] is True
+    assert diagnostics["reason"] == "missing_close_history"
+    assert adjusted["BTCUSDT"] <= diagnostics["current_weights"]["BTCUSDT"]
+    assert adjusted["ETHUSDT"] == 0
+
+
+def test_rotation_risk_inputs_flag_missing_marks_and_stale_history():
+    weights, missing = bots._rotation_current_weights(
+        {"BTCUSDT": Decimal("1")}, {"BTCUSDT": []}, ["BTCUSDT"], Decimal("100"),
+    )
+    assert weights == {"BTCUSDT": 0.0}
+    assert missing == ["BTCUSDT"]
+
+    rows = [_trending_bar("BTCUSDT", index) for index in range(2)]
+    first = dict(_trending_bar("ETHUSDT", 0))
+    first["open_ts"] -= DAY
+    eth_rows = [first, _trending_bar("ETHUSDT", 0)]
+    assert bots._rotation_returns_matrix(
+        {"BTCUSDT": rows, "ETHUSDT": eth_rows},
+        ["BTCUSDT", "ETHUSDT"], DAY, 1,
+    ) is None
+
+
+def test_rotation_selection_mean_variance_uses_allocator_and_policy_caps():
+    spec = RotationRequest.model_validate({
+        **ROTATION,
+        "allocation": "mean_variance",
+        "risk_aversion": 5,
+        "risk_gate": {},
+        "enforce_policy_caps": True,
+    })
+    bars = {symbol: [_trending_bar(symbol, index) for index in range(210)] for symbol in ROTATION["symbols"]}
+    diagnostics = {}
+    weights, usable, reason = bots.rotation_selection(
+        spec, {**FROZEN_PARAMS, "risk_aversion": 5}, bars, START + DAY * 209, DAY,
+        previous_weights={}, allocation_diagnostics=diagnostics,
+    )
+    assert reason is None
+    assert len(usable) == len(ROTATION["symbols"])
+    assert diagnostics["solver_attempted"] is True
+    assert sum(float(weight) for weight in weights.values()) <= 0.9 + 1e-12
+    assert max(float(weight) for weight in weights.values()) <= 0.45 + 1e-12
+
+
+def test_pre_submit_risk_projects_other_pending_buy_targets(monkeypatch):
+    async def scenario():
+        spec = RotationRequest.model_validate({
+            **ROTATION,
+            "allocation": "mean_variance",
+            "risk_aversion": 5,
+            "risk_gate": {},
+            "enforce_policy_caps": True,
+        })
+        now = START + DAY * 300
+        intent_id = uuid4()
+
+        class PendingResult:
+            def all(self):
+                return [SimpleNamespace(symbol="BNBUSDT", target_notional=Decimal("20"))]
+
+        class Connection:
+            async def execute(self, _query):
+                return PendingResult()
+
+        async def closed_bars(_connection, symbol, _interval, _limit, end=None):
+            return [{"open_ts": end - DAY, "close": 100}]
+
+        captured = {}
+
+        def overlay(_spec, _params, _bars, _positions, target, _budget, _interval):
+            captured.update(target)
+            return target, {
+                "valid": True, "reduce_only": False, "reason": None,
+            }
+
+        monkeypatch.setattr(bots, "_closed_bars", closed_bars)
+        monkeypatch.setattr(bots, "_rotation_risk_overlay", overlay)
+        bot = {
+            "id": uuid4(), "rotation_spec": spec.model_dump(mode="json"), "interval": "1d",
+            "order_notional_usdt": Decimal("100"), "state": {"positions": {}},
+            "params": {"risk_aversion": 5, "cvar_limit_pct": 3},
+        }
+        intent = {
+            "id": intent_id, "action": "BUY", "target_notional": Decimal("50"),
+        }
+        assert await bots._rotation_pre_submit_risk_block(
+            Connection(), bot, intent, Decimal("0"), "BTCUSDT", now,
+        ) is None
+        assert captured["BTCUSDT"] == pytest.approx(0.5)
+        assert captured["BNBUSDT"] == pytest.approx(0.2)
+
+    asyncio.run(scenario())
 
 
 def test_rotation_selection_uses_frozen_period_and_preserves_empty_regime_decision():

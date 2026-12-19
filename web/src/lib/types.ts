@@ -527,7 +527,7 @@ export interface ExecutionCosts {
 }
 
 export type PaperBotInterval = "1m" | "15m" | "1h" | "4h" | "1d";
-export type PaperBotStrategy = BacktestStrategy | "composite";
+export type PaperBotStrategy = BacktestStrategy | "composite" | "rotation";
 export interface PaperBotRequest {
   name: string;
   symbol: string;
@@ -558,6 +558,7 @@ export interface PaperBot {
   strategy: PaperBotStrategy;
   params: Record<string, number>;
   signal_spec: CompositeSignalSpec | null;
+  state: Record<string, unknown>;
   order_notional_usdt: string;
   status: "running" | "stopped";
   position_qty: string;
