@@ -1052,3 +1052,20 @@ reservations or a snapshot/preregistration fingerprint mismatch. H1 remains
 locked and no real batch was reserved or measured as part of this infrastructure
 change. Verification: focused governance/batch tests passed (9 tests), Ruff
 passed, and the CLI help/import path compiles.
+
+
+## 2026-12-20 — Q7-A rotation freeze/holdout separation
+
+Implemented ADR 037. `backend.research_lab` now separates multi-symbol rotation
+freezing from bounded holdout evaluation: the freeze artifact is deterministic,
+records policy/comparator/input fingerprints and the fold clock/rebalance phase,
+and the evaluator fails closed on artifact or prefix hash mismatch before running
+exactly one frozen tuple once. `scripts/research_quant_upgrade.py` adds `freeze`
+and authorization-gated `evaluate` stages; candidate rotation consumes the
+pre-registered N=83–84 batch only once, while the R2b-60 comparator is frozen
+separately on the same fold clock without consuming candidate trials. Manifests
+now have typed fingerprint-v2/policy/freeze provenance fields that admission
+verification can require exactly. H1 remains locked; no real rotation batch was
+run, no bot/order action occurred and nothing deployed. Verification: focused
+freeze/manifest/research-lab/rotation tests passed (64 passed, 12 Compose-gated
+skips) and Ruff passed on changed files.

@@ -656,3 +656,13 @@ walk-forward research: 10 USDT per entry sized at the top of the price band,
 position. Fake-exchange tests only; no real-money bot was created or run.
 
 Dashboard Binance backtests default slippage to 5 bps. An exchange/live bot with expired or rejected research can be restarted by linking a fresh matching walk-forward run at start.
+
+**Q7-A rotation freeze separation (2026-12-20, ADR 037).**
+`freeze_rotation_lab` freezes multi-symbol rotation parameters from only the
+pre-holdout prefix and emits a deterministic fingerprint-bound artifact with the
+fold clock and per-fold rebalance phase. `evaluate_rotation_holdout` verifies the
+artifact and prefix before running exactly one frozen tuple once. The quant
+upgrade runner now has `freeze` and authorization-gated `evaluate` stages;
+R2b-60 is a separate comparator on the same clock. Manifest provenance can bind
+fingerprint v2, policy version and freeze hashes as typed verified fields. H1
+remains locked and no real batch, bot, order or deployment occurred.

@@ -1509,6 +1509,10 @@ class Manifest(BaseModel):
     data_sha256: str
     code_version: str
     extra: dict
+    data_fingerprint_v2: str | None = None
+    policy_version: str | None = None
+    freeze_sha256: str | None = None
+    frozen_params_sha256: str | None = None
 
 
 class Robustness(BaseModel):
