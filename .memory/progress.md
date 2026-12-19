@@ -1,5 +1,14 @@
 # Progress
 
+- Q7-A factor-panel inference is implemented behind ADR 035. The offline
+  panel measures signed/unsigned cross-sectional IC with minimum symbol coverage,
+  excludes segment-tail labels, computes non-annualized ICIR, preserves holes in
+  Newey–West grid autocovariances, reports BH/Holm corrections and applies the
+  deterministic family-winner/top-3 discovery rule. Tests cover positive and
+  inverted directions, UTC/index segments, tail-label exclusion, sparse cross
+  sections, constant vectors, HAC examples/holes, correction formulas and
+  selection tie-breaks.
+
 - Q7-A data foundation is implemented behind ADR 034: canonical research
   snapshots validate a complete contiguous Spot clock, reject conflicting
   duplicates/invalid OHLCV envelopes, canonicalize funding prints, fingerprint
