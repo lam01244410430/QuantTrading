@@ -1004,3 +1004,21 @@ roadmap/project-brief status. This documentation work does not open a holdout,
 change a research gate, create/start a bot, alter order execution or deploy.
 Verification is limited to document presence/link-oriented checks and
 `git diff --check` before PR creation.
+
+
+## 2026-12-20 — Q7-A research snapshot foundation
+
+Implemented ADR 034 and `backend.research_data` as the deterministic data layer
+for the upcoming factor panel. The module canonicalizes Spot klines and funding
+prints, validates complete contiguous clocks and OHLCV/taker integrity, fails
+closed on gaps or conflicting duplicates, reports missing optional data without
+coercing it to zero, computes schema-v2 payload fingerprints, atomically writes
+and verifies snapshot artifacts, retries bounded public-data failures and parses
+official funding archives. `backend.funding.attach_funding` now delegates to the
+shared pure no-look-ahead bucketing helper while preserving its output shape.
+Added focused tests for stable/tampered fingerprints, gaps, duplicates, missing
+coverage, funding boundaries, artifact round-trips, archive parsing, pagination
+and 429 handling. This does not run or register factor trials, open holdout
+data, change research gates, create/start bots, place orders or deploy.
+Verification: `pytest backend/tests/test_research_data.py backend/tests/test_non_price.py -q`
+(23 passed, 3 Compose-gated skips) and Ruff on changed backend files passed.
