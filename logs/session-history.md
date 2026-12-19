@@ -1037,3 +1037,18 @@ the registered batch, choose real factors, open H1, alter `study()` API
 behavior or change any gate. Verification: `pytest backend/tests/test_factor_panel.py
 backend/tests/test_alpha_study.py -q` passed (38 tests) and Ruff passed on the
 changed files.
+
+
+## 2026-12-20 — Q7-A pre-registration and ledger infrastructure
+
+Implemented ADR 036 with `backend.research_governance`, `backend.q7a_batch` and
+`scripts/research_quant_upgrade.py`. The governance layer defines the exact
+Q7-A universe, hypotheses, windows, thresholds, costs and N=73–84 trial order;
+writes hash-verified canonical artifacts; maintains a sequence/hash-chained
+append-only ledger; permits same-config infrastructure retries while rejecting
+conflicting trial-ID reuse; and wires snapshot preparation, registration and
+discovery measurement into separate CLI stages. Discovery refuses missing
+reservations or a snapshot/preregistration fingerprint mismatch. H1 remains
+locked and no real batch was reserved or measured as part of this infrastructure
+change. Verification: focused governance/batch tests passed (9 tests), Ruff
+passed, and the CLI help/import path compiles.

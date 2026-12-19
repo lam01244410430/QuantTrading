@@ -1,5 +1,13 @@
 # Progress
 
+- Q7-A governance infrastructure is implemented behind ADR 036: canonical
+  pre-registration artifacts, exact trial configuration hashes, hash-chained
+  JSONL ledger validation/appends, idempotent same-config retry reservations,
+  snapshot conversion helpers and a CLI with `prepare-snapshot`, `register` and
+  `measure-discovery` stages. Tests cover artifact tampering, exact N=73–84
+  ordering, locked holdout metadata, ledger-chain corruption, conflicting trial
+  reuse, event hashes/reasons and discovery wiring.
+
 - Q7-A factor-panel inference is implemented behind ADR 035. The offline
   panel measures signed/unsigned cross-sectional IC with minimum symbol coverage,
   excludes segment-tail labels, computes non-annualized ICIR, preserves holes in
