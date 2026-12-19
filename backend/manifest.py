@@ -33,10 +33,14 @@ def build_manifest(
     data_sha256: str,
     code_version: str | None = None,
     extra: Mapping | None = None,
+    data_fingerprint_v2: str | None = None,
+    policy_version: str | None = None,
+    freeze_sha256: str | None = None,
+    frozen_params_sha256: str | None = None,
 ) -> dict:
-    """Record the canonical config hash, input data hash and code version."""
+    """Record canonical config, input data, code, policy and freeze provenance."""
     canonical = _canonical_config(config)
-    return {
+    manifest = {
         "manifest_version": 1,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "config": json.loads(canonical),
@@ -45,6 +49,13 @@ def build_manifest(
         "code_version": _code_version() if code_version is None else code_version,
         "extra": dict(extra) if extra is not None else {},
     }
+    manifest.update({
+        "data_fingerprint_v2": data_fingerprint_v2,
+        "policy_version": policy_version,
+        "freeze_sha256": freeze_sha256,
+        "frozen_params_sha256": frozen_params_sha256,
+    })
+    return manifest
 
 
 def verify_manifest(
@@ -53,11 +64,22 @@ def verify_manifest(
     config: Mapping,
     data_sha256: str,
     code_version: str | None = None,
+    data_fingerprint_v2: str | None = None,
+    policy_version: str | None = None,
+    freeze_sha256: str | None = None,
+    frozen_params_sha256: str | None = None,
 ) -> list[str]:
     """Return the names of missing or mismatched provenance fields."""
     if not isinstance(manifest, Mapping):
         return ["manifest"]
     expected = {"config_sha256": sha256(_canonical_config(config)).hexdigest(), "data_sha256": data_sha256}
-    if code_version is not None:
-        expected["code_version"] = code_version
+    for key, value in (
+        ("code_version", code_version),
+        ("data_fingerprint_v2", data_fingerprint_v2),
+        ("policy_version", policy_version),
+        ("freeze_sha256", freeze_sha256),
+        ("frozen_params_sha256", frozen_params_sha256),
+    ):
+        if value is not None:
+            expected[key] = value
     return [field for field, value in expected.items() if manifest.get(field) != value]

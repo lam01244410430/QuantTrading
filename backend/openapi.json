@@ -4042,6 +4042,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "data_fingerprint_v2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Fingerprint V2"
+          },
           "data_sha256": {
             "title": "Data Sha256",
             "type": "string"
@@ -4051,10 +4062,43 @@
             "title": "Extra",
             "type": "object"
           },
+          "freeze_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeze Sha256"
+          },
+          "frozen_params_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen Params Sha256"
+          },
           "manifest_version": {
             "const": 1,
             "title": "Manifest Version",
             "type": "integer"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
           }
         },
         "required": [
