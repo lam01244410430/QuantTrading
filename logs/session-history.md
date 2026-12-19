@@ -1095,3 +1095,26 @@ mismatches. Verification: all non-Compose tests passed (163), Compose-network
 rotation-bot and monitor tests passed, Ruff/diff-check passed, web typecheck
 passed, web tests passed (253), the production web build passed, and migration
 0035 applied in a local Compose database.
+
+
+## 2026-12-20 — Forward-validation protocol for J1/R2b
+
+Implemented ADR 039 and `docs/forward-validation-protocol.md`. The protocol
+registers the exact production identities, creation timestamps, linked legacy
+research runs, manifest hashes and operational configuration fingerprints for
+the J1 1d, J1 4h and R2b 1d paper bots. It classifies pre-ADR-038 observations
+as exploratory, requires any ADR 038 deployment or later policy/config change
+to split the evidence window, and defines separate attribution for alpha versus
+comparator, market beta, execution noise, Spot fees, hedge funding, risk exits
+and insufficient samples. It registers 30 contiguous UTC days and 8 decision
+opportunities for operational screening, 12 decision opportunities for
+alpha-support evaluation, 10 filled order legs for cost/execution analysis and
+a 120-day maximum horizon. Stop/start/relink/deployments/manual shared-balance
+interference are interventions; only Lam may scale, change venue, override an
+abort or treat the evidence as sufficient for the next gate. The older WF
+single-coin comparison remains on its existing final 2026-12-22 schedule and is
+exploratory thereafter unless independently passing the current gate. No bot,
+order, holdout, gate or deployment action occurred; production was read only to
+record identities. Verification: documentation-only change; the three registered operational
+fingerprints were independently recomputed from the production API and matched,
+and `git diff --check` passed.

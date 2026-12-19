@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-20 — Forward-validation protocol.** ADR 039 and
+`docs/forward-validation-protocol.md` register the J1/R2b paper-bot evidence
+protocol: exact production bot/run identities and legacy manifest hashes,
+explicit runtime-policy discontinuity at ADR 038 deployment, separation of
+alpha/comparator evidence from beta, execution noise, fees, funding, risk exits
+and sample insufficiency, minimum 30-day/8-opportunity operational and
+12-opportunity/10-fill evaluation thresholds, a 120-day maximum horizon,
+intervention rules and stop/scale authority. Existing bots were only read, not
+changed; no live bot/order, holdout opening or deployment is authorized.
+
 **2026-12-20 — Rotation runtime delta/risk fidelity.** ADR 038 implements
 Workstream D on the runtime branch: rotation decisions now target notional
 deltas instead of set membership, paper/testnet execution recomputes increase or
