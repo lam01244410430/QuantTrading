@@ -1190,3 +1190,26 @@ order, holdout, gate or deployment action occurred; production was read only to
 record identities. Verification: documentation-only change; the three registered operational
 fingerprints were independently recomputed from the production API and matched,
 and `git diff --check` passed.
+
+
+## 2026-12-20 — Operator visibility and documentation cleanup
+
+Implemented the remaining Workstream F documentation layer. `docs/roadmap-quant.md`
+now separates implemented ADR 034–039 contracts from research approval and
+points readers to the execution plan as the current upgrade source of truth.
+`docs/roadmap-alpha.md`, `docs/api-contract.md` and
+`docs/architecture/api-spec.md` were corrected for composite/rotation bot
+admission, typed manifest provenance, fixed-budget runtime spot parity,
+`rotation_risk` exits and reduce-only/delta-aware rotation semantics. The
+Vietnamese project chapters and beginner guide now explain in Vietnamese that
+runtime allocation/risk diagnostics are `operational_observation`, that
+rotation uses a fixed total budget rather than compounding research equity,
+that composite is paper-only, rotation live/mainnet remains refused, and that
+forward evidence must satisfy ADR 039 instead of being read from short-term
+profit. The two legacy ADR 017 files now carry explicit stable-filename
+numbering notes; neither was renamed or renumbered. No visual rotation
+diagnostics UI was added because the API response contract has not yet been
+deployed and stabilized. No code, schema, bot, order, holdout, gate or
+deployment behavior changed. Verification: documentation-only change, relative
+Markdown link check passed with no missing links, and `git diff --check`
+passed.

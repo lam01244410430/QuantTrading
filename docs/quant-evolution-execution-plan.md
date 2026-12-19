@@ -231,6 +231,13 @@ with validation.
 
 ## 6. Workstream F — operator visibility and documentation cleanup
 
+Implemented documentation cleanup after the ADR 038/039 contract layer: roadmap
+and Vietnamese beginner documentation now distinguish operational rotation
+diagnostics from research approval, and the duplicate ADR 017 files carry
+stable-filename disambiguation notes. Runtime allocation/risk diagnostics remain
+API-first; no new visual UI is added until the response contract is deployed and
+stable.
+
 ### Goal
 
 Make already-merged portfolio/risk behavior inspectable without implying that it is

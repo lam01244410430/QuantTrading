@@ -17,6 +17,16 @@ combine drifted current exposure with the last rebalance's zero-target exits so
 partially filled exits still complete. H1, live venue and deployment remain
 unchanged.
 
+**2026-12-20 — Operator visibility/docs cleanup.** Workstream F documentation
+now distinguishes ADR 038 allocation/risk API diagnostics from research approval
+(`operational_observation`), updates English/Vietnamese roadmap and beginner
+material for composite/rotation admission, fixed-budget delta targets,
+reduce-only risk behavior and forward-validation evidence rules, and
+disambiguates the duplicate legacy ADR 017 files without renaming them. The API
+contract now reflects typed manifest provenance, fixed-budget monitor parity and
+`rotation_risk` exits. No visual rotation diagnostics UI was added, because the
+API response contract is not yet deployed/stable.
+
 **2026-12-20 — Forward-validation protocol.** ADR 039 and
 `docs/forward-validation-protocol.md` register the J1/R2b paper-bot evidence
 protocol: exact production bot/run identities and legacy manifest hashes,
