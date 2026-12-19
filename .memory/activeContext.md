@@ -1,5 +1,13 @@
 # Active context
 
+**2026-12-20 — Quant evolution consolidation.** The owner approved turning the
+repository review into implementation work. `docs/quant-evolution-execution-plan.md`
+now sequences audit consolidation, Q7-A factor-alpha foundations, rotation
+freeze/evaluate separation, runtime rotation fidelity and forward-validation
+governance. The final Quant upgrade plan and round-3 audit documents are being
+brought onto the mainline; no holdout, live bot, real-money order or research
+gate change is part of this consolidation.
+
 **2026-12-14 — Paper rotation hedge capital cap.** Paper `HEDGE_OPEN` now
 sizes from `min(shared free+locked USDT, bot order_notional_usdt)` before
 applying `hedge_pct`, so one bot cannot use the shared account as every bot's
