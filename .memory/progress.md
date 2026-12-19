@@ -1,5 +1,14 @@
 # Progress
 
+- Q7-A data foundation is implemented behind ADR 034: canonical research
+  snapshots validate a complete contiguous Spot clock, reject conflicting
+  duplicates/invalid OHLCV envelopes, canonicalize funding prints, fingerprint
+  the exact payload with schema v2, report missing taker/funding coverage
+  explicitly, support atomic artifact round-trips and share the pure
+  no-look-ahead funding bucketing helper with runtime. Tests cover ordering,
+  tamper detection, gaps, duplicates, missing-data coverage, funding boundary
+  behavior, archive parsing and paginated/429-ingested Spot rows.
+
 - Added the Quant evolution execution plan and consolidated previously
   branch-only research governance documents: the final Quant upgrade plan and
   the round-3 deflated-Sharpe plan/results. Corrected the live roadmap and
