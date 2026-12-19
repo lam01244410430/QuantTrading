@@ -1,6 +1,7 @@
 import math
+from bisect import bisect_left
 from collections.abc import Mapping, Sequence
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -123,6 +124,329 @@ def benjamini_hochberg(p_values: Sequence[float | None]) -> list[float]:
         running = min(running, value * count / rank)
         adjusted[index] = min(1.0, running)
     return adjusted
+
+
+def holm_adjusted(p_values: Sequence[float | None]) -> list[float]:
+    """Holm-adjusted one-sided p-values; undefined values remain worst-case."""
+    ordered = sorted(
+        ((1.0 if value is None else value, index) for index, value in enumerate(p_values)),
+        key=lambda item: (item[0], item[1]),
+    )
+    count = len(ordered)
+    adjusted = [1.0] * count
+    running = 0.0
+    for rank, (value, index) in enumerate(ordered, start=1):
+        running = max(running, (count - rank + 1) * value)
+        adjusted[index] = min(1.0, running)
+    return adjusted
+
+
+def _one_sided_student_p_value(t_stat: float, degrees_of_freedom: int) -> float:
+    two_sided = student_t_p_value(t_stat, degrees_of_freedom)
+    return two_sided / 2 if t_stat > 0 else 1 - two_sided / 2
+
+
+def _newey_west(
+    values: Sequence[float],
+    lag: int,
+    positions: Sequence[int] | None = None,
+) -> tuple[float | None, float | None]:
+    """Mean t-statistic and long-run variance for a non-overlapping IC grid.
+
+    `positions` are integer grid slots. Missing observations remain holes, so a
+    lag covariance is formed only from observations exactly that many grid steps
+    apart rather than by compressing the series.
+    """
+    count = len(values)
+    if count < 2 or lag < 0:
+        return None, None
+    positions = list(range(count)) if positions is None else list(positions)
+    if len(positions) != count or len(set(positions)) != count:
+        raise ValueError("Newey-West positions must be unique and aligned")
+    mean = math.fsum(values) / count
+    centered_by_position = {
+        position: value - mean
+        for position, value in zip(positions, values, strict=True)
+    }
+    gamma = []
+    for offset in range(lag + 1):
+        gamma.append(math.fsum(
+            centered_by_position[position] * centered_by_position[position - offset]
+            for position in positions
+            if position - offset in centered_by_position
+        ) / count)
+    long_run_variance = gamma[0] + 2 * math.fsum(
+        (1 - offset / (lag + 1)) * gamma[offset]
+        for offset in range(1, lag + 1)
+    )
+    if not math.isfinite(long_run_variance) or long_run_variance <= 0:
+        return None, long_run_variance
+    return mean / math.sqrt(long_run_variance / count), long_run_variance
+
+
+def _utc_milliseconds(value) -> int:
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, date):
+        moment = datetime.combine(value, time.min, tzinfo=timezone.utc)
+    elif isinstance(value, str):
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    else:
+        return int(value)
+    if moment.tzinfo is None:
+        raise ValueError("segment datetimes must include UTC timezone")
+    return int(moment.timestamp() * 1000)
+
+
+def _bar_open_ms(bar: Mapping[str, Any]) -> int:
+    if "open_ms" in bar:
+        return int(bar["open_ms"])
+    return int(bar["open_ts"].timestamp() * 1000)
+
+
+def _segment_bounds(series: Mapping[str, Sequence[Mapping[str, Any]]], segment: Mapping) -> tuple[int, int, dict]:
+    symbols = list(series)
+    clock = series[symbols[0]]
+    if "start_index" in segment or "end_index" in segment:
+        start = int(segment["start_index"])
+        end = int(segment["end_index"])
+    else:
+        opens = [_bar_open_ms(bar) for bar in clock]
+        start_ms = _utc_milliseconds(segment.get("start_ms", segment["start"]))
+        end_ms = _utc_milliseconds(segment.get("end_ms", segment["end"]))
+        start = bisect_left(opens, start_ms)
+        end = bisect_left(opens, end_ms)
+    start = max(0, start)
+    end = min(len(clock), end)
+    if end <= start:
+        raise ValueError("factor panel segment is empty")
+    label = {
+        "start_index": start,
+        "end_index": end,
+        "start_ms": _bar_open_ms(clock[start]),
+        "end_ms": _bar_open_ms(clock[end - 1]),
+    }
+    if "name" in segment:
+        label["name"] = segment["name"]
+    return start, end, label
+
+
+def _panel_day_records(
+    values: Mapping[str, Sequence[float | None]],
+    targets: Mapping[str, Sequence[float | None]],
+    start: int,
+    end: int,
+    horizon: int,
+    *,
+    min_symbols: int,
+) -> tuple[list[tuple[int, float]], list[tuple[int, int]]]:
+    records = []
+    counts = []
+    symbols = list(values)
+    for index in range(start, end):
+        if index + horizon + 1 >= end:
+            continue
+        valid = [
+            symbol for symbol in symbols
+            if index < len(values[symbol])
+            and index < len(targets[symbol])
+            and values[symbol][index] is not None
+            and targets[symbol][index] is not None
+        ]
+        if valid:
+            counts.append((index, len(valid)))
+        if len(valid) < min_symbols:
+            continue
+        correlation = _spearman(
+            [values[symbol][index] for symbol in valid],
+            [targets[symbol][index] for symbol in valid],
+        )
+        if correlation is not None:
+            records.append((index, correlation))
+    return records, counts
+
+
+def _mean(values: Sequence[float]) -> float | None:
+    return math.fsum(values) / len(values) if values else None
+
+
+def _sample_deviation(values: Sequence[float]) -> float | None:
+    if len(values) < 2:
+        return None
+    mean = math.fsum(values) / len(values)
+    variance = math.fsum((value - mean) ** 2 for value in values) / (len(values) - 1)
+    return math.sqrt(variance)
+
+
+def _hypothesis_parts(hypothesis) -> tuple[str, str, int, str]:
+    if isinstance(hypothesis, Mapping):
+        return (
+            str(hypothesis["id"]),
+            str(hypothesis.get("feature", hypothesis.get("name"))),
+            int(hypothesis["period"]),
+            str(hypothesis["direction"]),
+        )
+    identifier, feature, period, direction = hypothesis
+    return str(identifier), str(feature), int(period), str(direction)
+
+
+def study_factor_panel(
+    series: dict[str, Sequence[Mapping[str, Any]]],
+    hypotheses: Sequence,
+    segments: Sequence[Mapping],
+    *,
+    horizon: int,
+    min_symbols: int = 8,
+    hac_lag: int | None = None,
+) -> dict:
+    """Measure signed cross-sectional factor IC/ICIR for independent segments.
+
+    `segments` are half-open UTC windows (or explicit start/end indexes). The
+    signed grid uses `t = start + horizon*k`; therefore no HAC pair is created
+    across segment, fold or embargo boundaries. Undefined p-values are corrected
+    as worst-case p=1 by both BH and Holm helpers.
+    """
+    symbols = list(series)
+    if not symbols:
+        raise ValueError("factor panel requires at least one symbol")
+    bars = len(series[symbols[0]])
+    if any(len(symbol_bars) != bars for symbol_bars in series.values()):
+        raise ValueError("factor panel series must be aligned")
+    if horizon < 1:
+        raise ValueError("horizon must be positive")
+    lag = horizon if hac_lag is None else hac_lag
+    targets = {
+        symbol: _forward_returns(symbol_bars, horizon)
+        for symbol, symbol_bars in series.items()
+    }
+    feature_cache: dict[tuple[str, int], dict[str, list[float | None]]] = {}
+    parsed = [_hypothesis_parts(hypothesis) for hypothesis in hypotheses]
+    for _identifier, feature, period, _direction in parsed:
+        key = (feature, period)
+        if key not in feature_cache:
+            feature_cache[key] = {
+                symbol: features.compute(feature, period, symbol_bars)
+                for symbol, symbol_bars in series.items()
+            }
+
+    segment_results = []
+    for segment in segments:
+        start, end, label = _segment_bounds(series, segment)
+        rows = []
+        for identifier, feature, period, direction in parsed:
+            normalized_direction = direction.lower()
+            if normalized_direction in {"low", "lower", "-1", "negative"}:
+                sign = -1
+            elif normalized_direction in {"high", "higher", "1", "+1", "positive"}:
+                sign = 1
+            else:
+                raise ValueError(f"unknown factor direction for {identifier}: {direction}")
+            values = feature_cache[(feature, period)]
+            all_records, symbol_counts = _panel_day_records(
+                values, targets, start, end, horizon, min_symbols=min_symbols,
+            )
+            grid_records = [
+                (index, value) for index, value in all_records
+                if (index - start) % horizon == 0
+            ]
+            raw_values = [value for _, value in all_records]
+            signed_values = [sign * value for _, value in grid_records]
+            mean_signed = _mean(signed_values)
+            deviation = _sample_deviation(signed_values)
+            icir = (
+                mean_signed / deviation
+                if mean_signed is not None and deviation not in (None, 0)
+                else None
+            )
+            grid_positions = [
+                (index - start) // horizon for index, _value in grid_records
+            ]
+            t_stat, long_run_variance = _newey_west(signed_values, lag, grid_positions)
+            p_value = (
+                _one_sided_student_p_value(t_stat, len(signed_values) - 1)
+                if t_stat is not None else None
+            )
+            last_label_index = end - horizon - 2
+            theoretical = (
+                math.floor((last_label_index - start) / horizon) + 1
+                if last_label_index >= start else 0
+            )
+            spread = _cross_section_spread(values, targets, start, max(start, end - horizon - 1))
+            counts = [count for _, count in symbol_counts]
+            rows.append({
+                "id": identifier,
+                "feature": feature,
+                "period": period,
+                "direction": direction,
+                "raw_ic": _mean(raw_values),
+                "signed_ic": mean_signed,
+                "icir": icir,
+                "n_all": len(all_records),
+                "n_eff": len(signed_values),
+                "coverage": len(signed_values) / theoretical if theoretical else 0,
+                "min_symbols": min(counts) if counts else 0,
+                "max_symbols": max(counts) if counts else 0,
+                "hit_rate": (
+                    sum(value > 0 for value in signed_values) / len(signed_values)
+                    if signed_values else None
+                ),
+                "spread": spread * sign if spread is not None else None,
+                "t_stat": t_stat,
+                "p_value": p_value,
+                "hac_lrv": long_run_variance,
+            })
+        q_values = benjamini_hochberg([row["p_value"] for row in rows])
+        holm_values = holm_adjusted([row["p_value"] for row in rows])
+        for row, q_value, holm_value in zip(rows, q_values, holm_values, strict=True):
+            row["q_value"] = q_value
+            row["holm_p"] = holm_value
+        segment_results.append({"segment": label, "rows": rows})
+    return {"horizon": horizon, "min_symbols": min_symbols, "hac_lag": lag, "segments": segment_results}
+
+
+def select_discovery_factors(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    max_factors: int = 3,
+    min_factors: int = 2,
+) -> dict:
+    """Apply the pre-registered discovery-selection rule to one factor panel.
+
+    Families are represented by feature name: for each feature, only the higher-ICIR
+    lookback can proceed, with the lower ID breaking ties. Selected families are
+    then ordered by discovery ICIR descending and ID ascending.
+    """
+    eligible = [
+        row for row in rows
+        if row.get("n_eff", 0) >= 150
+        and row.get("coverage", 0) >= 0.90
+        and row.get("signed_ic") is not None
+        and row["signed_ic"] >= 0.03
+        and row.get("icir") is not None
+        and row["icir"] >= 0.15
+        and row.get("q_value", 1) <= 0.10
+    ]
+    winners = {}
+    for row in eligible:
+        family = row.get("family", row["feature"])
+        current = winners.get(family)
+        if (
+            current is None
+            or row["icir"] > current["icir"]
+            or (row["icir"] == current["icir"] and row["id"] < current["id"])
+        ):
+            winners[family] = row
+    selected_rows = list(winners.values())
+    selected_rows.sort(key=lambda row: (-row["icir"], row["id"]))
+    selected = selected_rows[:max_factors]
+    return {
+        "status": "pass" if len(selected) >= min_factors else "insufficient_factors",
+        "selected_ids": [row["id"] for row in selected],
+        "eligible_ids": [row["id"] for row in sorted(eligible, key=lambda item: item["id"])],
+        "family_winners": {
+            family: row["id"] for family, row in sorted(winners.items())
+        },
+    }
 
 
 def _forward_returns(bars: Sequence[Mapping[str, Any]], horizon: int) -> list[float | None]:
