@@ -1,5 +1,13 @@
 # Active context
 
+**2026-12-20 — Q7-A research snapshot foundation.** ADR 034 adds the pure
+`backend.research_data` snapshot layer: contiguous Spot clock validation,
+canonical OHLCV/funding serialization, fingerprint v2, explicit missing-data
+coverage, atomic artifacts, bounded public-data retries and shared no-look-ahead
+funding bucketing. Runtime `attach_funding` now delegates to the pure helper
+without changing output shape. No factor trial, holdout evaluation, gate, bot
+or order behavior is introduced.
+
 **2026-12-20 — Quant evolution consolidation.** The owner approved turning the
 repository review into implementation work. `docs/quant-evolution-execution-plan.md`
 now sequences audit consolidation, Q7-A factor-alpha foundations, rotation
