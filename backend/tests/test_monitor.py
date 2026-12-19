@@ -271,6 +271,50 @@ def _rotation_regime_bars(count=45):
     return result
 
 
+def _runtime_rotation_shadow_intents(bot, bars):
+    aligned = monitor.align(bars)
+    clock = aligned[bot["symbol"]]
+    interval = monitor.INTERVALS[bot["interval"]]
+    first_live_open = monitor._floor_utc(bot["created_at"], interval)
+    live = [row for row in clock if row["open_ts"] >= first_live_open][-monitor.MONITOR_MAX_LIVE_BARS:]
+    start = next(
+        index for index, row in enumerate(clock)
+        if row["open_ts"] == live[0]["open_ts"]
+    )
+    rebalance_bars = bot["params"]["rebalance_bars"]
+    offset = int((live[0]["open_ts"] - first_live_open).total_seconds() // interval.total_seconds()) % rebalance_bars
+    shift = (rebalance_bars - offset) % rebalance_bars
+    spec = RotationRequest.model_validate({
+        **bot["rotation_spec"],
+        "period": bot["params"]["period"],
+        "top_k": bot["params"]["top_k"],
+        "rebalance_bars": rebalance_bars,
+    })
+    expected = monitor._runtime_rotation_spot_expected(
+        aligned,
+        clock,
+        spec,
+        bot["params"],
+        [],
+        start=start,
+        first_rebalance=start + shift,
+        interval=bot["interval"],
+        total_budget=Decimal("1000"),
+        fee_rate=monitor.FEE_RATE,
+    )
+    return [
+        {
+            "open_ts": timestamp,
+            "action": action,
+            "symbol": symbol,
+            "market": market.MARKET,
+            "detail": "rotation",
+            "status": "placed",
+        }
+        for timestamp, action, symbol, _leg in expected
+    ]
+
+
 def _assert_gated(result, status):
     assert result.status == status
     assert result.reasons == []
@@ -310,7 +354,8 @@ def test_rotation_alignment_gap_flags_missing_non_clock_live_candle():
     bot = _rotation_bot(ORIGIN + STEP * 20)
     run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
 
-    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+    intents = _runtime_rotation_shadow_intents(bot, bars)
+    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], intents[1:])
 
     assert result.gap is True
     assert result.live_start == int(bars["BTCUSDT"][21]["open_ts"].timestamp())
@@ -340,7 +385,8 @@ def test_rotation_missing_buy_reports_the_symbol_and_spot_leg():
     bot = _rotation_bot(ORIGIN + STEP * 20)
     run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
 
-    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
+    intents = _runtime_rotation_shadow_intents(bot, bars)
+    result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], intents[1:])
 
     assert result.decisions_missed == 1
     assert result.decisions_extra == 0
@@ -358,17 +404,7 @@ def test_rotation_extra_hedge_intent_is_reported_as_hedge_leg():
     run = _rotation_run(spec, bars["BTCUSDT"][5]["open_ts"], bars["BTCUSDT"][15]["open_ts"])
     baseline = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], [])
     assert baseline.hedge_actions == 0
-    strategy_intents = [
-        {
-            "open_ts": datetime.fromtimestamp(difference.time, timezone.utc),
-            "action": difference.expected,
-            "symbol": difference.symbol,
-            "market": market.MARKET,
-            "detail": None,
-        }
-        for difference in baseline.differences
-        if difference.expected is not None
-    ]
+    strategy_intents = _runtime_rotation_shadow_intents(bot, bars)
     extra_time = bars["BTCUSDT"][-2]["open_ts"]
 
     result = monitor.compute_monitor(
@@ -469,39 +505,10 @@ def test_rotation_monitor_preserves_rebalance_phase_when_window_slides(monkeypat
     params = {"period": 2, "top_k": 1, "rebalance_bars": 3}
     bot = _bot("rotation", ORIGIN + STEP * 20, params=params) | {"rotation_spec": spec}
     run = _rotation_run(spec, bars["BTCUSDT"][0]["open_ts"], bars["BTCUSDT"][-1]["open_ts"])
-    full_simulation = monitor.simulate_rotation(
-        bars,
-        rotation=RotationRequest.model_validate({
-            **spec,
-            "period": params["period"],
-            "top_k": params["top_k"],
-            "rebalance_bars": params["rebalance_bars"],
-        }),
-        allocation_pct=Decimal("100"),
-        fee_rate=Decimal("0"),
-        starting_capital=Decimal("1000"),
-        slippage_bps=Decimal("0"),
-        interval="1d",
-        start=20,
-        anchor=20,
-    )
-    live_start = int(bars["BTCUSDT"][70]["open_ts"].timestamp())
-    live_end = int(bars["BTCUSDT"][-2]["open_ts"].timestamp())
-    intents = [
-        {
-            "open_ts": fill.signal_time,
-            "action": fill.side,
-            "symbol": fill.symbol,
-            "market": market.MARKET,
-            "detail": "rotation",
-        }
-        for fill in full_simulation.fills
-        if fill.kind == "signal"
-        and live_start <= fill.signal_time <= live_end
-    ]
+    intents = _runtime_rotation_shadow_intents(bot, bars)
 
     expected_signal_time = int(bars["BTCUSDT"][71]["open_ts"].timestamp())
-    assert any(intent["open_ts"] == expected_signal_time for intent in intents)
+    assert any(int(intent["open_ts"].timestamp()) == expected_signal_time for intent in intents)
     result = monitor.compute_monitor(bot, run, bars, bars["BTCUSDT"], intents)
     assert result.decisions_missed == result.decisions_extra == 0
 

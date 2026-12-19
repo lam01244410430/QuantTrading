@@ -4697,6 +4697,11 @@
               }
             ]
           },
+          "state": {
+            "additionalProperties": true,
+            "title": "State",
+            "type": "object"
+          },
           "status": {
             "enum": [
               "running",

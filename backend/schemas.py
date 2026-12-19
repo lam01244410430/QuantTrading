@@ -425,6 +425,8 @@ class PaperBot(BaseModel):
     risk_pct: SignedDecimal | None = None
     signal_spec: "CompositeSignalSpec | None" = None
     rotation_spec: "RotationRequest | None" = None
+    # Strategy-local operator state: positions, targets, risk diagnostics and policy binding.
+    state: dict = Field(default_factory=dict)
     # None: no walk-forward run backs the parameters (never linked, or the run was deleted).
     research: BotResearch | None = None
     last_candle_open_ts: datetime | None
