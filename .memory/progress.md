@@ -1,5 +1,15 @@
 # Progress
 
+- Forward-validation governance is registered behind ADR 039. The protocol
+  freezes current J1/R2b production bot identities, legacy manifest hashes and
+  operational fingerprints; classifies pre-ADR-038 evidence as exploratory;
+  separates alpha/comparator results from beta, execution noise, fees, funding,
+  risk actions and sample insufficiency; sets 30-day/8-opportunity operational,
+  12-opportunity alpha-support, 10-fill cost/execution minimums and a 120-day
+  maximum horizon; and assigns scaling/venue/abort-override authority only to
+  the owner. The older WF comparison remains scheduled through 2026-12-22 and
+  becomes exploratory unless independently passing the current gate.
+
 - Rotation runtime fidelity is implemented behind ADR 038. Rotation targets
   use `order_notional_usdt` as the fixed total budget base; decisions emit
   delta-aware idempotent BUY/SELL intents carrying target notional and policy
@@ -261,3 +271,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Add 1m paper bot candles and widen the persisted interval constraint without changing backtest intervals or exchange/live research gating; Compose backend tests (85), Ruff, web Vitest (7) and typecheck passed.
 - [x] Q7-A rotation freeze/evaluate separation (ADR 037): deterministic frozen rotation artifacts, prefix-fingerprint verification, one-shot holdout evaluation, runner freeze/evaluate stages, same-clock R2b-60 comparator metadata, typed manifest policy/freeze provenance. H1 remains locked; no real batch or bot/order action.
 - [x] Rotation runtime delta/risk fidelity (ADR 038, migration `0035`): fixed total-budget target notionals, increase/trim/entry/exit intents, execution-time quantity recalculation, mean-variance runtime allocation, reduce-only risk overlay/pre-submit checks, typed manifest provenance and operator-visible state diagnostics. Monitor spot parity uses a fixed-budget runtime shadow separate from compounding research performance. Live rotation remains refused.
+- [x] Forward-validation protocol for J1/R2b (ADR 039): exact bot/run identities and hashes, runtime-policy split, attribution classes, minimum evidence/maximum horizon, intervention and authority rules, and report template. Existing bots unchanged; no live authorization.

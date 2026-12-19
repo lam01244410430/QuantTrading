@@ -199,6 +199,9 @@ meaningful.
 
 ## 5. Workstream E — forward-validation governance for J1/R2b
 
+Implemented protocol: [ADR 039](../.adr/039-forward-validation-protocol.md) and
+[forward-validation protocol](forward-validation-protocol.md).
+
 ### Goal
 
 Turn the existing paper bots into evidence without confusing small-sample profit
