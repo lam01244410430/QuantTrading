@@ -17,6 +17,16 @@ combine drifted current exposure with the last rebalance's zero-target exits so
 partially filled exits still complete. H1, live venue and deployment remain
 unchanged.
 
+**2026-12-20 — Forward-validation protocol.** ADR 039 and
+`docs/forward-validation-protocol.md` register the J1/R2b paper-bot evidence
+protocol: exact production bot/run identities and legacy manifest hashes,
+explicit runtime-policy discontinuity at ADR 038 deployment, separation of
+alpha/comparator evidence from beta, execution noise, fees, funding, risk exits
+and sample insufficiency, minimum 30-day/8-opportunity operational and
+12-opportunity/10-fill evaluation thresholds, a 120-day maximum horizon,
+intervention rules and stop/scale authority. Existing bots were only read, not
+changed; no live bot/order, holdout opening or deployment is authorized.
+
 **2026-12-20 — Rotation runtime review hardening.** Follow-up review fixes make
 ADR 038 closer to the intended fixed-budget execution contract: mid-period
 reduce-only checks use drifted current weights rather than stale stored targets,
@@ -34,6 +44,7 @@ expose `open_ts` for the rotation engine; snapshot preparation/registration is
 retry-pinned and refuses replacement or wrong windows; candidate freezes verify
 discovery provenance; and holdout evaluation rejects boundaries the series
 cannot satisfy instead of silently shortening H1.
+
 
 **2026-12-20 — Rotation runtime delta/risk fidelity.** ADR 038 implements
 Workstream D on the runtime branch: rotation decisions now target notional
