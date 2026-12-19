@@ -989,3 +989,18 @@ account. J1 1d's 10,000 USDT budget remains approximately account-sized at
 roughly 2,500. The backtest's own-equity hedge sizing is unchanged. Updated
 ADR 031 and the API contract; added tests for the bot-budget and shared-account
 caps.
+
+## 2026-12-20 — Quant evolution execution plan and audit consolidation
+
+The repository review showed that round-3 research documents and the final
+Quant upgrade plan existed only on unmerged branches, while the roadmap and
+project brief still described mainnet order support as absent. Added
+`docs/quant-evolution-execution-plan.md` to sequence the owner-approved work:
+audit consolidation, Q7-A factor-alpha foundations, rotation freeze/evaluate
+separation, runtime rotation fidelity, forward-validation governance and later
+operator visibility. Imported the branch-only upgrade-plan and round-3
+documents without changing research data or code, and corrected stale live
+roadmap/project-brief status. This documentation work does not open a holdout,
+change a research gate, create/start a bot, alter order execution or deploy.
+Verification is limited to document presence/link-oriented checks and
+`git diff --check` before PR creation.
