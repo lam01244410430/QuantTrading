@@ -179,6 +179,8 @@ def _newey_west(
         (1 - offset / (lag + 1)) * gamma[offset]
         for offset in range(1, lag + 1)
     )
+    if math.isfinite(long_run_variance) and 0 < long_run_variance <= 1e-30:
+        long_run_variance = 0.0
     if not math.isfinite(long_run_variance) or long_run_variance <= 0:
         return None, long_run_variance
     return mean / math.sqrt(long_run_variance / count), long_run_variance
@@ -204,6 +206,17 @@ def _bar_open_ms(bar: Mapping[str, Any]) -> int:
     return int(bar["open_ts"].timestamp() * 1000)
 
 
+def _exclusive_end_ms(clock: Sequence[Mapping[str, Any]], end: int) -> int:
+    if end < len(clock):
+        return _bar_open_ms(clock[end])
+    last = clock[end - 1]
+    if last.get("close_ms") is not None:
+        return int(last["close_ms"]) + 1
+    if len(clock) >= 2:
+        return 2 * _bar_open_ms(last) - _bar_open_ms(clock[end - 2])
+    return _bar_open_ms(last)
+
+
 def _segment_bounds(series: Mapping[str, Sequence[Mapping[str, Any]]], segment: Mapping) -> tuple[int, int, dict]:
     symbols = list(series)
     clock = series[symbols[0]]
@@ -212,8 +225,10 @@ def _segment_bounds(series: Mapping[str, Sequence[Mapping[str, Any]]], segment: 
         end = int(segment["end_index"])
     else:
         opens = [_bar_open_ms(bar) for bar in clock]
-        start_ms = _utc_milliseconds(segment.get("start_ms", segment["start"]))
-        end_ms = _utc_milliseconds(segment.get("end_ms", segment["end"]))
+        start_value = segment["start_ms"] if "start_ms" in segment else segment["start"]
+        end_value = segment["end_ms"] if "end_ms" in segment else segment["end"]
+        start_ms = _utc_milliseconds(start_value)
+        end_ms = _utc_milliseconds(end_value)
         start = bisect_left(opens, start_ms)
         end = bisect_left(opens, end_ms)
     start = max(0, start)
@@ -224,7 +239,7 @@ def _segment_bounds(series: Mapping[str, Sequence[Mapping[str, Any]]], segment: 
         "start_index": start,
         "end_index": end,
         "start_ms": _bar_open_ms(clock[start]),
-        "end_ms": _bar_open_ms(clock[end - 1]),
+        "end_ms": _exclusive_end_ms(clock, end),
     }
     if "name" in segment:
         label["name"] = segment["name"]
@@ -275,6 +290,10 @@ def _sample_deviation(values: Sequence[float]) -> float | None:
         return None
     mean = math.fsum(values) / len(values)
     variance = math.fsum((value - mean) ** 2 for value in values) / (len(values) - 1)
+    # Constant IC grids can otherwise acquire a tiny positive variance solely
+    # from floating-point rounding of the mean, producing a huge false ICIR.
+    if variance <= 1e-30:
+        return 0.0
     return math.sqrt(variance)
 
 

@@ -7,6 +7,7 @@ from backend import features
 from backend.alpha_study import (
     _forward_returns,
     _newey_west,
+    _sample_deviation,
     holm_adjusted,
     select_discovery_factors,
     study_factor_panel,
@@ -118,6 +119,32 @@ def test_factor_panel_excludes_tail_labels_and_accepts_utc_datetime_segments(mon
     assert result["segments"][0]["segment"]["end_index"] == 19
     assert row["n_eff"] == 5
     assert row["coverage"] == 1
+
+
+def test_factor_panel_accepts_snapshot_ms_windows_and_reports_exclusive_end(monkeypatch):
+    series = make_series()
+    install_feature_values(monkeypatch, series)
+    start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    end = datetime(2024, 1, 20, tzinfo=timezone.utc)
+
+    result = study_factor_panel(
+        series,
+        [{"id": "F01", "feature": "momentum", "period": 1, "direction": "high"}],
+        [{"start_ms": int(start.timestamp() * 1000), "end_ms": int(end.timestamp() * 1000)}],
+        horizon=3,
+    )
+
+    segment = result["segments"][0]["segment"]
+    assert segment["start_index"] == 0
+    assert segment["end_index"] == 19
+    assert segment["end_ms"] == int(end.timestamp() * 1000)
+
+
+def test_constant_nonbinary_ic_grid_has_no_false_significance():
+    values = [0.123456789123456] * 3
+
+    assert _sample_deviation(values) == 0.0
+    assert _newey_west(values, 3) == (None, 0.0)
 
 
 def test_factor_panel_requires_minimum_cross_section(monkeypatch):

@@ -46,6 +46,33 @@ def test_manifest_reports_missing_fields_and_only_checks_code_version_when_reque
     assert verify_manifest(manifest, **inputs) == []
 
 
+def test_manifest_verifies_typed_fingerprint_policy_and_freeze_provenance():
+    inputs = {
+        "config": {"fee_rate": "0.001"},
+        "data_sha256": "legacy-data",
+        "code_version": "version",
+        "data_fingerprint_v2": "fingerprint-v2",
+        "policy_version": "rotation-policy-v2",
+        "freeze_sha256": "frozen-artifact",
+        "frozen_params_sha256": "frozen-params",
+    }
+    manifest = build_manifest(**inputs)
+
+    assert Manifest.model_validate(manifest).model_dump(mode="json") == manifest
+    assert verify_manifest(manifest, **inputs) == []
+    for field in (
+        "data_fingerprint_v2",
+        "policy_version",
+        "freeze_sha256",
+        "frozen_params_sha256",
+    ):
+        changed = dict(inputs)
+        changed[field] = f"other-{field}"
+        assert verify_manifest(manifest, **changed) == [field]
+    del manifest["freeze_sha256"]
+    assert verify_manifest(manifest, **inputs) == ["freeze_sha256"]
+
+
 def test_manifest_reports_non_mapping_input():
     for manifest in (None, []):
         assert verify_manifest(manifest, config={}, data_sha256="data") == ["manifest"]

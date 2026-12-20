@@ -18,11 +18,18 @@ def raw_kline(open_ms):
     ]
 
 
-def small_snapshot():
+def small_snapshot(*, dense_funding=False, omit_funding_index=None):
     rows = normalize_klines([raw_kline(START + index * STEP) for index in range(3)], "BTCUSDT", "1d")
+    funding = [{"symbol": "BTCUSDT", "funding_time_ms": START + STEP + 1000, "rate": "0.0001"}]
+    if dense_funding:
+        funding = [
+            {"symbol": "BTCUSDT", "funding_time_ms": START + index * (8 * 3_600_000), "rate": "0.0001"}
+            for index in range(9)
+            if index != omit_funding_index
+        ]
     return build_snapshot(
         rows,
-        [{"symbol": "BTCUSDT", "funding_time_ms": START + STEP + 1000, "rate": "0.0001"}],
+        funding,
         symbols=["BTCUSDT"],
         interval="1d",
         start_ms=START,
@@ -36,6 +43,7 @@ def test_series_from_snapshot_preserves_clock_and_no_lookahead_funding():
     rows = series["BTCUSDT"]
 
     assert [row["open_ms"] for row in rows] == [START, START + STEP, START + 2 * STEP]
+    assert rows[0]["open_ts"] == datetime.fromtimestamp(START / 1000, tz=timezone.utc)
     assert rows[0]["funding"] == []
     assert rows[1]["funding"] == [(START + STEP + 1000, Decimal("0.0001"))]
     assert rows[1]["close_ms"] == START + 2 * STEP - 1
@@ -50,7 +58,7 @@ def test_series_from_snapshot_rejects_tampered_input():
 
 
 def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch):
-    snapshot = small_snapshot()
+    snapshot = small_snapshot(dense_funding=True)
     preregistration = build_q7a_preregistration(
         snapshot_sha256=snapshot["sha256"], code_version="commit",
     )
@@ -59,6 +67,7 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
 
     def fake_panel(series, hypotheses, segments, **kwargs):
         captured["series_symbols"] = list(series)
+        captured["funding_present"] = "funding" in series["BTCUSDT"][0]
         captured["hypotheses"] = hypotheses
         captured["segments"] = segments
         captured["kwargs"] = kwargs
@@ -76,6 +85,7 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
     assert result["preregistration_sha256"] == "pre-hash"
     assert result["selection"] == {"status": "pass", "selected_ids": ["F01"]}
     assert captured["series_symbols"] == ["BTCUSDT"]
+    assert captured["funding_present"] is True
     assert captured["segments"] == [{
         "name": "discovery",
         "start": "2021-03-02T00:00:00+00:00",
@@ -84,3 +94,30 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
     assert captured["kwargs"] == {"horizon": 3, "min_symbols": 8, "hac_lag": 3}
     assert len(captured["hypotheses"]) == 10
     assert datetime.fromisoformat(result["created_at"]).tzinfo == timezone.utc
+
+def test_measure_factor_discovery_masks_funding_gaps_without_blocking_other_factors(monkeypatch):
+    captured = {}
+
+    def fake_panel(series, hypotheses, segments, **kwargs):
+        captured["hypotheses"] = hypotheses
+        captured["funding_present"] = "funding" in series["BTCUSDT"][0]
+        captured["close_present"] = "close" in series["BTCUSDT"][0]
+        return {"segments": [{"rows": []}]}
+
+    monkeypatch.setattr("backend.q7a_batch.study_factor_panel", fake_panel)
+    monkeypatch.setattr("backend.q7a_batch.select_discovery_factors", lambda rows: {"status": "fail"})
+
+    for snapshot, first_row_available in (
+        (small_snapshot(dense_funding=True, omit_funding_index=4), True),
+        (small_snapshot(), False),
+    ):
+        preregistration = build_q7a_preregistration(
+            snapshot_sha256=snapshot["sha256"], code_version="commit",
+        )
+        preregistration["sha256"] = "pre-hash"
+        result = measure_factor_discovery(snapshot, preregistration, code_version="commit")
+
+        assert result["snapshot_sha256"] == snapshot["sha256"]
+        assert captured["funding_present"] is first_row_available
+        assert captured["close_present"] is True
+        assert len(captured["hypotheses"]) == 10

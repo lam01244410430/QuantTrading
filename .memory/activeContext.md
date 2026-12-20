@@ -1,5 +1,23 @@
 # Active context
 
+**2026-12-20 — Q7-A funding completeness masking.** Discovery measurement now
+marks only bar buckets intersecting missing interior, leading or trailing
+funding intervals as unavailable, so funding hypotheses cannot score partial
+prints as complete evidence while non-funding hypotheses and unaffected windows
+remain measurable. The check uses Binance UM's maximum eight-hour funding
+cadence with a small timestamp tolerance. Funding attachment now uses each
+bar's open/close boundaries, including first-bar prints without pulling older
+history into that bar. Holdout remains locked.
+
+**2026-12-20 — Q7-A review hardening.** Rotation-freeze review fixes close
+several evidence-integrity holes before Q7-A is run: factor panels accept
+snapshot `start_ms`/`end_ms`, report exclusive segment ends and suppress
+floating-point false significance for constant IC grids; canonical snapshot rows
+expose `open_ts` for the rotation engine; snapshot preparation/registration is
+retry-pinned and refuses replacement or wrong windows; candidate freezes verify
+discovery provenance; and holdout evaluation rejects boundaries the series
+cannot satisfy instead of silently shortening H1.
+
 **2026-12-20 — Q7-A governance artifacts.** ADR 036 adds canonical
 pre-registration generation, a hash-chained append-only trial ledger and the
 `research_quant_upgrade.py` prepare/register/measure-discovery pipeline. H1 is
@@ -656,3 +674,13 @@ walk-forward research: 10 USDT per entry sized at the top of the price band,
 position. Fake-exchange tests only; no real-money bot was created or run.
 
 Dashboard Binance backtests default slippage to 5 bps. An exchange/live bot with expired or rejected research can be restarted by linking a fresh matching walk-forward run at start.
+
+**Q7-A rotation freeze separation (2026-12-20, ADR 037).**
+`freeze_rotation_lab` freezes multi-symbol rotation parameters from only the
+pre-holdout prefix and emits a deterministic fingerprint-bound artifact with the
+fold clock and per-fold rebalance phase. `evaluate_rotation_holdout` verifies the
+artifact and prefix before running exactly one frozen tuple once. The quant
+upgrade runner now has `freeze` and authorization-gated `evaluate` stages;
+R2b-60 is a separate comparator on the same clock. Manifest provenance can bind
+fingerprint v2, policy version and freeze hashes as typed verified fields. H1
+remains locked and no real batch, bot, order or deployment occurred.

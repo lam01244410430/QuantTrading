@@ -1052,3 +1052,53 @@ reservations or a snapshot/preregistration fingerprint mismatch. H1 remains
 locked and no real batch was reserved or measured as part of this infrastructure
 change. Verification: focused governance/batch tests passed (9 tests), Ruff
 passed, and the CLI help/import path compiles.
+
+
+## 2026-12-20 — Q7-A rotation freeze/holdout separation
+
+Implemented ADR 037. `backend.research_lab` now separates multi-symbol rotation
+freezing from bounded holdout evaluation: the freeze artifact is deterministic,
+records policy/comparator/input fingerprints and the fold clock/rebalance phase,
+and the evaluator fails closed on artifact or prefix hash mismatch before running
+exactly one frozen tuple once. `scripts/research_quant_upgrade.py` adds `freeze`
+and authorization-gated `evaluate` stages; candidate rotation consumes the
+pre-registered N=83–84 batch only once, while the R2b-60 comparator is frozen
+separately on the same fold clock without consuming candidate trials. Manifests
+now have typed fingerprint-v2/policy/freeze provenance fields that admission
+verification can require exactly. H1 remains locked; no real rotation batch was
+run, no bot/order action occurred and nothing deployed. Verification: focused
+freeze/manifest/research-lab/rotation tests passed (64 passed, 12 Compose-gated
+skips) and Ruff passed on changed files.
+
+## 2026-12-20 — Q7-A review hardening
+
+Addressed Devin Review findings in the unmerged rotation-freeze layer after the
+lower Q7-A layers had already merged. Factor panels now accept canonical
+snapshot `start_ms`/`end_ms` without eager fallback `KeyError`, report exclusive
+segment end boundaries, and treat floating-point rounding noise in constant IC
+grids as zero variance instead of false significance. Canonical snapshot rows
+now expose UTC `open_ts` alongside `open_ms`, allowing rotation freeze and
+holdout evaluation to use the existing rotation engine clock. Snapshot source
+metadata no longer embeds a volatile fetch timestamp; preparation refuses to
+replace a pinned snapshot with a different hash, registration reuses the
+existing artifact for the same snapshot and refuses wrong snapshot windows or a
+different pinned snapshot, and candidate freeze verifies factor-discovery
+snapshot/registration provenance. Holdout evaluation now requires the requested
+UTC start/end to be actual available boundaries, so a short H1 snapshot cannot
+pass as a complete evaluation. Verification: 42 focused Q7-A/factor/rotation
+tests passed, Ruff passed, and `git diff --check` passed.
+
+## 2026-12-20 — Q7-A funding completeness masking
+
+Refined funding evidence handling after review. Discovery measurement no longer
+aborts every registered trial when a funding print is missing. Instead, it
+identifies interior, leading and trailing funding intervals beyond Binance UM's
+maximum eight-hour cadence plus a one-minute timestamp tolerance, then marks
+only bar buckets intersecting those intervals as unavailable. Rolling funding
+features that span those bars become missing evidence, while unaffected funding
+windows and all non-funding hypotheses remain measurable. The shared funding
+bucker also now uses explicit bar open/close boundaries: prints inside the
+first bar are included, while older prints before that bar are not pulled into
+it. Verification: all non-Compose backend tests passed (163), focused snapshot
+and Q7-A tests passed, Ruff passed and `git diff --check` passed. No holdout,
+live bot/order action or deployment occurred.
