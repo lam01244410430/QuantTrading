@@ -1290,3 +1290,11 @@ threshold; momentum, MA gap and taker-buy did not; funding was missing evidence.
 Appended `blocked` ledger events for Q7-A rebalance 3/7 because the registered
 selection rule requires two families. No rotation freeze, holdout, bot or
 production change.
+
+Lam approved a follow-up batch. Registered Q7-L (`scripts/research_q7a_lowvol.py`,
+`q7l-preregistration.json`): single-component composite rotation on the Q7-A
+volatility family winner F05 (volatility 20, low), same universe, top-2,
+BTC SMA 200, policy caps, train 800/test 100, rebalance grid 3/7 reserved as
+N=85-86, gate verdict good + DSR>=0.6 at N=86 + >=4 folds + >=10 fills + >=7
+profitable folds + OOS Sharpe >= R2b-60 comparator; cost scan 0.002/15 bps is
+reported only. Registration committed before the rotation run. H1 stays locked.
