@@ -6,7 +6,7 @@
   funding values spanning a gap become missing rather than partial evidence.
 
 - Rotation execution feasibility hardening is implemented on the ADR 038
-  layer: sandbox top-ups account for the protective IOC price band, obviously
+  layer: sandbox top-ups account for the rounded protective IOC price band, obviously
   unfundable policy-capped budgets fail fast at bot validation, and invalid
   mid-period risk states preserve zero-target exit pressure while still testing
   price drift in retained positions.
