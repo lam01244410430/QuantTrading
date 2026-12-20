@@ -363,6 +363,42 @@ def test_paper_rotation_delta_intents_increase_and_trim_to_target(replay_databas
 
 
 @requires_database
+def test_paper_rotation_buy_topup_uses_available_free_quote(replay_database):
+    async def scenario(engine):
+        latest = START + 209 * DAY
+        now = latest + DAY
+        books = trading.Books(books={"ETHUSDT": {
+            "bids": [(Decimal("100"), Decimal("100"))], "asks": [(Decimal("100"), Decimal("100"))],
+        }})
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection, state={"positions": {"ETHUSDT": "0.25"}})
+            await connection.execute(insert(paper_balances), [
+                {"username": USER, "asset": market.QUOTE_ASSET, "free": Decimal("10"), "locked": Decimal("0")},
+                {"username": USER, "asset": "ETH", "free": Decimal("0.25"), "locked": Decimal("0")},
+            ])
+            await connection.execute(insert(candles), [
+                {**_bar("ETHUSDT", 209), "timeframe": "1m", "open_ts": now, "close": 100},
+            ])
+            await connection.execute(insert(paper_bot_intents).values(
+                id=uuid4(), bot_id=bot_id, exchange=market.EXCHANGE, market=market.MARKET,
+                symbol="ETHUSDT", timeframe="1d", open_ts=latest, action="BUY", detail="rotation",
+                target_notional=Decimal("50"), policy_version=bots.ROTATION_RUNTIME_POLICY_VERSION,
+            ))
+
+        assert await bots.execute_intents(engine, now, books=books) == 1
+        async with engine.connect() as connection:
+            state = await connection.scalar(select(paper_bots.c.state).where(paper_bots.c.id == bot_id))
+            quantity = Decimal(state["positions"]["ETHUSDT"])
+            assert Decimal("0.25") < quantity < Decimal("0.35")
+            order = (await connection.execute(select(paper_trade_orders.c.quantity).where(
+                paper_trade_orders.c.bot_id == bot_id,
+            ))).one()
+            assert order.quantity < Decimal("0.25")
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
 def test_rotation_midperiod_invalid_risk_reduces_once_without_rebalance_clock(replay_database):
     async def scenario(engine):
         risk_rotation = {

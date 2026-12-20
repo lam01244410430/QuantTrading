@@ -1194,6 +1194,11 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
             if budget <= 0:
                 await close("cancelled", "rotation_up_to_date")
                 return 0
+            await trading._ensure_balances(connection, bot["username"], {market.QUOTE_ASSET})
+            free_quote = await connection.scalar(select(paper_balances.c.free).where(
+                paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
+            )) or Decimal("0")
+            budget = min(budget, Decimal(free_quote) / (Decimal("1") + trading.FEES.taker_rate))
             risk_block = await _rotation_pre_submit_risk_block(
                 connection, bot, intent, position_qty, symbol, now,
             )
@@ -1382,6 +1387,9 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             elif bot["strategy"] == "consensus":
                 quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
                 budget = min(budget, _tier_budget(bot, quote["free"]))
+            elif rotation and target_notional is not None:
+                quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
+                budget = min(budget, quote["free"])
             quantity = budget / price
         else:
             base = (await adapter.balances()).get(market.base_asset(symbol)) or {
