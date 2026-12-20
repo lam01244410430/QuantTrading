@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-20 — Q7-L low-volatility rotation: fail.** Registered after Q7-A
+(N=85-86, `q7l-preregistration.json` committed before the run). OOS 13 folds:
+Sharpe 0.67, return +65.5%, MDD 22.4%, DSR 0.63 at N=86, verdict `weak`
+(5/13 profitable folds, need 7) and below the R2b-60 comparator (Sharpe 0.94,
++282.6%, MDD 52.8%). Cost scan 0.002/15 bps: Sharpe 0.45. No rotation passes
+the registered gate; cumulative trial count is now N=86. H1 stays locked.
+
 **2026-12-20 — Q7-A discovery measured: insufficient_factors.** Snapshot
 `2096ab33…62b6`, preregistration `a0b82f47…2051`, discovery artifact
 `9e8153e1…8593`. Only the volatility family passed (F05 low-vol 20: signed IC

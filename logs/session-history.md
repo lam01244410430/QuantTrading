@@ -1298,3 +1298,8 @@ BTC SMA 200, policy caps, train 800/test 100, rebalance grid 3/7 reserved as
 N=85-86, gate verdict good + DSR>=0.6 at N=86 + >=4 folds + >=10 fills + >=7
 profitable folds + OOS Sharpe >= R2b-60 comparator; cost scan 0.002/15 bps is
 reported only. Registration committed before the rotation run. H1 stays locked.
+
+Ran Q7-L (`run`, 12 s). Result `fail`: DSR passed (0.63 >= 0.6) but verdict
+`weak` with 5/13 profitable folds and OOS Sharpe 0.67 below the R2b-60
+comparator's 0.94. Drawdown was 22.4% versus the comparator's 52.8%. Trials
+N=85-86 completed in the ledger. No bot, holdout or production change.
