@@ -1,5 +1,13 @@
 # Active context
 
+**2026-12-20 — Q7-A batch registered, not measured.** The owner asked to focus on
+alpha. The pre-registered Q7-A batch now has a committed public-data snapshot
+(`snapshot_sha256=2096ab33…62b6`, 10 symbols, 1d, 2021-01-01→2026-12-10;
+December 2026 funding not yet archived, outside discovery), the canonical
+preregistration (`a0b82f47…2051`) and a hash-chained ledger reserving N=73–84.
+Discovery measurement waits for Lam's batch sign-off per plan §7.5. H1 stays
+locked.
+
 **2026-12-20 — Branch audit hygiene.** After the quant-evolution stack merged,
 104 confirmed-merged non-backup branches were deleted. `plan/quant-upgrade`,
 `research/round3-perfect-bot` and `design/short-hedge` were also deleted because

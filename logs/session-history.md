@@ -1266,3 +1266,14 @@ uses `FOR UPDATE`, and passes twenty consecutive Compose runs with the
 read-only refresh. No merge,
 deploy, running-bot mutation, holdout access or live/order authorization
 occurred.
+
+## 2026-12-20 — Q7-A batch snapshot and registration
+
+Ran `scripts/research_quant_upgrade.py prepare-snapshot` and `register` on
+public Binance data (spot klines via data-api.binance.vision, funding via the
+data.binance.vision archive). Preflight is valid; every symbol has 2,169 bars
+and full taker coverage; funding ends 2026-12-01 because the December archive
+is not published, which only affects windows after discovery. The ledger
+reserves trials N=73–84 (F01–F10, Q7-A rebalance 3/7). Artifacts are committed
+before any measurement. No factor was measured, no holdout opened, no bot or
+production state touched.
