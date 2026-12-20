@@ -517,6 +517,17 @@ def test_rotation_delta_actions_cover_increase_trim_exit_and_entry():
     assert actions == {"BTCUSDT": "BUY", "BNBUSDT": "SELL", "ETHUSDT": "BUY"}
 
 
+def test_midperiod_risk_weights_keep_drift_but_honor_exit_targets():
+    current = {"BTCUSDT": 0.6, "ETHUSDT": 0.2, "BNBUSDT": 0.0}
+    symbols = ["BTCUSDT", "ETHUSDT", "BNBUSDT"]
+
+    assert bots._rotation_midperiod_risk_weights(
+        current, {"BTCUSDT": "0.5"}, symbols,
+    ) == {"BTCUSDT": 0.6, "ETHUSDT": 0.0, "BNBUSDT": 0.0}
+    assert bots._rotation_midperiod_risk_weights(current, {}, symbols) == dict.fromkeys(symbols, 0.0)
+    assert bots._rotation_midperiod_risk_weights(current, None, symbols) == current
+
+
 def test_rotation_risk_overlay_missing_history_is_reduce_only():
     spec = RotationRequest.model_validate({
         **ROTATION,

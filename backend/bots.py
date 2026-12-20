@@ -511,6 +511,16 @@ def _rotation_risk_overlay(spec, params, bars, positions, weights, total_budget,
     return adjusted, diagnostics
 
 
+def _rotation_midperiod_risk_weights(current_weights, stored_target, symbols):
+    if stored_target is None:
+        return dict(current_weights)
+    return {
+        symbol: current_weights.get(symbol, 0.0)
+        if Decimal(str(stored_target.get(symbol, "0"))) > 0 else 0.0
+        for symbol in symbols
+    }
+
+
 def _rotation_delta_actions(positions, target_notional, closes, usable):
     actions = {}
     for symbol in sorted((set(positions) | set(target_notional)) & usable):
@@ -605,8 +615,11 @@ async def _decide_rotation(connection, bot, rows, interval, now):
         current_weights, _missing_drift_marks = _rotation_current_weights(
             positions, bars, list(spec.symbols), total_budget,
         )
+        risk_weights = _rotation_midperiod_risk_weights(
+            current_weights, bot["state"].get("target"), list(spec.symbols),
+        )
         adjusted_weights, risk_diagnostics = _rotation_risk_overlay(
-            spec, bot["params"], bars, positions, current_weights, total_budget, interval,
+            spec, bot["params"], bars, positions, risk_weights, total_budget, interval,
         )
         if not risk_diagnostics or not risk_diagnostics["reduce_only"]:
             return hedge_created
