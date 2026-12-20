@@ -185,6 +185,33 @@ def _slice_series(series: Mapping[str, Sequence[Mapping]], end: int) -> dict[str
     return {symbol: bars[:end] for symbol, bars in series.items()}
 
 
+def _is_explicit_index(value) -> bool:
+    return isinstance(value, int) and abs(value) < 1_000_000_000_000
+
+
+def _exclusive_series_end_ms(clock: Sequence[Mapping]) -> int:
+    last = clock[-1]
+    if last.get("close_ms") is not None:
+        return int(last["close_ms"]) + 1
+    if len(clock) >= 2:
+        return 2 * _bar_open_ms(last) - _bar_open_ms(clock[-2])
+    return _bar_open_ms(last)
+
+
+def _validate_holdout_boundaries(clock: Sequence[Mapping], start, end, start_index: int, end_index: int) -> None:
+    if not _is_explicit_index(start):
+        start_ms = _utc_milliseconds(start)
+        if start_index >= len(clock) or _bar_open_ms(clock[start_index]) != start_ms:
+            raise ValueError("invalid holdout bounds")
+    if not _is_explicit_index(end):
+        end_ms = _utc_milliseconds(end)
+        if end_index < len(clock):
+            if _bar_open_ms(clock[end_index]) != end_ms:
+                raise ValueError("invalid holdout bounds")
+        elif end_index == len(clock) and end_ms != _exclusive_series_end_ms(clock):
+            raise ValueError("invalid holdout bounds")
+
+
 def evaluate_rotation_holdout(
     series: Mapping[str, Sequence[Mapping]],
     *,
@@ -206,6 +233,7 @@ def evaluate_rotation_holdout(
     prefix_bars = int(frozen["prefix_bars"])
     if end_index <= start_index or start_index < prefix_bars:
         raise ValueError("invalid holdout bounds")
+    _validate_holdout_boundaries(clock, start, end, start_index, end_index)
     prefix = _slice_series(series, prefix_bars)
     actual_prefix = series_fingerprint_v2(prefix, interval=frozen["interval"])
     if actual_prefix != frozen["prefix_sha256"]:

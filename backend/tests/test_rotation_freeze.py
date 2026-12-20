@@ -147,3 +147,13 @@ def test_evaluate_rotation_holdout_rejects_tampered_or_invalid_bounds():
         evaluate_rotation_holdout(series, frozen=tampered, start=70, end=90)
     with pytest.raises(ValueError, match="invalid holdout bounds"):
         evaluate_rotation_holdout(series, frozen=frozen, start=60, end=90)
+
+def test_evaluate_rotation_holdout_rejects_unavailable_requested_end():
+    series = rotation_series()
+    prefix = {symbol: bars[:70] for symbol, bars in series.items()}
+    frozen, _freeze_result = freeze(prefix)
+    start = datetime(2024, 1, 1, tzinfo=timezone.utc) + timedelta(days=70)
+    too_late = datetime(2024, 1, 1, tzinfo=timezone.utc) + timedelta(days=91)
+
+    with pytest.raises(ValueError, match="invalid holdout bounds"):
+        evaluate_rotation_holdout(series, frozen=frozen, start=start, end=too_late)
