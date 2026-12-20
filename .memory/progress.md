@@ -1,5 +1,12 @@
 # Progress
 
+- Q7-A review hardening is implemented in the rotation-freeze layer: snapshot
+  millisecond windows work in factor panels, constant IC grids no longer gain
+  false ICIR/p-values from rounding noise, exclusive segment/holdout ends are
+  explicit, canonical snapshot rows are compatible with the rotation clock,
+  snapshot/registration retries are pinned, stale discovery provenance is
+  rejected, and incomplete holdout data fails closed.
+
 - Q7-A governance infrastructure is implemented behind ADR 036: canonical
   pre-registration artifacts, exact trial configuration hashes, hash-chained
   JSONL ledger validation/appends, idempotent same-config retry reservations,
@@ -248,3 +255,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] PR #63 review follow-up: retry non-paper non-consensus exits until flat, clear exit state on flat positions, and book sub-lot/under-minimum-notional SELL dust as zero for every strategy. Fake-exchange regressions cover zero/partial fills, later re-entry, paper isolation and consensus dust; production was not changed.
 - [x] Add 1m paper bot candles and widen the persisted interval constraint without changing backtest intervals or exchange/live research gating; Compose backend tests (85), Ruff, web Vitest (7) and typecheck passed.
 - [x] Q7-A rotation freeze/evaluate separation (ADR 037): deterministic frozen rotation artifacts, prefix-fingerprint verification, one-shot holdout evaluation, runner freeze/evaluate stages, same-clock R2b-60 comparator metadata, typed manifest policy/freeze provenance. H1 remains locked; no real batch or bot/order action.
+- [x] Q7-A review hardening: factor-panel snapshot windows/constant-IC inference, retry-pinned snapshot registration, discovery provenance checks, rotation-engine clock compatibility and complete-holdout boundary enforcement.

@@ -1069,3 +1069,21 @@ verification can require exactly. H1 remains locked; no real rotation batch was
 run, no bot/order action occurred and nothing deployed. Verification: focused
 freeze/manifest/research-lab/rotation tests passed (64 passed, 12 Compose-gated
 skips) and Ruff passed on changed files.
+
+## 2026-12-20 — Q7-A review hardening
+
+Addressed Devin Review findings in the unmerged rotation-freeze layer after the
+lower Q7-A layers had already merged. Factor panels now accept canonical
+snapshot `start_ms`/`end_ms` without eager fallback `KeyError`, report exclusive
+segment end boundaries, and treat floating-point rounding noise in constant IC
+grids as zero variance instead of false significance. Canonical snapshot rows
+now expose UTC `open_ts` alongside `open_ms`, allowing rotation freeze and
+holdout evaluation to use the existing rotation engine clock. Snapshot source
+metadata no longer embeds a volatile fetch timestamp; preparation refuses to
+replace a pinned snapshot with a different hash, registration reuses the
+existing artifact for the same snapshot and refuses wrong snapshot windows or a
+different pinned snapshot, and candidate freeze verifies factor-discovery
+snapshot/registration provenance. Holdout evaluation now requires the requested
+UTC start/end to be actual available boundaries, so a short H1 snapshot cannot
+pass as a complete evaluation. Verification: 42 focused Q7-A/factor/rotation
+tests passed, Ruff passed, and `git diff --check` passed.
