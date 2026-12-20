@@ -1,5 +1,14 @@
 # Active context
 
+**2026-12-20 — Q7-A review hardening.** Rotation-freeze review fixes close
+several evidence-integrity holes before Q7-A is run: factor panels accept
+snapshot `start_ms`/`end_ms`, report exclusive segment ends and suppress
+floating-point false significance for constant IC grids; canonical snapshot rows
+expose `open_ts` for the rotation engine; snapshot preparation/registration is
+retry-pinned and refuses replacement or wrong windows; candidate freezes verify
+discovery provenance; and holdout evaluation rejects boundaries the series
+cannot satisfy instead of silently shortening H1.
+
 **2026-12-20 — Q7-A governance artifacts.** ADR 036 adds canonical
 pre-registration generation, a hash-chained append-only trial ledger and the
 `research_quant_upgrade.py` prepare/register/measure-discovery pipeline. H1 is
