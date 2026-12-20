@@ -18,11 +18,17 @@ def raw_kline(open_ms):
     ]
 
 
-def small_snapshot():
+def small_snapshot(*, dense_funding=False):
     rows = normalize_klines([raw_kline(START + index * STEP) for index in range(3)], "BTCUSDT", "1d")
+    funding = [{"symbol": "BTCUSDT", "funding_time_ms": START + STEP + 1000, "rate": "0.0001"}]
+    if dense_funding:
+        funding = [
+            {"symbol": "BTCUSDT", "funding_time_ms": START + index * (8 * 3_600_000), "rate": "0.0001"}
+            for index in range(9)
+        ]
     return build_snapshot(
         rows,
-        [{"symbol": "BTCUSDT", "funding_time_ms": START + STEP + 1000, "rate": "0.0001"}],
+        funding,
         symbols=["BTCUSDT"],
         interval="1d",
         start_ms=START,
@@ -51,7 +57,7 @@ def test_series_from_snapshot_rejects_tampered_input():
 
 
 def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch):
-    snapshot = small_snapshot()
+    snapshot = small_snapshot(dense_funding=True)
     preregistration = build_q7a_preregistration(
         snapshot_sha256=snapshot["sha256"], code_version="commit",
     )
@@ -85,3 +91,13 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
     assert captured["kwargs"] == {"horizon": 3, "min_symbols": 8, "hac_lag": 3}
     assert len(captured["hypotheses"]) == 10
     assert datetime.fromisoformat(result["created_at"]).tzinfo == timezone.utc
+
+def test_measure_factor_discovery_rejects_funding_gaps():
+    snapshot = small_snapshot()
+    preregistration = build_q7a_preregistration(
+        snapshot_sha256=snapshot["sha256"], code_version="commit",
+    )
+    preregistration["sha256"] = "pre-hash"
+
+    with pytest.raises(SnapshotError, match="incomplete funding coverage"):
+        measure_factor_discovery(snapshot, preregistration, code_version="commit")

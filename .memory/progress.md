@@ -1,5 +1,9 @@
 # Progress
 
+- Q7-A discovery measurement rejects incomplete funding coverage before factor
+  inference whenever funding-rate hypotheses are registered, closing the gap
+  where sparse or missing prints could otherwise be scored as evidence.
+
 - Q7-A review hardening is implemented in the rotation-freeze layer: snapshot
   millisecond windows work in factor panels, constant IC grids no longer gain
   false ICIR/p-values from rounding noise, exclusive segment/holdout ends are

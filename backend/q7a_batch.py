@@ -2,12 +2,41 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 
 from .alpha_study import select_discovery_factors, study_factor_panel
 from .manifest import _code_version
 from .research_data import SnapshotError, attach_funding_rows, verify_snapshot
+
+# UM funding prints are at most eight hours apart. A minute of tolerance avoids
+# rejecting exact exchange timestamps while still catching one missing print,
+# whose observed gap is sixteen hours.
+MAX_FUNDING_GAP_MS = 8 * 3_600_000 + 60_000
+
+
+def _has_complete_funding(times: Sequence[int], start_ms: int, end_ms: int) -> bool:
+    if not times:
+        return False
+    bounds = [start_ms, *times, end_ms]
+    return all(later - earlier <= MAX_FUNDING_GAP_MS for earlier, later in zip(bounds, bounds[1:]))
+
+
+def validate_funding_coverage(snapshot: Mapping) -> None:
+    """Fail closed when funding hypotheses would be measured on partial prints."""
+    start_ms = int(snapshot["window"]["start_ms"])
+    end_ms = int(snapshot["window"]["end_ms"])
+    incomplete = []
+    for symbol in snapshot["symbols"]:
+        times = sorted(
+            int(row["funding_time_ms"])
+            for row in snapshot.get("funding_prints", [])
+            if row["symbol"] == symbol
+        )
+        if not _has_complete_funding(times, start_ms, end_ms):
+            incomplete.append(symbol)
+    if incomplete:
+        raise SnapshotError("incomplete funding coverage for " + ",".join(incomplete))
 
 
 def series_from_snapshot(snapshot: Mapping) -> dict[str, list[dict]]:
@@ -44,6 +73,8 @@ def measure_factor_discovery(
     """Run the pre-registered discovery measurement without touching holdout data."""
     measurement = preregistration["factor_measurement"]
     discovery = preregistration["discovery"]
+    if any(hypothesis["feature"] == "funding_rate" for hypothesis in measurement["hypotheses"]):
+        validate_funding_coverage(snapshot)
     panel = study_factor_panel(
         series_from_snapshot(snapshot),
         measurement["hypotheses"],
