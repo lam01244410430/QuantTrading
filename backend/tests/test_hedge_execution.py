@@ -14,13 +14,15 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import bots, market, trading
 from backend.database import (
-    admins, candles, funding_rates, paper_balances, paper_bot_intents, paper_bots, paper_trade_orders,
+    admins, candles, funding_rates, paper_balances, paper_bot_events, paper_bot_intents, paper_bots,
+    paper_risk_settings, paper_trade_orders,
 )
+from backend.schemas import PaperOrderRequest
 
 SPEC = {
     "symbols": ["BTCUSDT", "ETHUSDT", "BNBUSDT"],
@@ -114,7 +116,7 @@ async def _seed_bars(connection, start, upto, *, omit=()):
 async def _hedge_intents(connection, bot_id):
     rows = (await connection.execute(select(paper_bot_intents).where(
         paper_bot_intents.c.bot_id == bot_id,
-        paper_bot_intents.c.detail.in_(bots.HEDGE_DETAILS),
+        paper_bot_intents.c.market == bots.HEDGE_MARKET,
     ).order_by(paper_bot_intents.c.created_at))).mappings().all()
     return rows
 
@@ -180,6 +182,189 @@ def test_hedge_opens_after_confirm_and_books_isolated_margin(replay_database):
             await _seed_bars(connection, 0, 6)
             await _seed_funding(connection)
         await _open_hedge(engine, bot_id)
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_configured_account_hedge_cap_rejects_oversized_open(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection)
+            await _seed_bars(connection, 0, 6)
+            await _seed_funding(connection)
+            await trading._ensure_risk_settings(connection, USER)
+            await connection.execute(update(paper_risk_settings).where(
+                paper_risk_settings.c.username == USER,
+            ).values(max_hedge_margin_pct=Decimal("10")))
+            now = START + DAY * 7
+            assert await bots.decide(connection, bot_id, now) is True
+            await connection.execute(insert(candles).values(_price_candle(now, 98)))
+        assert await bots.execute_intents(engine, START + DAY * 7, books=trading.Books(books={})) == 0
+        async with engine.connect() as connection:
+            intents = await _hedge_intents(connection, bot_id)
+            assert len(intents) == 1
+            assert intents[0]["status"] == "rejected"
+            assert intents[0]["detail"] == "account_hedge_cap"
+            event = (await connection.execute(select(paper_bot_events).where(
+                paper_bot_events.c.bot_id == bot_id,
+            ))).mappings().one()
+            assert event["action"] == "REJECTED"
+            assert event["detail"] == "account_hedge_cap"
+            assert await trading._open_hedge_margin(connection, USER) == Decimal("0")
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_account_hedge_cap_rejects_second_open_when_margin_is_full(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            first_id = await _seed_bot(connection)
+            second_id = await _seed_bot(connection, order_notional_usdt=Decimal("2000"))
+            await _seed_bars(connection, 0, 6)
+            await _seed_funding(connection)
+        await _open_hedge(engine, first_id)
+        now = START + DAY * 7
+        async with engine.begin() as connection:
+            assert await bots.decide(connection, second_id, now) is True
+        assert await bots.execute_intents(engine, now, books=trading.Books(books={})) == 0
+        async with engine.connect() as connection:
+            intents = await _hedge_intents(connection, second_id)
+            assert len(intents) == 1
+            assert intents[0]["status"] == "rejected"
+            assert intents[0]["detail"] == "account_hedge_cap"
+            first_state = await _bot_state(connection, first_id)
+            second_state = await _bot_state(connection, second_id)
+            assert first_state["hedge"]["status"] == "open"
+            assert "hedge" not in second_state or second_state["hedge"].get("status") != "open"
+            assert await trading._open_hedge_margin(connection, USER) == Decimal("2500")
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_hedge_equity_refresh_counts_first_buy_without_deadlock(
+    replay_database, monkeypatch,
+):
+    async def scenario(engine):
+        now = START + DAY * 7
+        spec = {
+            **SPEC,
+            "hedge": {**SPEC["hedge"], "hedge_pct": "0.5"},
+        }
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection, rotation_spec=spec)
+            await _seed_bars(connection, 0, 6)
+            await _seed_funding(connection)
+            await trading._ensure_balances(connection, USER, set())
+            await trading._ensure_risk_settings(connection, USER)
+            await connection.execute(update(paper_risk_settings).where(
+                paper_risk_settings.c.username == USER,
+            ).values(max_order_notional_usdt=Decimal("10000"), max_position_pct=Decimal("100")))
+            assert await bots.decide(connection, bot_id, now) is True
+            await connection.execute(insert(candles).values(_price_candle(now, 98)))
+
+        hedge_ready = asyncio.Event()
+        placement_done = asyncio.Event()
+        scan_started = asyncio.Event()
+        allow_commit = asyncio.Event()
+        first_scan_result = asyncio.Event()
+        allow_hedge_continue = asyncio.Event()
+        btc_locked = asyncio.Event()
+        original_lock = trading._lock_balances
+        first_hedge_scan = True
+        first_scan_assets = set()
+
+        async def lock_balances(connection, username):
+            nonlocal first_hedge_scan
+            task = asyncio.current_task()
+            if first_hedge_scan and task is not None and task.get_name() == "hedge-scan":
+                first_hedge_scan = False
+                hedge_ready.set()
+                await placement_done.wait()
+                scan_started.set()
+                result = await original_lock(connection, username)
+                first_scan_assets.update(result)
+                first_scan_result.set()
+                if "BTC" not in result:
+                    await allow_hedge_continue.wait()
+                return result
+            return await original_lock(connection, username)
+
+        async def hedge_scan_blocked():
+            async with engine.connect() as connection:
+                for _ in range(500):
+                    waiting = await connection.scalar(text(
+                        "SELECT 1 FROM pg_stat_activity "
+                        "WHERE datname = current_database() "
+                        "AND wait_event_type = 'Lock' "
+                        "AND query ILIKE '%FROM paper_balances%' "
+                        "LIMIT 1"
+                    ))
+                    if waiting:
+                        return True
+                    await asyncio.sleep(0.01)
+            return False
+
+        monkeypatch.setattr(trading, "_lock_balances", lock_balances)
+        books = trading.Books(books={
+            "BTCUSDT": {
+                "bids": [(Decimal("99"), Decimal("1000"))],
+                "asks": [(Decimal("100"), Decimal("1000"))],
+            },
+        })
+        order = PaperOrderRequest.model_validate({
+            "symbol": "BTCUSDT", "side": "BUY", "type": "MARKET", "quantity": "70",
+        })
+
+        async def buy():
+            async with engine.begin() as connection:
+                await trading._place_order(connection, USER, order, now, books=books)
+                placement_done.set()
+                await allow_commit.wait()
+
+        competitor_errors = []
+
+        async def competing_order_lock():
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(select(paper_balances).where(
+                        paper_balances.c.username == USER,
+                        paper_balances.c.asset == "BTC",
+                    ).with_for_update())
+                    btc_locked.set()
+                    await connection.execute(select(paper_balances).where(
+                        paper_balances.c.username == USER,
+                        paper_balances.c.asset == market.QUOTE_ASSET,
+                    ).with_for_update())
+            except Exception as error:
+                competitor_errors.append(error)
+
+        hedge_task = asyncio.create_task(
+            bots.execute_intents(engine, now, books=trading.Books(books={})),
+            name="hedge-scan",
+        )
+        await asyncio.wait_for(hedge_ready.wait(), 5)
+        buy_task = asyncio.create_task(buy(), name="spot-buy")
+        await asyncio.wait_for(placement_done.wait(), 5)
+        await asyncio.wait_for(scan_started.wait(), 5)
+        assert await asyncio.wait_for(hedge_scan_blocked(), 5)
+        allow_commit.set()
+        await asyncio.wait_for(first_scan_result.wait(), 5)
+        competitor_task = asyncio.create_task(competing_order_lock(), name="competing-order")
+        await asyncio.wait_for(btc_locked.wait(), 5)
+        allow_hedge_continue.set()
+        assert await asyncio.wait_for(hedge_task, 5) == 1
+        await asyncio.wait_for(buy_task, 5)
+        await asyncio.wait_for(competitor_task, 5)
+        assert competitor_errors == []
+        assert "BTC" not in first_scan_assets
+        async with engine.connect() as connection:
+            state = await _bot_state(connection, bot_id)
+            assert state["hedge"]["status"] == "open"
+            intent = (await _hedge_intents(connection, bot_id))[0]
+            assert intent["status"] == "placed"
 
     _with_database(replay_database, scenario)
 

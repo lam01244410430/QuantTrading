@@ -1,6 +1,6 @@
 # Roadmap: from rule-based bots to a quantitative research workflow
 
-**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)), Q4 ([ADR 018](../.adr/018-volatility-sizing.md)), Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)), Q6 ([ADR 020](../.adr/020-research-gate.md)), and Q9 ([ADR 033](../.adr/033-execution-cost-calibration.md)) are implemented. ADR 034–039 add the Quant-evolution governance contracts for snapshot fingerprints, factor-panel inference, pre-registration, rotation freeze/evaluate separation, delta-aware runtime execution and forward validation. Those contracts are not research approval: no real Q7-A batch has been reserved or measured, no holdout has been opened, and no scaling or live authorization follows from them. Each phase lands as its own
+**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)), Q4 ([ADR 018](../.adr/018-volatility-sizing.md)), Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)), Q6 ([ADR 020](../.adr/020-research-gate.md)), and Q9 ([ADR 033](../.adr/033-execution-cost-calibration.md)) are implemented. ADR 034–040 add the Quant-evolution governance contracts for snapshot fingerprints, factor-panel inference, pre-registration, rotation freeze/evaluate separation, delta-aware runtime execution and forward validation. Those contracts are not research approval: no real Q7-A batch has been reserved or measured, no holdout has been opened, and no scaling or live authorization follows from them. Each phase lands as its own
 PR and updates this file, an ADR where an architectural choice changes,
 `.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
 beside [roadmap-live](roadmap-live.md), which covers market streams,
@@ -34,6 +34,10 @@ current contract layers are:
 - [ADR 039](../.adr/039-forward-validation-protocol.md): existing J1/R2b paper
   bots are evidence only under the registered minimum-sample, intervention,
   comparator and authority rules.
+- [ADR 040](../.adr/040-paper-account-hedge-cap.md): paper hedge concentration
+  is capped across the whole account at a configurable margin percentage;
+  existing hedges are grandfathered while new oversized opens reject instead of
+  resizing.
 
 The historical phase table below remains useful context, but the execution
 plan and ADRs above are the current source of truth for the upgrade gate.

@@ -104,6 +104,15 @@
   is 10,000 USDT and the account is about 10,000. Added database regressions
   for a low bot cap and an account-balance cap.
 
+- ADR 040 adds an account-level paper hedge concentration control: the owner's
+  total open hedge margin must fit a configurable percentage of paper account
+  equity before any new hedge open is booked. The default is 25%; existing
+  hedges are grandfathered, over-cap candidates reject as `account_hedge_cap`
+  instead of resizing, unknown hedge state fails closed, and cap changes write
+  intervention audit rows. Equity refresh after the risk-row serialization
+  point is read-only so newly inserted asset rows do not invert balance lock
+  order. Paper risk status/BFF/UI expose aggregate hedge margin diagnostics.
+
 - Q9 execution-cost calibration is implemented per ADR 033 on independent
   branch `devin/1797174895-q9-execution-cost-calibration` from `origin/main`
   at `98620ab`. The owner-scoped endpoint measures linked spot bot MARKET fills

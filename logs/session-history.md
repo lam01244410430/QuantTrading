@@ -1227,3 +1227,42 @@ research runs, the unmerged F14/F15 and F16/F17 factor backups that remain
 outside Q7-A unless separately registered, and the merged portfolio-optimizer
 backup retained with the backup set pending explicit owner retirement. No
 research trial, holdout, bot, order or deployment action occurred.
+
+
+## 2026-12-20 — Account-level paper hedge margin cap
+
+Implemented ADR 040 on branch `devin/1797768308-account-hedge-cap`. Paper risk
+settings now carry `max_hedge_margin_pct` with migration
+`0036_paper_hedge_account_cap`, defaulting to 25% of account equity and bounded
+in `(0,100]`. Hedge execution aggregates open margin across the owner's rotation
+bots after shared balance and risk-row locks, fails closed when hedge state is
+unknown/malformed, and rejects new oversized opens as `account_hedge_cap` rather
+than resizing them. Existing legacy hedges are grandfathered. Risk updates
+require the cap explicitly and audit cap changes as `paper.risk.hedge_cap` with
+before/after values and an evidence-window split marker. Risk status now exposes
+aggregate `hedge_margin_usdt`/`hedge_margin_pct`; the BFF and localized Trade
+risk panel edit the cap and display current usage. OpenAPI, API/database/roadmap
+and forward-validation docs were updated. This PR does not merge, deploy, alter
+running bots, open holdout data or authorize live/mainnet hedges. Verification:
+migration upgrade/downgrade/upgrade round-trip passed on local Compose Postgres;
+19 Compose hedge-execution tests passed; the two targeted Compose paper-risk API
+tests passed; schema/helper smoke checks passed; Ruff and `git diff --check`
+passed; web typecheck, production build and 253 web tests passed.
+
+## 2026-12-20 — Hedge-cap review race hardening
+
+Devin Review on PR #101 found two concurrency/UI edge cases in the initial
+account-cap implementation. The Trade risk form now tracks dirty state per
+field so editing one limit cannot keep an unrelated fallback hedge cap. Hedge
+execution refreshes balances after the shared risk-row serialization point to
+count a first spot buy that commits during the initial scan, using a read-only
+statement snapshot rather than locking newly inserted asset rows because that
+would invert asset lock order and deadlock against a following spot order.
+Added a deterministic database regression that reproduces the first-buy race
+and the competing BTC/USDT lock waiter. The regression waits for PostgreSQL to
+report the first hedge scan in lock wait before letting the first buy commit,
+asserts that scan missed BTC, fails with PostgreSQL deadlock when the refresh
+uses `FOR UPDATE`, and passes twenty consecutive Compose runs with the
+read-only refresh. No merge,
+deploy, running-bot mutation, holdout access or live/order authorization
+occurred.

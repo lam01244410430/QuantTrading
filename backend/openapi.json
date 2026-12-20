@@ -5023,6 +5023,35 @@
             ],
             "title": "Halted At"
           },
+          "hedge_margin_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Margin Pct"
+          },
+          "hedge_margin_usdt": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Margin Usdt"
+          },
+          "max_hedge_margin_pct": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Hedge Margin Pct",
+            "type": "string"
+          },
           "max_order_notional_usdt": {
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
             "title": "Max Order Notional Usdt",
@@ -5038,6 +5067,9 @@
           "max_order_notional_usdt",
           "max_position_pct",
           "daily_loss_limit_usdt",
+          "max_hedge_margin_pct",
+          "hedge_margin_usdt",
+          "hedge_margin_pct",
           "halted",
           "halted_at",
           "day_start_equity_usdt",
@@ -5057,6 +5089,11 @@
             "title": "Daily Loss Limit Usdt",
             "type": "string"
           },
+          "max_hedge_margin_pct": {
+            "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
+            "title": "Max Hedge Margin Pct",
+            "type": "string"
+          },
           "max_order_notional_usdt": {
             "pattern": "^[0-9]{1,10}(\\.[0-9]{1,8})?$",
             "title": "Max Order Notional Usdt",
@@ -5071,7 +5108,8 @@
         "required": [
           "max_order_notional_usdt",
           "max_position_pct",
-          "daily_loss_limit_usdt"
+          "daily_loss_limit_usdt",
+          "max_hedge_margin_pct"
         ],
         "title": "PaperRiskSettingsUpdate",
         "type": "object"
@@ -5119,6 +5157,35 @@
             ],
             "title": "Halted At"
           },
+          "hedge_margin_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Margin Pct"
+          },
+          "hedge_margin_usdt": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedge Margin Usdt"
+          },
+          "max_hedge_margin_pct": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Max Hedge Margin Pct",
+            "type": "string"
+          },
           "max_order_notional_usdt": {
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
             "title": "Max Order Notional Usdt",
@@ -5134,6 +5201,9 @@
           "max_order_notional_usdt",
           "max_position_pct",
           "daily_loss_limit_usdt",
+          "max_hedge_margin_pct",
+          "hedge_margin_usdt",
+          "hedge_margin_pct",
           "halted",
           "halted_at",
           "day_start_equity_usdt",

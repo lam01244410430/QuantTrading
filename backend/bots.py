@@ -1076,6 +1076,17 @@ async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | N
             return None
         await trading._ensure_balances(connection, bot["username"], set())
         balances = await trading._lock_balances(connection, bot["username"])
+        await trading._ensure_risk_settings(connection, bot["username"])
+        settings = (await connection.execute(
+            select(paper_risk_settings).where(
+                paper_risk_settings.c.username == bot["username"],
+            ).with_for_update()
+        )).mappings().one()
+        # A first spot buy can insert its base-asset row after the first balance
+        # scan starts. Once the shared risk row is held, order fills cannot
+        # commit underneath this measurement; refresh without row locks because
+        # locking a newly inserted asset now would invert asset lock order.
+        balances = await trading._read_balances(connection, bot["username"])
         usdt = balances[market.QUOTE_ASSET]
         # Size on this bot's capital (order notional), capped by shared USDT;
         # the open rule already ensures no spot holdings.
@@ -1088,6 +1099,11 @@ async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | N
         fee = notional * config.futures_fee_rate
         if quantity <= 0 or equity <= 0 or Decimal(usdt["free"]) < notional + fee:
             return await reject("insufficient_balance")
+        account_equity = await trading._equity_usdt(connection, balances)
+        open_margin = await trading._open_hedge_margin(connection, bot["username"])
+        margin_cap = account_equity * Decimal(settings["max_hedge_margin_pct"]) / Decimal("100")
+        if open_margin is None or open_margin + notional > margin_cap:
+            return await reject("account_hedge_cap")
         await trading._move(
             connection, bot["username"], balances, market.QUOTE_ASSET,
             -(notional + fee), notional,

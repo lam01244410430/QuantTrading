@@ -420,6 +420,8 @@ export const zh: Record<MessageKey, string> = {
   "risk.maxOrder": "单笔上限 (USDT)",
   "risk.maxPosition": "最大仓位 (%)",
   "risk.dailyLoss": "每日亏损 (USDT)",
+  "risk.maxHedgeMargin": "对冲保证金总额上限 (%)",
+  "risk.hedgeMargin": "未平仓对冲保证金 (USDT / 净值 %)",
   "risk.save": "保存风控限制",
   "risk.resume": "恢复交易",
   "risk.confirmHalt": "确认停止",

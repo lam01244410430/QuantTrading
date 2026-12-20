@@ -489,6 +489,9 @@ export interface PaperRiskStatus {
   max_order_notional_usdt: string;
   max_position_pct: string;
   daily_loss_limit_usdt: string;
+  max_hedge_margin_pct: string;
+  hedge_margin_usdt: string | null;
+  hedge_margin_pct: string | null;
   halted: boolean;
   halted_at: string | null;
   day_start_equity_usdt: string;
@@ -501,6 +504,7 @@ export interface PaperRiskSettingsUpdate {
   max_order_notional_usdt: string;
   max_position_pct: string;
   daily_loss_limit_usdt: string;
+  max_hedge_margin_pct: string;
 }
 
 export interface ExecutionCostRow {

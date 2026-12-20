@@ -4,7 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatPrice } from "@/lib/format";
-import { paperRiskSettingsFromServer, type PaperRiskSettingsValues } from "@/lib/paper-risk-form";
+import { paperRiskSettingsFromServer, type PaperRiskSettingsDirty, type PaperRiskSettingsValues } from "@/lib/paper-risk-form";
 import type { PaperRiskStatus } from "@/lib/types";
 import { useI18n } from "@/components/locale-provider";
 import { tError } from "@/lib/i18n/translate";
@@ -17,8 +17,9 @@ export function RiskPanel({ risk, onRisk }: {
     max_order_notional_usdt: risk?.max_order_notional_usdt ?? "5000",
     max_position_pct: risk?.max_position_pct ?? "50",
     daily_loss_limit_usdt: risk?.daily_loss_limit_usdt ?? "500",
+    max_hedge_margin_pct: risk?.max_hedge_margin_pct ?? "25",
   });
-  const [dirty, setDirty] = React.useState(false);
+  const [dirty, setDirty] = React.useState<PaperRiskSettingsDirty>({});
   const [confirmHalt, setConfirmHalt] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const { t } = useI18n();
@@ -26,15 +27,17 @@ export function RiskPanel({ risk, onRisk }: {
   const maxOrderNotional = risk?.max_order_notional_usdt;
   const maxPosition = risk?.max_position_pct;
   const dailyLossLimit = risk?.daily_loss_limit_usdt;
+  const maxHedgeMargin = risk?.max_hedge_margin_pct;
   React.useEffect(() => {
-    if (maxOrderNotional === undefined || maxPosition === undefined || dailyLossLimit === undefined) return;
+    if (maxOrderNotional === undefined || maxPosition === undefined || dailyLossLimit === undefined || maxHedgeMargin === undefined) return;
     const serverValues: PaperRiskSettingsValues = {
       max_order_notional_usdt: maxOrderNotional,
       max_position_pct: maxPosition,
       daily_loss_limit_usdt: dailyLossLimit,
+      max_hedge_margin_pct: maxHedgeMargin,
     };
     setValues((current) => paperRiskSettingsFromServer(current, serverValues, dirty));
-  }, [maxOrderNotional, maxPosition, dailyLossLimit, dirty]);
+  }, [maxOrderNotional, maxPosition, dailyLossLimit, maxHedgeMargin, dirty]);
 
   async function act(path: string, method: "PUT" | "POST") {
     setBusy(true); setError(null);
@@ -48,7 +51,7 @@ export function RiskPanel({ risk, onRisk }: {
       if (response.status === 401) { window.location.reload(); return; }
       if (!response.ok || !payload.risk) { setError(payload.error ? tError(t, payload.error) : t("risk.err.request")); return; }
       onRisk(payload.risk);
-      if (method === "PUT") setDirty(false);
+      if (method === "PUT") setDirty({});
       setConfirmHalt(false);
     } catch {
       setError(t("risk.err.network"));
@@ -76,6 +79,10 @@ export function RiskPanel({ risk, onRisk }: {
       </div>
       <p className="mt-1 text-xs text-text-muted">{t("risk.remaining", { amount: formatPrice(risk?.daily_loss_remaining_usdt) })}</p>
     </div>
+    <div className="flex justify-between text-sm">
+      <span>{t("risk.hedgeMargin")}</span>
+      <span>{formatPrice(risk?.hedge_margin_usdt)} / {formatPrice(risk?.hedge_margin_pct)}%</span>
+    </div>
     <form className="grid gap-3 sm:grid-cols-3" onSubmit={(event) => {
       event.preventDefault(); void act("/api/paper/risk", "PUT");
     }}>
@@ -83,10 +90,11 @@ export function RiskPanel({ risk, onRisk }: {
         ["max_order_notional_usdt", t("risk.maxOrder")],
         ["max_position_pct", t("risk.maxPosition")],
         ["daily_loss_limit_usdt", t("risk.dailyLoss")],
+        ["max_hedge_margin_pct", t("risk.maxHedgeMargin")],
       ] as [keyof PaperRiskSettingsValues, string][]).map(([key, label]) => <label key={key} className="space-y-1 text-xs text-text-muted">
         {label}<Input value={values[key]} inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,8})?"
           onChange={(event) => {
-            setDirty(true);
+            setDirty((old) => ({ ...old, [key]: true }));
             setValues((old) => ({ ...old, [key]: event.target.value }));
           }} required />
       </label>)}

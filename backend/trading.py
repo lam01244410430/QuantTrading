@@ -153,12 +153,16 @@ async def _ensure_risk_settings(connection, username: str) -> None:
     )
 
 
-async def _account_balances(connection, username: str) -> dict[str, dict]:
-    await _ensure_balances(connection, username, set())
+async def _read_balances(connection, username: str) -> dict[str, dict]:
     rows = await connection.execute(
         select(paper_balances).where(paper_balances.c.username == username).order_by(paper_balances.c.asset)
     )
     return {row["asset"]: dict(row) for row in rows.mappings()}
+
+
+async def _account_balances(connection, username: str) -> dict[str, dict]:
+    await _ensure_balances(connection, username, set())
+    return await _read_balances(connection, username)
 
 
 async def _equity_usdt(connection, balances: dict[str, dict]) -> Decimal:
@@ -173,6 +177,42 @@ async def _equity_usdt(connection, balances: dict[str, dict]) -> Decimal:
                 with localcontext(ACCOUNTING):
                     equity += holding * Decimal(row.close)
     return _quantize(equity)
+
+
+def _state_open_hedge_margin(state) -> Decimal | None:
+    """Open hedge margin in one bot state, or None when that state is unsafe to assess."""
+    if not isinstance(state, dict):
+        return Decimal("0")
+    hedge = state.get("hedge")
+    if not isinstance(hedge, dict):
+        return Decimal("0")
+    try:
+        quantity = Decimal(str(hedge.get("qty", "0")))
+        if hedge.get("status") != "open":
+            return None if quantity > 0 else Decimal("0")
+        if quantity <= 0:
+            return None
+        margin = Decimal(str(hedge.get("margin", hedge.get("notional"))))
+    except (ArithmeticError, TypeError, ValueError):
+        return None
+    return margin if margin > 0 else None
+
+
+async def _open_hedge_margin(connection, username: str) -> Decimal | None:
+    """Total open paper hedge margin for one owner; None means fail closed."""
+    rows = (await connection.execute(
+        select(paper_bots.c.state).where(
+            paper_bots.c.username == username,
+            paper_bots.c.strategy == "rotation",
+        )
+    )).scalars().all()
+    total = Decimal("0")
+    for state in rows:
+        margin = _state_open_hedge_margin(state)
+        if margin is None:
+            return None
+        total += margin
+    return total
 
 
 async def ensure_day_snapshot(connection, username: str, now: datetime) -> Decimal:
@@ -221,6 +261,11 @@ async def _risk_status(connection, username: str, now: datetime) -> PaperRiskSta
     )).mappings().one()
     balances = await _account_balances(connection, username)
     equity = await _equity_usdt(connection, balances)
+    hedge_margin = await _open_hedge_margin(connection, username)
+    hedge_margin_pct = (
+        None if hedge_margin is None or equity <= 0
+        else hedge_margin / equity * Decimal("100")
+    )
     day_start = await ensure_day_snapshot(connection, username, now)
     daily_pnl = _quantize(equity - day_start)
     loss_used = max(Decimal("0"), day_start - equity)
@@ -229,6 +274,9 @@ async def _risk_status(connection, username: str, now: datetime) -> PaperRiskSta
         max_order_notional_usdt=_text(Decimal(settings["max_order_notional_usdt"])),
         max_position_pct=_text(Decimal(settings["max_position_pct"])),
         daily_loss_limit_usdt=_text(Decimal(settings["daily_loss_limit_usdt"])),
+        max_hedge_margin_pct=_text(Decimal(settings["max_hedge_margin_pct"])),
+        hedge_margin_usdt=None if hedge_margin is None else _text(_quantize(hedge_margin)),
+        hedge_margin_pct=None if hedge_margin_pct is None else _text(_quantize(hedge_margin_pct)),
         halted=settings["halted"], halted_at=settings["halted_at"],
         day_start_equity_usdt=_text(day_start), equity_usdt=_text(equity),
         daily_pnl_usdt=_text(daily_pnl), daily_loss_remaining_usdt=_text(remaining),
@@ -246,14 +294,33 @@ async def update_risk_settings(
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         await _ensure_risk_settings(connection, username)
+        before = (await connection.execute(
+            select(paper_risk_settings).where(
+                paper_risk_settings.c.username == username,
+            ).with_for_update()
+        )).mappings().one()
+        cap_before = Decimal(before["max_hedge_margin_pct"])
+        cap_after = Decimal(body.max_hedge_margin_pct)
         await connection.execute(
             update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
                 max_order_notional_usdt=Decimal(body.max_order_notional_usdt),
                 max_position_pct=Decimal(body.max_position_pct),
                 daily_loss_limit_usdt=Decimal(body.daily_loss_limit_usdt),
+                max_hedge_margin_pct=cap_after,
                 updated_at=now,
             )
         )
+        if cap_after != cap_before:
+            await connection.execute(insert(audit_log).values(
+                username=username,
+                action="paper.risk.hedge_cap",
+                detail={
+                    "reason": "operator paper risk settings update",
+                    "before": _text(cap_before),
+                    "after": _text(cap_after),
+                    "evidence_window": "split",
+                },
+            ))
         return await _risk_status(connection, username, now)
 
 

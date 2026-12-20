@@ -420,6 +420,8 @@ export const vi: Record<MessageKey, string> = {
   "risk.maxOrder": "Lệnh tối đa (USDT)",
   "risk.maxPosition": "Vị thế tối đa (%)",
   "risk.dailyLoss": "Lỗ trong ngày (USDT)",
+  "risk.maxHedgeMargin": "Tổng margin hedge tối đa (%)",
+  "risk.hedgeMargin": "Margin hedge đang mở (USDT / % equity)",
   "risk.save": "Lưu giới hạn rủi ro",
   "risk.resume": "Tiếp tục giao dịch",
   "risk.confirmHalt": "Xác nhận dừng",

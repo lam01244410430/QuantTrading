@@ -418,6 +418,8 @@ export const en = {
   "risk.maxOrder": "Max order (USDT)",
   "risk.maxPosition": "Max position (%)",
   "risk.dailyLoss": "Daily loss (USDT)",
+  "risk.maxHedgeMargin": "Max total hedge margin (%)",
+  "risk.hedgeMargin": "Open hedge margin (USDT / % equity)",
   "risk.save": "Save risk limits",
   "risk.resume": "Resume trading",
   "risk.confirmHalt": "Confirm halt",

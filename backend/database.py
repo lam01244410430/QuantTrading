@@ -154,11 +154,13 @@ paper_risk_settings = Table(
     Column("max_order_notional_usdt", Numeric, nullable=False, server_default="5000"),
     Column("max_position_pct", Numeric, nullable=False, server_default="50"),
     Column("daily_loss_limit_usdt", Numeric, nullable=False, server_default="500"),
+    Column("max_hedge_margin_pct", Numeric, nullable=False, server_default="25"),
     Column("halted", Boolean, nullable=False, server_default="false"),
     Column("halted_at", DateTime(timezone=True)),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     CheckConstraint("max_order_notional_usdt > 0 AND daily_loss_limit_usdt > 0"),
     CheckConstraint("max_position_pct > 0 AND max_position_pct <= 100"),
+    CheckConstraint("max_hedge_margin_pct > 0 AND max_hedge_margin_pct <= 100"),
 )
 paper_equity_snapshots = Table(
     "paper_equity_snapshots",

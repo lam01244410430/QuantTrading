@@ -25,9 +25,10 @@ describe("paper risk BFF contract and order errors", () => {
     const fetchMock = vi.fn();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     for (const body of [
-      { max_order_notional_usdt: "0", max_position_pct: "50", daily_loss_limit_usdt: "500" },
-      { max_order_notional_usdt: "5000", max_position_pct: "101", daily_loss_limit_usdt: "500" },
-      { max_order_notional_usdt: "5000", max_position_pct: "50", daily_loss_limit_usdt: "500", extra: "x" },
+      { max_order_notional_usdt: "0", max_position_pct: "50", daily_loss_limit_usdt: "500", max_hedge_margin_pct: "25" },
+      { max_order_notional_usdt: "5000", max_position_pct: "101", daily_loss_limit_usdt: "500", max_hedge_margin_pct: "25" },
+      { max_order_notional_usdt: "5000", max_position_pct: "50", daily_loss_limit_usdt: "500", max_hedge_margin_pct: "101" },
+      { max_order_notional_usdt: "5000", max_position_pct: "50", daily_loss_limit_usdt: "500", max_hedge_margin_pct: "25", extra: "x" },
     ]) {
       const response = await PUT(new Request("https://app.example.com/api/paper/risk", {
         method: "PUT", headers, body: JSON.stringify(body),
@@ -38,7 +39,7 @@ describe("paper risk BFF contract and order errors", () => {
   });
 
   it("forwards valid settings with no-store and session authorization", async () => {
-    const body = { max_order_notional_usdt: "6000", max_position_pct: "75", daily_loss_limit_usdt: "700" };
+    const body = { max_order_notional_usdt: "6000", max_position_pct: "75", daily_loss_limit_usdt: "700", max_hedge_margin_pct: "25" };
     globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       expect(init?.method).toBe("PUT");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer valid-token");

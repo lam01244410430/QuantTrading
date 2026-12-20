@@ -179,6 +179,7 @@ class PaperRiskSettingsUpdate(BaseModel):
     max_order_notional_usdt: PaperRiskDecimal
     max_position_pct: PaperRiskDecimal
     daily_loss_limit_usdt: PaperRiskDecimal
+    max_hedge_margin_pct: PaperRiskDecimal
 
     @model_validator(mode="after")
     def validate_limits(self) -> "PaperRiskSettingsUpdate":
@@ -192,6 +193,8 @@ class PaperRiskSettingsUpdate(BaseModel):
             raise ValueError("daily loss limit must be positive and at most 1000000")
         if Decimal(self.max_position_pct) <= 0 or Decimal(self.max_position_pct) > 100:
             raise ValueError("max position percentage must be positive and at most 100")
+        if Decimal(self.max_hedge_margin_pct) <= 0 or Decimal(self.max_hedge_margin_pct) > 100:
+            raise ValueError("max hedge margin percentage must be positive and at most 100")
         return self
 
 
@@ -199,6 +202,9 @@ class PaperRiskStatus(BaseModel):
     max_order_notional_usdt: Price
     max_position_pct: Price
     daily_loss_limit_usdt: Price
+    max_hedge_margin_pct: Price
+    hedge_margin_usdt: Price | None
+    hedge_margin_pct: Price | None
     halted: bool
     halted_at: datetime | None
     day_start_equity_usdt: Price
