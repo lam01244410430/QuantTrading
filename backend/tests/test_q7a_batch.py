@@ -121,3 +121,41 @@ def test_measure_factor_discovery_masks_funding_gaps_without_blocking_other_fact
         assert captured["funding_present"] is first_row_available
         assert captured["close_present"] is True
         assert len(captured["hypotheses"]) == 10
+
+
+def test_trailing_funding_archive_gap_makes_funding_family_missing(monkeypatch):
+    captured = {}
+
+    def fake_panel(series, hypotheses, segments, **kwargs):
+        captured["funding_rows"] = sum("funding" in row for row in series["BTCUSDT"])
+        captured["close_present"] = all("close" in row for row in series["BTCUSDT"])
+        return {"segments": [{"rows": []}]}
+
+    monkeypatch.setattr("backend.q7a_batch.study_factor_panel", fake_panel)
+    monkeypatch.setattr("backend.q7a_batch.select_discovery_factors", lambda rows: {"status": "fail"})
+
+    interior_gap = small_snapshot(dense_funding=True, omit_funding_index=4)
+    trailing_gap = small_snapshot(dense_funding=True, omit_funding_index=8)
+    trailing_gap = build_snapshot(
+        trailing_gap["klines"],
+        [row for row in trailing_gap["funding_prints"] if row["funding_time_ms"] < START + STEP],
+        symbols=["BTCUSDT"],
+        interval="1d",
+        start_ms=START,
+        end_ms=START + 3 * STEP,
+        source={"kind": "test"},
+    )
+    expected = (
+        (interior_gap, {"status": "measured"}, True),
+        (trailing_gap, {"status": "missing", "reason": "trailing_archive_gap", "symbols": ["BTCUSDT"]}, False),
+    )
+    for snapshot, evidence, has_funding in expected:
+        preregistration = build_q7a_preregistration(
+            snapshot_sha256=snapshot["sha256"], code_version="commit",
+        )
+        preregistration["sha256"] = "pre-hash"
+        result = measure_factor_discovery(snapshot, preregistration, code_version="commit")
+
+        assert result["funding_evidence"] == evidence
+        assert (captured["funding_rows"] > 0) is has_funding
+        assert captured["close_present"] is True

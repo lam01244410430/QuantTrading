@@ -1266,3 +1266,48 @@ uses `FOR UPDATE`, and passes twenty consecutive Compose runs with the
 read-only refresh. No merge,
 deploy, running-bot mutation, holdout access or live/order authorization
 occurred.
+
+## 2026-12-20 — Q7-A batch snapshot and registration
+
+Ran `scripts/research_quant_upgrade.py prepare-snapshot` and `register` on
+public Binance data (spot klines via data-api.binance.vision, funding via the
+data.binance.vision archive). Preflight is valid; every symbol has 2,169 bars
+and full taker coverage; funding ends 2026-12-01 because the December archive
+is not published, which only affects windows after discovery. The ledger
+reserves trials N=73–84 (F01–F10, Q7-A rebalance 3/7). Artifacts are committed
+before any measurement. No factor was measured, no holdout opened, no bot or
+production state touched.
+
+Devin Review flagged that discovery would still score F07/F08 despite plan
+decision 2. Added `trailing_funding_gap_symbols`: a trailing archive gap now
+drops funding for the whole batch and records `funding_evidence=missing`, so the
+funding family enters BH/Holm as undefined (p=1). Interior gaps keep per-bucket
+masking. Lam signed off the batch; the fix is committed before measurement.
+
+Ran `measure-discovery` on the committed code (`e43933f`). Result
+`insufficient_factors`: only F05/F06 (low volatility) cleared every discovery
+threshold; momentum, MA gap and taker-buy did not; funding was missing evidence.
+Appended `blocked` ledger events for Q7-A rebalance 3/7 because the registered
+selection rule requires two families. No rotation freeze, holdout, bot or
+production change.
+
+Lam approved a follow-up batch. Registered Q7-L (`scripts/research_q7a_lowvol.py`,
+`q7l-preregistration.json`): single-component composite rotation on the Q7-A
+volatility family winner F05 (volatility 20, low), same universe, top-2,
+BTC SMA 200, policy caps, train 800/test 100, rebalance grid 3/7 reserved as
+N=85-86, gate verdict good + DSR>=0.6 at N=86 + >=4 folds + >=10 fills + >=7
+profitable folds + OOS Sharpe >= R2b-60 comparator; cost scan 0.002/15 bps is
+reported only. Registration committed before the rotation run. H1 stays locked.
+
+Ran Q7-L (`run`, 12 s). Result `fail`: DSR passed (0.63 >= 0.6) but verdict
+`weak` with 5/13 profitable folds and OOS Sharpe 0.67 below the R2b-60
+comparator's 0.94. Drawdown was 22.4% versus the comparator's 52.8%. Trials
+N=85-86 completed in the ledger. No bot, holdout or production change.
+
+Devin Review: the Q7-L `cost_scan` re-ran fold selection, so one fold switched
+from rebalance 3 to 7 and the scan mixed cost and selection effects. Added the
+report-only `cost-scan` subcommand (`q7l-cost-scan.json`, no ledger event)
+holding each grid tuple fixed across folds: rebalance 3 Sharpe 0.54 -> 0.38,
+rebalance 7 0.27 -> 0.16 at 0.002/15 bps. Fold state carries across folds, so
+the mixed per-fold tuple sequence cannot be replayed in isolation. The
+registered `q7l-results.json` is unchanged; the gate result is still `fail`.

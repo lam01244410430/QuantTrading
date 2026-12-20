@@ -1,5 +1,24 @@
 # Active context
 
+**2026-12-20 — Q7-L low-volatility rotation: fail.** Registered after Q7-A
+(N=85-86, `q7l-preregistration.json` committed before the run). OOS 13 folds:
+Sharpe 0.67, return +65.5%, MDD 22.4%, DSR 0.63 at N=86, verdict `weak`
+(5/13 profitable folds, need 7) and below the R2b-60 comparator (Sharpe 0.94,
++282.6%, MDD 52.8%). Cost scan 0.002/15 bps in `q7l-results.json` re-ran fold selection (Sharpe 0.45);
+`q7l-cost-scan.json` holds each tuple fixed: rebalance 3 Sharpe 0.54 -> 0.38,
+rebalance 7 0.27 -> 0.16. No rotation passes
+the registered gate; cumulative trial count is now N=86. H1 stays locked.
+
+**2026-12-20 — Q7-A discovery measured: insufficient_factors.** Snapshot
+`2096ab33…62b6`, preregistration `a0b82f47…2051`, discovery artifact
+`9e8153e1…8593`. Only the volatility family passed (F05 low-vol 20: signed IC
+0.072, ICIR 0.175, q 0.021; F06 also eligible). F10 taker-buy 60 missed on ICIR
+(0.138 < 0.15). F07/F08 were missing evidence (December funding archive
+unpublished, plan decision 2). Selection needs at least two families, so the
+Q7-A rotation trials (N=83–84) are ledger-`blocked` and no rotation was frozen.
+F01–F10 consumed N=73–82. Any low-volatility follow-up is a new registration;
+do not re-score F07/F08 or relax thresholds for this batch. H1 stays locked.
+
 **2026-12-20 — Branch audit hygiene.** After the quant-evolution stack merged,
 104 confirmed-merged non-backup branches were deleted. `plan/quant-upgrade`,
 `research/round3-perfect-bot` and `design/short-hedge` were also deleted because
