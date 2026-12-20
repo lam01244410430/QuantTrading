@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import bots, market, trading
@@ -274,6 +274,7 @@ def test_hedge_equity_refresh_counts_first_buy_without_deadlock(
         btc_locked = asyncio.Event()
         original_lock = trading._lock_balances
         first_hedge_scan = True
+        first_scan_assets = set()
 
         async def lock_balances(connection, username):
             nonlocal first_hedge_scan
@@ -284,10 +285,27 @@ def test_hedge_equity_refresh_counts_first_buy_without_deadlock(
                 await placement_done.wait()
                 scan_started.set()
                 result = await original_lock(connection, username)
+                first_scan_assets.update(result)
                 first_scan_result.set()
-                await allow_hedge_continue.wait()
+                if "BTC" not in result:
+                    await allow_hedge_continue.wait()
                 return result
             return await original_lock(connection, username)
+
+        async def hedge_scan_blocked():
+            async with engine.connect() as connection:
+                for _ in range(500):
+                    waiting = await connection.scalar(text(
+                        "SELECT 1 FROM pg_stat_activity "
+                        "WHERE datname = current_database() "
+                        "AND wait_event_type = 'Lock' "
+                        "AND query ILIKE '%FROM paper_balances%' "
+                        "LIMIT 1"
+                    ))
+                    if waiting:
+                        return True
+                    await asyncio.sleep(0.01)
+            return False
 
         monkeypatch.setattr(trading, "_lock_balances", lock_balances)
         books = trading.Books(books={
@@ -331,6 +349,7 @@ def test_hedge_equity_refresh_counts_first_buy_without_deadlock(
         buy_task = asyncio.create_task(buy(), name="spot-buy")
         await asyncio.wait_for(placement_done.wait(), 5)
         await asyncio.wait_for(scan_started.wait(), 5)
+        assert await asyncio.wait_for(hedge_scan_blocked(), 5)
         allow_commit.set()
         await asyncio.wait_for(first_scan_result.wait(), 5)
         competitor_task = asyncio.create_task(competing_order_lock(), name="competing-order")
@@ -340,6 +359,7 @@ def test_hedge_equity_refresh_counts_first_buy_without_deadlock(
         await asyncio.wait_for(buy_task, 5)
         await asyncio.wait_for(competitor_task, 5)
         assert competitor_errors == []
+        assert "BTC" not in first_scan_assets
         async with engine.connect() as connection:
             state = await _bot_state(connection, bot_id)
             assert state["hedge"]["status"] == "open"

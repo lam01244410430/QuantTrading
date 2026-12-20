@@ -1259,7 +1259,10 @@ count a first spot buy that commits during the initial scan, using a read-only
 statement snapshot rather than locking newly inserted asset rows because that
 would invert asset lock order and deadlock against a following spot order.
 Added a deterministic database regression that reproduces the first-buy race
-and the competing BTC/USDT lock waiter; it fails with PostgreSQL deadlock when
-the refresh uses `FOR UPDATE` and passes with the read-only refresh. No merge,
+and the competing BTC/USDT lock waiter. The regression waits for PostgreSQL to
+report the first hedge scan in lock wait before letting the first buy commit,
+asserts that scan missed BTC, fails with PostgreSQL deadlock when the refresh
+uses `FOR UPDATE`, and passes twenty consecutive Compose runs with the
+read-only refresh. No merge,
 deploy, running-bot mutation, holdout access or live/order authorization
 occurred.
