@@ -1283,3 +1283,10 @@ decision 2. Added `trailing_funding_gap_symbols`: a trailing archive gap now
 drops funding for the whole batch and records `funding_evidence=missing`, so the
 funding family enters BH/Holm as undefined (p=1). Interior gaps keep per-bucket
 masking. Lam signed off the batch; the fix is committed before measurement.
+
+Ran `measure-discovery` on the committed code (`e43933f`). Result
+`insufficient_factors`: only F05/F06 (low volatility) cleared every discovery
+threshold; momentum, MA gap and taker-buy did not; funding was missing evidence.
+Appended `blocked` ledger events for Q7-A rebalance 3/7 because the registered
+selection rule requires two families. No rotation freeze, holdout, bot or
+production change.

@@ -1,13 +1,14 @@
 # Active context
 
-**2026-12-20 — Q7-A batch registered, not measured.** The owner asked to focus on
-alpha. The pre-registered Q7-A batch now has a committed public-data snapshot
-(`snapshot_sha256=2096ab33…62b6`, 10 symbols, 1d, 2021-01-01→2026-12-10;
-December 2026 funding not yet archived, outside discovery), the canonical
-preregistration (`a0b82f47…2051`) and a hash-chained ledger reserving N=73–84.
-Lam signed off the batch. Because the December 2026 funding archive is
-unpublished, plan decision 2 applies: F07/F08 are missing evidence (p=1 in the
-family), implemented as an ADR 036 amendment before measurement. H1 stays locked.
+**2026-12-20 — Q7-A discovery measured: insufficient_factors.** Snapshot
+`2096ab33…62b6`, preregistration `a0b82f47…2051`, discovery artifact
+`9e8153e1…8593`. Only the volatility family passed (F05 low-vol 20: signed IC
+0.072, ICIR 0.175, q 0.021; F06 also eligible). F10 taker-buy 60 missed on ICIR
+(0.138 < 0.15). F07/F08 were missing evidence (December funding archive
+unpublished, plan decision 2). Selection needs at least two families, so the
+Q7-A rotation trials (N=83–84) are ledger-`blocked` and no rotation was frozen.
+F01–F10 consumed N=73–82. Any low-volatility follow-up is a new registration;
+do not re-score F07/F08 or relax thresholds for this batch. H1 stays locked.
 
 **2026-12-20 — Branch audit hygiene.** After the quant-evolution stack merged,
 104 confirmed-merged non-backup branches were deleted. `plan/quant-upgrade`,
