@@ -6,6 +6,7 @@ Public-data only. This script never touches account credentials, bots or orders.
 from __future__ import annotations
 
 import argparse
+import copy
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,18 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def research_input_payload(snapshot) -> dict:
+    """Snapshot identity for retry pinning, ignoring volatile fetch metadata."""
+    payload = copy.deepcopy(dict(snapshot))
+    payload.pop("sha256", None)
+    source = payload.get("source")
+    if isinstance(source, dict):
+        source = dict(source)
+        source.pop("fetched_at", None)
+        payload["source"] = source
+    return payload
+
+
 def prepare_snapshot(args) -> int:
     start_ms = utc_milliseconds(args.start)
     end_ms = utc_milliseconds(args.end)
@@ -93,9 +106,10 @@ def prepare_snapshot(args) -> int:
     snapshot_path = out_dir / "snapshot.json"
     if snapshot_path.exists():
         existing = read_snapshot(snapshot_path)
-        if existing["sha256"] != snapshot["sha256"]:
-            print("snapshot already exists with a different hash; refusing replacement", file=sys.stderr)
+        if research_input_payload(existing) != research_input_payload(snapshot):
+            print("snapshot already exists with different research input; refusing replacement", file=sys.stderr)
             return 2
+        snapshot = existing
     else:
         write_snapshot(snapshot, snapshot_path)
     write_json_artifact({
