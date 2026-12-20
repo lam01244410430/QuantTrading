@@ -1,5 +1,15 @@
 # Active context
 
+**2026-12-20 — Branch audit hygiene.** After the quant-evolution stack merged,
+104 confirmed-merged non-backup branches were deleted. `plan/quant-upgrade`,
+`research/round3-perfect-bot` and `design/short-hedge` were also deleted because
+their document payloads are byte-identical in `main` and the branches are
+therefore superseded. The remaining remote heads are `main` plus five
+`backup/oregon-2026-12-12/*` research backups. The F14–F17 backups remain
+unmerged by governance decision; the detached-run backups are preserved as
+unaudited research evidence; the portfolio-optimizer backup is merged but kept
+with the backup set until the owner explicitly retires it.
+
 **2026-12-20 — Q7-A funding completeness masking.** Discovery measurement now
 marks only bar buckets intersecting missing interior, leading or trailing
 funding intervals as unavailable, so funding hypotheses cannot score partial

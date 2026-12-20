@@ -1,5 +1,12 @@
 # Progress
 
+- Branch audit hygiene is recorded: 107 merged or superseded non-backup
+  branches were removed after the quant-evolution stack landed. Five
+  `backup/oregon-2026-12-12/*` branches remain intentionally: two unaudited
+  detached research runs, two unmerged F14–F17 factor backups barred from
+  discovery unless separately registered, and one merged portfolio-optimizer
+  backup retained pending explicit owner retirement.
+
 - Q7-A discovery measurement masks bar buckets affected by incomplete funding
   coverage whenever funding-rate hypotheses are registered. Unaffected funding
   windows and all non-funding hypotheses remain measurable, while rolling
