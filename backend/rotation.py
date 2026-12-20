@@ -19,7 +19,8 @@ from .metrics import BARS_PER_YEAR, compute_metrics
 from .portfolio import align, correlations
 from .robustness import trade_returns
 from .schemas import (
-    INTERVAL_SECONDS, BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
+    INTERVAL_SECONDS, ROTATION_POLICY_MAX_SYMBOL_WEIGHT, ROTATION_POLICY_MAX_TOTAL_WEIGHT,
+    BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
     RotationReport, RotationRequest, RotationRiskIntent, SimulatedFill, WalkForwardFold, WalkForwardReport,
     WalkForwardRequest, rotation_parameter_grid,
 )
@@ -36,8 +37,8 @@ _SIGNED_FEATURES = {"momentum", "vol_adj_momentum", "ma_gap"}
 # (rotation) rebalance. They only bite when RotationRequest
 # .enforce_policy_caps is set; the default engine behaviour is unchanged.
 _MIN_POLICY_BREADTH = 8
-_MAX_POLICY_WEIGHT = Decimal("0.45")
-_MAX_POLICY_TOTAL_WEIGHT = Decimal("0.90")
+_MAX_POLICY_WEIGHT = ROTATION_POLICY_MAX_SYMBOL_WEIGHT
+_MAX_POLICY_TOTAL_WEIGHT = ROTATION_POLICY_MAX_TOTAL_WEIGHT
 _MAX_POLICY_TURNOVER = Decimal("0.50")
 # A residual post-fill excess at or below this notional is rounding dust
 # (quantity quantum), not a breach.
@@ -347,7 +348,37 @@ def rotation_anchor(series, rotation: RotationRequest | Mapping) -> int | None:
     return _first_anchor(prepared, rotation, rotation.period)
 
 
-def rotation_selection(spec, params, series_by_symbol, latest_open_ts, interval):
+def _aligned_close_returns(aligned, symbols, count: int) -> np.ndarray | None:
+    if any(len(aligned.get(symbol, ())) < count + 1 for symbol in symbols):
+        return None
+    columns = []
+    for symbol in symbols:
+        bars = aligned[symbol][-count - 1:]
+        columns.append([float(bar["close"]) for bar in bars])
+    return np.array([
+        [column[index + 1] / column[index] - 1 for column in columns]
+        for index in range(count)
+    ])
+
+
+def _cap_policy_targets(weights: Mapping[str, Decimal]) -> dict[str, Decimal]:
+    capped = {
+        symbol: min(Decimal(weight), _MAX_POLICY_WEIGHT)
+        for symbol, weight in weights.items()
+        if weight > 0
+    }
+    total = sum(capped.values(), Decimal("0"))
+    if total > _MAX_POLICY_TOTAL_WEIGHT:
+        scale = _MAX_POLICY_TOTAL_WEIGHT / total
+        capped = {symbol: weight * scale for symbol, weight in capped.items()}
+    return capped
+
+
+def rotation_selection(
+    spec, params, series_by_symbol, latest_open_ts, interval,
+    previous_weights: Mapping[str, float] | None = None,
+    allocation_diagnostics: dict | None = None,
+):
     """Rank the latest aligned bars and report which symbols can be rebalanced.
 
     The third value names why the target is empty: "insufficient_data" when
@@ -394,8 +425,56 @@ def rotation_selection(spec, params, series_by_symbol, latest_open_ts, interval)
 
     if bearish:
         return {}, usable, "btc_regime"
+    previous = {
+        symbol: float((previous_weights or {}).get(symbol, 0.0))
+        for symbol in spec.symbols
+    }
+
+    def previous_targets():
+        return {
+            symbol: Decimal(str(weight))
+            for symbol, weight in previous.items()
+            if weight > 0
+        }
+
+    if spec.enforce_policy_caps and len(usable) < _MIN_POLICY_BREADTH:
+        return previous_targets(), usable, "breadth_skip"
+    if not candidates:
+        return {}, usable, "no_eligible_targets"
+    if spec.allocation == "mean_variance":
+        scores = {
+            symbol: float(value)
+            for symbol, value in candidates
+            if math.isfinite(float(value))
+        }
+        returns = _aligned_close_returns(aligned, list(spec.symbols), allocator.LOOKBACK)
+        if returns is None:
+            if allocation_diagnostics is not None:
+                allocation_diagnostics.update({
+                    "solver_status": "fallback:missing_close_history",
+                    "solver_attempted": False,
+                    "solver_success": False,
+                    "fallback": True,
+                    "mandatory_exit": False,
+                    "solver_message": "missing contiguous close history",
+                })
+            return previous_targets(), usable, "missing_close_history"
+        weights_float, diagnostics = allocator.allocate_mean_variance(
+            scores, returns, list(spec.symbols), previous,
+            risk_aversion=params.get("risk_aversion", spec.risk_aversion),
+            top_k=params["top_k"],
+        )
+        if allocation_diagnostics is not None:
+            allocation_diagnostics.update(diagnostics)
+        return {
+            symbol: Decimal(str(weight))
+            for symbol, weight in weights_float.items()
+            if weight > 0
+        }, usable, None
     with localcontext(ACCOUNTING):
         _, weights = _rank(spec, params["top_k"], candidates, shares)
+    if spec.enforce_policy_caps:
+        weights = _cap_policy_targets(weights)
     return weights, usable, None if weights else "no_eligible_targets"
 
 

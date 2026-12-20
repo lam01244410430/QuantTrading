@@ -11,18 +11,23 @@ from quanttrading.metrics import sharpe
 
 from . import market
 from .alpha_study import _forward_returns, _spearman
-from .bots import HEDGE_MARKET, INTERVALS, _floor_utc
+from .bots import (
+    HEDGE_MARKET, INTERVALS, ROTATION_RISK_DETAIL, _floor_utc, _rotation_current_weights,
+    _rotation_delta_actions,
+    _rotation_risk_overlay,
+)
 from .coin_backtest import simulate_coin
 from .composite import _decision, _time_series_scores_for_bars
-from .database import backtests, candles, paper_bot_intents, paper_bots
+from .database import backtests, candles, live_orders, paper_bot_intents, paper_bots, paper_trade_orders
 from .funding import attach_funding
 from .metrics import BARS_PER_YEAR
 from .portfolio import align
-from .rotation import simulate_rotation
+from .rotation import rotation_selection, simulate_rotation
 from .schemas import (
     BotMonitor, BotMonitorDifference, CompositeSignalSpec, INTERVAL_SECONDS, RotationRequest,
 )
 from .strategies import decide, indicators
+from .trading import FEE_RATE
 from .walk_forward import _text as _walk_forward_text
 
 MONITOR_MIN_BARS = 30
@@ -53,6 +58,129 @@ def _utc(value) -> datetime:
 
 def _seconds(value) -> int:
     return int(_utc(value).timestamp())
+
+
+def _runtime_rotation_spot_expected(
+    simulation_series: Mapping[str, Sequence[Mapping]],
+    clock: Sequence[Mapping],
+    rotation_spec: RotationRequest,
+    params: Mapping[str, int],
+    intents: Sequence[Mapping],
+    *,
+    start: int,
+    first_rebalance: int,
+    interval: str,
+    total_budget: Decimal,
+    fee_rate: Decimal,
+) -> list[tuple[datetime, str, str | None, str | None]]:
+    """Replay rotation decisions under the runtime fixed-budget delta policy.
+
+    The research shadow compounds equity, while runtime bots allocate target
+    weights against the configured order notional. Execution parity therefore
+    needs a separate fixed-budget shadow; using the research fills here would
+    report every intentional trim as an extra decision. Positions are advanced
+    only from intents that actually reached the placed state, using exact paper
+    filled quantities when available, so the shadow is conditional on observed
+    execution rather than an idealised fill path.
+    """
+    close_lookup = {
+        (symbol, _utc(row["open_ts"])): Decimal(row["close"])
+        for symbol, rows in simulation_series.items()
+        for row in rows
+    }
+    rotation_intents = sorted(
+        (
+            intent for intent in intents
+            if intent.get("detail") in ("rotation", ROTATION_RISK_DETAIL) and intent.get("market") != HEDGE_MARKET
+        ),
+        key=lambda intent: (_utc(intent["open_ts"]), intent.get("symbol") or "", intent.get("action") or ""),
+    )
+    positions: dict[str, Decimal] = {}
+    expected: list[tuple[datetime, str, str | None, str | None]] = []
+    cursor = 0
+    step = INTERVALS[interval]
+    rebalance_bars = params["rebalance_bars"]
+
+    for index in range(start, len(clock) - 1):
+        timestamp = _utc(clock[index]["open_ts"])
+        while cursor < len(rotation_intents) and _utc(rotation_intents[cursor]["open_ts"]) < timestamp:
+            intent = rotation_intents[cursor]
+            cursor += 1
+            if intent.get("status") != "placed":
+                continue
+            symbol = intent.get("symbol")
+            if symbol is None:
+                continue
+            quantity = positions.get(symbol, Decimal("0"))
+            filled_value = intent.get("filled_quantity")
+            if filled_value is None:
+                filled_value = intent.get("paper_filled_quantity")
+            if filled_value is None:
+                filled_value = intent.get("exchange_filled_quantity")
+            if filled_value is not None:
+                filled = Decimal(str(filled_value or "0"))
+                if intent.get("action") == "BUY":
+                    quantity += filled
+                else:
+                    quantity = max(Decimal("0"), quantity - filled)
+            else:
+                if intent.get("target_notional") is None:
+                    continue
+                close = close_lookup.get((symbol, _utc(intent["open_ts"])))
+                if close is None or close <= 0:
+                    continue
+                target_notional = Decimal(str(intent["target_notional"]))
+                current_notional = quantity * close
+                if intent.get("action") == "BUY":
+                    delta = target_notional - current_notional
+                    if delta > 0:
+                        quantity += delta / close / (Decimal("1") + fee_rate)
+                else:
+                    excess = current_notional - target_notional
+                    if excess > 0:
+                        quantity = max(Decimal("0"), quantity - excess / close)
+            if quantity > 0:
+                positions[symbol] = quantity
+            else:
+                positions.pop(symbol, None)
+
+        if index < first_rebalance or (index - first_rebalance) % rebalance_bars:
+            continue
+        series_upto = {
+            symbol: list(rows[:index + 1])
+            for symbol, rows in simulation_series.items()
+        }
+        if any(not rows for rows in series_upto.values()):
+            continue
+        current_weights, _missing = _rotation_current_weights(
+            positions, series_upto, list(rotation_spec.symbols), total_budget,
+        )
+        weights, usable, _empty_reason = rotation_selection(
+            rotation_spec, params, series_upto, timestamp, step,
+            previous_weights=current_weights,
+            allocation_diagnostics={},
+        )
+        adjusted_weights, _risk = _rotation_risk_overlay(
+            rotation_spec, params, series_upto, positions, weights, total_budget, step,
+        )
+        target_notional = {
+            symbol: total_budget * Decimal(str(weight))
+            for symbol, weight in adjusted_weights.items()
+            if weight > 0
+        }
+        closes = {
+            symbol: Decimal(series_upto[symbol][-1]["close"])
+            for symbol in usable
+            if series_upto.get(symbol) and _utc(series_upto[symbol][-1]["open_ts"]) == timestamp
+        }
+        actions = _rotation_delta_actions(positions, target_notional, closes, usable)
+        for action in ("SELL", "BUY"):
+            expected.extend(
+                (timestamp, action, symbol, "spot")
+                for symbol, intent_action in sorted(actions.items())
+                if intent_action == action
+            )
+    return expected
 
 
 def _empty_monitor(status: str = "no_research") -> BotMonitor:
@@ -157,7 +285,7 @@ def _decision_counts(
         timestamp = _utc(intent["open_ts"])
         if not start <= timestamp <= end:
             continue
-        if intent.get("detail") in ("stop_loss", "btc_guard"):
+        if intent.get("detail") in ("stop_loss", "btc_guard", ROTATION_RISK_DETAIL):
             risk_exits += 1
             continue
         if timestamp in live_opens and intent["action"] in ("BUY", "SELL"):
@@ -439,16 +567,18 @@ def compute_monitor(
             params_at=lambda _index: dict(bot["params"]),
             funding_btc=funding_btc,
         )
-        expected.extend(
-            (
-                _utc(fill.signal_time),
-                fill.side,
-                fill.symbol,
-                "spot",
-            )
-            for fill in simulation.fills
-            if fill.kind == "signal"
-        )
+        expected.extend(_runtime_rotation_spot_expected(
+            simulation_series,
+            simulation_bars,
+            shadow_spec,
+            params,
+            intents,
+            start=start,
+            first_rebalance=start + shift,
+            interval=bot["interval"],
+            total_budget=Decimal(str(bot.get("order_notional_usdt") or request["starting_capital"])),
+            fee_rate=FEE_RATE,
+        ))
         expected.extend(
             (
                 _utc(fill.signal_time),
@@ -603,9 +733,18 @@ async def monitor_for_bot(connection, bot: Mapping) -> BotMonitor:
                 paper_bot_intents.c.detail,
                 paper_bot_intents.c.market,
                 paper_bot_intents.c.symbol,
-            ).where(
+                paper_bot_intents.c.status,
+                paper_bot_intents.c.target_notional,
+                paper_trade_orders.c.filled_quantity.label("paper_filled_quantity"),
+                live_orders.c.filled_quantity.label("exchange_filled_quantity"),
+            ).select_from(paper_bot_intents.outerjoin(
+                paper_trade_orders,
+                paper_bot_intents.c.order_id == paper_trade_orders.c.id,
+            ).outerjoin(
+                live_orders,
+                paper_bot_intents.c.id == live_orders.c.id,
+            )).where(
                 paper_bot_intents.c.bot_id == bot["id"],
-                paper_bot_intents.c.open_ts >= live_start,
                 paper_bot_intents.c.open_ts <= clock_live[-1]["open_ts"],
             ))).mappings().all()
         else:
@@ -643,6 +782,8 @@ async def monitor_for_bot(connection, bot: Mapping) -> BotMonitor:
             paper_bot_intents.c.detail,
             paper_bot_intents.c.market,
             paper_bot_intents.c.symbol,
+            paper_bot_intents.c.status,
+            paper_bot_intents.c.target_notional,
         ).where(
             paper_bot_intents.c.bot_id == bot["id"],
             paper_bot_intents.c.open_ts >= live_rows[0]["open_ts"],

@@ -5,12 +5,37 @@
   windows and all non-funding hypotheses remain measurable, while rolling
   funding values spanning a gap become missing rather than partial evidence.
 
+- Rotation execution feasibility hardening is implemented on the ADR 038
+  layer: sandbox top-ups account for the rounded protective IOC price band, obviously
+  unfundable policy-capped budgets fail fast at bot validation, and invalid
+  mid-period risk states preserve zero-target exit pressure while still testing
+  price drift in retained positions.
+
+- Rotation runtime review hardening is implemented on the ADR 038 layer:
+  mid-period risk overlay input now reflects price drift in held positions,
+  equal-weight policy targets obey per-symbol/total caps before order intents,
+  BUY top-ups use only free quote balance so affordable partial rotation fills
+  can execute, exchange-filled intents retain rotation/risk provenance, and the
+  monitor shadow can replay exact exchange filled quantities.
+
 - Q7-A review hardening is implemented in the rotation-freeze layer: snapshot
   millisecond windows work in factor panels, constant IC grids no longer gain
   false ICIR/p-values from rounding noise, exclusive segment/holdout ends are
   explicit, canonical snapshot rows are compatible with the rotation clock,
   snapshot/registration retries are pinned, stale discovery provenance is
   rejected, and incomplete holdout data fails closed.
+
+- Rotation runtime fidelity is implemented behind ADR 038. Rotation targets
+  use `order_notional_usdt` as the fixed total budget base; decisions emit
+  delta-aware idempotent BUY/SELL intents carrying target notional and policy
+  version; paper/testnet execution recalculates quantities from actual holdings
+  and free balances to handle partial fills/restarts; runtime mean-variance uses
+  the shared allocator with previous weights and diagnostics; invalid/binding
+  VaR/CVaR/stress states block increases and permit reduce-only trims/exits;
+  mid-period risk reductions do not alter the rebalance clock; typed manifest
+  provenance is bound on creation/relink and operator-visible in bot state.
+  Migration 0035 adds nullable target/policy intent columns. Composite factor
+  rotation remains outside runtime admission.
 
 - Q7-A governance infrastructure is implemented behind ADR 036: canonical
   pre-registration artifacts, exact trial configuration hashes, hash-chained
@@ -261,3 +286,5 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Add 1m paper bot candles and widen the persisted interval constraint without changing backtest intervals or exchange/live research gating; Compose backend tests (85), Ruff, web Vitest (7) and typecheck passed.
 - [x] Q7-A rotation freeze/evaluate separation (ADR 037): deterministic frozen rotation artifacts, prefix-fingerprint verification, one-shot holdout evaluation, runner freeze/evaluate stages, same-clock R2b-60 comparator metadata, typed manifest policy/freeze provenance. H1 remains locked; no real batch or bot/order action.
 - [x] Q7-A review hardening: factor-panel snapshot windows/constant-IC inference, retry-pinned snapshot registration, discovery provenance checks, rotation-engine clock compatibility and complete-holdout boundary enforcement.
+
+- [x] Rotation runtime delta/risk fidelity (ADR 038, migration `0035`): fixed total-budget target notionals, increase/trim/entry/exit intents, execution-time quantity recalculation, mean-variance runtime allocation, reduce-only risk overlay/pre-submit checks, typed manifest provenance and operator-visible state diagnostics. Monitor spot parity uses a fixed-budget runtime shadow separate from compounding research performance. Live rotation remains refused.

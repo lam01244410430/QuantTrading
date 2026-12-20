@@ -1,18 +1,22 @@
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_DOWN
+from hashlib import sha256
 import logging
 from uuid import UUID, uuid4, uuid5
 
 from fastapi import HTTPException
+import numpy as np
 from pydantic import ValidationError
 from sqlalchemy import func, select, update, delete
 from sqlalchemy.dialects.postgresql import insert
 
-from . import exchange, live, market, trading
+from . import exchange, live, market, portfolio_risk, trading
 from .composite import composite_signal
 from .database import backtests, candles, funding_rates, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_rotation_decisions, paper_trade_orders
 from .funding import attach_funding
+from .manifest import verify_manifest
+from .research_data import canonical_json_bytes
 from .rotation import rotation_selection
 from .schemas import (
     LIVE_BOT_ENTRY_NOTIONAL_USDT, CompositeSignalSpec, LiveOrderRequest, PaperBot,
@@ -37,6 +41,8 @@ HEDGE_MARKET = "futures"
 HEDGE_OPEN_DETAIL = "hedge_open"
 HEDGE_CLOSE_DETAIL = "hedge_close"
 HEDGE_DETAILS = (HEDGE_OPEN_DETAIL, HEDGE_CLOSE_DETAIL)
+ROTATION_RUNTIME_POLICY_VERSION = "rotation-runtime-delta-v2"
+ROTATION_RISK_DETAIL = "rotation_risk"
 logger = logging.getLogger(__name__)
 
 
@@ -415,6 +421,169 @@ async def _hedge_open_tick(connection, bot, spec, bars, latest, interval, now, r
     return created is not None
 
 
+def _rotation_returns_matrix(bars, symbols, interval, count):
+    """Synchronized trailing close returns, or None when any leg is stale/gapped."""
+    latest = None
+    columns = []
+    for symbol in symbols:
+        tail = _tail(bars.get(symbol, []), interval)
+        if len(tail) < count + 1:
+            return None
+        if latest is None:
+            latest = tail[-1]["open_ts"]
+        elif tail[-1]["open_ts"] != latest:
+            return None
+        columns.append([Decimal(row["close"]) for row in tail[-count - 1:]])
+    rows = []
+    for index in range(count):
+        rows.append([
+            float(column[index + 1] / column[index] - 1)
+            for column in columns
+        ])
+    return np.array(rows)
+
+
+def _rotation_current_weights(positions, bars, symbols, total_budget):
+    weights = {}
+    missing = []
+    for symbol in symbols:
+        quantity = positions.get(symbol, Decimal("0"))
+        if quantity <= 0:
+            weights[symbol] = 0.0
+            continue
+        rows = bars.get(symbol) or []
+        if not rows:
+            missing.append(symbol)
+            weights[symbol] = 0.0
+            continue
+        weights[symbol] = float(quantity * Decimal(rows[-1]["close"]) / total_budget)
+    return weights, missing
+
+
+def _rotation_risk_overlay(spec, params, bars, positions, weights, total_budget, interval):
+    """Apply the shared VaR/CVaR gate to target weights for runtime rotation.
+
+    Runtime budget semantics use `order_notional_usdt` as the capital base. An
+    invalid/stale/binding forecast is reduce-only: reductions and exits remain
+    possible, but no target may exceed the current weight of that symbol.
+    """
+    if spec.risk_gate is None:
+        return dict(weights), None
+    symbols = list(spec.symbols)
+    current, missing = _rotation_current_weights(positions, bars, symbols, total_budget)
+    target = {symbol: float(weights.get(symbol, 0.0)) for symbol in symbols}
+    returns = _rotation_returns_matrix(bars, symbols, interval, portfolio_risk.LOOKBACK)
+    if returns is None or missing:
+        decision = {
+            "scale": 1.0, "allow_increase": False, "binding": [],
+            "reason": "missing_close_history" if returns is None else "missing_mark",
+        }
+        snapshot_valid = False
+    else:
+        cvar_limit = (
+            float(params["cvar_limit_pct"]) / 100
+            if "cvar_limit_pct" in params else spec.risk_gate.cvar_limit
+        )
+        snapshot = portfolio_risk.risk_snapshot(target, returns, symbols)
+        decision = portfolio_risk.risk_decision(
+            snapshot,
+            var_limit=spec.risk_gate.var_limit,
+            cvar_limit=cvar_limit,
+            stress_limit=spec.risk_gate.stress_limit,
+        )
+        snapshot_valid = snapshot["valid"]
+    adjusted = portfolio_risk.apply_scale(target, decision["scale"])
+    reduce_only = not decision["allow_increase"] or decision["scale"] < 1
+    if reduce_only:
+        adjusted = portfolio_risk.apply_reduce_only(adjusted, current)
+    diagnostics = {
+        "valid": snapshot_valid,
+        "scale": decision["scale"],
+        "allow_increase": decision["allow_increase"],
+        "binding": decision["binding"],
+        "reason": decision["reason"],
+        "reduce_only": reduce_only,
+        "missing_marks": missing,
+        "current_weights": current,
+        "target_weights": target,
+        "adjusted_weights": adjusted,
+    }
+    return adjusted, diagnostics
+
+
+def _rotation_midperiod_risk_weights(current_weights, stored_target, symbols):
+    if stored_target is None:
+        return dict(current_weights)
+    return {
+        symbol: current_weights.get(symbol, 0.0)
+        if Decimal(str(stored_target.get(symbol, "0"))) > 0 else 0.0
+        for symbol in symbols
+    }
+
+
+def _rotation_delta_actions(positions, target_notional, closes, usable):
+    actions = {}
+    for symbol in sorted((set(positions) | set(target_notional)) & usable):
+        if symbol not in closes:
+            continue
+        current_notional = positions.get(symbol, Decimal("0")) * closes[symbol]
+        delta = target_notional.get(symbol, Decimal("0")) - current_notional
+        if delta > 0:
+            actions[symbol] = "BUY"
+        elif delta < 0:
+            actions[symbol] = "SELL"
+    return actions
+
+
+async def _rotation_pre_submit_risk_block(connection, bot, intent, position, symbol, now) -> str | None:
+    """Conservative reduce-only check immediately before a rotation BUY submit."""
+    spec = RotationRequest.model_validate(bot["rotation_spec"])
+    target_notional = _target_notional(intent)
+    if spec.risk_gate is None or target_notional is None or intent["action"] != "BUY":
+        return None
+    interval = INTERVALS[bot["interval"]]
+    bars = {}
+    for item in spec.symbols:
+        bars[item] = await _closed_bars(connection, item, bot["interval"], 300, end=now)
+    total_budget = Decimal(bot["order_notional_usdt"])
+    positions = {
+        item: Decimal(qty)
+        for item, qty in bot["state"].get("positions", {}).items()
+        if Decimal(qty) > 0
+    }
+    positions[symbol] = position
+    current, missing = _rotation_current_weights(positions, bars, list(spec.symbols), total_budget)
+    target = dict(current)
+    target_weight = float(target_notional / total_budget)
+    target[symbol] = target_weight
+    pending_buys = (await connection.execute(select(
+        paper_bot_intents.c.symbol, paper_bot_intents.c.target_notional,
+    ).where(
+        paper_bot_intents.c.bot_id == bot["id"],
+        paper_bot_intents.c.status == "pending",
+        paper_bot_intents.c.action == "BUY",
+        paper_bot_intents.c.detail == "rotation",
+        paper_bot_intents.c.id != intent["id"],
+    ))).all()
+    for pending in pending_buys:
+        if pending.target_notional is not None:
+            target[pending.symbol] = max(
+                target.get(pending.symbol, 0.0), float(pending.target_notional / total_budget),
+            )
+    adjusted, diagnostics = _rotation_risk_overlay(
+        spec, bot["params"], bars, positions, target, total_budget, interval,
+    )
+    if diagnostics is None:
+        return None
+    if missing or not diagnostics["valid"]:
+        return "risk_snapshot_invalid"
+    if diagnostics["reduce_only"]:
+        return "risk_reduce_only" if diagnostics["reason"] is None else f"risk_{diagnostics['reason']}"
+    if adjusted.get(symbol, 0.0) + 1e-12 < target_weight:
+        return "risk_gate_block"
+    return None
+
+
 async def _decide_rotation(connection, bot, rows, interval, now):
     latest = rows[-1]["open_ts"]
     spec = RotationRequest.model_validate(bot["rotation_spec"])
@@ -433,14 +602,109 @@ async def _decide_rotation(connection, bot, rows, interval, now):
             bot = {**bot, "state": {**bot["state"], "hedge": hedge}}
     last = bot["state"].get("last_rebalance_open_ts")
     if last and latest - datetime.fromisoformat(last) < bot["params"]["rebalance_bars"] * interval:
+        if spec.risk_gate is None:
+            return hedge_created
+        positions = {
+            symbol: Decimal(qty)
+            for symbol, qty in bot["state"].get("positions", {}).items()
+            if Decimal(qty) > 0
+        }
+        if not positions:
+            return hedge_created
+        total_budget = Decimal(bot["order_notional_usdt"])
+        current_weights, _missing_drift_marks = _rotation_current_weights(
+            positions, bars, list(spec.symbols), total_budget,
+        )
+        risk_weights = _rotation_midperiod_risk_weights(
+            current_weights, bot["state"].get("target"), list(spec.symbols),
+        )
+        adjusted_weights, risk_diagnostics = _rotation_risk_overlay(
+            spec, bot["params"], bars, positions, risk_weights, total_budget, interval,
+        )
+        if not risk_diagnostics or not risk_diagnostics["reduce_only"]:
+            return hedge_created
+        target_notional = {
+            symbol: total_budget * Decimal(str(weight))
+            for symbol, weight in adjusted_weights.items()
+            if weight > 0
+        }
+        usable = {
+            symbol for symbol in spec.symbols
+            if bars.get(symbol) and bars[symbol][-1]["open_ts"] == latest
+        }
+        closes = {symbol: Decimal(bars[symbol][-1]["close"]) for symbol in usable}
+        actions = {
+            symbol: action
+            for symbol, action in _rotation_delta_actions(positions, target_notional, closes, usable).items()
+            if action == "SELL"
+        }
+        if actions:
+            pending = (await connection.execute(select(
+                paper_bot_intents.c.symbol, paper_bot_intents.c.action,
+            ).where(
+                paper_bot_intents.c.bot_id == bot["id"], paper_bot_intents.c.status == "pending",
+                paper_bot_intents.c.detail.in_(("rotation", ROTATION_RISK_DETAIL)),
+            ))).all()
+            waiting = {(row.symbol, row.action) for row in pending}
+            intents = [
+                dict(id=uuid4(), bot_id=bot["id"], exchange=market.EXCHANGE, market=market.MARKET,
+                     symbol=symbol, timeframe=bot["interval"], open_ts=latest, action="SELL",
+                     status="pending", detail=ROTATION_RISK_DETAIL, created_at=now,
+                     target_notional=target_notional.get(symbol, Decimal("0")),
+                     policy_version=ROTATION_RUNTIME_POLICY_VERSION)
+                for symbol in sorted(actions)
+                if (symbol, "SELL") not in waiting
+            ]
+            created = None
+            if intents:
+                created = await connection.scalar(insert(paper_bot_intents).values(intents)
+                                                  .on_conflict_do_nothing().returning(paper_bot_intents.c.id))
+            await _set_state(
+                connection, bot, now,
+                target_effective={
+                    symbol: format(Decimal(str(weight)), "f")
+                    for symbol, weight in adjusted_weights.items() if weight > 0
+                },
+                target_notional={symbol: format(value, "f") for symbol, value in target_notional.items()},
+                risk=risk_diagnostics,
+                policy_version=ROTATION_RUNTIME_POLICY_VERSION,
+                budget_semantics="order_notional_total_budget",
+                evidence_class="operational_observation",
+            )
+            return created is not None or hedge_created
         return hedge_created
-    weights, usable, empty_reason = rotation_selection(spec, bot["params"], bars, latest, interval)
+    positions = {
+        symbol: Decimal(qty)
+        for symbol, qty in bot["state"].get("positions", {}).items()
+        if Decimal(qty) > 0
+    }
+    total_budget = Decimal(bot["order_notional_usdt"])
+    current_weights, _missing_current_marks = _rotation_current_weights(
+        positions, bars, list(spec.symbols), total_budget,
+    )
+    allocation_diagnostics = {}
+    weights, usable, empty_reason = rotation_selection(
+        spec, bot["params"], bars, latest, interval,
+        previous_weights=current_weights,
+        allocation_diagnostics=allocation_diagnostics,
+    )
     if not usable:
         return hedge_created
 
-    held = {symbol for symbol, qty in bot["state"].get("positions", {}).items() if Decimal(qty) > 0}
-    sells = sorted((held - weights.keys()) & usable)
-    buys = [symbol for symbol in weights if symbol not in held]
+    adjusted_weights, risk_diagnostics = _rotation_risk_overlay(
+        spec, bot["params"], bars, positions, weights, total_budget, interval,
+    )
+    target_notional = {
+        symbol: total_budget * Decimal(str(weight))
+        for symbol, weight in adjusted_weights.items()
+        if weight > 0
+    }
+    closes = {
+        symbol: Decimal(bars[symbol][-1]["close"])
+        for symbol in usable
+        if bars.get(symbol) and bars[symbol][-1]["open_ts"] == latest
+    }
+    actions = _rotation_delta_actions(positions, target_notional, closes, usable)
     # An unsent intent belongs to its original target. Already submitted orders still have to settle.
     await connection.execute(update(paper_bot_intents).where(
         paper_bot_intents.c.bot_id == bot["id"], paper_bot_intents.c.status == "pending",
@@ -450,27 +714,48 @@ async def _decide_rotation(connection, bot, rows, interval, now):
     intents = [
         dict(id=uuid4(), bot_id=bot["id"], exchange=market.EXCHANGE, market=market.MARKET,
              symbol=symbol, timeframe=bot["interval"], open_ts=latest, action=action,
-             status="pending", detail="rotation", created_at=now)
-        for action, symbols in (("SELL", sells), ("BUY", buys)) for symbol in symbols
+             status="pending", detail="rotation", created_at=now,
+             target_notional=target_notional.get(symbol, Decimal("0")),
+             policy_version=ROTATION_RUNTIME_POLICY_VERSION)
+        for action in ("SELL", "BUY")
+        for symbol, intent_action in sorted(actions.items())
+        if intent_action == action
     ]
     created = None
     if intents:
         created = await connection.scalar(insert(paper_bot_intents).values(intents)
                                           .on_conflict_do_nothing().returning(paper_bot_intents.c.id))
-    state = await _set_state(connection, bot, now, target={symbol: format(weight, "f") for symbol, weight in weights.items()},
-                     last_rebalance_open_ts=latest.isoformat(), hedge=hedge)
+    operator_risk = dict(risk_diagnostics or {})
+    if allocation_diagnostics:
+        operator_risk["allocation"] = allocation_diagnostics
+    if empty_reason:
+        operator_risk["decision_reason"] = empty_reason
+    state = await _set_state(
+        connection, bot, now,
+        target={symbol: format(weight, "f") for symbol, weight in weights.items()},
+        target_effective={symbol: format(Decimal(str(weight)), "f") for symbol, weight in adjusted_weights.items() if weight > 0},
+        target_notional={symbol: format(value, "f") for symbol, value in target_notional.items()},
+        risk=operator_risk or None,
+        policy_version=ROTATION_RUNTIME_POLICY_VERSION,
+        budget_semantics="order_notional_total_budget",
+        evidence_class="operational_observation",
+        last_rebalance_open_ts=latest.isoformat(), hedge=hedge,
+    )
     bot = {**bot, "state": state}
     if hedge_enabled and not _hedge_is_open(hedge):
         # The hedge opens only once this rebalance leaves no longs: the
         # sells above are intents until they settle, so the check counts
         # what this rebalance sells as already gone.
-        remaining = held - set(sells)
-        if not remaining and not buys:
+        remaining = {
+            symbol for symbol in positions
+            if not (actions.get(symbol) == "SELL" and target_notional.get(symbol, Decimal("0")) == 0)
+        }
+        if not remaining and not any(action == "BUY" for action in actions.values()):
             hedge_created = await _hedge_open_tick(
                 connection, bot, spec, bars, latest, interval, now, remaining,
             ) or hedge_created
     if (
-        bot["venue"] == "paper" and not weights and not held and not intents
+        bot["venue"] == "paper" and not weights and not positions and not intents
         and not hedge_created and not _hedge_is_open(hedge)
         and not await _pending(connection, bot["id"])
     ):
@@ -903,22 +1188,39 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
     rotation = bot["strategy"] == "rotation"
     symbol = intent["symbol"] if rotation else bot["symbol"]
     position_qty = await _position(connection, bot, now, symbol)
-    if action == "BUY" and position_qty > 0:
+    target_notional = _target_notional(intent)
+    if action == "BUY" and position_qty > 0 and (not rotation or target_notional is None):
         # An earlier intent already opened the position while this one waited.
         await close("cancelled", "position_open")
         return 0
     if action == "BUY":
         try:
-            await trading._required_price(connection, symbol, now)
+            mark = await trading._required_price(connection, symbol, now)
         except HTTPException as error:
             return await reject(str(error.detail)[:64])
         # Size from the asks the order will walk, not the last close.
         book = await books.get(symbol)
         if book is None:
             return await reject("depth_unavailable")
-        budget = await _risk_budget(connection, bot, intent)
-        if budget is None:
-            return await reject("rotation_weight_missing" if rotation else "volatility_unavailable")
+        if rotation and target_notional is not None:
+            budget = max(Decimal("0"), target_notional - position_qty * mark)
+            if budget <= 0:
+                await close("cancelled", "rotation_up_to_date")
+                return 0
+            await trading._ensure_balances(connection, bot["username"], {market.QUOTE_ASSET})
+            free_quote = await connection.scalar(select(paper_balances.c.free).where(
+                paper_balances.c.username == bot["username"], paper_balances.c.asset == market.QUOTE_ASSET,
+            )) or Decimal("0")
+            budget = min(budget, Decimal(free_quote) / (Decimal("1") + trading.FEES.taker_rate))
+            risk_block = await _rotation_pre_submit_risk_block(
+                connection, bot, intent, position_qty, symbol, now,
+            )
+            if risk_block:
+                return await reject(risk_block[:64])
+        else:
+            budget = await _risk_budget(connection, bot, intent)
+            if budget is None:
+                return await reject("rotation_weight_missing" if rotation else "volatility_unavailable")
         if bot["strategy"] == "consensus":
             await trading._ensure_balances(connection, bot["username"], {market.QUOTE_ASSET})
             free = await connection.scalar(select(paper_balances.c.free).where(
@@ -930,7 +1232,18 @@ async def _execute(engine, connection, intent, now, books, adapter) -> int | Non
             return await reject("insufficient_liquidity")
     else:
         free_quantity, _ = await _balance(connection, bot, symbol)
-        quantity = _floor8(min(position_qty * _sell_share(intent), free_quantity))
+        if rotation and target_notional is not None:
+            try:
+                mark = await trading._required_price(connection, symbol, now)
+            except HTTPException as error:
+                return await reject(str(error.detail)[:64])
+            excess = position_qty * mark - target_notional
+            if excess <= 0:
+                await close("cancelled", "rotation_up_to_date")
+                return 0
+            quantity = _floor8(min(position_qty, excess / mark, free_quantity))
+        else:
+            quantity = _floor8(min(position_qty * _sell_share(intent), free_quantity))
         if quantity <= 0:
             return await reject("insufficient_balance")
     body = PaperOrderRequest(
@@ -980,6 +1293,11 @@ def _tier_budget(bot, free_quote: Decimal) -> Decimal:
     return free_quote * consensus_tier_pct(bot["params"], len(bot["state"].get("voters", []))) / 100
 
 
+def _target_notional(intent) -> Decimal | None:
+    value = intent.get("target_notional")
+    return Decimal(str(value)) if value is not None else None
+
+
 def _sell_share(intent) -> Decimal:
     return Decimal("0.5") if intent["detail"] == "btc_guard" else Decimal("1")
 
@@ -1021,7 +1339,7 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject, f
     elif not rotation and bot["venue"] != "paper" and position <= 0:
         await _set_state(connection, bot, now, exiting=None)
     await _event(connection, bot, intent["open_ts"], action, detail=intent["detail"] or "exchange", now=now)
-    await close("placed", "exchange")
+    await close("placed", intent["detail"] or "exchange")
     return 1
 
 
@@ -1044,7 +1362,8 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
     rotation = bot["strategy"] == "rotation"
     action, symbol = intent["action"], intent["symbol"] if rotation else bot["symbol"]
     position = _position_qty(bot, symbol)
-    if action == "BUY" and position > 0:
+    target_notional = _target_notional(intent)
+    if action == "BUY" and position > 0 and (not rotation or target_notional is None):
         await close("cancelled", "position_open")
         return 0
     if adapter is None and exchange.mode() != "paper":
@@ -1060,17 +1379,39 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
         filters = await adapter.filters(symbol)
         if action == "BUY":
             price = await trading._required_price(connection, symbol, now)
-            budget = await _risk_budget(connection, bot, intent)
-            if budget is None:
-                return await reject("rotation_weight_missing" if rotation else "volatility_unavailable")
+            order_price = price
+            if rotation and target_notional is not None:
+                budget = max(Decimal("0"), target_notional - position * price)
+                if budget <= 0:
+                    await close("cancelled", "rotation_up_to_date")
+                    return 0
+                risk_block = await _rotation_pre_submit_risk_block(
+                    connection, bot, intent, position, symbol, now,
+                )
+                if risk_block:
+                    return await reject(risk_block[:64])
+            else:
+                budget = await _risk_budget(connection, bot, intent)
+                if budget is None:
+                    return await reject("rotation_weight_missing" if rotation else "volatility_unavailable")
             if real_money:
                 # A fixed entry, sized so that its worst fill inside the price band stays under it.
                 budget = LIVE_BOT_ENTRY_NOTIONAL_USDT
-                price = price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100)
+                order_price = filters.round_price(
+                    price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100), up=False,
+                )
             elif bot["strategy"] == "consensus":
                 quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
                 budget = min(budget, _tier_budget(bot, quote["free"]))
-            quantity = budget / price
+            elif rotation and target_notional is not None:
+                quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
+                budget = min(budget, quote["free"])
+                # The sandbox MARKET order is sent as IOC at the rounded top of
+                # the price band, so size the top-up against that protected cost.
+                order_price = filters.round_price(
+                    price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100), up=False,
+                )
+            quantity = budget / order_price
         else:
             base = (await adapter.balances()).get(market.base_asset(symbol)) or {
                 "free": Decimal("0"), "locked": Decimal("0"),
@@ -1079,7 +1420,15 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
                 # The account holds less than was booked (a fee taken in the coin): the bot cannot own more.
                 position = base["free"] + base["locked"]
                 bot = await _record_position(connection, bot, symbol, position, now)
-            quantity = min(position * _sell_share(intent), base["free"])
+            if rotation and target_notional is not None:
+                mark = await trading._required_price(connection, symbol, now)
+                excess = position * mark - target_notional
+                if excess <= 0:
+                    await close("cancelled", "rotation_up_to_date")
+                    return 0
+                quantity = min(position, excess / mark, base["free"])
+            else:
+                quantity = min(position * _sell_share(intent), base["free"])
             if _sell_share(intent) < 1:
                 # A half the exchange would refuse as too small is sold as the whole position.
                 worst = await trading._required_price(connection, symbol, now) * (
@@ -1237,6 +1586,31 @@ def _rotation_params(run, spec):
     return params
 
 
+def _rotation_research_provenance(run, params) -> dict:
+    """Verify and extract typed rotation provenance when the run manifest has it."""
+    result = run["result"] or {}
+    manifest = result.get("manifest")
+    if not manifest:
+        return {}
+    if not any(manifest.get(key) for key in (
+        "data_fingerprint_v2", "policy_version", "freeze_sha256", "frozen_params_sha256",
+    )):
+        return {}
+    data_sha256 = (result.get("summary") or {}).get("input_sha256") or "unknown"
+    if verify_manifest(manifest, config=run["request"], data_sha256=data_sha256):
+        raise HTTPException(409, detail="research_mismatch")
+    frozen_params_sha256 = sha256(canonical_json_bytes(params)).hexdigest()
+    if manifest.get("frozen_params_sha256") not in (None, frozen_params_sha256):
+        raise HTTPException(409, detail="research_mismatch")
+    return {
+        "policy_version": manifest.get("policy_version"),
+        "freeze_sha256": manifest.get("freeze_sha256"),
+        "frozen_params_sha256": manifest.get("frozen_params_sha256") or frozen_params_sha256,
+        "data_fingerprint_v2": manifest.get("data_fingerprint_v2"),
+        "budget_semantics": "order_notional_total_budget",
+    }
+
+
 async def _check_research(connection, username, body):
     """Match the user's finished walk-forward to the bot's market and strategy."""
     run = (await connection.execute(select(
@@ -1350,6 +1724,12 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
             values["rotation_spec"] = body.rotation.model_dump(mode="json")
             del values["rotation"]
             values["params"] = _rotation_params(run, body.rotation)
+            provenance = _rotation_research_provenance(run, values["params"])
+            values["state"] = {
+                **({"research_provenance": provenance} if provenance else {}),
+                "budget_semantics": "order_notional_total_budget",
+                "evidence_class": "operational_observation",
+            }
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",
             position_qty=Decimal("0"),
@@ -1411,6 +1791,13 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             values["research_run_id"] = research_link
             if bot["strategy"] == "rotation":
                 values["params"] = _rotation_params(run, RotationRequest.model_validate(bot["rotation_spec"]))
+                provenance = _rotation_research_provenance(run, values["params"])
+                values["state"] = {
+                    **bot["state"],
+                    **({"research_provenance": provenance} if provenance else {}),
+                    "budget_semantics": "order_notional_total_budget",
+                    "evidence_class": "operational_observation",
+                }
         await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
             **values,
             **({"last_candle_open_ts": await _baseline_open(

@@ -1,6 +1,6 @@
 # Database schema
 
-Source of truth: [Alembic revisions](../../backend/migrations/versions), through `0033_paper_account_movements` (after `0032_rotation_bots`). Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
+Source of truth: [Alembic revisions](../../backend/migrations/versions), through `0035_rotation_delta_intents` (after `0034_paper_rotation_decisions`). Columns below are non-null unless marked nullable; `timestamptz` is a timestamp with time zone. Compose runs `alembic upgrade head` and then `backend.seed`.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -22,6 +22,7 @@ Source of truth: [Alembic revisions](../../backend/migrations/versions), through
 | `paper_equity_snapshots` | Composite PK `(username, day)`; username → admins (cascade); `day date` is the UTC calendar day; `equity_usdt numeric`; `created_at timestamptz DEFAULT now()`. One immutable day-start equity snapshot per user and UTC day. |
 | `paper_bots` | `id uuid` PK; `username` → admins (cascade); name, allowlisted symbol, interval, strategy constrained to supported strategies including `composite`, JSONB params, nullable JSONB `signal_spec` (frozen components, decimal-string weights, z-score window and thresholds for A3 composite bots; migration `0031`), JSONB `state` (consensus entry price, voters, last halving; migration `0020`), positive order notional, nullable `risk_pct` in `(0,100]` (volatility sizing; migration `0022`), nullable `research_run_id` → backtest_runs (set null; migration `0023`), running/stopped status, nonnegative position quantity, nullable candle baseline, and timestamps. Index `(username, created_at)`. |
 | `paper_bot_events` | `id uuid` PK; `bot_id` → `paper_bots.id` (cascade); candle open time; action BUY/SELL/REJECTED; nullable order ID → `paper_trade_orders.id` (`SET NULL`); nullable detail; creation time. Unique `(bot_id, candle_open_ts)`. |
+| `paper_bot_intents` | `id uuid` PK; `bot_id` → `paper_bots.id` (cascade); exchange/market/symbol/timeframe/candle identity; action BUY/SELL; status pending/placed/rejected/expired/cancelled; nullable order ID → `paper_trade_orders.id` (`SET NULL`); nullable detail; nullable `target_notional numeric` and `policy_version varchar(64)` for rotation delta intents (migration `0035`); created/executed timestamps. Unique `(bot_id, exchange, market, symbol, timeframe, open_ts, action)`. |
 | `candle_dead_letters` | Composite PK `stream varchar(128), consumer_group varchar(64) DEFAULT 'paper-strategy', message_id varchar(64)`; nullable, indexed `event_id uuid` (no FK); `error_code varchar(32)`; `deliveries integer`; `recorded_at timestamptz DEFAULT now()`. |
 | `knowledge_sources` | `id uuid` PK; unique `url text`; nullable `title text`; status constrained to pending/ingesting/ready/failed; nullable `error varchar(64)`, `content_sha256 varchar(64)`, and `embedding_model varchar(128)`; `ingest_generation integer NOT NULL DEFAULT 0`; `chunks_count integer DEFAULT 0`; nullable `last_crawled_at timestamptz`; `created_by` → `admins.username`; `created_at timestamptz DEFAULT now()`. Index `(status,last_crawled_at)`. |
 | `knowledge_chunks` | `id uuid` PK; `source_id` → `knowledge_sources.id` (cascade); `ord integer`; `text text`; `embedding vector(768)`; unique `(source_id,ord)`. HNSW embedding index uses `vector_cosine_ops`. |
@@ -64,3 +65,8 @@ alone; reconciliation of such accounts needs a baseline (balances,
 reserves, open hedge, journal marker, checksum) taken at or after the
 migration, and bundles carrying only legacy hedge history report a
 coverage gap instead of claiming full-account verification.
+
+Migration `0035_rotation_delta_intents` adds nullable `target_notional` and
+`policy_version` to paper bot intents. Existing non-rotation and pre-migration
+rotation intents keep NULLs and retain their legacy full-position execution
+semantics; only newly written rotation delta intents carry target provenance.

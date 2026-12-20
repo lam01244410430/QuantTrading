@@ -315,6 +315,9 @@ Strategy = Literal[BacktestStrategy, "composite", "rotation"]
 # Real-money bots (ADR 017): constants, not configuration.
 LIVE_BOT_ENTRY_NOTIONAL_USDT = Decimal("10")
 LIVE_BOT_CAPITAL_USDT = Decimal("50")
+MIN_ORDER_NOTIONAL_USDT = Decimal("5")
+ROTATION_POLICY_MAX_SYMBOL_WEIGHT = Decimal("0.45")
+ROTATION_POLICY_MAX_TOTAL_WEIGHT = Decimal("0.90")
 
 
 class PaperBotBase(BaseModel):
@@ -425,6 +428,8 @@ class PaperBot(BaseModel):
     risk_pct: SignedDecimal | None = None
     signal_spec: "CompositeSignalSpec | None" = None
     rotation_spec: "RotationRequest | None" = None
+    # Strategy-local operator state: positions, targets, risk diagnostics and policy binding.
+    state: dict = Field(default_factory=dict)
     # None: no walk-forward run backs the parameters (never linked, or the run was deleted).
     research: BotResearch | None = None
     last_candle_open_ts: datetime | None
@@ -1025,6 +1030,13 @@ class RotationBotCreate(PaperBotBase):
     def validate_clock_symbol(self):
         if self.rotation.symbols[0] != self.symbol:
             raise PydanticCustomError("rotation_bot_request", "rotation: symbols must start with the bot symbol")
+        if (
+            self.rotation.enforce_policy_caps
+            and Decimal(self.order_notional_usdt) * ROTATION_POLICY_MAX_SYMBOL_WEIGHT < MIN_ORDER_NOTIONAL_USDT
+        ):
+            raise PydanticCustomError(
+                "rotation_bot_request", "rotation: policy-capped budget cannot fund the minimum order",
+            )
         return self
 
 

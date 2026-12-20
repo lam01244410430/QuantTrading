@@ -1069,7 +1069,6 @@ verification can require exactly. H1 remains locked; no real rotation batch was
 run, no bot/order action occurred and nothing deployed. Verification: focused
 freeze/manifest/research-lab/rotation tests passed (64 passed, 12 Compose-gated
 skips) and Ruff passed on changed files.
-
 ## 2026-12-20 — Q7-A review hardening
 
 Addressed Devin Review findings in the unmerged rotation-freeze layer after the
@@ -1102,3 +1101,70 @@ first bar are included, while older prints before that bar are not pulled into
 it. Verification: all non-Compose backend tests passed (163), focused snapshot
 and Q7-A tests passed, Ruff passed and `git diff --check` passed. No holdout,
 live bot/order action or deployment occurred.
+Added a fail-closed funding coverage check to discovery measurement. When a
+registered hypothesis uses `funding_rate`, each snapshot symbol must have funding
+prints spanning the snapshot window with no gap beyond Binance UM's maximum
+eight-hour cadence plus a one-minute timestamp tolerance. This catches missing
+interior prints as well as leading/trailing coverage gaps instead of letting the
+rolling funding feature treat partial evidence as complete. Non-funding panels
+can still use snapshots without optional funding data. Verification: 53 focused
+snapshot, alpha, governance and Q7-A tests passed, Ruff passed and
+`git diff --check` passed. No holdout, live bot/order action or deployment
+occurred.
+
+## 2026-12-20 — Rotation runtime delta and risk fidelity
+
+Implemented ADR 038 on the runtime layer. Rotation decisions now compare actual
+position notional with target notional derived from the fixed total budget and
+emit increase/trim/entry/exit intents rather than only membership BUY/SELL.
+Intents persist target notional and runtime policy version under migration
+0035; execution recalculates order quantity from actual holdings and free
+balances at submit time so partial fills and restart recovery do not reuse stale
+decision quantities. Runtime rotation selection now invokes the shared
+mean-variance allocator with previous weights and records allocation
+diagnostics. Configured VaR/CVaR/stress gates are evaluated at rebalance and
+before BUY submission; missing/stale inputs, invalid snapshots, binding limits
+or fallback make the book reduce-only, and mid-period reductions do not move
+the rebalance clock. Typed manifest provenance is verified on creation/relink
+and exposed with targets/risk diagnostics/policy metadata in bot state. Live
+rotation remains refused; composite factor rotation remains out of runtime
+scope. No holdout was opened, no live bot/order action occurred and nothing
+deployed. The decay monitor now separates compounding research performance
+from fixed-budget runtime spot parity, replays positions from observed fills,
+and counts `rotation_risk` reductions as risk exits rather than alpha parity
+mismatches. Verification: all non-Compose tests passed (163), Compose-network
+rotation-bot and monitor tests passed, Ruff/diff-check passed, web typecheck
+passed, web tests passed (253), the production web build passed, and migration
+0035 applied in a local Compose database.
+
+## 2026-12-20 — Rotation runtime review hardening
+
+Addressed the unmerged ADR 038 review round. Mid-period reduce-only checks now
+pass drifted current position weights to the shared risk overlay instead of the
+last stored target weights. Policy-capped equal-weight rotation targets are
+clipped to the registered 45% per-symbol and 90% total caps before runtime
+intents are formed. Paper and testnet BUY execution now clips top-up budgets by
+actual free quote balance so an affordable partial top-up is submitted rather
+than rejecting the full target gap; paper sizing also reserves the taker fee.
+Exchange settlement preserves the originating `rotation` or `rotation_risk`
+intent detail, and the monitor shadow can use exact exchange filled quantities
+in addition to paper order fills. Verification: all non-Compose backend tests
+passed (163), focused rotation/monitor tests passed, Ruff passed and
+`git diff --check` passed. Compose-only tests remain environment-gated locally;
+no holdout, live bot/order action or deployment occurred.
+
+## 2026-12-20 — Rotation execution feasibility hardening
+
+Addressed the second ADR 038 review round. Testnet rotation BUY top-ups are now
+sized against the rounded protective IOC price band rather than the unprotected
+candle price, so free quote that can fund a partial top-up is not rejected by
+rounding down the exchange's protective limit price. Rotation bot admission rejects policy-capped budgets whose maximum
+possible per-symbol order is below the shared 5 USDT minimum instead of
+creating a bot that can never enter. Mid-period risk evaluation now combines
+drifted current exposure for retained targets with zero targets from the last
+rebalance, so a partially filled exit continues reducing exposure when the risk
+forecast is invalid. The free-balance regression explicitly disables the
+unrelated 50% single-position paper cap. Verification: all non-Compose backend
+tests passed, focused rotation validation/weight tests passed, Ruff passed and
+`git diff --check` passed. Compose-only exchange/rotation coverage is left to
+CI; no holdout, live bot/order action or deployment occurred.

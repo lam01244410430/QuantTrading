@@ -9,6 +9,23 @@ cadence with a small timestamp tolerance. Funding attachment now uses each
 bar's open/close boundaries, including first-bar prints without pulling older
 history into that bar. Holdout remains locked.
 
+**2026-12-20 — Rotation execution feasibility hardening.** A second ADR 038
+review round closes four runtime edge cases: testnet top-ups are sized at the
+rounded protected IOC price, policy-capped bots whose maximum possible order
+cannot meet the 5 USDT minimum are rejected at admission, and mid-period risk checks
+combine drifted current exposure with the last rebalance's zero-target exits so
+partially filled exits still complete. H1, live venue and deployment remain
+unchanged.
+
+**2026-12-20 — Rotation runtime review hardening.** Follow-up review fixes make
+ADR 038 closer to the intended fixed-budget execution contract: mid-period
+reduce-only checks use drifted current weights rather than stale stored targets,
+policy-capped equal-weight targets are clipped to 45% per symbol/90% total,
+paper and testnet BUY top-ups are clipped by actually free quote balance, and
+exchange placement preserves the originating rotation/risk detail. The monitor
+shadow now consumes exchange filled quantities as well as paper fills. H1,
+live venue and deployment remain untouched.
+
 **2026-12-20 — Q7-A review hardening.** Rotation-freeze review fixes close
 several evidence-integrity holes before Q7-A is run: factor panels accept
 snapshot `start_ms`/`end_ms`, report exclusive segment ends and suppress
@@ -17,6 +34,15 @@ expose `open_ts` for the rotation engine; snapshot preparation/registration is
 retry-pinned and refuses replacement or wrong windows; candidate freezes verify
 discovery provenance; and holdout evaluation rejects boundaries the series
 cannot satisfy instead of silently shortening H1.
+
+**2026-12-20 — Rotation runtime delta/risk fidelity.** ADR 038 implements
+Workstream D on the runtime branch: rotation decisions now target notional
+deltas instead of set membership, paper/testnet execution recomputes increase or
+trim quantities from actual holdings at submit time, mean-variance allocation is
+wired into runtime selection, invalid/binding risk snapshots are reduce-only,
+mid-period reductions do not move the rebalance clock, and typed freeze/policy
+provenance is exposed in bot state. Composite factor rotation remains explicitly
+out of runtime scope. No live venue, holdout opening or deployment is involved.
 
 **2026-12-20 — Q7-A governance artifacts.** ADR 036 adds canonical
 pre-registration generation, a hash-chained append-only trial ledger and the
@@ -684,3 +710,18 @@ upgrade runner now has `freeze` and authorization-gated `evaluate` stages;
 R2b-60 is a separate comparator on the same clock. Manifest provenance can bind
 fingerprint v2, policy version and freeze hashes as typed verified fields. H1
 remains locked and no real batch, bot, order or deployment occurred.
+
+**Rotation runtime delta/risk fidelity (2026-12-20, ADR 038).**
+Rotation paper/testnet bots now use `order_notional_usdt` as a fixed total
+rotation budget and compare actual position notional with target notional,
+emitting increase, trim, entry and exit intents. Migration `0035` persists
+intent target notional and policy version; execution recalculates quantity at
+submit time for partial-fill/restart correctness. Runtime mean-variance uses the
+shared allocator and configured VaR/CVaR/stress gates fail closed reduce-only at
+rebalance, mid-period monitoring and pre-submit projection. Typed manifest
+provenance binds data/policy/freeze/frozen-parameter hashes where present.
+Monitor spot parity now uses a fixed-budget runtime shadow conditional on placed
+intents, separate from compounding research performance. API state labels these
+diagnostics `operational_observation`; live rotation remains refused, composite
+factor rotation is still outside runtime scope, H1 remains locked, and no real
+batch, live bot/order or deployment occurred.
