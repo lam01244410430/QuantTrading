@@ -1213,3 +1213,17 @@ deployed and stabilized. No code, schema, bot, order, holdout, gate or
 deployment behavior changed. Verification: documentation-only change, relative
 Markdown link check passed with no missing links, and `git diff --check`
 passed.
+
+## 2026-12-20 — Branch audit hygiene
+
+After PRs #91–#99 merged, audited 113 remote heads against `main`. Deleted 104
+branches whose tips were confirmed ancestors of `main`, excluding backup
+branches during the first pass. Also deleted `plan/quant-upgrade`,
+`research/round3-perfect-bot` and `design/short-hedge` after verifying their
+relevant document payloads are byte-identical in `main`, making those branches
+intentionally superseded rather than lost work. Remaining remote heads are
+`main` and five `backup/oregon-2026-12-12/*` branches: two unaudited detached
+research runs, the unmerged F14/F15 and F16/F17 factor backups that remain
+outside Q7-A unless separately registered, and the merged portfolio-optimizer
+backup retained with the backup set pending explicit owner retirement. No
+research trial, holdout, bot, order or deployment action occurred.
