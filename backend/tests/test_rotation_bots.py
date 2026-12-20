@@ -18,7 +18,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from backend import bots, market, trading
 from backend.manifest import build_manifest
 from backend.research_data import canonical_json_bytes
-from backend.database import admins, backtests, candles, paper_balances, paper_bot_intents, paper_bots, paper_rotation_decisions, paper_trade_orders
+from backend.database import (
+    admins, backtests, candles, paper_balances, paper_bot_intents, paper_bots, paper_risk_settings,
+    paper_rotation_decisions, paper_trade_orders,
+)
 from backend.main import app, session
 from backend.schemas import PaperBotCreate, RotationBotCreate, RotationRequest
 
@@ -388,6 +391,9 @@ def test_paper_rotation_buy_topup_uses_available_free_quote(replay_database):
                 {"username": USER, "asset": market.QUOTE_ASSET, "free": Decimal("10"), "locked": Decimal("0")},
                 {"username": USER, "asset": "ETH", "free": Decimal("0.25"), "locked": Decimal("0")},
             ])
+            await connection.execute(insert(paper_risk_settings).values(
+                username=USER, max_position_pct=Decimal("100"),
+            ))
             await connection.execute(insert(candles), [
                 {**_bar("ETHUSDT", 209), "timeframe": "1m", "open_ts": now, "close": 100},
             ])
