@@ -1,5 +1,12 @@
 # Progress
 
+- Added the Quant evolution execution plan and consolidated previously
+  branch-only research governance documents: the final Quant upgrade plan and
+  the round-3 deflated-Sharpe plan/results. Corrected the live roadmap and
+  project brief so they no longer claim mainnet order support is absent. This
+  is an audit/documentation consolidation only; it does not open holdout data,
+  change research gates, create bots or alter order execution.
+
 - Paper rotation hedges now cap their effective equity at the lesser of
   shared free+locked paper USDT and the bot's `order_notional_usdt`. This
   mirrors the backtest's own-capital sizing without changing research logic:

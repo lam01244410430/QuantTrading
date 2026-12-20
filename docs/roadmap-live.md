@@ -1,7 +1,10 @@
 # Roadmap: from REST polling to streamed paper bots and gated live trading
 
 **Status:** Phases 1, 2 and 3 are implemented (see their "As implemented"
-sections); Phases 3 and 4 are planned only. Each phase
+sections). Phase 4 is also implemented through follow-up ADRs for the Spot
+testnet, opt-in capped manual mainnet orders, and capped walk-forward-approved
+mainnet bots; production venue selection remains configuration-controlled and
+rotation/composite live trading is not implied. Each phase
 lands as its own PR, continuing the "First PR / Second PR" sequence in
 [architecture](architecture.md), and updates that file, an ADR, `.memory/`
 and `logs/session-history.md` in the same PR.
