@@ -50,6 +50,28 @@ def mask_incomplete_funding(series: dict[str, list[dict]], snapshot: Mapping) ->
                 row.pop("funding_first_ms", None)
 
 
+def trailing_funding_gap_symbols(snapshot: Mapping) -> list[str]:
+    """Symbols whose funding archive stops before the snapshot window ends."""
+    end_ms = int(snapshot["window"]["end_ms"])
+    last_print = {symbol: None for symbol in snapshot["symbols"]}
+    for row in snapshot.get("funding_prints", []):
+        time_ms = int(row["funding_time_ms"])
+        current = last_print.get(row["symbol"])
+        if current is None or time_ms > current:
+            last_print[row["symbol"]] = time_ms
+    return [
+        symbol for symbol, time_ms in last_print.items()
+        if time_ms is None or end_ms - time_ms > MAX_FUNDING_GAP_MS
+    ]
+
+
+def drop_all_funding(series: dict[str, list[dict]]) -> None:
+    for rows in series.values():
+        for row in rows:
+            row.pop("funding", None)
+            row.pop("funding_first_ms", None)
+
+
 def series_from_snapshot(snapshot: Mapping) -> dict[str, list[dict]]:
     """Convert a verified canonical snapshot into aligned per-symbol bar series."""
     errors = verify_snapshot(snapshot)
@@ -85,8 +107,18 @@ def measure_factor_discovery(
     measurement = preregistration["factor_measurement"]
     discovery = preregistration["discovery"]
     series = series_from_snapshot(snapshot)
+    funding_evidence = {"status": "not_tested"}
     if any(hypothesis["feature"] == "funding_rate" for hypothesis in measurement["hypotheses"]):
-        mask_incomplete_funding(series, snapshot)
+        # Plan decision 2 (§7.2): an unpublished trailing archive makes the whole
+        # funding family missing evidence (undefined, p=1 in BH/Holm), not a partial
+        # measurement on the covered prefix.
+        missing = trailing_funding_gap_symbols(snapshot)
+        if missing:
+            drop_all_funding(series)
+            funding_evidence = {"status": "missing", "reason": "trailing_archive_gap", "symbols": missing}
+        else:
+            mask_incomplete_funding(series, snapshot)
+            funding_evidence = {"status": "measured"}
     panel = study_factor_panel(
         series,
         measurement["hypotheses"],
@@ -103,6 +135,7 @@ def measure_factor_discovery(
         "code_version": _code_version() if code_version is None else code_version,
         "snapshot_sha256": snapshot["sha256"],
         "preregistration_sha256": preregistration["sha256"],
+        "funding_evidence": funding_evidence,
         "panel": panel,
         "selection": select_discovery_factors(rows),
     }

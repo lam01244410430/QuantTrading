@@ -5,8 +5,9 @@ alpha. The pre-registered Q7-A batch now has a committed public-data snapshot
 (`snapshot_sha256=2096ab33…62b6`, 10 symbols, 1d, 2021-01-01→2026-12-10;
 December 2026 funding not yet archived, outside discovery), the canonical
 preregistration (`a0b82f47…2051`) and a hash-chained ledger reserving N=73–84.
-Discovery measurement waits for Lam's batch sign-off per plan §7.5. H1 stays
-locked.
+Lam signed off the batch. Because the December 2026 funding archive is
+unpublished, plan decision 2 applies: F07/F08 are missing evidence (p=1 in the
+family), implemented as an ADR 036 amendment before measurement. H1 stays locked.
 
 **2026-12-20 — Branch audit hygiene.** After the quant-evolution stack merged,
 104 confirmed-merged non-backup branches were deleted. `plan/quant-upgrade`,

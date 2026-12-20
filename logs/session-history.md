@@ -1277,3 +1277,9 @@ is not published, which only affects windows after discovery. The ledger
 reserves trials N=73–84 (F01–F10, Q7-A rebalance 3/7). Artifacts are committed
 before any measurement. No factor was measured, no holdout opened, no bot or
 production state touched.
+
+Devin Review flagged that discovery would still score F07/F08 despite plan
+decision 2. Added `trailing_funding_gap_symbols`: a trailing archive gap now
+drops funding for the whole batch and records `funding_evidence=missing`, so the
+funding family enters BH/Holm as undefined (p=1). Interior gaps keep per-bucket
+masking. Lam signed off the batch; the fix is committed before measurement.

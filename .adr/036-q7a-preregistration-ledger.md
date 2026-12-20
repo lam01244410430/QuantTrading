@@ -47,3 +47,14 @@ locked H1 artifact that only Lam may open by explicitly saying “mở holdout�
   timestamps and ledger custody must still be reviewed by Lam/Peter as the plan
   requires. It does provide the technical tamper-evident format needed for that
   review.
+
+## Amendment (2026-12-20): unpublished trailing funding archive
+
+Plan decision 2 (§7.2) requires F07/F08 to be missing evidence with p=1, kept in
+the BH/Holm family, when the latest monthly funding archive is unpublished.
+`measure_factor_discovery` therefore drops funding from every bar when any
+symbol's last print is more than one funding interval before the snapshot end,
+and records `funding_evidence={"status": "missing", "reason":
+"trailing_archive_gap", "symbols": [...]}`. Interior gaps keep the per-bucket
+masking. The registered Q7-A snapshot ends funding on 2026-12-01, so this rule
+applies to the batch.
