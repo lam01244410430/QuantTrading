@@ -1022,3 +1022,18 @@ and 429 handling. This does not run or register factor trials, open holdout
 data, change research gates, create/start bots, place orders or deploy.
 Verification: `pytest backend/tests/test_research_data.py backend/tests/test_non_price.py -q`
 (23 passed, 3 Compose-gated skips) and Ruff on changed backend files passed.
+
+
+## 2026-12-20 — Q7-A factor-panel inference
+
+Implemented ADR 035 in `backend.alpha_study`. `study_factor_panel` now provides
+an offline multi-segment factor measurement entry point independent of the API
+schema: signed directional cross-sectional IC, raw IC diagnostics, ICIR,
+coverage and symbol-count statistics, spread, hole-preserving Newey–West/HAC
+t/p values, BH q-values and Holm adjusted p-values. Added
+`select_discovery_factors` for the pre-registered family-winner, deterministic
+ranking and top-3/minimum-2 selection rule. The implementation does not execute
+the registered batch, choose real factors, open H1, alter `study()` API
+behavior or change any gate. Verification: `pytest backend/tests/test_factor_panel.py
+backend/tests/test_alpha_study.py -q` passed (38 tests) and Ruff passed on the
+changed files.

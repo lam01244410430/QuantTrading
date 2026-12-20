@@ -1,5 +1,11 @@
 # Active context
 
+**2026-12-20 — Q7-A factor-panel inference.** ADR 035 adds the offline
+`study_factor_panel` measurement layer: signed cross-sectional IC, ICIR on the
+3-bar grid, hole-preserving Newey–West/HAC inference, BH q-values, Holm adjusted
+p-values and deterministic discovery selection. It does not execute the batch,
+select real factors, open H1 or change gates.
+
 **2026-12-20 — Q7-A research snapshot foundation.** ADR 034 adds the pure
 `backend.research_data` snapshot layer: contiguous Spot clock validation,
 canonical OHLCV/funding serialization, fingerprint v2, explicit missing-data
