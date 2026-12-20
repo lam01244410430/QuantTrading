@@ -1,5 +1,11 @@
 # Active context
 
+**2026-12-21 — Q7-B funding re-measurement: insufficient_factors.** Series cut at
+2026-12-01 (last published funding print); full Q7-A panel re-run with funding
+measured. F07 IC 0.050, ICIR 0.141 (< 0.15), q 0.043; F08 IC 0.028, ICIR 0.076.
+Only the volatility family passes again, so rotation N=89-90 is `blocked`.
+Cumulative trial count N=90. H1 stays locked.
+
 **2026-12-20 — Q7-L low-volatility rotation: fail.** Registered after Q7-A
 (N=85-86, `q7l-preregistration.json` committed before the run). OOS 13 folds:
 Sharpe 0.67, return +65.5%, MDD 22.4%, DSR 0.63 at N=86, verdict `weak`

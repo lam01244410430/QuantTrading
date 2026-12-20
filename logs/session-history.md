@@ -1321,3 +1321,8 @@ ten-hypothesis Q7-A panel is re-run with unchanged thresholds, BH family and
 selection rule, so F07/F08 receive real p-values (N=87-88). If two families
 pass, the selected composite rotation (grid 3/7, N=89-90) is gated like Q7-L at
 N=90 against R2b-60; otherwise the rotation trials are recorded `blocked`.
+
+Q7-B measured: `insufficient_factors`. F07 (funding 20, low) IC 0.050, ICIR
+0.141, q 0.043 misses only the ICIR 0.15 threshold, as does F10 (0.138). F08
+fails. F01-F06/F09-F10 reproduce the Q7-A values. Rotation trials N=89-90
+recorded `blocked`; no rotation run, bot, holdout or production change.
