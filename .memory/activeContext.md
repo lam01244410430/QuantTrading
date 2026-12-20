@@ -115,8 +115,10 @@ account-sized. The backtest's own-equity sizing is unchanged.
 hedge margin per paper account at a configurable share of equity (default 25%).
 New hedge opens are serialized under shared balance/risk-row locks and reject as
 `account_hedge_cap` when existing plus candidate margin exceeds the cap; the
-code never resizes or force-closes grandfathered hedges. Malformed or unknown
-open-hedge state fails closed. Risk status exposes `hedge_margin_usdt`,
+code never resizes or force-closes grandfathered hedges. After the risk-row
+serialization point, equity refreshes use a read-only statement snapshot rather
+than locking newly inserted asset rows, avoiding lock-order deadlock with spot
+orders. Malformed or unknown open-hedge state fails closed. Risk status exposes `hedge_margin_usdt`,
 `hedge_margin_pct`, and `max_hedge_margin_pct`; the Trade risk panel edits the
 cap and displays current aggregate usage. A cap change writes
 `paper.risk.hedge_cap` with before/after values and splits the ADR 039 evidence

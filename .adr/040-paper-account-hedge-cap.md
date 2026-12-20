@@ -43,11 +43,18 @@ hedge state. Paper account equity uses the same free-plus-locked account equity
 semantics as the existing paper risk controls: USDT at face value plus non-USDT
 holdings marked at their latest stored close.
 
-The gate runs inside hedge execution after the shared balance rows are locked
-and while the owner's risk-settings row is locked. Because every hedge execution
-locks the same shared balance rows first, concurrent opens are serialized before
-the aggregate margin check. Unknown or malformed open-hedge state makes the
-aggregate impossible to assess and fails closed.
+The gate runs inside hedge execution after the shared balance rows visible to
+the initial scan are locked and while the owner's risk-settings row is locked.
+Because every hedge execution locks the same shared balance rows first,
+concurrent opens are serialized before the aggregate margin check. A first spot
+buy can insert a new asset row after that scan starts, so once the shared risk
+row is held the execution refreshes the balance snapshot with a plain read
+rather than `FOR UPDATE`: locking a newly discovered asset after already
+holding USDT would invert asset lock order and can deadlock. Spot-order fills
+are applied only while the same risk row is held, so they cannot commit
+underneath that post-lock snapshot; the read itself is one consistent statement
+snapshot. Unknown or malformed open-hedge state makes the aggregate impossible
+to assess and fails closed.
 
 ### Existing positions and rejection behavior
 

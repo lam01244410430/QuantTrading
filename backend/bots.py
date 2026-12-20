@@ -1083,9 +1083,10 @@ async def _execute_hedge(connection, intent, bot, now, close, reject) -> int | N
             ).with_for_update()
         )).mappings().one()
         # A first spot buy can insert its base-asset row after the first balance
-        # scan starts. Once the shared risk row is held, any such order is either
-        # fully committed or still blocked, so rescan before measuring equity.
-        balances = await trading._lock_balances(connection, bot["username"])
+        # scan starts. Once the shared risk row is held, order fills cannot
+        # commit underneath this measurement; refresh without row locks because
+        # locking a newly inserted asset now would invert asset lock order.
+        balances = await trading._read_balances(connection, bot["username"])
         usdt = balances[market.QUOTE_ASSET]
         # Size on this bot's capital (order notional), capped by shared USDT;
         # the open rule already ensures no spot holdings.

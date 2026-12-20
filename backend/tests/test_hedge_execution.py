@@ -244,7 +244,7 @@ def test_account_hedge_cap_rejects_second_open_when_margin_is_full(replay_databa
 
 
 @requires_database
-def test_hedge_equity_counts_a_first_spot_buy_that_commits_during_the_scan(
+def test_hedge_equity_refresh_counts_first_buy_without_deadlock(
     replay_database, monkeypatch,
 ):
     async def scenario(engine):
@@ -269,6 +269,9 @@ def test_hedge_equity_counts_a_first_spot_buy_that_commits_during_the_scan(
         placement_done = asyncio.Event()
         scan_started = asyncio.Event()
         allow_commit = asyncio.Event()
+        first_scan_result = asyncio.Event()
+        allow_hedge_continue = asyncio.Event()
+        btc_locked = asyncio.Event()
         original_lock = trading._lock_balances
         first_hedge_scan = True
 
@@ -280,6 +283,10 @@ def test_hedge_equity_counts_a_first_spot_buy_that_commits_during_the_scan(
                 hedge_ready.set()
                 await placement_done.wait()
                 scan_started.set()
+                result = await original_lock(connection, username)
+                first_scan_result.set()
+                await allow_hedge_continue.wait()
+                return result
             return await original_lock(connection, username)
 
         monkeypatch.setattr(trading, "_lock_balances", lock_balances)
@@ -299,6 +306,23 @@ def test_hedge_equity_counts_a_first_spot_buy_that_commits_during_the_scan(
                 placement_done.set()
                 await allow_commit.wait()
 
+        competitor_errors = []
+
+        async def competing_order_lock():
+            try:
+                async with engine.begin() as connection:
+                    await connection.execute(select(paper_balances).where(
+                        paper_balances.c.username == USER,
+                        paper_balances.c.asset == "BTC",
+                    ).with_for_update())
+                    btc_locked.set()
+                    await connection.execute(select(paper_balances).where(
+                        paper_balances.c.username == USER,
+                        paper_balances.c.asset == market.QUOTE_ASSET,
+                    ).with_for_update())
+            except Exception as error:
+                competitor_errors.append(error)
+
         hedge_task = asyncio.create_task(
             bots.execute_intents(engine, now, books=trading.Books(books={})),
             name="hedge-scan",
@@ -308,8 +332,14 @@ def test_hedge_equity_counts_a_first_spot_buy_that_commits_during_the_scan(
         await asyncio.wait_for(placement_done.wait(), 5)
         await asyncio.wait_for(scan_started.wait(), 5)
         allow_commit.set()
+        await asyncio.wait_for(first_scan_result.wait(), 5)
+        competitor_task = asyncio.create_task(competing_order_lock(), name="competing-order")
+        await asyncio.wait_for(btc_locked.wait(), 5)
+        allow_hedge_continue.set()
         assert await asyncio.wait_for(hedge_task, 5) == 1
         await asyncio.wait_for(buy_task, 5)
+        await asyncio.wait_for(competitor_task, 5)
+        assert competitor_errors == []
         async with engine.connect() as connection:
             state = await _bot_state(connection, bot_id)
             assert state["hedge"]["status"] == "open"

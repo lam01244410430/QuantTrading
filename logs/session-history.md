@@ -1248,3 +1248,18 @@ migration upgrade/downgrade/upgrade round-trip passed on local Compose Postgres;
 19 Compose hedge-execution tests passed; the two targeted Compose paper-risk API
 tests passed; schema/helper smoke checks passed; Ruff and `git diff --check`
 passed; web typecheck, production build and 253 web tests passed.
+
+## 2026-12-20 — Hedge-cap review race hardening
+
+Devin Review on PR #101 found two concurrency/UI edge cases in the initial
+account-cap implementation. The Trade risk form now tracks dirty state per
+field so editing one limit cannot keep an unrelated fallback hedge cap. Hedge
+execution refreshes balances after the shared risk-row serialization point to
+count a first spot buy that commits during the initial scan, using a read-only
+statement snapshot rather than locking newly inserted asset rows because that
+would invert asset lock order and deadlock against a following spot order.
+Added a deterministic database regression that reproduces the first-buy race
+and the competing BTC/USDT lock waiter; it fails with PostgreSQL deadlock when
+the refresh uses `FOR UPDATE` and passes with the read-only refresh. No merge,
+deploy, running-bot mutation, holdout access or live/order authorization
+occurred.

@@ -109,8 +109,9 @@
   equity before any new hedge open is booked. The default is 25%; existing
   hedges are grandfathered, over-cap candidates reject as `account_hedge_cap`
   instead of resizing, unknown hedge state fails closed, and cap changes write
-  intervention audit rows. Paper risk status/BFF/UI expose aggregate hedge
-  margin diagnostics.
+  intervention audit rows. Equity refresh after the risk-row serialization
+  point is read-only so newly inserted asset rows do not invert balance lock
+  order. Paper risk status/BFF/UI expose aggregate hedge margin diagnostics.
 
 - Q9 execution-cost calibration is implemented per ADR 033 on independent
   branch `devin/1797174895-q9-execution-cost-calibration` from `origin/main`

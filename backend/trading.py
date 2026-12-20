@@ -153,12 +153,16 @@ async def _ensure_risk_settings(connection, username: str) -> None:
     )
 
 
-async def _account_balances(connection, username: str) -> dict[str, dict]:
-    await _ensure_balances(connection, username, set())
+async def _read_balances(connection, username: str) -> dict[str, dict]:
     rows = await connection.execute(
         select(paper_balances).where(paper_balances.c.username == username).order_by(paper_balances.c.asset)
     )
     return {row["asset"]: dict(row) for row in rows.mappings()}
+
+
+async def _account_balances(connection, username: str) -> dict[str, dict]:
+    await _ensure_balances(connection, username, set())
+    return await _read_balances(connection, username)
 
 
 async def _equity_usdt(connection, balances: dict[str, dict]) -> Decimal:
