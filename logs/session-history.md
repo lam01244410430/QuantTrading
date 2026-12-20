@@ -1303,3 +1303,11 @@ Ran Q7-L (`run`, 12 s). Result `fail`: DSR passed (0.63 >= 0.6) but verdict
 `weak` with 5/13 profitable folds and OOS Sharpe 0.67 below the R2b-60
 comparator's 0.94. Drawdown was 22.4% versus the comparator's 52.8%. Trials
 N=85-86 completed in the ledger. No bot, holdout or production change.
+
+Devin Review: the Q7-L `cost_scan` re-ran fold selection, so one fold switched
+from rebalance 3 to 7 and the scan mixed cost and selection effects. Added the
+report-only `cost-scan` subcommand (`q7l-cost-scan.json`, no ledger event)
+holding each grid tuple fixed across folds: rebalance 3 Sharpe 0.54 -> 0.38,
+rebalance 7 0.27 -> 0.16 at 0.002/15 bps. Fold state carries across folds, so
+the mixed per-fold tuple sequence cannot be replayed in isolation. The
+registered `q7l-results.json` is unchanged; the gate result is still `fail`.

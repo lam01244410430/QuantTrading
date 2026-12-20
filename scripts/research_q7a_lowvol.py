@@ -26,6 +26,7 @@ from backend.research_governance import (  # noqa: E402
     write_json_artifact,
 )
 from backend.research_lab import freeze_rotation_lab  # noqa: E402
+from backend.rotation import walk_forward_rotation  # noqa: E402
 from backend.robustness import analyse  # noqa: E402
 from backend.walk_forward import verdict  # noqa: E402
 from research_quant_upgrade import comparator_rotation, rotation_costs, rotation_search, utc_now  # noqa: E402
@@ -199,10 +200,66 @@ def run(args) -> int:
     return 0
 
 
+def _fixed_tuple_run(series, base, rebalance_bars: int, costs) -> dict:
+    """Whole OOS at one fixed grid tuple, so the cost change is the only difference."""
+    search = rotation_search(base, comparator=False).model_copy(
+        update={"grid": {"rebalance_bars": [rebalance_bars]}},
+    )
+    result = walk_forward_rotation(
+        series, rotation=candidate_rotation(base), search=search, interval="1d", **costs,
+    )
+    report = result.walk_forward
+    return {
+        "oos_sharpe": str(report.out_of_sample_sharpe),
+        "profitable_folds": report.profitable_folds,
+        "folds": len(report.folds),
+        "fills": len(result.fills),
+        "return_pct": str(result.metrics.return_pct) if result.metrics else None,
+        "max_drawdown_pct": str(result.metrics.max_drawdown_pct) if result.metrics else None,
+    }
+
+
+def cost_scan(args) -> int:
+    out_dir = Path(args.out_dir)
+    snapshot = read_snapshot(out_dir / "snapshot.json")
+    base = read_json_artifact(out_dir / "preregistration.json")
+    prereg = read_json_artifact(out_dir / "q7l-preregistration.json")
+    results = read_json_artifact(out_dir / "q7l-results.json")
+    if results["q7l_preregistration_sha256"] != prereg["sha256"] or prereg["snapshot_sha256"] != snapshot["sha256"]:
+        print("Q7-L provenance mismatch", file=sys.stderr)
+        return 2
+    series = series_from_snapshot(snapshot)
+    costs = rotation_costs(base)
+    rows = [
+        {
+            "rebalance_bars": trial["rebalance_bars"],
+            "base": _fixed_tuple_run(series, base, trial["rebalance_bars"], costs),
+            "stressed": _fixed_tuple_run(series, base, trial["rebalance_bars"], {**costs, **COST_SCAN}),
+        }
+        for trial in TRIALS
+    ]
+    report = write_json_artifact({
+        "schema_version": 1,
+        "artifact_type": "q7l_fixed_tuple_cost_scan",
+        "q7l_results_sha256": results["sha256"],
+        "note": (
+            "q7l-results.json cost_scan re-ran fold selection under stressed costs. This scan holds "
+            "each grid tuple fixed across all folds; fold state carries over, so per-fold mixed tuples "
+            "cannot be replayed in isolation."
+        ),
+        "costs": COST_SCAN,
+        "tuples": rows,
+    }, out_dir / "q7l-cost-scan.json")
+    print(f"q7l_cost_scan_sha256={report['sha256']}")
+    for row in rows:
+        print(row["rebalance_bars"], row["base"], row["stressed"])
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
-    for name, function in (("register", register), ("run", run)):
+    for name, function in (("register", register), ("run", run), ("cost-scan", cost_scan)):
         command = sub.add_parser(name)
         command.add_argument("--out-dir", default="research/quant-upgrade-2026-12")
         command.set_defaults(function=function)

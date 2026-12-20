@@ -4,7 +4,9 @@
 (N=85-86, `q7l-preregistration.json` committed before the run). OOS 13 folds:
 Sharpe 0.67, return +65.5%, MDD 22.4%, DSR 0.63 at N=86, verdict `weak`
 (5/13 profitable folds, need 7) and below the R2b-60 comparator (Sharpe 0.94,
-+282.6%, MDD 52.8%). Cost scan 0.002/15 bps: Sharpe 0.45. No rotation passes
++282.6%, MDD 52.8%). Cost scan 0.002/15 bps in `q7l-results.json` re-ran fold selection (Sharpe 0.45);
+`q7l-cost-scan.json` holds each tuple fixed: rebalance 3 Sharpe 0.54 -> 0.38,
+rebalance 7 0.27 -> 0.16. No rotation passes
 the registered gate; cumulative trial count is now N=86. H1 stays locked.
 
 **2026-12-20 — Q7-A discovery measured: insufficient_factors.** Snapshot
