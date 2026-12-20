@@ -1311,3 +1311,13 @@ holding each grid tuple fixed across folds: rebalance 3 Sharpe 0.54 -> 0.38,
 rebalance 7 0.27 -> 0.16 at 0.002/15 bps. Fold state carries across folds, so
 the mixed per-fold tuple sequence cannot be replayed in isolation. The
 registered `q7l-results.json` is unchanged; the gate result is still `fail`.
+
+## 2026-12-21 — Q7-B funding re-measurement (registered before measurement)
+
+Lam merged PR #102 and asked to re-measure funding now. Registered Q7-B
+(`scripts/research_q7b_funding.py`, `q7b-preregistration.json`): the series is
+cut at 2026-12-01 00:00 UTC (last published funding print + 8 h) and the full
+ten-hypothesis Q7-A panel is re-run with unchanged thresholds, BH family and
+selection rule, so F07/F08 receive real p-values (N=87-88). If two families
+pass, the selected composite rotation (grid 3/7, N=89-90) is gated like Q7-L at
+N=90 against R2b-60; otherwise the rotation trials are recorded `blocked`.
