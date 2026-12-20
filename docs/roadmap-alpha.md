@@ -1,7 +1,9 @@
 # Roadmap: alpha research
 
 **Status:** A6c implemented. A6 is complete for supported bots; logistic bots
-remain out of scope. Each phase lands as its own PR
+remain out of scope. ADR 038 later changes rotation runtime parity semantics:
+spot parity uses the fixed-budget runtime shadow conditional on observed fills,
+separate from compounding research performance. Each phase lands as its own PR
 and updates this file, an ADR where an architectural choice changes, `.memory/` and
 `logs/session-history.md` in the same PR. It follows
 [roadmap-quant](roadmap-quant.md) (Q1–Q6: validation, history, robustness,
@@ -65,7 +67,9 @@ whether it helps.
   and rebalance rules; definitions in [ADR 023](../.adr/023-rotation.md).
 - API and worker: strict `rotation` requests on `POST /backtests`, aligned
   history checks, portfolio and rotation reports, and bounded walk-forward
-  search. Rotation research links are refused by bot admission.
+  search. Rotation research links were initially refused by bot admission;
+  A6c later admits matching rotation runs to paper/testnet bots. Rotation on
+  the live/mainnet venue remains refused.
 - UI: "Rotation" in the Backtests strategy list, localized rotation fields and
   walk-forward grids, plus a rotation report beside the portfolio report.
 
@@ -76,9 +80,10 @@ whether it helps.
   simulation, and fold-frozen walk-forward scoring. IC uses only training
   pairs; weights are fixed for each test fold.
 - `backend/rotation.py` and the backtest worker: composite scores can rank
-  aligned symbols in rotation or drive a single-coin strategy. The score
-  remains a backtest/research input; bot research links for composite runs are
-  refused.
+  aligned symbols in rotation or drive a single-coin strategy. Bot research
+  links for composite runs were initially refused; A6a later admits matching
+  single-coin composite runs to paper-only bots. Composite exchange/live bots
+  remain out of scope.
 - UI: shared component editor, localized single-coin and rotation forms,
   composite weight/fold reports, and strict client-side request validation.
 - Definitions and output encodings are in
@@ -156,9 +161,13 @@ whether it helps.
   `start = anchor = len(warmup)`, so the first live candle is the first
   rebalance. Hedge-enabled bots reuse worker funding attachment and its
   `funding_btc` buckets; IC remains null for rotation.
-- Parity matches per-timestamp multisets of `(action, symbol, leg)`, labels
-  `signal` fills spot and hedge open/close fills hedge, and excludes
-  rebalance-kind fills and the newest live bar. The UI shows symbols, hedge
-  tags and optional hedge-action counts.
+- Parity originally matched per-timestamp multisets of `(action, symbol,
+  leg)`, labelled `signal` fills spot and hedge open/close fills hedge, and
+  excluded rebalance-kind fills and the newest live bar. After ADR 038, spot
+  parity is reconstructed by a fixed-budget runtime shadow conditional on
+  observed fills, while hedge parity remains research-simulation based.
+  `rotation_risk` reductions are counted as risk exits rather than alpha
+  parity mismatches. The UI shows symbols, hedge tags and optional
+  hedge-action counts.
 - The monitor remains observational: no bot, intent, order or execution state
   is changed. Definitions are in [ADR 032](../.adr/032-decay-monitor.md).

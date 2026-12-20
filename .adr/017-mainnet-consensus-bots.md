@@ -1,9 +1,16 @@
 # ADR 017: Capped strategy bots on Binance mainnet
 
+> Numbering note: two legacy ADR files share number 017. This document is the
+> capped live/mainnet strategy-bot decision; the other is
+> [statistical robustness](017-statistical-robustness.md). The filenames are
+> stable and must be used in new references because renumbering either file
+> would break external links.
+
 ## Status
 
-Proposed as code only. No real-money bot exists and none was run; tests use a
-fake exchange. Replaces the "manual orders only" clause of
+Accepted as implemented risk-control code. Whether any real-money bot exists is
+an operational state, not part of this ADR; tests use a fake exchange.
+Replaces the "manual orders only" clause of
 [ADR 013](013-mainnet-manual-orders.md); the rest of ADR 013 stands.
 Builds on [ADR 016](016-consensus-bot.md).
 

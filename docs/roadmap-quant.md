@@ -1,6 +1,6 @@
 # Roadmap: from rule-based bots to a quantitative research workflow
 
-**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)) Q4 ([ADR 018](../.adr/018-volatility-sizing.md)) Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)), Q6 ([ADR 020](../.adr/020-research-gate.md)), and Q9 ([ADR 033](../.adr/033-execution-cost-calibration.md)) are implemented. Each phase lands as its own
+**Status:** Phases Q1 ([ADR 014](../.adr/014-walk-forward-validation.md)), Q2 ([ADR 015](../.adr/015-deep-candle-history.md)), Q3 ([ADR 017](../.adr/017-statistical-robustness.md)), Q4 ([ADR 018](../.adr/018-volatility-sizing.md)), Q5 ([ADR 019](../.adr/019-portfolio-backtest.md)), Q6 ([ADR 020](../.adr/020-research-gate.md)), and Q9 ([ADR 033](../.adr/033-execution-cost-calibration.md)) are implemented. ADR 034–039 add the Quant-evolution governance contracts for snapshot fingerprints, factor-panel inference, pre-registration, rotation freeze/evaluate separation, delta-aware runtime execution and forward validation. Those contracts are not research approval: no real Q7-A batch has been reserved or measured, no holdout has been opened, and no scaling or live authorization follows from them. Each phase lands as its own
 PR and updates this file, an ADR where an architectural choice changes,
 `.memory/` and `logs/session-history.md` in the same PR. This roadmap sits
 beside [roadmap-live](roadmap-live.md), which covers market streams,
@@ -10,6 +10,33 @@ These research and backtest phases do not themselves place orders. The
 separate mainnet path supports manual orders and walk-forward-researched bots
 under the fixed caps and approval gate in ADR 017; using it remains an
 explicitly opt-in real-money action.
+
+## Current evolution status (2026-12-20)
+
+The active Quant-evolution sequence is documented in
+[quant-evolution-execution-plan](quant-evolution-execution-plan.md). Its
+current contract layers are:
+
+- [ADR 034](../.adr/034-research-snapshot-fingerprint-v2.md) through
+  [ADR 036](../.adr/036-q7a-preregistration-ledger.md): offline canonical
+  research snapshots, factor-panel inference and hash-chained
+  pre-registration/ledger infrastructure. These are measurement controls, not
+  completed evidence.
+- [ADR 037](../.adr/037-rotation-freeze-holdout-separation.md): rotation
+  parameters and comparator timing are frozen before holdout evaluation;
+  opening H1/H2/H3 remains a separate explicit owner action.
+- [ADR 038](../.adr/038-rotation-runtime-delta-risk.md): paper/testnet
+  rotation execution uses fixed total-budget target notionals, delta-aware
+  increase/trim intents and reduce-only risk controls. Operator API state may
+  expose allocation/risk diagnostics, but they are labelled
+  `operational_observation` unless a frozen research artifact independently
+  approves them. Code implementation does not imply production deployment.
+- [ADR 039](../.adr/039-forward-validation-protocol.md): existing J1/R2b paper
+  bots are evidence only under the registered minimum-sample, intervention,
+  comparator and authority rules.
+
+The historical phase table below remains useful context, but the execution
+plan and ADRs above are the current source of truth for the upgrade gate.
 
 ## Baseline (main at `ee984b2`)
 

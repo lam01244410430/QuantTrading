@@ -2,7 +2,7 @@
 
 Để tìm hiểu mục tiêu, kiến trúc và cách kiểm định của dự án, xem [Tài liệu dự án QuantTrading](../tai-lieu-du-an/README.md).
 
-Tài liệu này đi qua dashboard QuantTrading **từ trên cùng xuống dưới cùng**, theo đúng thứ tự trên màn hình, và giải thích bằng lời đơn giản cách dùng từng phần, kể cả các bot giao dịch. Mọi chi tiết đã được đối chiếu với mã nguồn trong `web/` và `backend/` (nhánh `main`, sau ADR 017).
+Tài liệu này đi qua dashboard QuantTrading **từ trên cùng xuống dưới cùng**, theo đúng thứ tự trên màn hình, và giải thích bằng lời đơn giản cách dùng từng phần, kể cả các bot giao dịch. Mọi chi tiết đã được đối chiếu với mã nguồn trong `web/` và `backend/` theo các hợp đồng hiện hành tới ADR 039.
 
 > [!CAUTION]
 > **"Live" / "mainnet" / "tiền thật" = TIỀN THẬT CỦA BẠN.**
@@ -268,10 +268,10 @@ Cách bot chạy (backend `backend/bots.py`): tiến trình worker kiểm tra m�
 1. Giới thiệu về bot (đã giải thích ở trên).
 2. **Tên** bot.
 3. **Cặp** và **Khung thời gian** (1m, 15m, 1h, 4h, 1d).
-4. **Chiến lược**: Cắt SMA, RSI đảo chiều, Độ lệch MA, Breakout, Momentum, Bàn đồng thuận.
+4. **Chiến lược**: Cắt SMA, RSI đảo chiều, Độ lệch MA, Breakout, Momentum, Bàn đồng thuận và Composite. Bot Rotation có thể xuất hiện trong danh sách khi được tạo qua API/workflow nghiên cứu phù hợp; form tạo bot chung hiện không phải là nơi cấu hình rotation tự do.
 5. Tham số của chiến lược. Với Cắt SMA: **SMA nhanh** (mặc định 7) và **SMA chậm** (mặc định 25).
 6. **Giá trị mỗi lệnh (USDT)**: số USDT mỗi lần mua, tối thiểu 10.
-7. **Lệnh gửi tới**: **Tài khoản paper** (tiền ảo), **Sandbox của sàn** (tiền thử nghiệm Binance) hoặc lựa chọn **Binance mainnet (tiền thật)**. Mục live có thể xuất hiện với mọi chiến lược trong form, nhưng backend chỉ chấp nhận bot thuộc năm chiến lược có walk-forward (`sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`, `momentum`) khi có nghiên cứu tương ứng được duyệt. Consensus không có walk-forward và bị từ chối với `research_required`. Ảnh trong hướng dẫn có thể chụp trước thay đổi này.
+7. **Lệnh gửi tới**: **Tài khoản paper** (tiền ảo), **Sandbox của sàn** (tiền thử nghiệm Binance) hoặc lựa chọn **Binance mainnet (tiền thật)**. Mục live có thể xuất hiện với mọi chiến lược trong form, nhưng backend chỉ chấp nhận bot thuộc năm chiến lược có walk-forward (`sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`, `momentum`) khi có nghiên cứu tương ứng được duyệt. Consensus không có walk-forward và bị từ chối với `research_required`; rotation bị từ chối riêng trên mainnet; composite là paper-only. Ảnh trong hướng dẫn có thể chụp trước thay đổi này.
 8. **Tạo bot**: bot bắt đầu chạy ngay.
 
 Form bot (và form backtest) còn có ô không bắt buộc **Rủi ro mỗi nến % (khối lượng theo biến động)**, mặc định **Tắt** (ADR 018). Khi bật, mỗi lệnh vào được thu nhỏ sao cho một biến động trung bình của một nến (ATR 14 nến) chỉ làm mất đúng tỷ lệ này trên ngân sách lệnh: coin càng biến động mạnh thì bot mua càng ít. Thẻ bot hiện nhãn "rủi ro X%/nến". Ảnh trong tài liệu chụp trước khi có ô này.
@@ -356,7 +356,17 @@ Các giới hạn tiền thật (ADR 017, `backend/live.py`, `backend/schemas.py
 > [!WARNING]
 > 10 USDT mỗi lần và 50 USDT tổng là **giới hạn quy mô lệnh/vốn vào bot**, không phải giới hạn lỗ tối đa hay lời hứa có lãi. Tiền thật vẫn có thể mất. Lệnh thủ công tối đa 20 USDT mỗi lệnh. Bot live cần research walk-forward phù hợp; consensus bị từ chối. Ảnh chụp ô Sàn hoặc bot trong tài liệu có thể còn mô tả cũ rằng bot mainnet chỉ là consensus hoặc không được đặt lệnh.
 
-### 12.5 Bot sau khi tạo
+### 12.5 Bot Composite/Rotation liên kết nghiên cứu
+
+Hai loại bot này không nên hiểu như một chiến lược tay mới trong form:
+
+- **Composite** đóng băng các feature, trọng số và ngưỡng từ một run composite walk-forward một coin phù hợp. Composite chỉ chạy paper; không chạy exchange/live.
+- **Rotation** đóng băng cấu hình xếp hạng nhiều coin từ một run rotation walk-forward phù hợp. Rotation có thể chạy paper hoặc testnet/sandbox khi research phù hợp, nhưng bị từ chối trên live/mainnet. Form hiện tại không cho cấu hình rotation tự do; bot rotation thường được tạo/kiểm soát qua API hoặc workflow nghiên cứu.
+- Với rotation sau ADR 038, `Giá trị mỗi lệnh/order_notional_usdt` là **tổng ngân sách cố định** của vòng tái cân bằng. Bot so giá trị đang giữ với target notional để tăng, giảm một phần, vào mới hoặc thoát hẳn; nó không chỉ mua mã mới và bán mã rời nhóm.
+- Khi gate rủi ro danh mục thiếu dữ liệu, dữ liệu cũ hoặc chạm giới hạn, rotation chỉ được giảm/thoát vị thế. Nhãn và chẩn đoán trong API là **quan sát vận hành** (`operational_observation`), không phải bằng chứng rằng chiến lược có alpha.
+- Monitor decay chỉ đọc dữ liệu và so sánh với research; nó không tự đặt, sửa hay hủy lệnh.
+
+### 12.6 Bot sau khi tạo
 
 ![Bot đang chạy](assets/21-bot-dang-chay.png)
 

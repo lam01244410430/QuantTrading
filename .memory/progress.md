@@ -11,6 +11,14 @@
   mid-period risk states preserve zero-target exit pressure while still testing
   price drift in retained positions.
 
+- Operator visibility/docs cleanup is implemented as a documentation-only
+  layer. English and Vietnamese docs now state that rotation diagnostics are
+  `operational_observation`, explain fixed-budget delta targets/reduce-only
+  risk, correct composite/rotation bot admission and monitor semantics, update
+  API contract rows for typed manifest provenance/runtime parity, and
+  disambiguate duplicate ADR 017 filenames without breaking external links. No
+  new visual diagnostics UI is exposed before the API contract is stable.
+
 - Forward-validation governance is registered behind ADR 039. The protocol
   freezes current J1/R2b production bot identities, legacy manifest hashes and
   operational fingerprints; classifies pre-ADR-038 evidence as exploratory;
@@ -300,3 +308,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 
 - [x] Rotation runtime delta/risk fidelity (ADR 038, migration `0035`): fixed total-budget target notionals, increase/trim/entry/exit intents, execution-time quantity recalculation, mean-variance runtime allocation, reduce-only risk overlay/pre-submit checks, typed manifest provenance and operator-visible state diagnostics. Monitor spot parity uses a fixed-budget runtime shadow separate from compounding research performance. Live rotation remains refused.
 - [x] Forward-validation protocol for J1/R2b (ADR 039): exact bot/run identities and hashes, runtime-policy split, attribution classes, minimum evidence/maximum horizon, intervention and authority rules, and report template. Existing bots unchanged; no live authorization.
+- [x] Operator visibility/docs cleanup: roadmap/API/Vietnamese beginner docs updated for ADR 038/039 semantics, composite/rotation admission, fixed-budget runtime parity and observational diagnostics; duplicate ADR 017 files disambiguated without renumbering. No visual UI added.

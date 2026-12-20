@@ -1,5 +1,11 @@
 # ADR 017: Statistical robustness of coin backtests
 
+> Numbering note: two legacy ADR files share number 017. This document is the
+> statistical-robustness decision; the other is
+> [capped live/mainnet strategy bots](017-mainnet-consensus-bots.md). The
+> filenames are stable and must be used in new references because renumbering
+> either file would break external links.
+
 ## Status
 
 Accepted.

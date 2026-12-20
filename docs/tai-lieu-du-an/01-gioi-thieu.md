@@ -15,7 +15,7 @@ QuantTrading là hệ thống nghiên cứu và kiểm định chiến lược �
 | Giao dịch paper | Lệnh ảo được khớp theo độ sâu sổ lệnh công khai Binance; vốn ban đầu của tài khoản paper là 10.000 USDT. |
 | Bot | Tạo, dừng và theo dõi bot. Bot paper, bot sandbox và bot live là các venue khác nhau, có giới hạn khác nhau; xem chương 08. |
 | Backtest, walk-forward, độ vững | Mô phỏng một đồng hoặc một danh mục, chọn tham số trên đoạn huấn luyện rồi kiểm tra trên đoạn sau, và lấy mẫu lại để xem độ bất định. |
-| Nghiên cứu alpha A1–A5 | Tạo thư viện đặc trưng, nghiên cứu IC và độ trễ, luân chuyển danh mục, điểm tổng hợp, mô hình logistic và dữ liệu phi giá. Đây là các kết quả nghiên cứu, không phải bằng chứng về lợi nhuận. |
+| Nghiên cứu alpha A1–A6c | Tạo thư viện đặc trưng, nghiên cứu IC và độ trễ, luân chuyển danh mục, điểm tổng hợp, mô hình logistic, dữ liệu phi giá, bot paper cho tín hiệu composite và monitor decay chỉ-đọc. Đây là các kết quả/quan sát nghiên cứu, không phải bằng chứng về lợi nhuận. |
 | Knowledge RAG (hỏi đáp tăng cường truy xuất) | Tìm đoạn trong các nguồn công khai đã nạp và dùng mô hình Vertex AI để trả lời có trích dẫn. Đây là chức năng tham khảo, không phải công cụ đặt lệnh. |
 | Huấn luyện sandbox | Luồng tách biệt, bị tắt mặc định, dùng môi trường thử nghiệm và khóa sandbox dùng chung; không dùng khóa mainnet. Trang `/training` chỉ đọc trạng thái. |
 | Cảnh báo Telegram | Worker gửi thông báo trạng thái và báo cáo PnL; chức năng chỉ báo cáo, không đặt hoặc sửa lệnh. |
@@ -25,6 +25,8 @@ QuantTrading là hệ thống nghiên cứu và kiểm định chiến lược �
 Lộ trình nghiên cứu ghi nhận một phép đánh giá SMA cross trên BTCUSDT khung ngày, giai đoạn 2021–2026: Sharpe ngoài mẫu 0,33; khoảng phân vị 5–95% là −0,37 đến 1,10; xác suất Sharpe đã điều chỉnh cho sáu lần thử là 39,8%. Khoảng này chứa cả giá trị âm lẫn dương. Vì vậy, kết quả **không phải bằng chứng vững chắc cho lợi thế giao dịch**. Một kết quả “chưa thấy edge” giúp tránh nhầm may mắn hoặc overfit với tín hiệu có thể lặp lại.
 
 Các con số trên được ghi trong `docs/roadmap-alpha.md`; dữ liệu và báo cáo thô của phép đánh giá không nằm cùng tài liệu dự án để có thể tái tạo độc lập từ chương này. Đây là kết quả được tài liệu dự án báo cáo, không phải kết luận rằng mọi chiến lược hoặc mọi giai đoạn đều đã được kiểm tra.
+
+Vòng nghiên cứu thứ sáu có tín hiệu tốt hơn cho cấu hình rotation hedge J1: Sharpe ngoài mẫu 1,0427, hiệu quả 0,7799 và 10/15 fold có lãi; xem [kết quả vòng 6](../research-deflated-sharpe-results-round6.md). Tuy nhiên holdout của J1 vẫn là −9,59%, xác suất deflated-Sharpe chỉ 71,37% trong bối cảnh nhiều lần thử, và forward evidence còn thiếu mẫu. Vì vậy kết quả này là **ứng viên cần kiểm chứng**, không phải bằng chứng lợi nhuận hay quyền scale vốn/venue.
 
 ## Những điều dự án không làm
 

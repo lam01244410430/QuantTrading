@@ -10,7 +10,9 @@
 | `exchange` | Binance sandbox, chọn Testnet hoặc Demo Trading qua `QT_BINANCE_SANDBOX`; dùng khóa sandbox và không phải mainnet. | Có lệnh thủ công và bot exchange. Bot cần walk-forward phù hợp, được duyệt. Consensus bị từ chối vì không có walk-forward. |
 | `live` | Binance Spot mainnet, dùng tiền thật và khóa mainnet. | Lệnh thủ công bị giới hạn 20 USDT mỗi lệnh. Bot dùng đúng 10 USDT cho mỗi lần vào và tổng vốn bot live tối đa 50 USDT. Năm chiến lược có walk-forward (`sma_cross`, `rsi_reversion`, `ma_deviation`, `breakout`, `momentum`) cần research đạt cổng; consensus bị từ chối. Tạo và bắt đầu bot live cần xác nhận mật khẩu. |
 
-Giao diện có thể hiển thị lựa chọn venue live cho một chiến lược, nhưng lựa chọn đó không có nghĩa mọi chiến lược được chấp nhận. Backend từ chối consensus và từ chối bot exchange/live không có research phù hợp. Đây là điểm khác với một số mô tả/ảnh chụp cũ; hành vi hiện tại là nguồn chuẩn.
+Giao diện có thể hiển thị lựa chọn venue live cho một chiến lược, nhưng lựa chọn đó không có nghĩa mọi chiến lược được chấp nhận. Backend từ chối consensus và từ chối bot exchange/live không có research phù hợp. Rotation bị từ chối riêng trên venue live/mainnet; rotation chỉ có thể vận hành trên paper hoặc testnet/sandbox khi research phù hợp. Đây là điểm khác với một số mô tả/ảnh chụp cũ; hành vi hiện tại là nguồn chuẩn.
+
+Với rotation paper/testnet sau ADR 038, `order_notional_usdt` là tổng ngân sách cố định của vòng tái cân bằng, không phải equity compounding của research. Bot so vị thế hiện tại với target notional để tăng/giảm một phần thay vì chỉ mua mã mới hoặc bán mã rời nhóm. Nếu dữ liệu risk bị thiếu/stale hoặc giới hạn VaR/CVaR/stress chạm ngưỡng, bot chỉ có thể giảm hoặc thoát vị thế. Những chẩn đoán này là quan sát vận hành (`operational_observation`), không phải bằng chứng rằng chiến lược có alpha.
 
 ## Giới hạn rủi ro và dừng khẩn cấp
 
