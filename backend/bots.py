@@ -602,12 +602,11 @@ async def _decide_rotation(connection, bot, rows, interval, now):
         if not positions:
             return hedge_created
         total_budget = Decimal(bot["order_notional_usdt"])
-        stored_weights = {
-            symbol: Decimal(weight)
-            for symbol, weight in bot["state"].get("target", {}).items()
-        }
+        current_weights, _missing_drift_marks = _rotation_current_weights(
+            positions, bars, list(spec.symbols), total_budget,
+        )
         adjusted_weights, risk_diagnostics = _rotation_risk_overlay(
-            spec, bot["params"], bars, positions, stored_weights, total_budget, interval,
+            spec, bot["params"], bars, positions, current_weights, total_budget, interval,
         )
         if not risk_diagnostics or not risk_diagnostics["reduce_only"]:
             return hedge_created
