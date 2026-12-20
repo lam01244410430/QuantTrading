@@ -93,7 +93,18 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
     assert datetime.fromisoformat(result["created_at"]).tzinfo == timezone.utc
 
 def test_measure_factor_discovery_rejects_funding_gaps():
-    snapshot = small_snapshot()
+    snapshot = small_snapshot(dense_funding=True)
+    snapshot["funding_prints"].pop(4)
+    snapshot.pop("sha256")
+    coverage_times = [row["funding_time_ms"] for row in snapshot["funding_prints"]]
+    snapshot["coverage"]["symbols"]["BTCUSDT"]["funding_prints"] = len(coverage_times)
+    snapshot["coverage"]["symbols"]["BTCUSDT"]["funding_max_gap_ms"] = max(
+        later - earlier for earlier, later in zip(coverage_times, coverage_times[1:])
+    )
+    snapshot["sha256"] = build_snapshot(
+        snapshot["klines"], snapshot["funding_prints"], symbols=["BTCUSDT"], interval="1d",
+        start_ms=START, end_ms=START + 3 * STEP, source={"kind": "test"},
+    )["sha256"]
     preregistration = build_q7a_preregistration(
         snapshot_sha256=snapshot["sha256"], code_version="commit",
     )
@@ -101,3 +112,11 @@ def test_measure_factor_discovery_rejects_funding_gaps():
 
     with pytest.raises(SnapshotError, match="incomplete funding coverage"):
         measure_factor_discovery(snapshot, preregistration, code_version="commit")
+
+    sparse = small_snapshot()
+    sparse_preregistration = build_q7a_preregistration(
+        snapshot_sha256=sparse["sha256"], code_version="commit",
+    )
+    sparse_preregistration["sha256"] = "pre-hash"
+    with pytest.raises(SnapshotError, match="incomplete funding coverage"):
+        measure_factor_discovery(sparse, sparse_preregistration, code_version="commit")
