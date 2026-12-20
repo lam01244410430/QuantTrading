@@ -36,6 +36,7 @@ def test_series_from_snapshot_preserves_clock_and_no_lookahead_funding():
     rows = series["BTCUSDT"]
 
     assert [row["open_ms"] for row in rows] == [START, START + STEP, START + 2 * STEP]
+    assert rows[0]["open_ts"] == datetime.fromtimestamp(START / 1000, tz=timezone.utc)
     assert rows[0]["funding"] == []
     assert rows[1]["funding"] == [(START + STEP + 1000, Decimal("0.0001"))]
     assert rows[1]["close_ms"] == START + 2 * STEP - 1

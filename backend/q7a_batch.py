@@ -22,10 +22,17 @@ def series_from_snapshot(snapshot: Mapping) -> dict[str, list[dict]]:
     for row in snapshot.get("funding_prints", []):
         funding_by_symbol[row["symbol"]].append((row["funding_time_ms"], row["rate"]))
     step_ms = snapshot["klines"][0]["close_ms"] - snapshot["klines"][0]["open_ms"] + 1
-    return {
-        symbol: attach_funding_rows(rows, funding_by_symbol[symbol], step_ms=step_ms)
-        for symbol, rows in rows_by_symbol.items()
-    }
+    series = {}
+    for symbol, rows in rows_by_symbol.items():
+        attached = attach_funding_rows(rows, funding_by_symbol[symbol], step_ms=step_ms)
+        series[symbol] = [
+            {
+                **row,
+                "open_ts": datetime.fromtimestamp(row["open_ms"] / 1000, tz=timezone.utc),
+            }
+            for row in attached
+        ]
+    return series
 
 
 def measure_factor_discovery(

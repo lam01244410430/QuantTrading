@@ -76,7 +76,6 @@ def prepare_snapshot(args) -> int:
                 "spot_api": "https://data-api.binance.vision/api/v3/klines",
                 "funding_primary": "https://data.binance.vision/data/futures/um",
                 "funding_secondary": "https://fapi.binance.com/fapi/v1/fundingRate",
-                "fetched_at": utc_now(),
             },
         )
     except (SnapshotError, ValueError) as error:
@@ -91,7 +90,14 @@ def prepare_snapshot(args) -> int:
         print(f"preflight failed: {error}", file=sys.stderr)
         return 2
 
-    write_snapshot(snapshot, out_dir / "snapshot.json")
+    snapshot_path = out_dir / "snapshot.json"
+    if snapshot_path.exists():
+        existing = read_snapshot(snapshot_path)
+        if existing["sha256"] != snapshot["sha256"]:
+            print("snapshot already exists with a different hash; refusing replacement", file=sys.stderr)
+            return 2
+    else:
+        write_snapshot(snapshot, snapshot_path)
     write_json_artifact({
         "schema_version": 1,
         "artifact_type": "q7a_snapshot_preflight",
@@ -108,10 +114,24 @@ def prepare_snapshot(args) -> int:
 def register_batch(args) -> int:
     out_dir = Path(args.out_dir)
     snapshot = read_snapshot(out_dir / "snapshot.json")
-    preregistration = write_json_artifact(
-        build_q7a_preregistration(snapshot_sha256=snapshot["sha256"]),
-        out_dir / "preregistration.json",
-    )
+    expected_window = {
+        "start_ms": utc_milliseconds(Q7A_START),
+        "end_ms": utc_milliseconds(Q7A_END),
+    }
+    if snapshot["window"] != expected_window:
+        print("snapshot window does not match the registered Q7-A window", file=sys.stderr)
+        return 2
+    preregistration_path = out_dir / "preregistration.json"
+    if preregistration_path.exists():
+        preregistration = read_json_artifact(preregistration_path)
+        if preregistration["snapshot_sha256"] != snapshot["sha256"]:
+            print("existing preregistration is pinned to a different snapshot", file=sys.stderr)
+            return 2
+    else:
+        preregistration = write_json_artifact(
+            build_q7a_preregistration(snapshot_sha256=snapshot["sha256"]),
+            preregistration_path,
+        )
     appended = ensure_trials_reserved(
         out_dir / "ledger.jsonl",
         q7a_trials(),
@@ -279,6 +299,12 @@ def freeze_rotation(args) -> int:
         }
     else:
         discovery = read_json_artifact(out_dir / "factor-discovery.json")
+        if (
+            discovery["snapshot_sha256"] != snapshot["sha256"]
+            or discovery["preregistration_sha256"] != preregistration["sha256"]
+        ):
+            print("factor discovery provenance does not match the pinned snapshot/registration", file=sys.stderr)
+            return 2
         input_fingerprints["factor_discovery_sha256"] = discovery["sha256"]
         rotation = candidate_rotation(preregistration, discovery)
         comparator_payload = {
