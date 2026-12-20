@@ -1088,15 +1088,17 @@ UTC start/end to be actual available boundaries, so a short H1 snapshot cannot
 pass as a complete evaluation. Verification: 42 focused Q7-A/factor/rotation
 tests passed, Ruff passed, and `git diff --check` passed.
 
-## 2026-12-20 — Q7-A funding completeness gate
+## 2026-12-20 — Q7-A funding completeness masking
 
-Added a fail-closed funding coverage check to discovery measurement. When a
-registered hypothesis uses `funding_rate`, each snapshot symbol must have funding
-prints spanning the snapshot window with no gap beyond Binance UM's maximum
-eight-hour cadence plus a one-minute timestamp tolerance. This catches missing
-interior prints as well as leading/trailing coverage gaps instead of letting the
-rolling funding feature treat partial evidence as complete. Non-funding panels
-can still use snapshots without optional funding data. Verification: 53 focused
-snapshot, alpha, governance and Q7-A tests passed, Ruff passed and
-`git diff --check` passed. No holdout, live bot/order action or deployment
-occurred.
+Refined funding evidence handling after review. Discovery measurement no longer
+aborts every registered trial when a funding print is missing. Instead, it
+identifies interior, leading and trailing funding intervals beyond Binance UM's
+maximum eight-hour cadence plus a one-minute timestamp tolerance, then marks
+only bar buckets intersecting those intervals as unavailable. Rolling funding
+features that span those bars become missing evidence, while unaffected funding
+windows and all non-funding hypotheses remain measurable. The shared funding
+bucker also now uses explicit bar open/close boundaries: prints inside the
+first bar are included, while older prints before that bar are not pulled into
+it. Verification: all non-Compose backend tests passed (163), focused snapshot
+and Q7-A tests passed, Ruff passed and `git diff --check` passed. No holdout,
+live bot/order action or deployment occurred.

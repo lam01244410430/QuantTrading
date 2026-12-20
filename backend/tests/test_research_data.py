@@ -1,6 +1,7 @@
 import io
 import json
 import zipfile
+from decimal import Decimal
 from hashlib import sha256
 
 import httpx
@@ -175,7 +176,8 @@ def test_attach_funding_rows_uses_only_newly_available_prints():
     ]
     attached = attach_funding_rows(bars, prints, step_ms=STEP)
 
-    assert [len(bar["funding"]) for bar in attached] == [0, 1, 1]
+    assert [len(bar["funding"]) for bar in attached] == [1, 1, 1]
+    assert attached[0]["funding"][0][0] == START + 1000
     assert attached[1]["funding"][0][0] == START + STEP + 1000
     assert attached[2]["funding"][0][0] == START + 2 * STEP + 1000
     assert all(bar["funding_first_ms"] == START + 1000 for bar in attached)
@@ -268,3 +270,13 @@ def test_snapshot_round_trip_write_and_read(tmp_path):
     path.write_text(json.dumps(tampered))
     with pytest.raises(SnapshotError, match="sha256 mismatch"):
         read_snapshot(path)
+
+def test_attach_funding_rows_does_not_pull_pre_window_prints_into_first_bar():
+    bars = [{"open_ms": START + STEP}]
+    attached = attach_funding_rows(
+        bars,
+        [(START, "0.1"), (START + STEP, "0.2")],
+        step_ms=STEP,
+    )
+
+    assert [rate for _, rate in attached[0]["funding"]] == [Decimal("0.2")]

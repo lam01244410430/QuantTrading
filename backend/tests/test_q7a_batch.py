@@ -18,13 +18,14 @@ def raw_kline(open_ms):
     ]
 
 
-def small_snapshot(*, dense_funding=False):
+def small_snapshot(*, dense_funding=False, omit_funding_index=None):
     rows = normalize_klines([raw_kline(START + index * STEP) for index in range(3)], "BTCUSDT", "1d")
     funding = [{"symbol": "BTCUSDT", "funding_time_ms": START + STEP + 1000, "rate": "0.0001"}]
     if dense_funding:
         funding = [
             {"symbol": "BTCUSDT", "funding_time_ms": START + index * (8 * 3_600_000), "rate": "0.0001"}
             for index in range(9)
+            if index != omit_funding_index
         ]
     return build_snapshot(
         rows,
@@ -66,6 +67,7 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
 
     def fake_panel(series, hypotheses, segments, **kwargs):
         captured["series_symbols"] = list(series)
+        captured["funding_present"] = "funding" in series["BTCUSDT"][0]
         captured["hypotheses"] = hypotheses
         captured["segments"] = segments
         captured["kwargs"] = kwargs
@@ -83,6 +85,7 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
     assert result["preregistration_sha256"] == "pre-hash"
     assert result["selection"] == {"status": "pass", "selected_ids": ["F01"]}
     assert captured["series_symbols"] == ["BTCUSDT"]
+    assert captured["funding_present"] is True
     assert captured["segments"] == [{
         "name": "discovery",
         "start": "2021-03-02T00:00:00+00:00",
@@ -92,31 +95,29 @@ def test_measure_factor_discovery_uses_registered_segment_and_hashes(monkeypatch
     assert len(captured["hypotheses"]) == 10
     assert datetime.fromisoformat(result["created_at"]).tzinfo == timezone.utc
 
-def test_measure_factor_discovery_rejects_funding_gaps():
-    snapshot = small_snapshot(dense_funding=True)
-    snapshot["funding_prints"].pop(4)
-    snapshot.pop("sha256")
-    coverage_times = [row["funding_time_ms"] for row in snapshot["funding_prints"]]
-    snapshot["coverage"]["symbols"]["BTCUSDT"]["funding_prints"] = len(coverage_times)
-    snapshot["coverage"]["symbols"]["BTCUSDT"]["funding_max_gap_ms"] = max(
-        later - earlier for earlier, later in zip(coverage_times, coverage_times[1:])
-    )
-    snapshot["sha256"] = build_snapshot(
-        snapshot["klines"], snapshot["funding_prints"], symbols=["BTCUSDT"], interval="1d",
-        start_ms=START, end_ms=START + 3 * STEP, source={"kind": "test"},
-    )["sha256"]
-    preregistration = build_q7a_preregistration(
-        snapshot_sha256=snapshot["sha256"], code_version="commit",
-    )
-    preregistration["sha256"] = "pre-hash"
+def test_measure_factor_discovery_masks_funding_gaps_without_blocking_other_factors(monkeypatch):
+    captured = {}
 
-    with pytest.raises(SnapshotError, match="incomplete funding coverage"):
-        measure_factor_discovery(snapshot, preregistration, code_version="commit")
+    def fake_panel(series, hypotheses, segments, **kwargs):
+        captured["hypotheses"] = hypotheses
+        captured["funding_present"] = "funding" in series["BTCUSDT"][0]
+        captured["close_present"] = "close" in series["BTCUSDT"][0]
+        return {"segments": [{"rows": []}]}
 
-    sparse = small_snapshot()
-    sparse_preregistration = build_q7a_preregistration(
-        snapshot_sha256=sparse["sha256"], code_version="commit",
-    )
-    sparse_preregistration["sha256"] = "pre-hash"
-    with pytest.raises(SnapshotError, match="incomplete funding coverage"):
-        measure_factor_discovery(sparse, sparse_preregistration, code_version="commit")
+    monkeypatch.setattr("backend.q7a_batch.study_factor_panel", fake_panel)
+    monkeypatch.setattr("backend.q7a_batch.select_discovery_factors", lambda rows: {"status": "fail"})
+
+    for snapshot, first_row_available in (
+        (small_snapshot(dense_funding=True, omit_funding_index=4), True),
+        (small_snapshot(), False),
+    ):
+        preregistration = build_q7a_preregistration(
+            snapshot_sha256=snapshot["sha256"], code_version="commit",
+        )
+        preregistration["sha256"] = "pre-hash"
+        result = measure_factor_discovery(snapshot, preregistration, code_version="commit")
+
+        assert result["snapshot_sha256"] == snapshot["sha256"]
+        assert captured["funding_present"] is first_row_available
+        assert captured["close_present"] is True
+        assert len(captured["hypotheses"]) == 10

@@ -15,28 +15,39 @@ from .research_data import SnapshotError, attach_funding_rows, verify_snapshot
 MAX_FUNDING_GAP_MS = 8 * 3_600_000 + 60_000
 
 
-def _has_complete_funding(times: Sequence[int], start_ms: int, end_ms: int) -> bool:
+def _funding_gap_intervals(times: Sequence[int], start_ms: int, end_ms: int) -> list[tuple[int, int]]:
     if not times:
-        return False
-    bounds = [start_ms, *times, end_ms]
-    return all(later - earlier <= MAX_FUNDING_GAP_MS for earlier, later in zip(bounds, bounds[1:]))
+        return [(start_ms, end_ms)]
+    intervals = []
+    if times[0] - start_ms > MAX_FUNDING_GAP_MS:
+        intervals.append((start_ms, times[0]))
+    intervals.extend(
+        (earlier, later)
+        for earlier, later in zip(times, times[1:])
+        if later - earlier > MAX_FUNDING_GAP_MS
+    )
+    if end_ms - times[-1] > MAX_FUNDING_GAP_MS:
+        intervals.append((times[-1], end_ms))
+    return intervals
 
 
-def validate_funding_coverage(snapshot: Mapping) -> None:
-    """Fail closed when funding hypotheses would be measured on partial prints."""
+def mask_incomplete_funding(series: dict[str, list[dict]], snapshot: Mapping) -> None:
+    """Mark only bar buckets intersecting funding gaps as unavailable."""
     start_ms = int(snapshot["window"]["start_ms"])
     end_ms = int(snapshot["window"]["end_ms"])
-    incomplete = []
     for symbol in snapshot["symbols"]:
         times = sorted(
             int(row["funding_time_ms"])
             for row in snapshot.get("funding_prints", [])
             if row["symbol"] == symbol
         )
-        if not _has_complete_funding(times, start_ms, end_ms):
-            incomplete.append(symbol)
-    if incomplete:
-        raise SnapshotError("incomplete funding coverage for " + ",".join(incomplete))
+        intervals = _funding_gap_intervals(times, start_ms, end_ms)
+        if not intervals:
+            continue
+        for row in series[symbol]:
+            if any(row["open_ms"] < end and row["close_ms"] > start for start, end in intervals):
+                row.pop("funding", None)
+                row.pop("funding_first_ms", None)
 
 
 def series_from_snapshot(snapshot: Mapping) -> dict[str, list[dict]]:
@@ -73,10 +84,11 @@ def measure_factor_discovery(
     """Run the pre-registered discovery measurement without touching holdout data."""
     measurement = preregistration["factor_measurement"]
     discovery = preregistration["discovery"]
+    series = series_from_snapshot(snapshot)
     if any(hypothesis["feature"] == "funding_rate" for hypothesis in measurement["hypotheses"]):
-        validate_funding_coverage(snapshot)
+        mask_incomplete_funding(series, snapshot)
     panel = study_factor_panel(
-        series_from_snapshot(snapshot),
+        series,
         measurement["hypotheses"],
         [{"name": "discovery", "start": discovery["start"], "end": discovery["end"]}],
         horizon=measurement["horizon"],

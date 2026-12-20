@@ -1,11 +1,13 @@
 # Active context
 
-**2026-12-20 — Q7-A funding completeness gate.** Discovery measurement now fails
-closed when any registered funding-rate hypothesis would be measured on a symbol
-whose snapshot prints have a missing interior, leading or trailing funding
-interval. The gate uses Binance UM's maximum eight-hour funding cadence with a
-small timestamp tolerance; it does not fabricate missing prints or count absent
-funding evidence as valid factor observations. Holdout remains locked.
+**2026-12-20 — Q7-A funding completeness masking.** Discovery measurement now
+marks only bar buckets intersecting missing interior, leading or trailing
+funding intervals as unavailable, so funding hypotheses cannot score partial
+prints as complete evidence while non-funding hypotheses and unaffected windows
+remain measurable. The check uses Binance UM's maximum eight-hour funding
+cadence with a small timestamp tolerance. Funding attachment now uses each
+bar's open/close boundaries, including first-bar prints without pulling older
+history into that bar. Holdout remains locked.
 
 **2026-12-20 — Q7-A review hardening.** Rotation-freeze review fixes close
 several evidence-integrity holes before Q7-A is run: factor panels accept

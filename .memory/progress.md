@@ -1,8 +1,9 @@
 # Progress
 
-- Q7-A discovery measurement rejects incomplete funding coverage before factor
-  inference whenever funding-rate hypotheses are registered, closing the gap
-  where sparse or missing prints could otherwise be scored as evidence.
+- Q7-A discovery measurement masks bar buckets affected by incomplete funding
+  coverage whenever funding-rate hypotheses are registered. Unaffected funding
+  windows and all non-funding hypotheses remain measurable, while rolling
+  funding values spanning a gap become missing rather than partial evidence.
 
 - Q7-A review hardening is implemented in the rotation-freeze layer: snapshot
   millisecond windows work in factor panels, constant IC grids no longer gain

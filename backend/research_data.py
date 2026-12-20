@@ -434,7 +434,7 @@ def attach_funding_rows(bars: Sequence[Mapping], prints: Sequence, *, step_ms: i
     """Attach newly available funding prints to each bar without look-ahead.
 
     This is the pure shared form of `backend.funding.attach_funding`: a print is in
-    a bar bucket when `previous_close_ms < funding_time <= close_ms`.
+    a bar bucket when `open_ms <= funding_time <= close_ms`.
     """
     normalized = sorted(
         ((_milliseconds(row[0] if not isinstance(row, Mapping) else row.get("funding_time_ms"), "funding_time_ms"),
@@ -445,14 +445,13 @@ def attach_funding_rows(bars: Sequence[Mapping], prints: Sequence, *, step_ms: i
     first_ms = normalized[0][0] if normalized else None
     attached = []
     cursor = 0
-    previous_close_ms = None
     for bar in bars:
         open_ms = _milliseconds(bar.get("open_ms", bar.get("open_ts")), "open_ms")
         close_ms = int(bar.get("close_ms", open_ms + step_ms - 1))
         bucket = []
         while cursor < len(normalized) and normalized[cursor][0] <= close_ms:
             timestamp, rate = normalized[cursor]
-            if previous_close_ms is not None and timestamp > previous_close_ms:
+            if timestamp >= open_ms:
                 bucket.append((timestamp, rate))
             cursor += 1
         attached.append({
@@ -462,7 +461,6 @@ def attach_funding_rows(bars: Sequence[Mapping], prints: Sequence, *, step_ms: i
             "funding": bucket,
             "funding_first_ms": first_ms,
         })
-        previous_close_ms = close_ms
     return attached
 
 
