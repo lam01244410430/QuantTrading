@@ -16,11 +16,18 @@ const server: PaperRiskSettingsValues = {
 };
 
 describe("paper risk form polling", () => {
-  it("preserves unsaved values while dirty", () => {
-    expect(paperRiskSettingsFromServer(current, server, true)).toBe(current);
+  it("preserves only edited values while dirty", () => {
+    expect(paperRiskSettingsFromServer(current, server, { max_order_notional_usdt: true })).toEqual({
+      ...server,
+      max_order_notional_usdt: current.max_order_notional_usdt,
+    });
   });
 
   it("loads server values when the form is clean", () => {
-    expect(paperRiskSettingsFromServer(current, server, false)).toBe(server);
+    expect(paperRiskSettingsFromServer(current, server, {})).toEqual(server);
+  });
+
+  it("does not reset an unedited hedge cap after another field is edited", () => {
+    expect(paperRiskSettingsFromServer(current, server, { daily_loss_limit_usdt: true }).max_hedge_margin_pct).toBe("25");
   });
 });

@@ -4,7 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatPrice } from "@/lib/format";
-import { paperRiskSettingsFromServer, type PaperRiskSettingsValues } from "@/lib/paper-risk-form";
+import { paperRiskSettingsFromServer, type PaperRiskSettingsDirty, type PaperRiskSettingsValues } from "@/lib/paper-risk-form";
 import type { PaperRiskStatus } from "@/lib/types";
 import { useI18n } from "@/components/locale-provider";
 import { tError } from "@/lib/i18n/translate";
@@ -19,7 +19,7 @@ export function RiskPanel({ risk, onRisk }: {
     daily_loss_limit_usdt: risk?.daily_loss_limit_usdt ?? "500",
     max_hedge_margin_pct: risk?.max_hedge_margin_pct ?? "25",
   });
-  const [dirty, setDirty] = React.useState(false);
+  const [dirty, setDirty] = React.useState<PaperRiskSettingsDirty>({});
   const [confirmHalt, setConfirmHalt] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const { t } = useI18n();
@@ -51,7 +51,7 @@ export function RiskPanel({ risk, onRisk }: {
       if (response.status === 401) { window.location.reload(); return; }
       if (!response.ok || !payload.risk) { setError(payload.error ? tError(t, payload.error) : t("risk.err.request")); return; }
       onRisk(payload.risk);
-      if (method === "PUT") setDirty(false);
+      if (method === "PUT") setDirty({});
       setConfirmHalt(false);
     } catch {
       setError(t("risk.err.network"));
@@ -94,7 +94,7 @@ export function RiskPanel({ risk, onRisk }: {
       ] as [keyof PaperRiskSettingsValues, string][]).map(([key, label]) => <label key={key} className="space-y-1 text-xs text-text-muted">
         {label}<Input value={values[key]} inputMode="decimal" pattern="[0-9]{1,10}(\.[0-9]{1,8})?"
           onChange={(event) => {
-            setDirty(true);
+            setDirty((old) => ({ ...old, [key]: true }));
             setValues((old) => ({ ...old, [key]: event.target.value }));
           }} required />
       </label>)}
