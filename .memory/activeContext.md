@@ -9,6 +9,14 @@ cadence with a small timestamp tolerance. Funding attachment now uses each
 bar's open/close boundaries, including first-bar prints without pulling older
 history into that bar. Holdout remains locked.
 
+**2026-12-20 — Rotation execution feasibility hardening.** A second ADR 038
+review round closes three runtime edge cases: testnet top-ups are sized at the
+protected IOC price, policy-capped bots whose maximum possible order cannot
+meet the 5 USDT minimum are rejected at admission, and mid-period risk checks
+combine drifted current exposure with the last rebalance's zero-target exits so
+partially filled exits still complete. H1, live venue and deployment remain
+unchanged.
+
 **2026-12-20 — Rotation runtime review hardening.** Follow-up review fixes make
 ADR 038 closer to the intended fixed-budget execution contract: mid-period
 reduce-only checks use drifted current weights rather than stale stored targets,

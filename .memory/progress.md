@@ -5,6 +5,12 @@
   windows and all non-funding hypotheses remain measurable, while rolling
   funding values spanning a gap become missing rather than partial evidence.
 
+- Rotation execution feasibility hardening is implemented on the ADR 038
+  layer: sandbox top-ups account for the protective IOC price band, obviously
+  unfundable policy-capped budgets fail fast at bot validation, and invalid
+  mid-period risk states preserve zero-target exit pressure while still testing
+  price drift in retained positions.
+
 - Rotation runtime review hardening is implemented on the ADR 038 layer:
   mid-period risk overlay input now reflects price drift in held positions,
   equal-weight policy targets obey per-symbol/total caps before order intents,

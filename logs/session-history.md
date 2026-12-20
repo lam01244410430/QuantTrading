@@ -1152,3 +1152,19 @@ in addition to paper order fills. Verification: all non-Compose backend tests
 passed (163), focused rotation/monitor tests passed, Ruff passed and
 `git diff --check` passed. Compose-only tests remain environment-gated locally;
 no holdout, live bot/order action or deployment occurred.
+
+## 2026-12-20 — Rotation execution feasibility hardening
+
+Addressed the second ADR 038 review round. Testnet rotation BUY top-ups are now
+sized against the protective IOC price band rather than the unprotected candle
+price, so free quote that can fund a partial top-up is not rejected by the live
+order gate. Rotation bot admission rejects policy-capped budgets whose maximum
+possible per-symbol order is below the shared 5 USDT minimum instead of
+creating a bot that can never enter. Mid-period risk evaluation now combines
+drifted current exposure for retained targets with zero targets from the last
+rebalance, so a partially filled exit continues reducing exposure when the risk
+forecast is invalid. The free-balance regression explicitly disables the
+unrelated 50% single-position paper cap. Verification: all non-Compose backend
+tests passed, focused rotation validation/weight tests passed, Ruff passed and
+`git diff --check` passed. Compose-only exchange/rotation coverage is left to
+CI; no holdout, live bot/order action or deployment occurred.
