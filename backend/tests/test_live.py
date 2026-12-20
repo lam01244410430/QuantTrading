@@ -355,6 +355,51 @@ def test_testnet_rotation_topup_is_sized_at_protected_price(env):
     assert env.fake.posts == 1
 
 
+def test_testnet_rotation_topup_uses_rounded_protected_price(env, monkeypatch):
+    async def price(_connection, _symbol, _now=None):
+        return Decimal("10.04")
+
+    monkeypatch.setattr(trading, "_required_price", price)
+
+    async def scenario(engine, adapter):
+        await live.reconcile(engine, adapter)
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["USDT"] = ["5.001", "0"]
+        bot_id, intent_id = uuid4(), uuid4()
+        now = datetime.now(timezone.utc)
+        rotation_spec = {
+            "symbols": ["BTCUSDT", "ETHUSDT"], "feature": "momentum", "period": 20,
+            "direction": "high", "top_k": 1, "rebalance_bars": 7, "weighting": "equal",
+            "absolute_filter": False, "regime_sma": None, "composite": None, "hedge": None,
+            "enforce_policy_caps": False,
+        }
+        async with engine.begin() as connection:
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username=USER, name="Rounded sandbox rotation", symbol="BTCUSDT", interval="1d",
+                strategy="rotation", rotation_spec=rotation_spec, params={"period": 20, "top_k": 1, "rebalance_bars": 7},
+                order_notional_usdt=Decimal("20"), status="running", venue="exchange", state={"positions": {}},
+            ))
+            await connection.execute(insert(paper_bot_intents).values(
+                id=intent_id, bot_id=bot_id, exchange=market_data.EXCHANGE, market=market_data.MARKET,
+                symbol="BTCUSDT", timeframe="1d", open_ts=now, action="BUY", detail="rotation",
+                target_notional=Decimal("20"), policy_version=bots.ROTATION_RUNTIME_POLICY_VERSION,
+            ))
+
+        assert await bots.execute_intents(engine, now=now, adapter=adapter) == 1
+        async with engine.connect() as connection:
+            order = (await connection.execute(select(live_orders).where(live_orders.c.id == intent_id))).mappings().one()
+            intent = (await connection.execute(select(paper_bot_intents).where(
+                paper_bot_intents.c.id == intent_id,
+            ))).mappings().one()
+            return order["quantity"], intent["status"]
+
+    quantity, status = env.run(scenario)
+    assert quantity == Decimal("0.47447")
+    assert quantity * Decimal("10.54") >= Decimal("5")
+    assert status == "placed"
+    assert env.fake.posts == 1
+
+
 def test_exchange_bots_cannot_be_created_in_live_mode(live_env):
     async def scenario(engine, _adapter):
         async with engine.begin() as connection:

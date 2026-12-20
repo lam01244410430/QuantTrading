@@ -1397,16 +1397,20 @@ async def _execute_exchange(engine, connection, intent, bot, now, adapter, close
             if real_money:
                 # A fixed entry, sized so that its worst fill inside the price band stays under it.
                 budget = LIVE_BOT_ENTRY_NOTIONAL_USDT
-                order_price = price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100)
+                order_price = filters.round_price(
+                    price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100), up=False,
+                )
             elif bot["strategy"] == "consensus":
                 quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
                 budget = min(budget, _tier_budget(bot, quote["free"]))
             elif rotation and target_notional is not None:
                 quote = (await adapter.balances()).get(market.QUOTE_ASSET) or {"free": Decimal("0")}
                 budget = min(budget, quote["free"])
-                # The sandbox MARKET order is sent as IOC at the top of the
-                # price band, so size the top-up against that protected cost.
-                order_price = price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100)
+                # The sandbox MARKET order is sent as IOC at the rounded top of
+                # the price band, so size the top-up against that protected cost.
+                order_price = filters.round_price(
+                    price * (1 + live.MAX_PRICE_DEVIATION_PCT / 100), up=False,
+                )
             quantity = budget / order_price
         else:
             base = (await adapter.balances()).get(market.base_asset(symbol)) or {
