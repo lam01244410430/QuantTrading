@@ -193,6 +193,10 @@ Every stop, start, relink, config edit, deployment/runtime-policy change, manual
 order affecting shared balances, halt/resume, database repair, or evidence-window
 reset is an intervention. Record actor, UTC timestamp, reason, before/after hash
 or state where applicable, and whether the evidence window is split or invalidated.
+Deploying the account-level hedge cap or changing `max_hedge_margin_pct` is such
+a runtime-risk intervention. Existing hedges are grandfathered; only new hedge
+opens are constrained, so reports must state when cap headroom was already
+consumed by pre-existing margin.
 
 Incomplete bars are excluded. Gaps split the contiguous window; never fill them
 with synthetic candles. After a gap, use the newest contiguous segment and state

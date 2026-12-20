@@ -5,12 +5,14 @@ const current: PaperRiskSettingsValues = {
   max_order_notional_usdt: "6000",
   max_position_pct: "45",
   daily_loss_limit_usdt: "400",
+  max_hedge_margin_pct: "30",
 };
 
 const server: PaperRiskSettingsValues = {
   max_order_notional_usdt: "5000",
   max_position_pct: "50",
   daily_loss_limit_usdt: "500",
+  max_hedge_margin_pct: "25",
 };
 
 describe("paper risk form polling", () => {

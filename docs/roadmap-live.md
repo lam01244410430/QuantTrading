@@ -31,7 +31,7 @@ written owner approval before any code is merged
 | Bots | `backend/bots.py`, `backend/strategies.py` | Same minute cron evaluates running bots on DB candles and places MARKET orders through `trading._place_order` (risk gated). | Runs on a poll, not on close events; no intent-level idempotency. |
 | Backtests | `backend/coin_backtest.py`, `quanttrading/engine.py` | Coin runs fill at the next bar open, no slippage. The canonical engine raises `E101_INSUFFICIENT_CASH`, signals are `0/1` only (`E016_BAD_SIGNAL`). | Backtest and paper fill semantics differ, so their results are not comparable. |
 | Metrics | `backend/metrics.py` | `return_pct`, `max_drawdown_pct`, `sharpe`, `round_trips`, `win_rate`, `exposure_pct`, `buy_hold_return_pct` already exist for dashboard results. `quanttrading/report.py` (offline HTML) shows none of them. | No Sortino; the offline CLI has no metrics. |
-| Risk | `paper_risk_settings` | Per-admin max order notional, max position %, daily loss limit, halt/resume. | No global kill switch, no exposure cap across symbols, nothing for real orders. |
+| Risk | `paper_risk_settings` | Per-admin max order notional, max position %, daily loss limit, aggregate hedge margin cap, halt/resume. | No global kill switch, no exposure cap across symbols, nothing for real orders. |
 
 ## Phase 1 — Persistent market streams (Third PR)
 

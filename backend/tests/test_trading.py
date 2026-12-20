@@ -17,7 +17,7 @@ from backend import auth, bots, market, trading
 from backend.coin_backtest import simulate_coin
 from backend.composite import _decision, component_features, time_series_component_zscores, time_series_scores
 from backend.database import (
-    admins, backtests, candles, create_engine, market_series_state, paper_balances,
+    admins, audit_log, backtests, candles, create_engine, market_series_state, paper_balances,
     paper_bot_events, paper_bots, paper_bot_intents, paper_equity_snapshots, paper_risk_settings,
     paper_trade_orders, trading_controls,
 )
@@ -843,11 +843,12 @@ def test_market_candles_support_six_intervals_but_synth_remains_backtest_only(cl
     assert client.get("/candles?symbol=SYNTH&interval=1m", headers=headers).status_code == 404
 
 
-def risk_limits(client, headers, *, order="5000", position="50", loss="500"):
+def risk_limits(client, headers, *, order="5000", position="50", loss="500", hedge="25"):
     response = client.put("/paper/risk", headers=headers, json={
         "max_order_notional_usdt": order,
         "max_position_pct": position,
         "daily_loss_limit_usdt": loss,
+        "max_hedge_margin_pct": hedge,
     })
     assert response.status_code == 200, response.text
     return response.json()
@@ -859,17 +860,51 @@ def test_paper_risk_defaults_and_update_validation(client, headers):
     assert status.json()["max_order_notional_usdt"] == "5000"
     assert status.json()["max_position_pct"] == "50"
     assert status.json()["daily_loss_limit_usdt"] == "500"
+    assert status.json()["max_hedge_margin_pct"] == "25"
+    assert status.json()["hedge_margin_usdt"] == "0.00000000"
+    assert status.json()["hedge_margin_pct"] == "0.00000000"
     assert status.json()["halted"] is False
     base = {
         "max_order_notional_usdt": "5000",
         "max_position_pct": "50",
         "daily_loss_limit_usdt": "500",
+        "max_hedge_margin_pct": "25",
     }
     for field, value in (("max_order_notional_usdt", "0"), ("daily_loss_limit_usdt", "-1"),
-                         ("max_position_pct", "101")):
+                         ("max_position_pct", "101"), ("max_hedge_margin_pct", "0"),
+                         ("max_hedge_margin_pct", "101")):
         invalid = {**base, field: value}
         assert client.put("/paper/risk", headers=headers, json=invalid).status_code == 422
     assert client.put("/paper/risk", headers=headers, json={**base, "unknown": "1"}).status_code == 422
+
+
+def test_paper_hedge_cap_update_is_audited(client, headers):
+    username = auth.admin_username()
+
+    async def latest_cap_audit(connection):
+        return (await connection.execute(
+            select(audit_log.c.id, audit_log.c.detail).where(
+                audit_log.c.username == username,
+                audit_log.c.action == "paper.risk.hedge_cap",
+            ).order_by(audit_log.c.id.desc()).limit(1)
+        )).mappings().first()
+
+    assert client.get("/paper/risk", headers=headers).status_code == 200
+    before = database(latest_cap_audit)
+    before_id = before["id"] if before else 0
+    response = client.put("/paper/risk", headers=headers, json={
+        "max_order_notional_usdt": "5000",
+        "max_position_pct": "50",
+        "daily_loss_limit_usdt": "500",
+        "max_hedge_margin_pct": "30",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["max_hedge_margin_pct"] == "30"
+    after = database(latest_cap_audit)
+    assert after is not None and after["id"] > before_id
+    assert after["detail"]["before"] == "25"
+    assert after["detail"]["after"] == "30"
+    assert after["detail"]["evidence_window"] == "split"
 
 
 @pytest.mark.parametrize("side", ["BUY", "SELL"])

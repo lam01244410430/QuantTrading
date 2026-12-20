@@ -111,6 +111,18 @@ capital budget. The J1 4h bot with a 2,000 USDT budget now opens a 500 USDT
 hedge at 25%; the J1 1d bot's 10,000 USDT budget remains approximately
 account-sized. The backtest's own-equity sizing is unchanged.
 
+**2026-12-20 — Account-level paper hedge cap.** ADR 040 caps aggregate open
+hedge margin per paper account at a configurable share of equity (default 25%).
+New hedge opens are serialized under shared balance/risk-row locks and reject as
+`account_hedge_cap` when existing plus candidate margin exceeds the cap; the
+code never resizes or force-closes grandfathered hedges. Malformed or unknown
+open-hedge state fails closed. Risk status exposes `hedge_margin_usdt`,
+`hedge_margin_pct`, and `max_hedge_margin_pct`; the Trade risk panel edits the
+cap and displays current aggregate usage. A cap change writes
+`paper.risk.hedge_cap` with before/after values and splits the ADR 039 evidence
+window. This is paper-only operational risk control, not research approval or
+live authorization.
+
 **2026-12-14 — Telegram Sharpe dash.** A6c, the daily A6b Telegram report and
 Q9 are deployed (`dca81a8`). The Telegram monitor line prints `Sharpe —` instead
 of `Sharpe None` when live Sharpe is undefined.

@@ -19,7 +19,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import bots, market, trading
 from backend.database import (
-    admins, candles, funding_rates, paper_balances, paper_bot_intents, paper_bots, paper_trade_orders,
+    admins, candles, funding_rates, paper_balances, paper_bot_events, paper_bot_intents, paper_bots,
+    paper_risk_settings, paper_trade_orders,
 )
 
 SPEC = {
@@ -114,7 +115,7 @@ async def _seed_bars(connection, start, upto, *, omit=()):
 async def _hedge_intents(connection, bot_id):
     rows = (await connection.execute(select(paper_bot_intents).where(
         paper_bot_intents.c.bot_id == bot_id,
-        paper_bot_intents.c.detail.in_(bots.HEDGE_DETAILS),
+        paper_bot_intents.c.market == bots.HEDGE_MARKET,
     ).order_by(paper_bot_intents.c.created_at))).mappings().all()
     return rows
 
@@ -180,6 +181,63 @@ def test_hedge_opens_after_confirm_and_books_isolated_margin(replay_database):
             await _seed_bars(connection, 0, 6)
             await _seed_funding(connection)
         await _open_hedge(engine, bot_id)
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_configured_account_hedge_cap_rejects_oversized_open(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            bot_id = await _seed_bot(connection)
+            await _seed_bars(connection, 0, 6)
+            await _seed_funding(connection)
+            await trading._ensure_risk_settings(connection, USER)
+            await connection.execute(update(paper_risk_settings).where(
+                paper_risk_settings.c.username == USER,
+            ).values(max_hedge_margin_pct=Decimal("10")))
+            now = START + DAY * 7
+            assert await bots.decide(connection, bot_id, now) is True
+            await connection.execute(insert(candles).values(_price_candle(now, 98)))
+        assert await bots.execute_intents(engine, START + DAY * 7, books=trading.Books(books={})) == 0
+        async with engine.connect() as connection:
+            intents = await _hedge_intents(connection, bot_id)
+            assert len(intents) == 1
+            assert intents[0]["status"] == "rejected"
+            assert intents[0]["detail"] == "account_hedge_cap"
+            event = (await connection.execute(select(paper_bot_events).where(
+                paper_bot_events.c.bot_id == bot_id,
+            ))).mappings().one()
+            assert event["action"] == "REJECTED"
+            assert event["detail"] == "account_hedge_cap"
+            assert await trading._open_hedge_margin(connection, USER) == Decimal("0")
+
+    _with_database(replay_database, scenario)
+
+
+@requires_database
+def test_account_hedge_cap_rejects_second_open_when_margin_is_full(replay_database):
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            first_id = await _seed_bot(connection)
+            second_id = await _seed_bot(connection, order_notional_usdt=Decimal("2000"))
+            await _seed_bars(connection, 0, 6)
+            await _seed_funding(connection)
+        await _open_hedge(engine, first_id)
+        now = START + DAY * 7
+        async with engine.begin() as connection:
+            assert await bots.decide(connection, second_id, now) is True
+        assert await bots.execute_intents(engine, now, books=trading.Books(books={})) == 0
+        async with engine.connect() as connection:
+            intents = await _hedge_intents(connection, second_id)
+            assert len(intents) == 1
+            assert intents[0]["status"] == "rejected"
+            assert intents[0]["detail"] == "account_hedge_cap"
+            first_state = await _bot_state(connection, first_id)
+            second_state = await _bot_state(connection, second_id)
+            assert first_state["hedge"]["status"] == "open"
+            assert "hedge" not in second_state or second_state["hedge"].get("status") != "open"
+            assert await trading._open_hedge_margin(connection, USER) == Decimal("2500")
 
     _with_database(replay_database, scenario)
 
