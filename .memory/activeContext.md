@@ -1,5 +1,12 @@
 # Active context
 
+**2026-12-20 — Q7-A governance artifacts.** ADR 036 adds canonical
+pre-registration generation, a hash-chained append-only trial ledger and the
+`research_quant_upgrade.py` prepare/register/measure-discovery pipeline. H1 is
+represented as locked and discovery refuses unreserved or snapshot-mismatched
+runs. No real batch has been reserved or measured by the infrastructure change
+itself.
+
 **2026-12-20 — Q7-A factor-panel inference.** ADR 035 adds the offline
 `study_factor_panel` measurement layer: signed cross-sectional IC, ICIR on the
 3-bar grid, hole-preserving Newey–West/HAC inference, BH q-values, Holm adjusted
