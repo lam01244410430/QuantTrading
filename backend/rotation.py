@@ -360,6 +360,19 @@ def _aligned_close_returns(aligned, symbols, count: int) -> np.ndarray | None:
     ])
 
 
+def _cap_policy_targets(weights: Mapping[str, Decimal]) -> dict[str, Decimal]:
+    capped = {
+        symbol: min(Decimal(weight), _MAX_POLICY_WEIGHT)
+        for symbol, weight in weights.items()
+        if weight > 0
+    }
+    total = sum(capped.values(), Decimal("0"))
+    if total > _MAX_POLICY_TOTAL_WEIGHT:
+        scale = _MAX_POLICY_TOTAL_WEIGHT / total
+        capped = {symbol: weight * scale for symbol, weight in capped.items()}
+    return capped
+
+
 def rotation_selection(
     spec, params, series_by_symbol, latest_open_ts, interval,
     previous_weights: Mapping[str, float] | None = None,
@@ -459,6 +472,8 @@ def rotation_selection(
         }, usable, None
     with localcontext(ACCOUNTING):
         _, weights = _rank(spec, params["top_k"], candidates, shares)
+    if spec.enforce_policy_caps:
+        weights = _cap_policy_targets(weights)
     return weights, usable, None if weights else "no_eligible_targets"
 
 

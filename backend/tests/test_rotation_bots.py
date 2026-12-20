@@ -540,6 +540,20 @@ def test_rotation_selection_mean_variance_uses_allocator_and_policy_caps():
     assert max(float(weight) for weight in weights.values()) <= 0.45 + 1e-12
 
 
+def test_rotation_selection_equal_policy_caps_targets():
+    spec = RotationRequest.model_validate({**ROTATION, "enforce_policy_caps": True})
+    bars = {symbol: [_trending_bar(symbol, index) for index in range(210)] for symbol in ROTATION["symbols"]}
+
+    weights, usable, reason = bots.rotation_selection(
+        spec, FROZEN_PARAMS, bars, START + DAY * 209, DAY,
+    )
+
+    assert reason is None
+    assert len(usable) == len(ROTATION["symbols"])
+    assert list(weights.values()) == [Decimal("0.45"), Decimal("0.45")]
+    assert sum(weights.values(), Decimal("0")) == Decimal("0.90")
+
+
 def test_pre_submit_risk_projects_other_pending_buy_targets(monkeypatch):
     async def scenario():
         spec = RotationRequest.model_validate({
