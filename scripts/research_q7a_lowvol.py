@@ -141,8 +141,8 @@ def run(args) -> int:
     snapshot = read_snapshot(out_dir / "snapshot.json")
     base = read_json_artifact(out_dir / "preregistration.json")
     prereg = read_json_artifact(out_dir / "q7l-preregistration.json")
-    if prereg["snapshot_sha256"] != snapshot["sha256"]:
-        print("Q7-L snapshot mismatch", file=sys.stderr)
+    if prereg["snapshot_sha256"] != snapshot["sha256"] or prereg["q7a_preregistration_sha256"] != base["sha256"]:
+        print("Q7-L provenance mismatch", file=sys.stderr)
         return 2
     entries = read_ledger(ledger)
     validate_or_raise(entries)
@@ -225,7 +225,11 @@ def cost_scan(args) -> int:
     base = read_json_artifact(out_dir / "preregistration.json")
     prereg = read_json_artifact(out_dir / "q7l-preregistration.json")
     results = read_json_artifact(out_dir / "q7l-results.json")
-    if results["q7l_preregistration_sha256"] != prereg["sha256"] or prereg["snapshot_sha256"] != snapshot["sha256"]:
+    if (
+        results["q7l_preregistration_sha256"] != prereg["sha256"]
+        or prereg["snapshot_sha256"] != snapshot["sha256"]
+        or prereg["q7a_preregistration_sha256"] != base["sha256"]
+    ):
         print("Q7-L provenance mismatch", file=sys.stderr)
         return 2
     series = series_from_snapshot(snapshot)
