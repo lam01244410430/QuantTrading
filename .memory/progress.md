@@ -5,6 +5,13 @@
   windows and all non-funding hypotheses remain measurable, while rolling
   funding values spanning a gap become missing rather than partial evidence.
 
+- Rotation runtime review hardening is implemented on the ADR 038 layer:
+  mid-period risk overlay input now reflects price drift in held positions,
+  equal-weight policy targets obey per-symbol/total caps before order intents,
+  BUY top-ups use only free quote balance so affordable partial rotation fills
+  can execute, exchange-filled intents retain rotation/risk provenance, and the
+  monitor shadow can replay exact exchange filled quantities.
+
 - Q7-A review hardening is implemented in the rotation-freeze layer: snapshot
   millisecond windows work in factor panels, constant IC grids no longer gain
   false ICIR/p-values from rounding noise, exclusive segment/holdout ends are

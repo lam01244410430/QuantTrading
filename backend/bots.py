@@ -1326,7 +1326,7 @@ async def _settle_exchange(connection, intent, bot, order, now, close, reject, f
     elif not rotation and bot["venue"] != "paper" and position <= 0:
         await _set_state(connection, bot, now, exiting=None)
     await _event(connection, bot, intent["open_ts"], action, detail=intent["detail"] or "exchange", now=now)
-    await close("placed", "exchange")
+    await close("placed", intent["detail"] or "exchange")
     return 1
 
 

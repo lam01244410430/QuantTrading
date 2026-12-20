@@ -9,6 +9,15 @@ cadence with a small timestamp tolerance. Funding attachment now uses each
 bar's open/close boundaries, including first-bar prints without pulling older
 history into that bar. Holdout remains locked.
 
+**2026-12-20 — Rotation runtime review hardening.** Follow-up review fixes make
+ADR 038 closer to the intended fixed-budget execution contract: mid-period
+reduce-only checks use drifted current weights rather than stale stored targets,
+policy-capped equal-weight targets are clipped to 45% per symbol/90% total,
+paper and testnet BUY top-ups are clipped by actually free quote balance, and
+exchange placement preserves the originating rotation/risk detail. The monitor
+shadow now consumes exchange filled quantities as well as paper fills. H1,
+live venue and deployment remain untouched.
+
 **2026-12-20 — Q7-A review hardening.** Rotation-freeze review fixes close
 several evidence-integrity holes before Q7-A is run: factor panels accept
 snapshot `start_ms`/`end_ms`, report exclusive segment ends and suppress

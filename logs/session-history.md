@@ -1136,3 +1136,19 @@ mismatches. Verification: all non-Compose tests passed (163), Compose-network
 rotation-bot and monitor tests passed, Ruff/diff-check passed, web typecheck
 passed, web tests passed (253), the production web build passed, and migration
 0035 applied in a local Compose database.
+
+## 2026-12-20 — Rotation runtime review hardening
+
+Addressed the unmerged ADR 038 review round. Mid-period reduce-only checks now
+pass drifted current position weights to the shared risk overlay instead of the
+last stored target weights. Policy-capped equal-weight rotation targets are
+clipped to the registered 45% per-symbol and 90% total caps before runtime
+intents are formed. Paper and testnet BUY execution now clips top-up budgets by
+actual free quote balance so an affordable partial top-up is submitted rather
+than rejecting the full target gap; paper sizing also reserves the taker fee.
+Exchange settlement preserves the originating `rotation` or `rotation_risk`
+intent detail, and the monitor shadow can use exact exchange filled quantities
+in addition to paper order fills. Verification: all non-Compose backend tests
+passed (163), focused rotation/monitor tests passed, Ruff passed and
+`git diff --check` passed. Compose-only tests remain environment-gated locally;
+no holdout, live bot/order action or deployment occurred.

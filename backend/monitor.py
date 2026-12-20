@@ -18,7 +18,7 @@ from .bots import (
 )
 from .coin_backtest import simulate_coin
 from .composite import _decision, _time_series_scores_for_bars
-from .database import backtests, candles, paper_bot_intents, paper_bots, paper_trade_orders
+from .database import backtests, candles, live_orders, paper_bot_intents, paper_bots, paper_trade_orders
 from .funding import attach_funding
 from .metrics import BARS_PER_YEAR
 from .portfolio import align
@@ -112,8 +112,13 @@ def _runtime_rotation_spot_expected(
             if symbol is None:
                 continue
             quantity = positions.get(symbol, Decimal("0"))
-            if "filled_quantity" in intent:
-                filled = Decimal(str(intent.get("filled_quantity") or "0"))
+            filled_value = intent.get("filled_quantity")
+            if filled_value is None:
+                filled_value = intent.get("paper_filled_quantity")
+            if filled_value is None:
+                filled_value = intent.get("exchange_filled_quantity")
+            if filled_value is not None:
+                filled = Decimal(str(filled_value or "0"))
                 if intent.get("action") == "BUY":
                     quantity += filled
                 else:
@@ -730,10 +735,14 @@ async def monitor_for_bot(connection, bot: Mapping) -> BotMonitor:
                 paper_bot_intents.c.symbol,
                 paper_bot_intents.c.status,
                 paper_bot_intents.c.target_notional,
-                paper_trade_orders.c.filled_quantity,
+                paper_trade_orders.c.filled_quantity.label("paper_filled_quantity"),
+                live_orders.c.filled_quantity.label("exchange_filled_quantity"),
             ).select_from(paper_bot_intents.outerjoin(
                 paper_trade_orders,
                 paper_bot_intents.c.order_id == paper_trade_orders.c.id,
+            ).outerjoin(
+                live_orders,
+                paper_bot_intents.c.id == live_orders.c.id,
             )).where(
                 paper_bot_intents.c.bot_id == bot["id"],
                 paper_bot_intents.c.open_ts <= clock_live[-1]["open_ts"],

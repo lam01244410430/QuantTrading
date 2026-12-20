@@ -462,6 +462,40 @@ def test_rotation_sharpe_decay_uses_shadow_equity():
     assert "sharpe" in result.reasons
 
 
+def test_rotation_shadow_uses_exchange_filled_quantity(monkeypatch):
+    bars = _rotation_bars(8)
+    spec = RotationRequest.model_validate(_rotation_spec())
+    clock = bars["BTCUSDT"]
+    captured = {}
+
+    def selection(*_args, **_kwargs):
+        return {}, set(spec.symbols), None
+
+    def overlay(_spec, _params, _series, positions, weights, _budget, _interval):
+        captured.update(positions)
+        return weights, None
+
+    monkeypatch.setattr(monitor, "rotation_selection", selection)
+    monkeypatch.setattr(monitor, "_rotation_risk_overlay", overlay)
+    monitor._runtime_rotation_spot_expected(
+        bars,
+        clock,
+        spec,
+        {"period": 20, "top_k": 2, "rebalance_bars": 1},
+        [{
+            "open_ts": clock[1]["open_ts"], "action": "BUY", "symbol": "BTCUSDT",
+            "detail": "rotation", "status": "placed", "exchange_filled_quantity": Decimal("2"),
+        }],
+        start=2,
+        first_rebalance=2,
+        interval="1d",
+        total_budget=Decimal("1000"),
+        fee_rate=monitor.FEE_RATE,
+    )
+
+    assert captured["BTCUSDT"] == Decimal("2")
+
+
 def test_rotation_monitor_preserves_rebalance_phase_when_window_slides(monkeypatch):
     bars = _rotation_bars(100)
     for index, row in enumerate(bars["ETHUSDT"]):
