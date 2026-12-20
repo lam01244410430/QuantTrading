@@ -19,7 +19,8 @@ from .metrics import BARS_PER_YEAR, compute_metrics
 from .portfolio import align, correlations
 from .robustness import trade_returns
 from .schemas import (
-    INTERVAL_SECONDS, BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
+    INTERVAL_SECONDS, ROTATION_POLICY_MAX_SYMBOL_WEIGHT, ROTATION_POLICY_MAX_TOTAL_WEIGHT,
+    BacktestResult, BacktestSummary, CompositeFoldReport, EquityPoint, PortfolioReport, PortfolioSymbol,
     RotationReport, RotationRequest, RotationRiskIntent, SimulatedFill, WalkForwardFold, WalkForwardReport,
     WalkForwardRequest, rotation_parameter_grid,
 )
@@ -36,8 +37,8 @@ _SIGNED_FEATURES = {"momentum", "vol_adj_momentum", "ma_gap"}
 # (rotation) rebalance. They only bite when RotationRequest
 # .enforce_policy_caps is set; the default engine behaviour is unchanged.
 _MIN_POLICY_BREADTH = 8
-_MAX_POLICY_WEIGHT = Decimal("0.45")
-_MAX_POLICY_TOTAL_WEIGHT = Decimal("0.90")
+_MAX_POLICY_WEIGHT = ROTATION_POLICY_MAX_SYMBOL_WEIGHT
+_MAX_POLICY_TOTAL_WEIGHT = ROTATION_POLICY_MAX_TOTAL_WEIGHT
 _MAX_POLICY_TURNOVER = Decimal("0.50")
 # A residual post-fill excess at or below this notional is rounding dust
 # (quantity quantum), not a breach.

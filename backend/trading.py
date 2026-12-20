@@ -20,6 +20,7 @@ from .database import (
 )
 from .market import EXCHANGE, MARKET, QUOTE_ASSET, MarketDataUnavailable, base_asset, live_market_data
 from .schemas import (
+    MIN_ORDER_NOTIONAL_USDT,
     PaperAccount,
     PaperBalance,
     PaperOrderRequest,
@@ -44,7 +45,7 @@ SLIPPAGE = SlippageModel("fixed_bps", _SLIPPAGE_BPS) if _SLIPPAGE_BPS else Slipp
 # Virtual orders do not consume real liquidity, so one pass uses only a share of each level.
 PARTICIPATION = Decimal(environ.get("QT_PAPER_DEPTH_PARTICIPATION", "0.25"))
 EXECUTION_MODEL = "depth"
-MIN_NOTIONAL_USDT = Decimal("5")
+MIN_NOTIONAL_USDT = MIN_ORDER_NOTIONAL_USDT
 QUANTUM = Decimal("0.00000001")
 ACTIVE = ("open", "partially_filled")
 ROUNDING_DUST = QUANTUM * 100

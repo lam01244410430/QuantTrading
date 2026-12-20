@@ -73,6 +73,18 @@ def test_rotation_bot_refuses_unsupported_inputs(changes, message):
         BOT_REQUEST.validate_python(body)
 
 
+def test_policy_capped_rotation_rejects_budget_below_minimum_order():
+    body = _body(
+        order_notional_usdt="10",
+        rotation={**ROTATION, "enforce_policy_caps": True},
+    )
+    with pytest.raises(ValidationError, match="policy-capped budget cannot fund the minimum order"):
+        BOT_REQUEST.validate_python(body)
+
+    body["order_notional_usdt"] = "12"
+    assert BOT_REQUEST.validate_python(body).rotation.enforce_policy_caps is True
+
+
 def test_rotation_bot_api_names_unsupported_feature_without_echoing_request(monkeypatch):
     async def logged_in():
         return None
