@@ -147,6 +147,9 @@ async def capital_report(engine, username: str) -> PaperBotCapitalReport:
                 unmarked_symbols=sorted(set(unmarked)),
             ))
         bots_pnl = sum((Decimal(report.pnl_usdt) for report in reports), ZERO)
+        # Account equity carries an open hedge at its locked margin only, so compare it with bot
+        # P&L before hedge marks; otherwise every open hedge shows up as unattributed.
+        bots_realized = bots_pnl - sum((Decimal(report.hedge_unrealized_usdt) for report in reports), ZERO)
         account_pnl = account_equity - trading.STARTING_USDT
     return PaperBotCapitalReport(
         bots=reports,
@@ -154,5 +157,5 @@ async def capital_report(engine, username: str) -> PaperBotCapitalReport:
         account_equity_usdt=_text(account_equity),
         account_pnl_usdt=_text(account_pnl),
         bots_pnl_usdt=_text(bots_pnl),
-        unattributed_pnl_usdt=_text(account_pnl - bots_pnl),
+        unattributed_pnl_usdt=_text(account_pnl - bots_realized),
     )
