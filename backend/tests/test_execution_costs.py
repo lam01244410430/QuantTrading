@@ -14,7 +14,7 @@ from sqlalchemy.pool import NullPool
 
 from backend import auth, execution_costs, market
 from backend.database import (
-    admins, candles, paper_bots, paper_bot_intents, paper_trade_orders,
+    admins, candles, paper_account_movements, paper_bots, paper_bot_intents, paper_trade_orders,
 )
 from backend.main import app, session
 from backend.schemas import Admin
@@ -274,6 +274,65 @@ def test_execution_costs_scope_owner_and_filter_paper_fill_samples(replay_databa
     ]
     assert result.suggested_fee_rate is None
     assert result.suggested_slippage_bps is None
+    # Per bot: the four in-window spot fills (one unmeasured); the other owner's bot is not visible.
+    [bot] = result.bots
+    assert (bot.bot_id, bot.name, bot.fills, bot.measured_fills) == (owner_bot, "Execution costs owner", 4, 3)
+    assert Decimal(bot.turnover_usdt) == Decimal("808") and Decimal(bot.fees_usdt) == Decimal("0.808")
+    assert Decimal(bot.slippage_usdt) == Decimal("6")
+
+
+@pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB")
+def test_execution_costs_split_by_bot_with_hedge_fees_and_funding(replay_database):
+    owner = environ["QT_ADMIN_USERNAME"]
+    spot_bot, hedge_bot = uuid4(), uuid4()
+    now = datetime.now(timezone.utc)
+
+    def movement(kind, bot_id, free_delta, fee="0", notional=None, age=timedelta(hours=1)):
+        return {
+            "event_key": f"{kind}:{uuid4()}", "username": owner, "bot_id": bot_id, "order_id": None,
+            "occurred_at": now - age, "kind": kind, "free_delta": Decimal(free_delta),
+            "locked_delta": Decimal("0"), "fee_usdt": Decimal(fee),
+            "detail": {} if notional is None else {"notional": notional},
+        }
+
+    async def scenario():
+        engine = create_async_engine(replay_database, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(pg_insert(admins).values(
+                    username=owner, password_hash="test",
+                ).on_conflict_do_nothing())
+                await connection.execute(insert(paper_bots), [
+                    _bot_row(spot_bot, owner, "Spot bot"), _bot_row(hedge_bot, owner, "Hedge bot"),
+                ])
+                await _insert_fill(
+                    connection, username=owner, bot_id=spot_bot, symbol="BTCUSDT",
+                    open_ts=ORIGIN, filled_at=now - timedelta(hours=1),
+                    fill_price="99", reference_price="100",
+                )
+                await connection.execute(insert(paper_account_movements), [
+                    movement("hedge_open", hedge_bot, "-500.25", fee="0.25", notional="500"),
+                    movement("hedge_funding", hedge_bot, "0.10"),
+                    movement("hedge_funding", hedge_bot, "-0.40"),
+                    movement("hedge_close", hedge_bot, "490", fee="0.24", notional="480"),
+                    movement("hedge_funding", hedge_bot, "-9", age=timedelta(days=91)),
+                ])
+            return await execution_costs.execution_costs(engine, owner, 90)
+        finally:
+            await engine.dispose()
+
+    result = asyncio.run(scenario())
+    bots = {bot.name: bot for bot in result.bots}
+    hedge, spot = bots["Hedge bot"], bots["Spot bot"]
+    assert result.bots[0].name == "Hedge bot"
+    assert (hedge.fills, hedge.hedge_actions) == (0, 2)
+    assert Decimal(hedge.turnover_usdt) == 980 and Decimal(hedge.fees_usdt) == Decimal("0.49")
+    assert Decimal(hedge.funding_usdt) == Decimal("-0.30")
+    assert Decimal(hedge.net_cost_usdt) == Decimal("0.79")
+    # A BUY at 99 against a 100 open is price improvement: negative slippage, lowering the cost.
+    assert (spot.fills, spot.hedge_actions) == (1, 0)
+    assert Decimal(spot.slippage_usdt) == Decimal("-2")
+    assert Decimal(spot.net_cost_usdt) == Decimal("0.202") - 2
 
 
 @pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB")
@@ -302,6 +361,7 @@ def test_execution_costs_api_returns_response_shape(replay_database, monkeypatch
             assert payload["excluded_no_reference"] == 0
             assert payload["suggested_fee_rate"] is None
             assert payload["suggested_slippage_bps"] is None
+            assert payload["bots"] == []
         finally:
             app.dependency_overrides.pop(session, None)
             await engine.dispose()

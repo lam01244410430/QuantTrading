@@ -105,6 +105,8 @@ class _Simulation:
     allocation_eligible_rebalances: int = 0
     risk_intents: list[RotationRiskIntent] | None = None
     risk_halt_latched: bool = False
+    # (equity-curve time, amount) of every hedge funding print, for per-fold cost reports.
+    funding_events: list[tuple[int, Decimal]] | None = None
 
 
 def _rounded(value: Decimal) -> str:
@@ -704,6 +706,7 @@ def _simulate_core(
         hedge_notional = Decimal("0")
         hedge_realized = Decimal("0")
         hedge_funding = Decimal("0")
+        funding_events: list[tuple[int, Decimal]] = []
         hedge_fill_count = 0
         hedge_mae = Decimal("0")
         hedge_bars_open = 0
@@ -1047,6 +1050,7 @@ def _simulate_core(
                     amount = hedge_notional * rate
                     cash += amount
                     hedge_funding += amount
+                    funding_events.append((_timestamp(clock[index + 1]["open_ts"]), amount))
             if mean_variance:
                 decision_equity = cash + invested(index)
             if risk_state and not risk_state.halted:
@@ -1561,6 +1565,7 @@ def _simulate_core(
         allocation_eligible_rebalances=allocation_eligible_rebalances,
         risk_intents=risk_intents if record_intents else None,
         risk_halt_latched=bool(risk_state and risk_state.halted),
+        funding_events=funding_events,
     )
 
 
@@ -1927,8 +1932,16 @@ def walk_forward_rotation(
                 in_sample=in_sample,
                 out_of_sample=_segment(
                     curve[max(low - 1, 0):high + 1],
-                    sum(times[low] <= fill.fill_time <= times[high] for fill in simulation.fills),
+                    [fill for fill in simulation.fills if times[low] <= fill.fill_time <= times[high]],
                     bars_per_year,
+                    slippage_bps=costs["slippage_bps"],
+                    funding_pnl=(
+                        sum(
+                            (amount for at, amount in simulation.funding_events if times[low] <= at <= times[high]),
+                            Decimal("0"),
+                        )
+                        if prepared.funding is not None else None
+                    ),
                 ),
             ))
             if composite_score is not None:
