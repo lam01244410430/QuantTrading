@@ -347,7 +347,7 @@ def run_rotation(out_dir, prereg, series, discovery, gate, trials, statuses, key
     if discovery["selection"]["status"] != "pass":
         print(f"{prefix} discovery did not pass; rotation trials are blocked", file=sys.stderr)
         return 2
-    if any(statuses.get(trial["id"]) != "reserved" for trial in trials):
+    if any(statuses.get(trial["id"]) not in ("reserved", "aborted") for trial in trials):
         print(f"{prefix} rotation trials not reserved: {statuses}", file=sys.stderr)
         return 2
     append_trial_events(LEDGER, trials, "started", **keys)

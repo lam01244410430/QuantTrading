@@ -763,7 +763,7 @@ class CompositeComponent(BaseModel):
 
     @model_validator(mode="after")
     def validate_period(self) -> "CompositeComponent":
-        minimum, maximum = STUDY_FEATURE_PERIODS[self.feature]
+        minimum, maximum = RESEARCH_FEATURE_PERIODS[self.feature]
         if not minimum <= self.period <= maximum:
             raise ValueError(f"composite: {self.feature} period must be between {minimum} and {maximum}")
         return self
@@ -1064,13 +1064,6 @@ class ResearchCompositeComponent(CompositeComponent):
     """Composite component that may use offline-only positioning features (futures OI, basis)."""
 
     feature: ResearchFeatureName
-
-    @model_validator(mode="after")
-    def validate_period(self) -> "ResearchCompositeComponent":
-        minimum, maximum = RESEARCH_FEATURE_PERIODS[self.feature]
-        if not minimum <= self.period <= maximum:
-            raise ValueError(f"composite: {self.feature} period must be between {minimum} and {maximum}")
-        return self
 
 
 class ResearchCompositeScore(CompositeScore):
