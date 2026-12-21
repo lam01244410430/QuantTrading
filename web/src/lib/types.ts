@@ -136,6 +136,12 @@ export interface WalkForwardSegment {
   sharpe: string | null;
   max_drawdown_pct: string;
   fills: number;
+  fees?: string | null;
+  turnover?: string | null;
+  turnover_pct?: string | null;
+  slippage_cost?: string | null;
+  funding_pnl?: string | null;
+  cost_pct?: string | null;
 }
 
 export interface WalkForwardFold {
@@ -520,6 +526,19 @@ export interface ExecutionCostRow {
   delay_seconds_median: string | null;
 }
 
+export interface ExecutionCostBot {
+  bot_id: string;
+  name: string | null;
+  fills: number;
+  measured_fills: number;
+  hedge_actions: number;
+  turnover_usdt: string;
+  fees_usdt: string;
+  slippage_usdt: string;
+  funding_usdt: string;
+  net_cost_usdt: string;
+}
+
 export interface PaperBotCapital {
   bot_id: string;
   name: string;
@@ -555,6 +574,7 @@ export interface ExecutionCosts {
   excluded_no_reference: number;
   suggested_fee_rate: string | null;
   suggested_slippage_bps: string | null;
+  bots?: ExecutionCostBot[];
 }
 
 export type PaperBotInterval = "1m" | "15m" | "1h" | "4h" | "1d";

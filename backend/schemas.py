@@ -728,6 +728,22 @@ class ExecutionCostRow(BaseModel):
     delay_seconds_median: SignedDecimal | None = None
 
 
+class ExecutionCostBot(BaseModel):
+    """One paper bot's trading costs in the window, in USDT: what its own fills and hedges cost it."""
+    bot_id: UUID
+    name: str | None = None
+    fills: int
+    measured_fills: int
+    hedge_actions: int
+    turnover_usdt: Price
+    fees_usdt: Price
+    # Against the next candle open, over the measured spot fills only; negative is price improvement.
+    slippage_usdt: SignedDecimal
+    # Hedge funding received (+) or paid (-).
+    funding_usdt: SignedDecimal
+    net_cost_usdt: SignedDecimal
+
+
 class ExecutionCosts(BaseModel):
     lookback_days: int
     min_fills: int
@@ -736,6 +752,7 @@ class ExecutionCosts(BaseModel):
     excluded_no_reference: int
     suggested_fee_rate: Price | None = None
     suggested_slippage_bps: Price | None = None
+    bots: list[ExecutionCostBot] = []
 
 
 WALK_FORWARD_MAX_BARS = 1000
@@ -1553,6 +1570,14 @@ class WalkForwardSegment(BaseModel):
     sharpe: SignedDecimal | None
     max_drawdown_pct: SignedDecimal
     fills: int
+    # Trading costs inside the window; None on stored runs from before they were recorded.
+    # Returns are already net of all of them.
+    fees: Price | None = None
+    turnover: Price | None = None
+    turnover_pct: Price | None = None
+    slippage_cost: Price | None = None
+    funding_pnl: SignedDecimal | None = None
+    cost_pct: SignedDecimal | None = None
 
 
 class WalkForwardFold(BaseModel):

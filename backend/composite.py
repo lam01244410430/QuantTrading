@@ -511,7 +511,7 @@ def walk_forward_composite(
                 tried.append(sharpe or Decimal("0"))
                 if best is None or objective > best[0]:
                     best = (
-                        objective, candidate, _segment(curve, len(result.fills), bars_per_year),
+                        objective, candidate, _segment(curve, result.fills, bars_per_year, slippage_bps=slippage_bps),
                         sharpe, ics, weights,
                     )
             chosen.append(best)
@@ -561,8 +561,9 @@ def walk_forward_composite(
                 in_sample=in_sample,
                 out_of_sample=_segment(
                     curve[max(low - 1, 0):high + 1],
-                    sum(times[low] <= fill.fill_time <= times[high] for fill in result.fills),
+                    [fill for fill in result.fills if times[low] <= fill.fill_time <= times[high]],
                     bars_per_year,
+                    slippage_bps=slippage_bps,
                 ),
             ))
             composite_folds.append(CompositeFoldReport(

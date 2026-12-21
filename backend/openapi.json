@@ -2068,6 +2068,77 @@
         "title": "EquityPoint",
         "type": "object"
       },
+      "ExecutionCostBot": {
+        "description": "One paper bot's trading costs in the window, in USDT: what its own fills and hedges cost it.",
+        "properties": {
+          "bot_id": {
+            "format": "uuid",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "fees_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Fees Usdt",
+            "type": "string"
+          },
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "funding_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Funding Usdt",
+            "type": "string"
+          },
+          "hedge_actions": {
+            "title": "Hedge Actions",
+            "type": "integer"
+          },
+          "measured_fills": {
+            "title": "Measured Fills",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "net_cost_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Net Cost Usdt",
+            "type": "string"
+          },
+          "slippage_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Slippage Usdt",
+            "type": "string"
+          },
+          "turnover_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Turnover Usdt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_id",
+          "fills",
+          "measured_fills",
+          "hedge_actions",
+          "turnover_usdt",
+          "fees_usdt",
+          "slippage_usdt",
+          "funding_usdt",
+          "net_cost_usdt"
+        ],
+        "title": "ExecutionCostBot",
+        "type": "object"
+      },
       "ExecutionCostRow": {
         "properties": {
           "delay_seconds_median": {
@@ -2189,6 +2260,14 @@
       },
       "ExecutionCosts": {
         "properties": {
+          "bots": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ExecutionCostBot"
+            },
+            "title": "Bots",
+            "type": "array"
+          },
           "excluded_no_reference": {
             "title": "Excluded No Reference",
             "type": "integer"
@@ -6002,14 +6081,50 @@
       },
       "ResearchLabCostScenario": {
         "properties": {
+          "cost_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Pct"
+          },
           "fee_rate": {
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
             "title": "Fee Rate",
             "type": "string"
           },
+          "fees": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
           "fills": {
             "title": "Fills",
             "type": "integer"
+          },
+          "funding_pnl": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Pnl"
           },
           "max_drawdown_pct": {
             "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
@@ -6037,6 +6152,42 @@
             "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
             "title": "Slippage Bps",
             "type": "string"
+          },
+          "slippage_cost": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Cost"
+          },
+          "turnover": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover"
+          },
+          "turnover_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Pct"
           }
         },
         "required": [
@@ -6056,14 +6207,50 @@
             "title": "Bars",
             "type": "integer"
           },
+          "cost_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Pct"
+          },
           "end_time": {
             "description": "UTC Unix seconds",
             "title": "End Time",
             "type": "integer"
           },
+          "fees": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
           "fills": {
             "title": "Fills",
             "type": "integer"
+          },
+          "funding_pnl": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Pnl"
           },
           "max_drawdown_pct": {
             "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
@@ -6087,10 +6274,46 @@
             ],
             "title": "Sharpe"
           },
+          "slippage_cost": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Cost"
+          },
           "start_time": {
             "description": "UTC Unix seconds",
             "title": "Start Time",
             "type": "integer"
+          },
+          "turnover": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover"
+          },
+          "turnover_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Pct"
           }
         },
         "required": [
@@ -9011,9 +9234,45 @@
       },
       "WalkForwardSegment": {
         "properties": {
+          "cost_pct": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Pct"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees"
+          },
           "fills": {
             "title": "Fills",
             "type": "integer"
+          },
+          "funding_pnl": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Pnl"
           },
           "max_drawdown_pct": {
             "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
@@ -9036,6 +9295,42 @@
               }
             ],
             "title": "Sharpe"
+          },
+          "slippage_cost": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Cost"
+          },
+          "turnover": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover"
+          },
+          "turnover_pct": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnover Pct"
           }
         },
         "required": [

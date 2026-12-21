@@ -50,17 +50,46 @@ def fold_starts(bars: int, train_bars: int, test_bars: int) -> list[int]:
     return list(range((bars - train_bars) % test_bars, bars - train_bars - test_bars + 1, test_bars))
 
 
-def _segment(equities: Sequence[Decimal], fills: int, bars_per_year: int) -> WalkForwardSegment:
+def segment_costs(fills, start_equity: Decimal, slippage_bps, funding_pnl: Decimal | None = None) -> dict:
+    """Fees, traded notional and the modelled slippage of `fills`, with funding, against the window's start equity.
+
+    Slippage is the fixed-bps model's cost on the traded notional (an estimate, not a measured fill).
+    """
+    fees = sum((Decimal(fill.fee) for fill in fills), Decimal("0"))
+    turnover = sum((Decimal(fill.notional) for fill in fills), Decimal("0"))
+    slippage = turnover * Decimal(slippage_bps) / Decimal("10000")
+    cost = fees + slippage - (funding_pnl or Decimal("0"))
+    return {
+        "fees": _text(fees),
+        "turnover": _text(turnover),
+        "turnover_pct": _text(turnover / start_equity * 100) if start_equity > 0 else None,
+        "slippage_cost": _text(slippage),
+        "funding_pnl": _text(funding_pnl),
+        "cost_pct": _text(cost / start_equity * 100) if start_equity > 0 else None,
+    }
+
+
+def _segment(
+    equities: Sequence[Decimal],
+    fills: int | Sequence,
+    bars_per_year: int,
+    *,
+    slippage_bps=0,
+    funding_pnl: Decimal | None = None,
+) -> WalkForwardSegment:
+    """`fills` is the window's fills, or only their count when the fill list was not kept (no costs then)."""
     peak = drawdown = Decimal("0")
     for equity in equities:
         peak = max(peak, equity)
         if peak > 0:
             drawdown = max(drawdown, (peak - equity) / peak * 100)
+    costs = {} if isinstance(fills, int) else segment_costs(fills, equities[0], slippage_bps, funding_pnl)
     return WalkForwardSegment(
         return_pct=_text((equities[-1] / equities[0] - 1) * 100),
         sharpe=_text(pure.sharpe(equities, bars_per_year)),
         max_drawdown_pct=_text(drawdown),
-        fills=fills,
+        fills=fills if isinstance(fills, int) else len(fills),
+        **costs,
     )
 
 
@@ -77,6 +106,7 @@ def walk_forward(
     if not starts:
         raise ValueError("insufficient_data")
     bars_per_year = BARS_PER_YEAR[interval]
+    slippage_bps = simulation.get("slippage_bps", 0)
     grid = parameter_grid(strategy, dict(params), search.grid)
     with localcontext(ACCOUNTING):
         closes = [Decimal(bar["close"]) for bar in bars]
@@ -122,7 +152,7 @@ def walk_forward(
                 tried.append(sharpe or Decimal("0"))
                 # Strictly better only: the first grid point wins a tie, so the choice is deterministic.
                 if best is None or score > best[0]:
-                    best = (score, candidate, _segment(curve, len(result.fills), bars_per_year), sharpe)
+                    best = (score, candidate, _segment(curve, result.fills, bars_per_year, slippage_bps=slippage_bps), sharpe)
             chosen.append(best)
             mean = sum(tried, Decimal("0")) / len(tried)
             spreads.append(
@@ -150,8 +180,9 @@ def walk_forward(
                 out_of_sample=_segment(
                     # From the close before the window to its last close; the first window starts flat.
                     curve[max(low - 1, 0):high + 1],
-                    sum(times[low] <= fill.fill_time <= times[high] for fill in result.fills),
+                    [fill for fill in result.fills if times[low] <= fill.fill_time <= times[high]],
                     bars_per_year,
+                    slippage_bps=slippage_bps,
                 ),
             ))
         fitted = [sharpe for _, _, _, sharpe in chosen if sharpe is not None]
