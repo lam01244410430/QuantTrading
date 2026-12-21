@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_EVEN
 
-from sqlalchemy import and_, case, select
+from sqlalchemy import Numeric, and_, case, func, select
 
 from . import market
 from .bots import INTERVALS
-from .database import candles, paper_bot_intents, paper_trade_orders
-from .schemas import ExecutionCostRow, ExecutionCosts
+from .database import candles, paper_account_movements, paper_bot_intents, paper_bots, paper_trade_orders
+from .schemas import ExecutionCostBot, ExecutionCostRow, ExecutionCosts
 
 MIN_FILLS = 30
 ZERO = Decimal("0")
@@ -95,6 +95,7 @@ def cost_suggestions(overall: ExecutionCostRow) -> tuple[str | None, str | None]
 
 
 async def execution_costs(engine, username: str, lookback_days: int) -> ExecutionCosts:
+    since = datetime.now(timezone.utc) - timedelta(days=lookback_days)
     next_open = case(
         *[
             (paper_bot_intents.c.timeframe == timeframe, paper_bot_intents.c.open_ts + interval)
@@ -108,6 +109,7 @@ async def execution_costs(engine, username: str, lookback_days: int) -> Executio
     )
     query = (
         select(
+            paper_bot_intents.c.bot_id,
             paper_bot_intents.c.symbol,
             paper_bot_intents.c.timeframe,
             paper_bot_intents.c.action,
@@ -136,13 +138,70 @@ async def execution_costs(engine, username: str, lookback_days: int) -> Executio
             paper_trade_orders.c.type == "MARKET",
             paper_trade_orders.c.filled_quantity > 0,
             paper_trade_orders.c.fill_price.is_not(None),
-            paper_trade_orders.c.filled_at >= datetime.now(timezone.utc) - timedelta(days=lookback_days),
+            paper_trade_orders.c.filled_at >= since,
         )
+    )
+    hedges = (
+        select(
+            paper_account_movements.c.bot_id,
+            paper_account_movements.c.kind,
+            func.count().label("count"),
+            func.coalesce(func.sum(paper_account_movements.c.fee_usdt), 0).label("fees"),
+            func.coalesce(func.sum(paper_account_movements.c.free_delta), 0).label("free_delta"),
+            func.coalesce(func.sum(case(
+                # A close trades at its exit price; `notional` there is the opening notional.
+                (
+                    paper_account_movements.c.kind == "hedge_close",
+                    paper_account_movements.c.detail["qty"].astext.cast(Numeric)
+                    * paper_account_movements.c.detail["exit_price"].astext.cast(Numeric),
+                ),
+                else_=paper_account_movements.c.detail["notional"].astext.cast(Numeric),
+            )), 0).label("notional"),
+        )
+        .where(
+            paper_account_movements.c.username == username,
+            # A deleted bot's intents (and so its spot fills) are gone; report only bots that exist.
+            paper_account_movements.c.bot_id.in_(
+                select(paper_bots.c.id).where(paper_bots.c.username == username)
+            ),
+            paper_account_movements.c.kind.in_(("hedge_open", "hedge_close", "hedge_funding")),
+            paper_account_movements.c.occurred_at >= since,
+        )
+        .group_by(paper_account_movements.c.bot_id, paper_account_movements.c.kind)
     )
 
     async with engine.connect() as connection:
         result = await connection.execute(query)
         rows = result.mappings().all()
+        hedge_rows = (await connection.execute(hedges)).mappings().all()
+        names = dict((await connection.execute(
+            select(paper_bots.c.id, paper_bots.c.name).where(paper_bots.c.username == username),
+        )).all())
+
+    bots: dict = defaultdict(lambda: {
+        "fills": 0, "measured_fills": 0, "hedge_actions": 0,
+        "turnover": ZERO, "fees": ZERO, "slippage": ZERO, "funding": ZERO,
+    })
+    for row in rows:
+        bot = bots[row["bot_id"]]
+        notional = Decimal(row["fill_price"]) * Decimal(row["filled_quantity"])
+        bot["fills"] += 1
+        bot["turnover"] += notional
+        bot["fees"] += Decimal(row["fee"] or ZERO)
+        reference = row["reference_open"]
+        if reference is not None and Decimal(reference) > ZERO and row["next_open_ts"] is not None:
+            bot["measured_fills"] += 1
+            bot["slippage"] += (Decimal(row["fill_price"]) - Decimal(reference)) * Decimal(row["filled_quantity"]) * (
+                1 if row["action"] == "BUY" else -1
+            )
+    for row in hedge_rows:
+        bot = bots[row["bot_id"]]
+        if row["kind"] == "hedge_funding":
+            bot["funding"] += Decimal(row["free_delta"])
+            continue
+        bot["hedge_actions"] += row["count"]
+        bot["turnover"] += Decimal(row["notional"])
+        bot["fees"] += Decimal(row["fees"])
 
     samples: list[ExecutionCostSample] = []
     grouped: dict[tuple[str, str], list[ExecutionCostSample]] = defaultdict(list)
@@ -183,4 +242,22 @@ async def execution_costs(engine, username: str, lookback_days: int) -> Executio
         excluded_no_reference=excluded_no_reference,
         suggested_fee_rate=suggested_fee_rate,
         suggested_slippage_bps=suggested_slippage_bps,
+        bots=sorted(
+            (
+                ExecutionCostBot(
+                    bot_id=bot_id,
+                    name=names.get(bot_id),
+                    fills=bot["fills"],
+                    measured_fills=bot["measured_fills"],
+                    hedge_actions=bot["hedge_actions"],
+                    turnover_usdt=_decimal_text(bot["turnover"], 8),
+                    fees_usdt=_decimal_text(bot["fees"], 8),
+                    slippage_usdt=_decimal_text(bot["slippage"], 8),
+                    funding_usdt=_decimal_text(bot["funding"], 8),
+                    net_cost_usdt=_decimal_text(bot["fees"] + bot["slippage"] - bot["funding"], 8),
+                )
+                for bot_id, bot in bots.items()
+            ),
+            key=lambda row: (-Decimal(row.net_cost_usdt), str(row.bot_id)),
+        ),
     )

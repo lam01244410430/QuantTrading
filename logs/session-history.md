@@ -1390,6 +1390,15 @@ No bot, holdout or production change.
 
 - 2026-12-21 (review round on PR #107): overdue bot decisions are timed from the first unprocessed bar (a stalled 1m bot alerted never before); the collector clears a predecessor's `connected` flag at start so a renewed heartbeat with no socket reads disconnected; `/ops/alerts` shows bot alerts only to the bot's owner.
 
+## 2026-12-22 — Per-fold turnover and costs, per-bot paper costs
+
+- `walk_forward.segment_costs`; `_segment` takes the window's fill list and reports fees, turnover (and % of window start equity), modelled slippage, funding and total cost %. Generic, logistic, composite and rotation walk-forward pass their window fills; rotation records each hedge funding print at the equity point it lands in, so per-fold funding sums to `hedge_funding_pnl`.
+- `ExecutionCosts.bots` (`GET /api/v1/paper/execution-costs`): per owned bot, spot fills from bot intents plus hedge open/close fees and notional and hedge funding from `paper_account_movements`, within the lookback.
+- Web fold table: turnover %, fees, slippage, funding, cost % (en/vi/zh). OpenAPI regenerated.
+- No strategy logic, gate, trial count, bot, order or production change. Local-only failures in `test_rotation_grid`/`test_rotation_evidence` (`fallback:solver_exception`) reproduce on `main` in this VM.
+- Review round on PR #108: hedge-close turnover is `qty × exit_price` (the journal `notional` is the opening one); per-bot costs only for bots that still exist (a deleted bot keeps journal rows but loses its spot intents). Rotation in-sample costs stay null: training runs use the non-detailed simulation without a fill list.
+
 ## 2026-12-22 — Q10-A research proposal (not measured)
 
 - `research/q10-2026-12/q10a-proposal.json` + README: market-neutral long/short on UM perps with the frozen Q8-B composite (G01, F05, F04), long top 5 / short bottom 5, costs 0.1% + 5 bps + actual funding per leg, rebalance grid {7, 14, 28}, trials N=111–113, R2b-60 comparator and DSR/fold gates unchanged, stopping rules and preconditions. Ledger untouched (N=110), no data fetched, no run, H1 locked.
+||||||| 4f6ed6a
