@@ -812,3 +812,8 @@ intents, separate from compounding research performance. API state labels these
 diagnostics `operational_observation`; live rotation remains refused, composite
 factor rotation is still outside runtime scope, H1 remains locked, and no real
 batch, live bot/order or deployment occurred.
+
+Per-bot paper capital (ADR 042, migration `0038`): `paper_bots.capital_usdt` backfilled from
+`order_notional_usdt`; read-only `GET /api/v1/paper/bots/capital` reports each bot's equity and return
+on its own capital with `capital_exceeded`, `hedge_journal_gap`, `unmarked_symbols` and unattributed
+account P&L. Shared balance, pre-trade checks, hedge cap and running orders unchanged.

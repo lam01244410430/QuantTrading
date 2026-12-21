@@ -4915,6 +4915,148 @@
         "title": "PaperBot",
         "type": "object"
       },
+      "PaperBotCapital": {
+        "description": "One bot measured on its own capital: its fills and hedges only (ADR 042).",
+        "properties": {
+          "bot_id": {
+            "format": "uuid",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "capital_exceeded": {
+            "title": "Capital Exceeded",
+            "type": "boolean"
+          },
+          "capital_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Capital Usdt",
+            "type": "string"
+          },
+          "cash_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Cash Usdt",
+            "type": "string"
+          },
+          "equity_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Equity Usdt",
+            "type": "string"
+          },
+          "fees_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Fees Usdt",
+            "type": "string"
+          },
+          "fills": {
+            "title": "Fills",
+            "type": "integer"
+          },
+          "hedge_journal_gap": {
+            "title": "Hedge Journal Gap",
+            "type": "boolean"
+          },
+          "hedge_unrealized_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Hedge Unrealized Usdt",
+            "type": "string"
+          },
+          "holdings_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Holdings Usdt",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pnl_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Pnl Usdt",
+            "type": "string"
+          },
+          "return_pct": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Return Pct",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unmarked_symbols": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unmarked Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bot_id",
+          "name",
+          "status",
+          "capital_usdt",
+          "cash_usdt",
+          "holdings_usdt",
+          "hedge_unrealized_usdt",
+          "equity_usdt",
+          "pnl_usdt",
+          "return_pct",
+          "fees_usdt",
+          "fills",
+          "capital_exceeded",
+          "hedge_journal_gap",
+          "unmarked_symbols"
+        ],
+        "title": "PaperBotCapital",
+        "type": "object"
+      },
+      "PaperBotCapitalReport": {
+        "properties": {
+          "account_equity_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Account Equity Usdt",
+            "type": "string"
+          },
+          "account_pnl_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Account Pnl Usdt",
+            "type": "string"
+          },
+          "allocated_capital_usdt": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Allocated Capital Usdt",
+            "type": "string"
+          },
+          "bots": {
+            "items": {
+              "$ref": "#/components/schemas/PaperBotCapital"
+            },
+            "title": "Bots",
+            "type": "array"
+          },
+          "bots_pnl_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Bots Pnl Usdt",
+            "type": "string"
+          },
+          "unattributed_pnl_usdt": {
+            "pattern": "^-?[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Unattributed Pnl Usdt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bots",
+          "allocated_capital_usdt",
+          "account_equity_usdt",
+          "account_pnl_usdt",
+          "bots_pnl_usdt",
+          "unattributed_pnl_usdt"
+        ],
+        "title": "PaperBotCapitalReport",
+        "type": "object"
+      },
       "PaperBotEvent": {
         "properties": {
           "action": {
@@ -10920,6 +11062,35 @@
           }
         ],
         "summary": "Create Paper Bot",
+        "tags": [
+          "paper"
+        ]
+      }
+    },
+    "/api/v1/paper/bots/capital": {
+      "get": {
+        "operationId": "paper_bot_capital_api_v1_paper_bots_capital_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperBotCapitalReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Paper Bot Capital",
         "tags": [
           "paper"
         ]

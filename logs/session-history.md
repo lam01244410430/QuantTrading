@@ -1389,3 +1389,9 @@ No bot, holdout or production change.
 - No production, bot, order or holdout change; external alert channel left for Lam.
 
 - 2026-12-21 (review round on PR #107): overdue bot decisions are timed from the first unprocessed bar (a stalled 1m bot alerted never before); the collector clears a predecessor's `connected` flag at start so a renewed heartbeat with no socket reads disconnected; `/ops/alerts` shows bot alerts only to the bot's owner.
+
+## 2026-12-22 — Per-bot paper capital (ADR 042)
+
+- Migration `0038_paper_bot_capital`: nullable-then-backfilled `paper_bots.capital_usdt` = `order_notional_usdt`, check `> 0`; round-trip test confirms orders and bot state are byte-identical after downgrade/upgrade.
+- `backend/bot_capital.py` + `GET /api/v1/paper/bots/capital`: per-bot cash from linked spot fills and hedge journal deltas, holdings/open hedge at the latest closed 1m close, return on own capital; flags overspend, open hedges without a journal row and unmarked holdings; reports account P&L not explained by bots.
+- Tests: `backend/tests/test_bot_capital.py` (independent loss/gain, overspend, hedge margin/fee/funding, journal gap, migration round trip, owner scope, auth). No production, order, or live change.
