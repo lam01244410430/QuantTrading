@@ -2,6 +2,18 @@
 
 **2026-12-21 — Q8-A (N=91-102): discovery pass, rotation fail.** 30-symbol universe by 2020-Q4 volume (`research/q8-2026-12/`). Discovery selected F05 (low vol) + F04 (MA gap 60, low); the composite rotation OOS 2023-2026 had Sharpe 0.08, -13.8%, 4/13 folds, DSR 0.20 at N=102, below R2b-60 on the same universe (0.50). Q8-B (open interest/basis) next with its own discovery window (metrics archive starts 2021-12). H1 locked.
 
+||||||| d3ca39e
+
+**2026-12-21 — Q7-A funding verdict date fix (Devin Review on PR #102).**
+Discovery now refuses to turn a trailing funding archive gap into missing
+evidence before the plan §7.5(2) verdict date 2026-12-31
+(`FundingEvidencePending`; the runner exits before any ledger event). Q7-A was
+measured on 2026-12-20, so its F07/F08 verdict was early; recomputed with the
+clock at 2026-12-31 the panel and selection are identical
+(`insufficient_factors`): Binance has no daily funding archive and the December
+monthly file cannot appear before January. No number, ledger event or trial
+count changes; Q7-B is the registered funding re-measurement.
+
 **2026-12-21 — Q7-B funding re-measurement: insufficient_factors.** Series cut at
 2026-12-01 (last published funding print); full Q7-A panel re-run with funding
 measured. F07 IC 0.050, ICIR 0.141 (< 0.15), q 0.043; F08 IC 0.028, ICIR 0.076.
