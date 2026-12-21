@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from os import environ
 from time import monotonic, sleep
+from types import SimpleNamespace
 from uuid import UUID
 
 import httpx
@@ -16,7 +17,7 @@ from backend.database import backtests, candles, create_engine
 from backend.manifest import verify_manifest
 from backend.schemas import BacktestRequest, parameter_grid
 from backend.strategies import consensus_exit, consensus_votes, decide, indicators, signal
-from backend.walk_forward import _efficiency, fold_starts, research_approval, research_approval_detail, verdict, walk_forward
+from backend.walk_forward import _efficiency, fold_starts, research_approval, research_approval_detail, segment_costs, verdict, walk_forward
 from quanttrading.engine import ACCOUNTING
 
 STRATEGIES = {
@@ -469,3 +470,33 @@ def test_sized_train_windows_see_the_bars_before_them(monkeypatch):
     )
     # Folds start at 15, 35, 55: each train run gets 14 earlier bars and trades from its own first bar.
     assert calls[0] == (60 + 14, 14) and (60 + 14, 14) in calls[9:18]
+
+
+def test_fold_costs_cover_exactly_the_window_fills():
+    series = bars(random_closes(135))
+    request = search()
+    result = walk_forward(
+        series, strategy=request.strategy, params=request.params,
+        search=request.walk_forward, interval=request.interval, **COSTS, slippage_bps=Decimal("5"),
+    )
+    folds = result.walk_forward.folds
+    assert sum(fold.out_of_sample.fills for fold in folds) == len(result.fills) > 0
+    fees = sum(Decimal(fold.out_of_sample.fees) for fold in folds)
+    turnover = sum(Decimal(fold.out_of_sample.turnover) for fold in folds)
+    assert abs(fees - sum(Decimal(fill.fee) for fill in result.fills)) < Decimal("0.0001")
+    assert abs(turnover - sum(Decimal(fill.notional) for fill in result.fills)) < Decimal("0.0001")
+    for fold in folds:
+        segment = fold.out_of_sample
+        assert abs(Decimal(segment.slippage_cost) - Decimal(segment.turnover) * 5 / 10000) < Decimal("0.0001")
+        assert segment.funding_pnl is None
+        assert fold.in_sample.fees is not None and fold.in_sample.turnover_pct is not None
+
+
+def test_segment_costs_are_relative_to_the_window_start_equity():
+    fill = SimpleNamespace(fee="1", notional="1000")
+    costs = segment_costs([fill, fill], Decimal("5000"), Decimal("10"), Decimal("-0.5"))
+    values = {key: Decimal(value) for key, value in costs.items()}
+    assert values["fees"] == 2 and values["turnover"] == 2000 and values["turnover_pct"] == 40
+    assert values["slippage_cost"] == 2 and values["funding_pnl"] == Decimal("-0.5")
+    # fees 2 + slippage 2 + funding paid 0.5 = 4.5 on 5000
+    assert values["cost_pct"] == Decimal("0.09")
