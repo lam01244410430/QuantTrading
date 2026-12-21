@@ -1380,3 +1380,11 @@ No bot, holdout or production change.
 - Fix: `FUNDING_VERDICT_DATE` and `funding_verdict_pending`; discovery raises `FundingEvidencePending` before that date and `research_quant_upgrade.py measure-discovery` exits before appending `started`.
 - Impact: recomputing Q7-A with the clock at 2026-12-31 gives the identical panel and selection, since no daily funding archive exists and the December monthly archive publishes in January. No Q7/Q8 number, ledger event or trial count changes. Q7-B (N=87-90) remains the registered funding re-measurement.
 - Informational findings rejected as registered behaviour: per-fold rebalance-clock reset (§7.5(3)) in the fixed-tuple cost scan, and the gate scoring the per-fold selection procedure while the freeze records one tuple for H1 (§7.5(4)).
+
+## 2026-12-21 — Collector and worker alerts (ADR 041)
+
+- Root cause of production `collector.connected=false`: API, worker and collector share one PostgreSQL URL and Redis database 0; `groups=[]` and zero entries mean no collector ran against that Redis, so the flag was true. Misleading were the `live` series rows (status never expires) and REST-fresh candles. A killed collector also left `connected=1` because the API ignored the `:alive` heartbeat.
+- Stream health: `connected` needs the heartbeat key; new `alive`, `heartbeat_age_seconds`, `series.stale`. Collector writes `heartbeat_ms`.
+- `backend/ops_health.py`, table `ops_alerts` (0037), worker cron `cron:ops_health`, collector sweep, `GET /api/v1/ops/alerts`, SSE `ops.alert`, dashboard Operations alerts panel (en/vi/zh).
+- No production, bot, order or holdout change; external alert channel left for Lam.
+

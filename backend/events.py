@@ -9,7 +9,7 @@ from time import monotonic
 
 from sqlalchemy import func, select
 
-from .database import paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
+from .database import ops_alerts, paper_bot_events, paper_bots, paper_risk_settings, paper_trade_orders
 
 POLL_SECONDS = 1.0
 HEARTBEAT_SECONDS = 15.0
@@ -27,7 +27,12 @@ async def snapshot(engine, username):
         ).select_from(paper_bot_events.join(paper_bots)).where(paper_bots.c.username == username))).one()
         halted = await connection.scalar(select(paper_risk_settings.c.halted).where(
             paper_risk_settings.c.username == username))
-    return {"orders": tuple(orders[:2]), "filled": orders[2], "bots": tuple(bot_events), "halted": bool(halted)}
+        alerts = (await connection.execute(select(
+            func.count().filter(ops_alerts.c.status == "open"), func.max(ops_alerts.c.opened_at),
+            func.max(ops_alerts.c.resolved_at),
+        ))).one()
+    return {"orders": tuple(orders[:2]), "filled": orders[2], "bots": tuple(bot_events), "halted": bool(halted),
+            "alerts": tuple(alerts)}
 
 
 def changes(previous, current):
@@ -41,6 +46,8 @@ def changes(previous, current):
         names.append("bot.event")
     if current["halted"] and not previous["halted"]:
         names.append("risk.halted")
+    if current.get("alerts") != previous.get("alerts"):
+        names.append("ops.alert")
     return names
 
 

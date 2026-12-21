@@ -77,6 +77,7 @@ import { PaperTradingDesk } from "@/components/paper-trading-desk";
 import { KnowledgePanel } from "@/components/knowledge-panel";
 import { SignalResearch } from "@/components/signal-research";
 import { ExchangePanel } from "@/components/exchange-panel";
+import { OpsAlertsPanel } from "@/components/ops-alerts-panel";
 import { StreamHealthPanel } from "@/components/stream-health-panel";
 import {
   formatFee,
@@ -666,7 +667,7 @@ export function DashboardClient({
       </header>
 
       <main className="mx-auto max-w-[1600px] space-y-6 px-4 py-4">
-        {activeView === "trade" ? <><PaperTradingDesk /><ExchangePanel /><StreamHealthPanel /></> : activeView === "research" ? <SignalResearch /> : activeView === "knowledge" ? <KnowledgePanel /> : <>
+        {activeView === "trade" ? <><OpsAlertsPanel /><PaperTradingDesk /><ExchangePanel /><StreamHealthPanel /></> : activeView === "research" ? <SignalResearch /> : activeView === "knowledge" ? <KnowledgePanel /> : <>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <aside className="space-y-6 lg:col-span-4 xl:col-span-3">
           <Card>

@@ -586,6 +586,28 @@ Index(
     "uq_reconciliation_breaks_open", reconciliation_breaks.c.kind, reconciliation_breaks.c.ref,
     unique=True, postgresql_where=reconciliation_breaks.c.resolved_at.is_(None),
 )
+# One row per operational check key (backend/ops_health.py); reopened in place.
+ops_alerts = Table(
+    "ops_alerts",
+    metadata,
+    Column("key", String(96), primary_key=True),
+    Column("kind", String(12), nullable=False),
+    Column("severity", String(8), nullable=False),
+    Column("status", String(8), nullable=False),
+    Column("detail", JSONB, nullable=False),
+    Column("opened_at", DateTime(timezone=True), nullable=False),
+    Column("last_seen_at", DateTime(timezone=True), nullable=False),
+    Column("resolved_at", DateTime(timezone=True)),
+    Column("reopen_count", Integer, nullable=False, server_default="0"),
+    CheckConstraint("kind IN ('telemetry', 'data', 'process', 'decisions')", name="ck_ops_alerts_kind"),
+    CheckConstraint("severity IN ('warning', 'critical')", name="ck_ops_alerts_severity"),
+    CheckConstraint(
+        "(status = 'open' AND resolved_at IS NULL) OR (status = 'resolved' AND resolved_at IS NOT NULL)",
+        name="ck_ops_alerts_status",
+    ),
+)
+
+
 audit_log = Table(
     "audit_log",
     metadata,

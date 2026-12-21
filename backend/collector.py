@@ -24,7 +24,7 @@ from arq import create_pool
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from . import market, paper, runs, streams
+from . import market, ops_health, paper, runs, streams
 from .candle_store import save_candle, save_history
 from .database import candles, create_engine, market_series_state
 from .streams import SOURCE, STEPS
@@ -352,11 +352,12 @@ class Collector:
                 self.start_backfill(series)
 
     async def maintain(self, *, interval=10):
-        """Heartbeat, retention and the per-minute stream-health log line."""
+        """Heartbeat, retention, the per-minute stream-health log line and ops alert sweep."""
         stream, tick = paper.stream_for(*SOURCE), 0
         while True:
             try:
                 await self.redis.set(f"{self.stats}:alive", 1, ex=ALIVE_TTL)
+                await self.redis.hset(self.stats, mapping={"heartbeat_ms": int(time.time() * 1000)})
                 if self.last_message:
                     await self.redis.hset(self.stats, mapping={"last_message_ms": int(self.last_message * 1000)})
                 if tick % 6 == 0:
@@ -368,6 +369,7 @@ class Collector:
                     level = logging.WARNING if health["redis"]["over_max_entries"] or health["series"]["gap"] \
                         else logging.INFO
                     logger.log(level, "stream_health %s", json.dumps(health, separators=(",", ":")))
+                    await ops_health.sweep(self.engine, self.redis)
                 if tick and tick % max(self.config.gap_retry_seconds // interval, 1) == 0:
                     await self.retry_gaps()
             except asyncio.CancelledError:

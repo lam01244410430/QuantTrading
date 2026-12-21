@@ -1,0 +1,182 @@
+"""Operational alerts: collector and worker heartbeats, candle freshness and bot decisions.
+
+Whichever process is still running (the worker cron or the collector's maintenance
+loop) sweeps the checks, so one of them records the other's death. A failing check
+opens one alert per key; while it keeps failing the alert is only refreshed, and it
+resolves when the check passes again. `GET /api/ops/alerts` also evaluates the checks
+on read, so the dashboard shows a dead worker even when nothing is left to sweep.
+"""
+import logging
+from datetime import datetime, timedelta, timezone
+from os import environ
+
+from sqlalchemy import func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
+
+from . import market, paper
+from .database import candles, market_series_state, ops_alerts, paper_bots
+from .streams import GRACE, SOURCE, STEPS, behind, of_source, stats_key
+
+WORKER_HEARTBEAT_KEY = "qt:worker:heartbeat"
+# Collector heartbeat renews every 10 s and the worker cron every minute: three minutes
+# is three missed sweeps, past one slow REST sync, before a process counts as dead.
+HEARTBEAT_LIMIT = timedelta(minutes=3)
+# A check that fails again this soon after recovering reopens the same alert.
+REOPEN_WINDOW = timedelta(minutes=15)
+RESOLVED_SHOWN = timedelta(hours=24)
+LOOKBACK = timedelta(days=15)
+SWEEP_LOCK = 0x5174_0041
+logger = logging.getLogger(__name__)
+
+
+def _ms(value):
+    return datetime.fromtimestamp(int(paper.redis_text(value)) / 1000, timezone.utc) if value else None
+
+
+async def beat_worker(redis, now=None):
+    """No TTL: an old timestamp says the worker died, a missing key says it never ran here."""
+    now = now or datetime.now(timezone.utc)
+    await redis.set(WORKER_HEARTBEAT_KEY, int(now.timestamp() * 1000))
+
+
+async def observe(engine, redis, now):
+    collector_heartbeat = _ms(await redis.hget(stats_key(), "heartbeat_ms"))
+    worker_heartbeat = _ms(await redis.get(WORKER_HEARTBEAT_KEY))
+    async with engine.connect() as connection:
+        series = {(row.symbol, row.timeframe): row.status for row in await connection.execute(select(
+            market_series_state.c.symbol, market_series_state.c.timeframe, market_series_state.c.status,
+        ).where(of_source(market_series_state, SOURCE)))}
+        latest = {(row.symbol, row.timeframe): row.open_ts for row in await connection.execute(select(
+            candles.c.symbol, candles.c.timeframe, func.max(candles.c.open_ts).label("open_ts"),
+        ).where(
+            of_source(candles, SOURCE), candles.c.is_closed.is_(True), candles.c.open_ts >= now - LOOKBACK,
+            candles.c.symbol.in_(market.SYMBOLS), candles.c.timeframe.in_(market.TIMEFRAMES),
+        ).group_by(candles.c.symbol, candles.c.timeframe))}
+        bots = [dict(row) for row in (await connection.execute(select(
+            paper_bots.c.id, paper_bots.c.name, paper_bots.c.symbol, paper_bots.c.interval,
+            paper_bots.c.last_candle_open_ts,
+        ).where(paper_bots.c.status == "running").order_by(paper_bots.c.created_at))).mappings()]
+    return {
+        "collector_heartbeat": collector_heartbeat, "worker_heartbeat": worker_heartbeat,
+        "series": series, "latest": latest, "bots": bots,
+        "market_sync": environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0",
+    }
+
+
+def _age(now, then):
+    return round((now - then).total_seconds(), 3) if then else None
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def evaluate(observed, now):
+    """Failing checks as {key, kind, severity, detail}; pure, so the thresholds are testable."""
+    checks = []
+    collector_expected = bool(observed["series"]) or observed["collector_heartbeat"] is not None
+    stale = {}
+    if observed["market_sync"] or collector_expected:
+        for timeframe in market.TIMEFRAMES:
+            symbols = [symbol for symbol in market.SYMBOLS
+                       if behind(observed["latest"].get((symbol, timeframe)), timeframe, now)]
+            if symbols:
+                stale[timeframe] = symbols
+    for timeframe, symbols in stale.items():
+        newest = [observed["latest"].get((symbol, timeframe)) for symbol in symbols]
+        checks.append({"key": f"candles.stale.{timeframe}", "kind": "data", "severity": "critical", "detail": {
+            "timeframe": timeframe, "symbols": symbols,
+            "newest_open": _iso(max((value for value in newest if value), default=None)),
+            "grace_seconds": int(GRACE[timeframe].total_seconds()),
+        }})
+    beat = observed["collector_heartbeat"]
+    if collector_expected and (beat is None or now - beat > HEARTBEAT_LIMIT):
+        # Lost heartbeat with fresh candles is the stream path only (REST still fills the
+        # candles); with stale candles it is part of a real data outage.
+        fresh = not stale
+        checks.append({
+            "key": "collector.heartbeat", "kind": "telemetry" if fresh else "data",
+            "severity": "warning" if fresh else "critical",
+            "detail": {"heartbeat_age_seconds": _age(now, beat), "candles_fresh": fresh,
+                       "limit_seconds": int(HEARTBEAT_LIMIT.total_seconds())},
+        })
+    beat = observed["worker_heartbeat"]
+    if beat is not None and now - beat > HEARTBEAT_LIMIT:
+        checks.append({"key": "worker.heartbeat", "kind": "process", "severity": "critical", "detail": {
+            "heartbeat_age_seconds": _age(now, beat), "limit_seconds": int(HEARTBEAT_LIMIT.total_seconds()),
+        }})
+    for bot in observed["bots"]:
+        series = (bot["symbol"], bot["interval"])
+        newest = observed["latest"].get(series)
+        if newest is None or bot["symbol"] in stale.get(bot["interval"], ()):
+            continue  # the candle check already reports missing data
+        processed = bot["last_candle_open_ts"]
+        if (processed is None or processed < newest) and now > newest + STEPS[bot["interval"]] + GRACE[bot["interval"]]:
+            gap = observed["series"].get(series) == "gap"
+            checks.append({
+                "key": f"bot.decision_overdue.{bot['id']}", "kind": "data" if gap else "decisions",
+                "severity": "critical", "detail": {
+                    "bot_id": str(bot["id"]), "bot": bot["name"], "symbol": bot["symbol"],
+                    "interval": bot["interval"], "last_decision_open": _iso(processed), "newest_open": _iso(newest),
+                    "series_gap": gap, "grace_seconds": int(GRACE[bot["interval"]].total_seconds()),
+                },
+            })
+    return checks
+
+
+async def record(engine, checks, now):
+    """Open, refresh, reopen or resolve alerts in one locked transaction; returns the transitions."""
+    failing = {check["key"]: check for check in checks}
+    transitions = []
+    async with engine.begin() as connection:
+        await connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": SWEEP_LOCK})
+        rows = {row.key: row for row in await connection.execute(select(ops_alerts).where(
+            (ops_alerts.c.status == "open") | ops_alerts.c.key.in_(list(failing))))}
+        for key, check in failing.items():
+            fields = {name: check[name] for name in ("kind", "severity", "detail")}
+            row = rows.get(key)
+            if row is not None and row.status == "open":
+                await connection.execute(update(ops_alerts).where(ops_alerts.c.key == key).values(
+                    **fields, last_seen_at=now))
+                continue
+            reopen = row is not None and row.resolved_at and now - row.resolved_at < REOPEN_WINDOW
+            values = {**fields, "status": "open", "last_seen_at": now, "resolved_at": None,
+                      "opened_at": row.opened_at if reopen else now,
+                      "reopen_count": row.reopen_count + 1 if reopen else 0}
+            await connection.execute(insert(ops_alerts).values(key=key, **values).on_conflict_do_update(
+                index_elements=["key"], set_=values))
+            transitions.append(("reopened" if reopen else "opened", key, check["severity"]))
+        for key, row in rows.items():
+            if row.status == "open" and key not in failing:
+                await connection.execute(update(ops_alerts).where(ops_alerts.c.key == key).values(
+                    status="resolved", resolved_at=now))
+                transitions.append(("resolved", key, row.severity))
+    for change, key, severity in transitions:
+        level = logging.INFO if change == "resolved" else logging.WARNING
+        logger.log(level, "ops_alert %s key=%s severity=%s", change, key, severity)
+    return transitions
+
+
+async def sweep(engine, redis, now=None):
+    now = now or datetime.now(timezone.utc)
+    return await record(engine, evaluate(await observe(engine, redis, now), now), now)
+
+
+async def tick(ctx):
+    """Worker cron: prove the cron loop is alive, then sweep."""
+    try:
+        await beat_worker(ctx["redis"])
+        await sweep(ctx["engine"], ctx["redis"])
+    except Exception:
+        logger.exception("Ops alert sweep failed")
+
+
+async def report(engine, redis, now=None):
+    """Live checks (read only) and the alerts recorded in the last day."""
+    now = now or datetime.now(timezone.utc)
+    checks = evaluate(await observe(engine, redis, now), now)
+    async with engine.connect() as connection:
+        alerts = [dict(row) for row in (await connection.execute(select(ops_alerts).where(
+            (ops_alerts.c.status == "open") | (ops_alerts.c.resolved_at >= now - RESOLVED_SHOWN),
+        ).order_by(ops_alerts.c.status, ops_alerts.c.opened_at.desc()))).mappings()]
+    return {"checked_at": now, "checks": checks, "alerts": alerts}

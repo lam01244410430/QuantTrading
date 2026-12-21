@@ -657,6 +657,8 @@ export interface StreamHealth {
   stream: string;
   collector: {
     connected: boolean;
+    alive: boolean;
+    heartbeat_age_seconds: number | null;
     last_message_age_seconds: number | null;
     reconnects: number;
     bars_repaired: number;
@@ -665,7 +667,8 @@ export interface StreamHealth {
     live: number;
     backfilling: number;
     gap: number;
-    not_live: { symbol: string; timeframe: string; status: "backfilling" | "gap" }[];
+    stale: number;
+    not_live: { symbol: string; timeframe: string; status: "backfilling" | "gap" | "stale" }[];
   };
   lag_seconds: { close_to_persisted: LagPercentiles; relay: LagPercentiles; consumer: LagPercentiles };
   outbox: { unpublished: number; oldest_unpublished_age_seconds: number | null };
@@ -675,6 +678,27 @@ export interface StreamHealth {
     groups: { name: string; pending: number; lag: number | null }[];
   };
   dead_letters: number;
+}
+
+export interface OpsCheck {
+  key: string;
+  kind: "telemetry" | "data" | "process" | "decisions";
+  severity: "warning" | "critical";
+  detail: Record<string, unknown>;
+}
+
+export interface OpsAlert extends OpsCheck {
+  status: "open" | "resolved";
+  opened_at: string;
+  last_seen_at: string;
+  resolved_at: string | null;
+  reopen_count: number;
+}
+
+export interface OpsAlertReport {
+  checked_at: string;
+  checks: OpsCheck[];
+  alerts: OpsAlert[];
 }
 
 export type LiveOrderType = "MARKET" | "LIMIT";
