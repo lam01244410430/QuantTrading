@@ -812,3 +812,8 @@ intents, separate from compounding research performance. API state labels these
 diagnostics `operational_observation`; live rotation remains refused, composite
 factor rotation is still outside runtime scope, H1 remains locked, and no real
 batch, live bot/order or deployment occurred.
+
+Deploy plan for ADR 041 ops alerts prepared in `docs/deploy-ops-alerts.md` (pre/post checklists, stream
+collector in parallel with REST/cron, Telegram wiring proposal without new secrets). Nothing deployed;
+production deploy, stream and Telegram remain separate Lam decisions. Ops alerts are not yet forwarded
+to Telegram (needs a small code PR: `ops_alerts.changed_at` + `telegram.alerts()`).
