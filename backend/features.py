@@ -141,7 +141,7 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
                 level = None
             levels.append(level if level is not None and math.isfinite(level) and level > 0 else None)
         for index in range(period, count):
-            if levels[index] is not None and levels[index - period] is not None:
+            if all(level is not None for level in levels[index - period:index + 1]):
                 values[index] = levels[index] / levels[index - period] - 1
         return values
 

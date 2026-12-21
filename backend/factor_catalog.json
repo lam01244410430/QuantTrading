@@ -10,7 +10,7 @@
     "implementation_sources": [
       {
         "path": "backend/features.py",
-        "sha256": "a173457d1803cc6e6aaf3ea9879e68dcb0d5e967857d93f1fc50bb8c5a319515"
+        "sha256": "1c29bca62d08e6f95a709e2f83f102a96f76b985b29b07a0503dbff89f321501"
       }
     ],
     "panel_id": "momentum-v1",
@@ -29,7 +29,7 @@
     "implementation_sources": [
       {
         "path": "backend/features.py",
-        "sha256": "a173457d1803cc6e6aaf3ea9879e68dcb0d5e967857d93f1fc50bb8c5a319515"
+        "sha256": "1c29bca62d08e6f95a709e2f83f102a96f76b985b29b07a0503dbff89f321501"
       }
     ],
     "panel_id": "volatility-v1",

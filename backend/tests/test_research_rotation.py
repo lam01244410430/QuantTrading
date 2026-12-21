@@ -61,6 +61,7 @@ def test_positioning_features_need_every_input():
     oi = features.compute("open_interest_change", 1, rows)
     assert oi[0] is None and oi[1] == pytest.approx(0.1) and oi[2] is None and oi[3] is None
     assert oi[4] == pytest.approx(0.1)
+    assert features.compute("open_interest_change", 2, rows)[3:] == [None, None]
     basis = features.compute("basis", 2, rows)
     assert basis[:2] == [None, pytest.approx(0.0015)] and basis[2] == pytest.approx(0.0025)
     assert basis[3] is None and basis[4] is None
