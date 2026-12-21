@@ -328,6 +328,8 @@ class Collector:
 
     async def run(self, *, max_sessions=None):
         """Keep one connection open, reconnecting with jittered exponential backoff (1 s to 60 s)."""
+        # A killed predecessor never cleared its flag; this process is not connected until `session` says so.
+        await self.redis.hset(self.stats, mapping={"connected": 0})
         await self.load_state()
         connect = self.connect or default_connect
         delay, sessions = 1.0, 0

@@ -8,7 +8,7 @@ from arq import create_pool
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import market, ops_health, runs, streams
+from backend import collector, market, ops_health, runs, streams
 from backend.database import market_series_state, ops_alerts
 
 compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
@@ -144,6 +144,17 @@ async def exercise_telemetry(engine, redis):
         assert health["collector"]["heartbeat_age_seconds"] > 86_400
         await redis.set(f"{key}:alive", 1, ex=60)
         assert (await streams.stream_health(engine, redis))["collector"]["connected"] is True
+        # A replacement that renews the heartbeat but cannot connect clears the stale flag first.
+
+        def refuse(_url):
+            raise OSError("unreachable")
+
+        service = collector.Collector(engine, None, redis, collector.Config(symbols=("BTCUSDT",), timeframes=("15m",)),
+                                      connect=refuse, sleep=lambda _: asyncio.sleep(0))
+        await redis.hset(key, mapping={"connected": 1})
+        await service.run(max_sessions=1)
+        health = await streams.stream_health(engine, redis)
+        assert health["collector"]["alive"] is True and health["collector"]["connected"] is False
     finally:
         await redis.delete(key, f"{key}:alive")
 
