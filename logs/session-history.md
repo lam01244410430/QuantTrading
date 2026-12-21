@@ -1398,6 +1398,10 @@ No bot, holdout or production change.
 - No strategy logic, gate, trial count, bot, order or production change. Local-only failures in `test_rotation_grid`/`test_rotation_evidence` (`fallback:solver_exception`) reproduce on `main` in this VM.
 - Review round on PR #108: hedge-close turnover is `qty × exit_price` (the journal `notional` is the opening one); per-bot costs only for bots that still exist (a deleted bot keeps journal rows but loses its spot intents). Rotation in-sample costs stay null: training runs use the non-detailed simulation without a fill list.
 
+## 2026-12-22 — Deploy plan for ops alerts (docs only)
+
+- `docs/deploy-ops-alerts.md`: scope (migrations `0037`/`0038` additive, code rollback without downgrade), pre-deploy checklist (backup, alembic current, read-only bot/order snapshot, live-off check without printing values), deploy commands with explicit `COMPOSE_PROFILES=` (deploy-aws.sh defaults to `stream`), post-deploy expectations (exactly one `collector.heartbeat` telemetry warning without stream), stream collector in parallel with REST/cron, and Telegram wiring proposal. Found: ops alerts are not forwarded to Telegram today; repo has no GCP deploy script. No deploy, no production access.
+
 ## 2026-12-22 — Q10-A research proposal (not measured)
 
 - `research/q10-2026-12/q10a-proposal.json` + README: market-neutral long/short on UM perps with the frozen Q8-B composite (G01, F05, F04), long top 5 / short bottom 5, costs 0.1% + 5 bps + actual funding per leg, rebalance grid {7, 14, 28}, trials N=111–113, R2b-60 comparator and DSR/fold gates unchanged, stopping rules and preconditions. Ledger untouched (N=110), no data fetched, no run, H1 locked.

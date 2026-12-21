@@ -815,6 +815,11 @@ diagnostics `operational_observation`; live rotation remains refused, composite
 factor rotation is still outside runtime scope, H1 remains locked, and no real
 batch, live bot/order or deployment occurred.
 
+Deploy plan for ADR 041 ops alerts prepared in `docs/deploy-ops-alerts.md` (pre/post checklists, stream
+collector in parallel with REST/cron, Telegram wiring proposal without new secrets). Nothing deployed;
+production deploy, stream and Telegram remain separate Lam decisions. Ops alerts are not yet forwarded
+to Telegram (needs a small code PR: `ops_alerts.changed_at` + `telegram.alerts()`).
+
 Q10-A proposal (`research/q10-2026-12/`): dollar-neutral long/short perps on the frozen Q8-B composite,
 3 trials N=111–113, comparator R2b-60 and gates unchanged. Proposed only: not in the ledger, not
 measured; needs Lam's approval, a long/short simulator PR and a perp kline snapshot first. N stays 110.
