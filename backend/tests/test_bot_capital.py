@@ -8,13 +8,15 @@ from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from backend import auth, bot_capital, market
 from backend.bots import _hedge_position_id
-from backend.database import admins, candles, paper_account_movements, paper_bots, paper_trade_orders
+from backend.database import (
+    admins, candles, paper_account_movements, paper_balances, paper_bots, paper_trade_orders,
+)
 from backend.main import app, session
 from backend.schemas import Admin
 
@@ -87,9 +89,16 @@ def test_each_bot_is_measured_on_its_own_capital(replay_database):
                 manual,
             ])
             await connection.execute(insert(candles), [_mark("BTCUSDT", "90"), _mark("ETHUSDT", "55")])
-        return await bot_capital.capital_report(engine, USER)
+        report = await bot_capital.capital_report(engine, USER)
+        async with engine.connect() as connection:
+            seeded = await connection.scalar(
+                select(func.count()).select_from(paper_balances).where(paper_balances.c.username == USER)
+            )
+        return report, seeded
 
-    report = _scenario(replay_database, body)
+    report, seeded = _scenario(replay_database, body)
+    # Read only: a never-visited account is reported at its starting balance, not seeded.
+    assert seeded == 0 and Decimal(report.account_equity_usdt) == 10000
     rows = {row.name: row for row in report.bots}
     # 1000 - 200.2 cash + 2 x 90 marked = 979.8: the winner's gain does not offset this loss.
     assert Decimal(rows["Loser"].cash_usdt) == Decimal("799.8")
@@ -143,6 +152,10 @@ def test_hedge_movements_and_open_hedge_count_for_their_bot_only(replay_database
     assert rows["Legacy"].hedge_journal_gap is True
     assert Decimal(rows["Legacy"].hedge_unrealized_usdt) == 4
     assert Decimal(rows["Plain"].pnl_usdt) == 0 and rows["Plain"].unmarked_symbols == []
+    # Account equity holds open hedges at margin; their marks (20 + 4) are not unattributed P&L.
+    assert Decimal(report.unattributed_pnl_usdt) == (
+        Decimal(report.account_pnl_usdt) - (Decimal(report.bots_pnl_usdt) - 24)
+    )
 
 
 @requires_database
