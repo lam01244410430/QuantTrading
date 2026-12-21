@@ -1365,3 +1365,9 @@ No bot, holdout or production change.
 - Rotation (N=109–110): first run crashed in `CompositeReport` (research component re-validated against `STUDY_FEATURE_PERIODS`) before any metric; fixed by validating periods against `RESEARCH_FEATURE_PERIODS`, recorded `aborted` in the ledger and re-ran the same frozen config.
 - Result `d08dc60e…6a91`: Sharpe 0.25, return +7.1%, MDD 53.5%, 5/12 profitable folds, DSR 0.24, 1,846 fills; R2b-60 on the same universe Sharpe 0.50, +50.0%, 733 fills. Gate fails on verdict, DSR, folds and comparator.
 - No bot, holdout, production or order change.
+
+## 2026-12-21 — Q8-B review fixes
+
+- `open_interest_change` now requires every OI day in its window, as the registered data-quality rule states; it had used only the endpoints. Discovery rows are identical; the rotation trials were ledger-`aborted` (result `d08dc60e` superseded) and re-run with the same frozen config: Sharpe 0.25, +7.3%, 5/12 folds, DSR 0.25, 1,849 fills (`790cf9c0…438b`), still a fail.
+- `backend/factor_catalog.json` pins the new `backend/features.py` digest; momentum/volatility fixtures pass unchanged.
+- `prepare-positioning` refuses to overwrite a registered `positioning.json`.

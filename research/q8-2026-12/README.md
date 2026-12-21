@@ -3,11 +3,13 @@
 | Batch | Trials | Discovery | Rotation OOS | Gate |
 |---|---|---|---|---|
 | Q8-A | N=91–102 | pass (F05, F04) | Sharpe 0.08, −13.8%, 4/13 folds, DSR 0.20 vs R2b-60 0.50 | fail |
-| Q8-B | N=103–110 | pass (G01 OI change 20, F05, F04) | Sharpe 0.25, +7.1%, 5/12 folds, DSR 0.24 vs R2b-60 0.50 | fail |
+| Q8-B | N=103–110 | pass (G01 OI change 20, F05, F04) | Sharpe 0.25, +7.3%, 5/12 folds, DSR 0.25 vs R2b-60 0.50 | fail |
 
 Both batches were registered and committed before measurement (`47df54e`, `5f481b4`).
+Q8-B's first result (`d08dc60e`, Sharpe 0.25, +7.1%) was superseded: the OI feature had scored
+windows with a missing interior day, against the registered data rule. Discovery was unaffected.
 Costs: spot fee 0.1% and 5 bps slippage per fill. OOS turnover: Q8-B candidate
-1,846 fills over about 3.3 years (about 560 per year), comparator 733 (about 220 per year).
+1,849 fills over about 3.3 years (about 560 per year), comparator 733 (about 220 per year).
 
 ## Trading-feasibility review
 
