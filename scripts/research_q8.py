@@ -72,6 +72,10 @@ def candidate_bases(info) -> list[str]:
 
 
 def select_universe(args) -> int:
+    path = Path(args.out_dir) / "universe-candidates.json"
+    if path.exists():
+        print(f"{path} already exists; the universe is selected once")
+        return 0
     start_ms, end_ms = utc_milliseconds(RANK_START), utc_milliseconds(RANK_END)
     with httpx.Client(timeout=30) as client:
         info = client.get(SPOT_INFO).raise_for_status().json()
@@ -267,10 +271,11 @@ def measure_a(args) -> int:
     if any(statuses.get(trial["id"]) != "reserved" for trial in Q8A_FACTOR_TRIALS):
         print(f"Q8-A factor trials not reserved: {statuses}", file=sys.stderr)
         return 2
+    series = q8a_series(snapshot)
     append_trial_events(LEDGER, Q8A_FACTOR_TRIALS, "started", **keys)
     measurement = prereg["factor_measurement"]
     panel = study_factor_panel(
-        q8a_series(snapshot),
+        series,
         measurement["hypotheses"],
         [{"name": "discovery", "start": prereg["discovery"]["start"], "end": prereg["discovery"]["end"]}],
         horizon=measurement["horizon"],
