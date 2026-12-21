@@ -9,7 +9,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import collector, market, ops_health, runs, streams
-from backend.database import market_series_state, ops_alerts
+from backend.database import admins, market_series_state, ops_alerts, paper_bots
 
 compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
 NOW = datetime(2026, 12, 21, 8, 6, 58, tzinfo=timezone.utc)
@@ -199,13 +199,25 @@ async def exercise_lifecycle(engine, redis):
     await redis.delete(ops_health.WORKER_HEARTBEAT_KEY)
     try:
         await ops_health.tick({"engine": engine, "redis": redis})
-        report = await ops_health.report(engine, redis)
+        report = await ops_health.report(engine, redis, "admin")
         assert "worker.heartbeat" not in {check["key"] for check in report["checks"]}
         assert (await alert("worker.heartbeat")).status == "resolved"
         await ops_health.beat_worker(redis, datetime.now(timezone.utc) - timedelta(minutes=10))
-        report = await ops_health.report(engine, redis)
+        report = await ops_health.report(engine, redis, "admin")
         assert "worker.heartbeat" in {check["key"] for check in report["checks"]}
         assert {item["key"] for item in report["alerts"]} >= {"worker.heartbeat", "collector.heartbeat"}
+        # Bot alerts reach only the bot's owner.
+        bot_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(admins), [{"username": name, "password_hash": "x"} for name in ("old", "new")])
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username="old", name="private", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={}, order_notional_usdt=10, status="stopped"))
+        overdue = {"key": f"{ops_health.BOT_KEY}{bot_id}", "kind": "decisions", "severity": "critical",
+                   "detail": {"bot": "private"}}
+        await ops_health.record(engine, [overdue], datetime.now(timezone.utc))
+        assert overdue["key"] in {item["key"] for item in (await ops_health.report(engine, redis, "old"))["alerts"]}
+        assert overdue["key"] not in {item["key"] for item in (await ops_health.report(engine, redis, "new"))["alerts"]}
     finally:
         await redis.delete(ops_health.WORKER_HEARTBEAT_KEY)
 

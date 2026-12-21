@@ -832,9 +832,10 @@ async def stream_health(request: Request, _admin: CurrentAdmin) -> StreamHealth:
 
 
 @router.get("/ops/alerts", tags=["ops"], responses=UNAUTHORIZED)
-async def ops_alerts(request: Request, _admin: CurrentAdmin) -> OpsAlerts:
+async def ops_alerts(request: Request, admin: CurrentAdmin) -> OpsAlerts:
     """Collector/worker heartbeats, candle freshness and bot decisions: live checks and recorded alerts."""
-    return OpsAlerts.model_validate(await ops_health.report(request.app.state.engine, request.app.state.redis))
+    return OpsAlerts.model_validate(await ops_health.report(
+        request.app.state.engine, request.app.state.redis, admin.admin.username))
 
 
 @router.get("/events", tags=["ops"], responses={**UNAUTHORIZED, 200: {

@@ -26,6 +26,7 @@ REOPEN_WINDOW = timedelta(minutes=15)
 RESOLVED_SHOWN = timedelta(hours=24)
 LOOKBACK = timedelta(days=15)
 SWEEP_LOCK = 0x5174_0041
+BOT_KEY = "bot.decision_overdue."
 logger = logging.getLogger(__name__)
 
 
@@ -116,7 +117,7 @@ def evaluate(observed, now):
         if (processed is None or processed < newest) and now > pending + step + GRACE[bot["interval"]]:
             gap = observed["series"].get(series) == "gap"
             checks.append({
-                "key": f"bot.decision_overdue.{bot['id']}", "kind": "data" if gap else "decisions",
+                "key": f"{BOT_KEY}{bot['id']}", "kind": "data" if gap else "decisions",
                 "severity": "critical", "detail": {
                     "bot_id": str(bot["id"]), "bot": bot["name"], "symbol": bot["symbol"],
                     "interval": bot["interval"], "last_decision_open": _iso(processed), "newest_open": _iso(newest),
@@ -173,12 +174,18 @@ async def tick(ctx):
         logger.exception("Ops alert sweep failed")
 
 
-async def report(engine, redis, now=None):
-    """Live checks (read only) and the alerts recorded in the last day."""
+async def report(engine, redis, username, now=None):
+    """Live checks (read only) and the alerts recorded in the last day; bot alerts only for `username`'s bots."""
     now = now or datetime.now(timezone.utc)
     checks = evaluate(await observe(engine, redis, now), now)
     async with engine.connect() as connection:
         alerts = [dict(row) for row in (await connection.execute(select(ops_alerts).where(
             (ops_alerts.c.status == "open") | (ops_alerts.c.resolved_at >= now - RESOLVED_SHOWN),
         ).order_by(ops_alerts.c.status, ops_alerts.c.opened_at.desc()))).mappings()]
-    return {"checked_at": now, "checks": checks, "alerts": alerts}
+        owned = {str(bot_id) for bot_id in (await connection.execute(
+            select(paper_bots.c.id).where(paper_bots.c.username == username))).scalars()}
+
+    def visible(item):
+        return not item["key"].startswith(BOT_KEY) or item["key"].removeprefix(BOT_KEY) in owned
+
+    return {"checked_at": now, "checks": list(filter(visible, checks)), "alerts": list(filter(visible, alerts))}
