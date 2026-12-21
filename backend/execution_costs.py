@@ -148,9 +148,15 @@ async def execution_costs(engine, username: str, lookback_days: int) -> Executio
             func.count().label("count"),
             func.coalesce(func.sum(paper_account_movements.c.fee_usdt), 0).label("fees"),
             func.coalesce(func.sum(paper_account_movements.c.free_delta), 0).label("free_delta"),
-            func.coalesce(
-                func.sum(paper_account_movements.c.detail["notional"].astext.cast(Numeric)), 0,
-            ).label("notional"),
+            func.coalesce(func.sum(case(
+                # A close trades at its exit price; `notional` there is the opening notional.
+                (
+                    paper_account_movements.c.kind == "hedge_close",
+                    paper_account_movements.c.detail["qty"].astext.cast(Numeric)
+                    * paper_account_movements.c.detail["exit_price"].astext.cast(Numeric),
+                ),
+                else_=paper_account_movements.c.detail["notional"].astext.cast(Numeric),
+            )), 0).label("notional"),
         )
         .where(
             paper_account_movements.c.username == username,

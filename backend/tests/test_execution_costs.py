@@ -287,12 +287,11 @@ def test_execution_costs_split_by_bot_with_hedge_fees_and_funding(replay_databas
     spot_bot, hedge_bot = uuid4(), uuid4()
     now = datetime.now(timezone.utc)
 
-    def movement(kind, bot_id, free_delta, fee="0", notional=None, age=timedelta(hours=1)):
+    def movement(kind, bot_id, free_delta, fee="0", detail=None, age=timedelta(hours=1)):
         return {
             "event_key": f"{kind}:{uuid4()}", "username": owner, "bot_id": bot_id, "order_id": None,
             "occurred_at": now - age, "kind": kind, "free_delta": Decimal(free_delta),
-            "locked_delta": Decimal("0"), "fee_usdt": Decimal(fee),
-            "detail": {} if notional is None else {"notional": notional},
+            "locked_delta": Decimal("0"), "fee_usdt": Decimal(fee), "detail": detail or {},
         }
 
     async def scenario():
@@ -311,10 +310,13 @@ def test_execution_costs_split_by_bot_with_hedge_fees_and_funding(replay_databas
                     fill_price="99", reference_price="100",
                 )
                 await connection.execute(insert(paper_account_movements), [
-                    movement("hedge_open", hedge_bot, "-500.25", fee="0.25", notional="500"),
+                    movement("hedge_open", hedge_bot, "-500.25", fee="0.25", detail={"notional": "500"}),
                     movement("hedge_funding", hedge_bot, "0.10"),
                     movement("hedge_funding", hedge_bot, "-0.40"),
-                    movement("hedge_close", hedge_bot, "490", fee="0.24", notional="480"),
+                    # Closed at 48 after opening 10 at 50: turnover is the exit notional 480, not 500.
+                    movement("hedge_close", hedge_bot, "490", fee="0.24", detail={
+                        "qty": "10", "entry_price": "50", "exit_price": "48", "notional": "500",
+                    }),
                     movement("hedge_funding", hedge_bot, "-9", age=timedelta(days=91)),
                 ])
             return await execution_costs.execution_costs(engine, owner, 90)
