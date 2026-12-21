@@ -1055,6 +1055,18 @@ PaperBotCreate = Annotated[
 ]
 
 
+ResearchSymbol = Annotated[str, Field(pattern=r"^[A-Z0-9]{2,15}USDT$")]
+
+
+class ResearchRotationRequest(RotationRequest):
+    """Offline research rotation over a registered universe wider than the paper symbols.
+
+    Never accepted by the API or bots, which validate against RotationRequest.
+    """
+
+    symbols: Annotated[list[ResearchSymbol], Field(min_length=2, max_length=30)]
+
+
 def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]]) -> list[dict[str, int]]:
     """Sorted rotation parameter combinations, with unsearched values fixed to the request."""
     names = sorted(grid)
