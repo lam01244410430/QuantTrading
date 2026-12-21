@@ -13,7 +13,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.q7a_batch import measure_factor_discovery, series_from_snapshot  # noqa: E402
+from backend.q7a_batch import (  # noqa: E402
+    funding_verdict_pending,
+    measure_factor_discovery,
+    series_from_snapshot,
+)
 from backend.research_data import (  # noqa: E402
     SnapshotError,
     build_snapshot,
@@ -181,6 +185,9 @@ def measure_discovery(args) -> int:
         return 0
     if any(statuses[trial["id"]] == "completed" for trial in trials):
         print("mixed completed/uncompleted factor batch; refusing ambiguous retry", file=sys.stderr)
+        return 2
+    if funding_verdict_pending(snapshot, preregistration):
+        print("funding archive incomplete before the plan §7.5(2) verdict date; not measuring", file=sys.stderr)
         return 2
 
     append_trial_events(

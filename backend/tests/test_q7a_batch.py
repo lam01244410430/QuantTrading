@@ -3,7 +3,12 @@ from decimal import Decimal
 
 import pytest
 
-from backend.q7a_batch import measure_factor_discovery, series_from_snapshot
+from backend.q7a_batch import (
+    FundingEvidencePending,
+    funding_verdict_pending,
+    measure_factor_discovery,
+    series_from_snapshot,
+)
 from backend.research_data import SnapshotError, build_snapshot, normalize_klines
 from backend.research_governance import build_q7a_preregistration
 
@@ -106,6 +111,7 @@ def test_measure_factor_discovery_masks_funding_gaps_without_blocking_other_fact
 
     monkeypatch.setattr("backend.q7a_batch.study_factor_panel", fake_panel)
     monkeypatch.setattr("backend.q7a_batch.select_discovery_factors", lambda rows: {"status": "fail"})
+    _frozen_clock(monkeypatch, datetime(2026, 12, 31, tzinfo=timezone.utc))
 
     for snapshot, first_row_available in (
         (small_snapshot(dense_funding=True, omit_funding_index=4), True),
@@ -133,6 +139,7 @@ def test_trailing_funding_archive_gap_makes_funding_family_missing(monkeypatch):
 
     monkeypatch.setattr("backend.q7a_batch.study_factor_panel", fake_panel)
     monkeypatch.setattr("backend.q7a_batch.select_discovery_factors", lambda rows: {"status": "fail"})
+    _frozen_clock(monkeypatch, datetime(2026, 12, 31, tzinfo=timezone.utc))
 
     interior_gap = small_snapshot(dense_funding=True, omit_funding_index=4)
     trailing_gap = small_snapshot(dense_funding=True, omit_funding_index=8)
@@ -159,3 +166,52 @@ def test_trailing_funding_archive_gap_makes_funding_family_missing(monkeypatch):
         assert result["funding_evidence"] == evidence
         assert (captured["funding_rows"] > 0) is has_funding
         assert captured["close_present"] is True
+
+
+def _frozen_clock(monkeypatch, moment):
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment if tz is None else moment.astimezone(tz)
+
+    monkeypatch.setattr("backend.q7a_batch.datetime", FrozenDatetime)
+
+
+def _trailing_gap_snapshot():
+    dense = small_snapshot(dense_funding=True)
+    return build_snapshot(
+        dense["klines"],
+        [row for row in dense["funding_prints"] if row["funding_time_ms"] < START + STEP],
+        symbols=["BTCUSDT"],
+        interval="1d",
+        start_ms=START,
+        end_ms=START + 3 * STEP,
+        source={"kind": "test"},
+    )
+
+
+def test_trailing_funding_gap_before_verdict_date_refuses_to_measure(monkeypatch):
+    # Plan §7.5(2): wait until the 31/12/2026 freeze before a trailing archive gap
+    # becomes missing evidence; measuring on 20/12 must not record that verdict.
+    monkeypatch.setattr("backend.q7a_batch.study_factor_panel", lambda *a, **k: {"segments": [{"rows": []}]})
+    monkeypatch.setattr("backend.q7a_batch.select_discovery_factors", lambda rows: {"status": "fail"})
+    snapshot = _trailing_gap_snapshot()
+    preregistration = build_q7a_preregistration(snapshot_sha256=snapshot["sha256"], code_version="commit")
+    preregistration["sha256"] = "pre-hash"
+
+    _frozen_clock(monkeypatch, datetime(2026, 12, 20, 15, tzinfo=timezone.utc))
+    with pytest.raises(FundingEvidencePending, match="2026-12-31"):
+        measure_factor_discovery(snapshot, preregistration, code_version="commit")
+    assert funding_verdict_pending(snapshot, preregistration)
+
+    _frozen_clock(monkeypatch, datetime(2026, 12, 31, tzinfo=timezone.utc))
+    assert not funding_verdict_pending(snapshot, preregistration)
+    result = measure_factor_discovery(snapshot, preregistration, code_version="commit")
+    assert result["funding_evidence"]["status"] == "missing"
+
+
+def test_complete_funding_archive_is_never_pending(monkeypatch):
+    snapshot = small_snapshot(dense_funding=True, omit_funding_index=4)
+    preregistration = build_q7a_preregistration(snapshot_sha256=snapshot["sha256"], code_version="commit")
+    _frozen_clock(monkeypatch, datetime(2026, 12, 20, tzinfo=timezone.utc))
+    assert not funding_verdict_pending(snapshot, preregistration)
