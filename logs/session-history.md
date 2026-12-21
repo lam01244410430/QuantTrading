@@ -1326,3 +1326,10 @@ Q7-B measured: `insufficient_factors`. F07 (funding 20, low) IC 0.050, ICIR
 0.141, q 0.043 misses only the ICIR 0.15 threshold, as does F10 (0.138). F08
 fails. F01-F06/F09-F10 reproduce the Q7-A values. Rotation trials N=89-90
 recorded `blocked`; no rotation run, bot, holdout or production change.
+
+## 2026-12-21 — Q7-A funding verdict date (Devin Review on PR #102)
+
+- Bug: `measure_factor_discovery` turned the trailing funding archive gap into missing evidence on 2026-12-20, before the plan §7.5(2) freeze date 2026-12-31. A regression test with the clock at 2026-12-20 reproduced it (no error, `missing` recorded).
+- Fix: `FUNDING_VERDICT_DATE` and `funding_verdict_pending`; discovery raises `FundingEvidencePending` before that date and `research_quant_upgrade.py measure-discovery` exits before appending `started`.
+- Impact: recomputing Q7-A with the clock at 2026-12-31 gives the identical panel and selection, since no daily funding archive exists and the December monthly archive publishes in January. No Q7/Q8 number, ledger event or trial count changes. Q7-B (N=87-90) remains the registered funding re-measurement.
+- Informational findings rejected as registered behaviour: per-fold rebalance-clock reset (§7.5(3)) in the fixed-tuple cost scan, and the gate scoring the per-fold selection procedure while the freeze records one tuple for H1 (§7.5(4)).
