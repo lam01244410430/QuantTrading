@@ -1396,3 +1396,4 @@ No bot, holdout or production change.
 - `ExecutionCosts.bots` (`GET /api/v1/paper/execution-costs`): per owned bot, spot fills from bot intents plus hedge open/close fees and notional and hedge funding from `paper_account_movements`, within the lookback.
 - Web fold table: turnover %, fees, slippage, funding, cost % (en/vi/zh). OpenAPI regenerated.
 - No strategy logic, gate, trial count, bot, order or production change. Local-only failures in `test_rotation_grid`/`test_rotation_evidence` (`fallback:solver_exception`) reproduce on `main` in this VM.
+- Review round on PR #108: hedge-close turnover is `qty × exit_price` (the journal `notional` is the opening one); per-bot costs only for bots that still exist (a deleted bot keeps journal rows but loses its spot intents). Rotation in-sample costs stay null: training runs use the non-detailed simulation without a fill list.
