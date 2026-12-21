@@ -631,3 +631,31 @@ def test_period_switch_mid_run_with_hedge_open():
         funding_btc=funding(90, "0"),
     )
     assert switched.summary.final_equity != fixed.summary.final_equity
+
+
+def test_walk_forward_folds_carry_their_own_hedge_funding():
+    series = _trend_series(100, 70)
+    rotation = RotationRequest(
+        symbols=SYMBOLS, feature="momentum", period=60, direction="high",
+        top_k=2, rebalance_bars=7, absolute_filter=True, regime_sma=200,
+        hedge=HedgeConfig(
+            enabled=True, hedge_pct=Decimal("0.5"), hedge_confirm_bars=1,
+            hedge_stop_pct=Decimal("0.10"), hedge_symbol="BTCUSDT",
+            futures_fee_rate=Decimal("0.0005"),
+        ),
+    )
+    result = walk_forward_rotation(
+        series, rotation=rotation,
+        search=WalkForwardRequest(train_bars=300, test_bars=100, objective="sharpe", grid={"period": [60]}),
+        interval="1d", funding_btc=funding(len(series["BTCUSDT"]), "0.0001"),
+        allocation_pct=Decimal("100"), fee_rate=Decimal("0.001"), starting_capital=CAPITAL,
+        slippage_bps=Decimal("5"),
+    )
+    folds = [fold.out_of_sample for fold in result.walk_forward.folds]
+    funding_total = sum(Decimal(fold.funding_pnl) for fold in folds)
+    assert funding_total > 0
+    assert abs(funding_total - Decimal(result.rotation.hedge_funding_pnl)) < Decimal("0.0001")
+    assert abs(
+        sum(Decimal(fold.fees) for fold in folds) - Decimal(result.summary.total_fees)
+    ) < Decimal("0.0001")
+    assert sum(fold.fills for fold in folds) == len(result.fills)

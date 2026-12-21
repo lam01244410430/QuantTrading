@@ -199,6 +199,11 @@ export function WalkForwardCard({ report }: { report: WalkForwardReport }) {
                 <TableHead className="text-right">{t("wf.outSharpeCol")}</TableHead>
                 <TableHead className="text-right">{t("wf.outDd")}</TableHead>
                 <TableHead className="text-right">{t("wf.fills")}</TableHead>
+                <TableHead className="text-right">{t("wf.turnoverPct")}</TableHead>
+                <TableHead className="text-right">{t("wf.fees")}</TableHead>
+                <TableHead className="text-right">{t("wf.slippage")}</TableHead>
+                <TableHead className="text-right">{t("wf.funding")}</TableHead>
+                <TableHead className="text-right">{t("wf.costPct")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -223,6 +228,11 @@ export function WalkForwardCard({ report }: { report: WalkForwardReport }) {
                   <TableCell className="text-right font-mono">{fold.out_of_sample.sharpe ?? "—"}</TableCell>
                   <TableCell className="text-right font-mono">{fold.out_of_sample.max_drawdown_pct}</TableCell>
                   <TableCell className="text-right font-mono">{fold.out_of_sample.fills}</TableCell>
+                  <TableCell className="text-right font-mono">{fold.out_of_sample.turnover_pct ?? "—"}</TableCell>
+                  <TableCell className="text-right font-mono">{fold.out_of_sample.fees ?? "—"}</TableCell>
+                  <TableCell className="text-right font-mono">{fold.out_of_sample.slippage_cost ?? "—"}</TableCell>
+                  <TableCell className="text-right font-mono">{fold.out_of_sample.funding_pnl ?? "—"}</TableCell>
+                  <TableCell className="text-right font-mono">{fold.out_of_sample.cost_pct ?? "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
