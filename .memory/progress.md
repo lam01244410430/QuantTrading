@@ -328,3 +328,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Operator visibility/docs cleanup: roadmap/API/Vietnamese beginner docs updated for ADR 038/039 semantics, composite/rotation admission, fixed-budget runtime parity and observational diagnostics; duplicate ADR 017 files disambiguated without renumbering. No visual UI added.
 - [x] Per-fold turnover and trading costs in every walk-forward report (fees, turnover, modelled slippage, hedge funding, cost %) and per-bot paper costs in `GET /paper/execution-costs` (`bots`).
 - [x] Deploy plan for ADR 041 ops alerts (`docs/deploy-ops-alerts.md`); not executed.
+- [x] Per-bot paper capital accounting (ADR 042, migration `0038`): `capital_usdt` per bot, read-only capital report with overspend/journal-gap/unmarked diagnostics and unattributed account P&L; no order or state change.

@@ -13,6 +13,7 @@ import type {
   MarketInterval,
   PaperAccount,
   ExecutionCosts,
+  PaperBotCapitalReport,
   PaperOrderRequest,
   PaperOrderStatus,
   PaperRiskSettingsUpdate,
@@ -325,6 +326,13 @@ export async function fetchPaperExecutionCosts(
     sessionToken,
     fetchImpl,
   });
+}
+
+export async function fetchPaperBotCapital(
+  sessionToken: string,
+  fetchImpl?: typeof fetch
+): Promise<BackendResult<PaperBotCapitalReport>> {
+  return backendFetch("/api/v1/paper/bots/capital", { sessionToken, fetchImpl });
 }
 
 export async function listPaperOrders(
