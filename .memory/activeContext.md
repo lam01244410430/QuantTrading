@@ -1,6 +1,6 @@
 # Active context
 
-**2026-12-21 — Q8-A registered (N=91-102), not yet measured.** 30-symbol universe by 2020-Q4 volume (`research/q8-2026-12/`), same Q7-A hypotheses/thresholds, breadth 24, top-k 6, R2b-60 comparator on the same universe. Q8-B (open interest/basis) next; Binance metrics archive starts 2021-12 for most symbols, so Q8-B needs its own discovery window. H1 locked.
+**2026-12-21 — Q8-A (N=91-102): discovery pass, rotation fail.** 30-symbol universe by 2020-Q4 volume (`research/q8-2026-12/`). Discovery selected F05 (low vol) + F04 (MA gap 60, low); the composite rotation OOS 2023-2026 had Sharpe 0.08, -13.8%, 4/13 folds, DSR 0.20 at N=102, below R2b-60 on the same universe (0.50). Q8-B (open interest/basis) next with its own discovery window (metrics archive starts 2021-12). H1 locked.
 
 **2026-12-21 — Q7-B funding re-measurement: insufficient_factors.** Series cut at
 2026-12-01 (last published funding print); full Q7-A panel re-run with funding

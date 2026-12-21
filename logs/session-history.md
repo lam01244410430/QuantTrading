@@ -1341,3 +1341,13 @@ discovery window and costs as Q7-A; breadth 24 (8/10 scaled), rotation top-k 6
 Trials N=91-102 reserved in the shared ledger. Rotation uses the offline
 `ResearchRotationRequest` (up to 30 symbols); paper bots keep the 10-symbol
 `RotationRequest`. Known limit: survivorship (only symbols still listed).
+
+Q8-A measured (`measure-a`, `run-a`). Discovery `pass` on 30 symbols: F05 (low
+vol 20) IC 0.107/ICIR 0.383 and F04 (MA gap 60, low) IC 0.062/ICIR 0.234 were
+the family winners (F03/F06 also eligible); momentum F01/F02 had negative IC;
+funding F07/F08 and taker F09/F10 failed. The registered F05+F04 composite
+rotation (N=101-102) failed the gate: OOS Sharpe 0.08, return -13.8%, max
+drawdown 55.9%, 4/13 profitable folds, DSR 0.20 at N=102, verdict `weak`. The
+R2b-60 comparator on the same universe scored Sharpe 0.50, +55.9%, 7/13 folds.
+Discovery-period (2021-2022) cross-sectional IC did not carry into 2023-2026.
+No bot, holdout or production change.
