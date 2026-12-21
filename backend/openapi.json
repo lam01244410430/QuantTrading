@@ -4536,6 +4536,153 @@
         "title": "MomentumParams",
         "type": "object"
       },
+      "OpsAlert": {
+        "properties": {
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "telemetry",
+              "data",
+              "process",
+              "decisions"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "reopen_count": {
+            "title": "Reopen Count",
+            "type": "integer"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "severity",
+          "detail",
+          "status",
+          "opened_at",
+          "last_seen_at",
+          "resolved_at",
+          "reopen_count"
+        ],
+        "title": "OpsAlert",
+        "type": "object"
+      },
+      "OpsAlerts": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/OpsAlert"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/OpsCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "checked_at",
+          "checks",
+          "alerts"
+        ],
+        "title": "OpsAlerts",
+        "type": "object"
+      },
+      "OpsCheck": {
+        "properties": {
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "telemetry",
+              "data",
+              "process",
+              "decisions"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "warning",
+              "critical"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "severity",
+          "detail"
+        ],
+        "title": "OpsCheck",
+        "type": "object"
+      },
       "PaperAccount": {
         "properties": {
           "balances": {
@@ -7208,6 +7355,10 @@
       },
       "StreamCollector": {
         "properties": {
+          "alive": {
+            "title": "Alive",
+            "type": "boolean"
+          },
           "bars_repaired": {
             "title": "Bars Repaired",
             "type": "integer"
@@ -7215,6 +7366,17 @@
           "connected": {
             "title": "Connected",
             "type": "boolean"
+          },
+          "heartbeat_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat Age Seconds"
           },
           "last_message_age_seconds": {
             "anyOf": [
@@ -7234,6 +7396,8 @@
         },
         "required": [
           "connected",
+          "alive",
+          "heartbeat_age_seconds",
           "last_message_age_seconds",
           "reconnects",
           "bars_repaired"
@@ -7427,12 +7591,17 @@
             },
             "title": "Not Live",
             "type": "array"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
           }
         },
         "required": [
           "live",
           "backfilling",
           "gap",
+          "stale",
           "not_live"
         ],
         "title": "StreamSeries",
@@ -7454,7 +7623,8 @@
           "status": {
             "enum": [
               "backfilling",
-              "gap"
+              "gap",
+              "stale"
             ],
             "title": "Status",
             "type": "string"
@@ -9244,7 +9414,7 @@
                 }
               }
             },
-            "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted."
+            "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted, ops.alert."
           },
           "401": {
             "description": "Invalid credentials or expired, revoked, or missing session"
@@ -10448,6 +10618,36 @@
         "summary": "Market Trades",
         "tags": [
           "markets"
+        ]
+      }
+    },
+    "/api/v1/ops/alerts": {
+      "get": {
+        "description": "Collector/worker heartbeats, candle freshness and bot decisions: live checks and recorded alerts.",
+        "operationId": "ops_alerts_api_v1_ops_alerts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsAlerts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ops Alerts",
+        "tags": [
+          "ops"
         ]
       }
     },

@@ -1,0 +1,42 @@
+import { describe as suite, expect, it } from "vitest";
+import { describe, formatAge, unrecorded } from "@/components/ops-alerts-panel";
+import { translator } from "@/lib/i18n/translate";
+import type { OpsAlert, OpsCheck } from "@/lib/types";
+
+const t = translator("en");
+const collector: OpsCheck = {
+  key: "collector.heartbeat", kind: "telemetry", severity: "warning",
+  detail: { heartbeat_age_seconds: null, candles_fresh: true, limit_seconds: 180 },
+};
+const worker: OpsCheck = {
+  key: "worker.heartbeat", kind: "process", severity: "critical", detail: { heartbeat_age_seconds: 600, limit_seconds: 180 },
+};
+const recorded: OpsAlert = {
+  ...collector, status: "open", opened_at: "2026-12-21T07:00:00Z", last_seen_at: "2026-12-21T08:00:00Z",
+  resolved_at: null, reopen_count: 0,
+};
+
+suite("ops alerts panel", () => {
+  it("says whether a lost collector heartbeat is telemetry or data loss", () => {
+    expect(describe(t, collector)).toContain("no data is missing");
+    expect(describe(t, { ...collector, kind: "data", severity: "critical" })).toContain("real data loss");
+    expect(describe(t, worker)).toBe("Worker cron has not run for 10m: no market sync, order matching or bot decisions.");
+    expect(describe(t, {
+      key: "candles.stale.4h", kind: "data", severity: "critical",
+      detail: { timeframe: "4h", symbols: ["BTCUSDT", "ETHUSDT"], grace_seconds: 600 },
+    })).toBe("4h candles stale beyond 10m: BTCUSDT, ETHUSDT.");
+    expect(describe(t, {
+      key: "bot.decision_overdue.x", kind: "decisions", severity: "critical",
+      detail: { bot: "J1 4h", symbol: "BTCUSDT", interval: "4h", newest_open: "2026-12-21T04:00:00+00:00" },
+    })).toBe("Bot J1 4h (BTCUSDT 4h) has not decided on the 2026-12-21 04:00Z candle.");
+  });
+
+  it("formats heartbeat ages and flags checks no sweep recorded", () => {
+    expect(formatAge(t, null)).toBe("never seen");
+    expect(formatAge(t, 90)).toBe("90s");
+    expect(formatAge(t, 7200)).toBe("2h");
+    expect(unrecorded({ checked_at: "", checks: [collector, worker], alerts: [recorded] })).toEqual([worker]);
+    expect(unrecorded({ checked_at: "", checks: [collector], alerts: [{ ...recorded, status: "resolved", resolved_at: "x" }] }))
+      .toEqual([collector]);
+  });
+});

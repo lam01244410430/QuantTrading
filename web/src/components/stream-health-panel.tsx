@@ -16,12 +16,13 @@ export function formatLag(value: number | null) {
 
 export function streamState(health: StreamHealth) {
   if (!health.collector.connected) {
-    // No message ever and no tracked series: the opt-in collector was never started.
-    const { live, backfilling, gap } = health.series;
-    return health.collector.last_message_age_seconds === null && live + backfilling + gap === 0
-      ? "not_running" : "offline";
+    // No heartbeat ever and no tracked series: the opt-in collector was never started.
+    const { live, backfilling, gap, stale } = health.series;
+    return health.collector.heartbeat_age_seconds === null && health.collector.last_message_age_seconds === null
+      && live + backfilling + gap + stale === 0 ? "not_running" : "offline";
   }
-  if (health.series.gap > 0 || health.dead_letters > 0 || health.redis.over_max_entries) return "degraded";
+  const { gap, stale } = health.series;
+  if (gap + stale > 0 || health.dead_letters > 0 || health.redis.over_max_entries) return "degraded";
   return health.series.backfilling > 0 ? "backfilling" : "live";
 }
 
@@ -74,7 +75,7 @@ export function StreamHealthPanel() {
           {streamState(health) === "not_running"
             ? <p className="text-[var(--text-muted)]">{t("stream.notRunning")}</p> : null}
           <p className="font-mono text-meta text-[var(--text-muted)]">
-            {t("stream.summary", { stream: health.stream, live: health.series.live, backfilling: health.series.backfilling, gap: health.series.gap, reconnects: health.collector.reconnects, repaired: health.collector.bars_repaired, unpublished: health.outbox.unpublished, pending, dead: health.dead_letters })}
+            {t("stream.summary", { stream: health.stream, live: health.series.live, backfilling: health.series.backfilling, gap: health.series.gap, stale: health.series.stale, reconnects: health.collector.reconnects, repaired: health.collector.bars_repaired, unpublished: health.outbox.unpublished, pending, dead: health.dead_letters })}
           </p>
           <table className="w-full max-w-xl text-meta">
             <thead>

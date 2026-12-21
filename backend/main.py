@@ -17,7 +17,8 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, credentials, events, exchange, execution_costs, history, knowledge, live, market, monitor, runs, streams, studies, trading
+from . import auth, bots, credentials, events, exchange, execution_costs, history, knowledge, live, market, monitor, ops_health
+from . import runs, streams, studies, trading
 from . import training, training_store
 from .database import candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
@@ -30,7 +31,7 @@ from .schemas import (
     PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
     PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList, BotMonitor,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
-    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, StreamHealth,
+    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, OpsAlerts, StreamHealth,
     GlobalHaltStatus, LiveAccount, LiveActivity, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
     LiveCredentialsUpdate, LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
     TradingControls, PasswordConfirmation, PaperBotStatusRequest,
@@ -830,9 +831,16 @@ async def stream_health(request: Request, _admin: CurrentAdmin) -> StreamHealth:
     ))
 
 
+@router.get("/ops/alerts", tags=["ops"], responses=UNAUTHORIZED)
+async def ops_alerts(request: Request, admin: CurrentAdmin) -> OpsAlerts:
+    """Collector/worker heartbeats, candle freshness and bot decisions: live checks and recorded alerts."""
+    return OpsAlerts.model_validate(await ops_health.report(
+        request.app.state.engine, request.app.state.redis, admin.admin.username))
+
+
 @router.get("/events", tags=["ops"], responses={**UNAUTHORIZED, 200: {
     "content": {"text/event-stream": {"schema": {"type": "string"}}},
-    "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted.",
+    "description": "Server-Sent Events: ready, order.updated, order.filled, bot.event, risk.halted, ops.alert.",
 }}, response_class=StreamingResponse)
 async def account_events(request: Request, admin: CurrentAdmin):
     """Refresh hints for the signed-in admin; the stream ends after ten minutes and the client reconnects."""

@@ -440,7 +440,19 @@ def test_stream_health_requires_auth_and_reports_lag_percentiles(client, headers
     assert body["stream"] == "qt:candles:binance:spot"
     assert set(body["lag_seconds"]) == {"close_to_persisted", "relay", "consumer"}
     assert set(body["lag_seconds"]["relay"]) == {"p50", "p95", "p99", "samples"}
-    assert set(body["series"]) == {"live", "backfilling", "gap", "not_live"}
+    assert set(body["series"]) == {"live", "backfilling", "gap", "stale", "not_live"}
+    assert {"connected", "alive", "heartbeat_age_seconds"} <= set(body["collector"])
+
+
+@requires_compose
+def test_ops_alerts_requires_auth_and_reports_checks_and_alerts(client, headers):
+    assert client.get("/ops/alerts").status_code == 401
+    response = client.get("/ops/alerts", headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"checked_at", "checks", "alerts"}
+    # CI runs with market sync, worker cron and collector off: nothing is expected, nothing alerts.
+    assert body["checks"] == [] and body["alerts"] == []
 
 
 def test_caddy_routes_public_api_v1_to_backend():

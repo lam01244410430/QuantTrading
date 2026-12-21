@@ -286,6 +286,7 @@
 - [x] Dashboard i18n: English, Vietnamese, Chinese with a cookie-backed language switcher; exchange panel, server error texts, dates and the market chart header included.
 - [x] Production runs the stream collector (`deploy/deploy-aws.sh` defaults `COMPOSE_PROFILES=stream`); market source stays `rest`, bots stay `cron`.
 - [x] Stream health panel reports `not running` (not `offline`) when the opt-in collector was never started, as on production.
+- [x] Collector/worker alerts (ADR 041): heartbeat-backed `connected`, stale series, `ops_alerts` with telemetry vs data classification, dedupe and recovery; in-app panel and SSE.
 - [x] Backup restore drill from S3 into a throwaway container (2026-12-03).
 - [x] Phase 4 dashboard: BFF routes and `ExchangePanel` for sandbox orders, risk, kill switches and breaks. Verified against Binance Demo Trading from production.
 - [x] Phase 4: opt-in exchange sandbox bots (`paper_bots.venue = exchange`, migration `0016`); fake-exchange tests only.

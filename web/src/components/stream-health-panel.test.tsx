@@ -5,8 +5,10 @@ import type { StreamHealth } from "@/lib/types";
 const lag = { p50: null, p95: null, p99: null, samples: 0 };
 const base: StreamHealth = {
   stream: "qt:candles:binance:spot",
-  collector: { connected: true, last_message_age_seconds: 1, reconnects: 0, bars_repaired: 0 },
-  series: { live: 60, backfilling: 0, gap: 0, not_live: [] },
+  collector: {
+    connected: true, alive: true, heartbeat_age_seconds: 3, last_message_age_seconds: 1, reconnects: 0, bars_repaired: 0,
+  },
+  series: { live: 60, backfilling: 0, gap: 0, stale: 0, not_live: [] },
   lag_seconds: { close_to_persisted: lag, relay: lag, consumer: lag },
   outbox: { unpublished: 0, oldest_unpublished_age_seconds: null },
   redis: { entries: 0, over_max_entries: false, groups: [] },
@@ -25,9 +27,16 @@ describe("stream health panel", () => {
     expect(streamState({ ...base, series: { ...base.series, backfilling: 2 } })).toBe("backfilling");
     expect(streamState({ ...base, series: { ...base.series, backfilling: 2, gap: 1 } })).toBe("degraded");
     expect(streamState({ ...base, collector: { ...base.collector, connected: false } })).toBe("offline");
+    expect(streamState({ ...base, series: { ...base.series, live: 50, stale: 10 } })).toBe("degraded");
+    // Production on 2026-12-21: rows left by an earlier collector, nothing in this Redis.
     expect(streamState({
       ...base,
-      collector: { ...base.collector, connected: false, last_message_age_seconds: null },
+      collector: { ...base.collector, connected: false, alive: false, heartbeat_age_seconds: null, last_message_age_seconds: null },
+      series: { ...base.series, live: 10, stale: 50 },
+    })).toBe("offline");
+    expect(streamState({
+      ...base,
+      collector: { ...base.collector, connected: false, alive: false, heartbeat_age_seconds: null, last_message_age_seconds: null },
       series: { ...base.series, live: 0, backfilling: 0, gap: 0 },
     })).toBe("not_running");
   });

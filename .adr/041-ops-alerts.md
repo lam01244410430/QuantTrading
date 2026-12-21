@@ -1,0 +1,63 @@
+# ADR 041: Collector and worker alerts with stream-health liveness
+
+Date: 2026-12-21
+
+## Status
+
+Accepted
+
+## Context
+
+On 2026-12-21 the production stream-health API reported `collector.connected=false`,
+`last_message_age_seconds=null`, zero Redis entries and no consumer groups, while
+60/60 series were `live` and paper bots decided on schedule. Code tracing showed:
+
+- API, worker and collector share one PostgreSQL URL and one Redis URL (database 0)
+  through the Compose `x-database-env`/`x-worker-env` anchors; the API reads the same
+  stats key (`qt:collector:binance:spot`) that the collector writes.
+- Any running collector creates the `candle-monitor` consumer group within half a second
+  (`deliver` -> `consume_monitor` -> `paper.ensure_group(mkstream=True)`). `groups=[]`
+  therefore means no collector has run against that Redis, so `connected=false` was true.
+- The misleading values were the healthy-looking ones: `market_series_state.status`
+  never expires, so rows written by an earlier collector stayed `live`; candles stayed
+  fresh because the worker's one-minute REST sync (`QT_MARKET_SOURCE=rest`) fills them.
+- The opposite failure also existed: a collector killed without running its `finally`
+  leaves `connected=1`, and the API never consulted the 60-second `:alive` heartbeat that
+  the Compose healthcheck uses.
+
+No process alerted when the collector or the worker stopped.
+
+## Decision
+
+- Stream health counts `connected` only while the `:alive` heartbeat key exists, adds
+  `alive` and `heartbeat_age_seconds` (collector writes `heartbeat_ms` every 10 s) and
+  reports a `live` row whose cursor has stopped advancing as `stale`.
+- `backend/ops_health.py` evaluates four checks and records them in `ops_alerts`, one
+  row per key: collector heartbeat, worker heartbeat (`qt:worker:heartbeat`, no TTL),
+  closed candles per timeframe, and running bots that have not decided on a fresh bar.
+- Every alert has a kind. A lost collector heartbeat with fresh candles is `telemetry`
+  (warning: the stream path is down, no data is missing); with stale candles it is `data`
+  (critical). Stale candles are `data`; a dead worker cron is `process`; a bot behind
+  fresh candles is `decisions` (or `data` when its series is in `gap`).
+- Both survivors sweep: the worker cron every minute at second 25 and the collector
+  maintenance loop every minute. An open alert is refreshed, not reopened. A check that
+  passes resolves the alert; a relapse within 15 minutes reopens the same incident
+  (`reopen_count`). `GET /api/v1/ops/alerts` re-evaluates on read, so the dashboard shows
+  failures even when no sweeper is left, and the SSE stream emits `ops.alert` on changes.
+
+### Thresholds
+
+| Check | Threshold | Reason |
+| --- | --- | --- |
+| Collector heartbeat | 180 s | Renewed every 10 s with a 60 s TTL; three missed worker sweeps |
+| Worker heartbeat | 180 s | Cron runs each minute; one overrunning `scheduled_market_tick` (130 s timeout) does not fire it |
+| Candles 1m / 15m / 1h / 4h / 1d / 1w | next bar closed for more than 3 / 4 / 5 / 10 / 15 / 60 min | One missed one-minute REST sync or collector reconnect, wider for slow bars; well under one bar |
+| Bot decision | newest stored bar closed more than the same grace ago and not processed | The worker decides each minute on the newest stored bar |
+
+## Consequences
+
+- Alerts stay in the application (dashboard panel, SSE refetch, log lines). Telegram or
+  any other external channel is a separate product decision; no new service or secret.
+- Deployments without the collector and without market sync raise no collector or
+  candle alert; the worker alert needs a heartbeat that this worker wrote at least once.
+- Thresholds are code constants, not settings, so tests pin them.

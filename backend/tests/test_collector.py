@@ -174,7 +174,8 @@ async def exercise_collector(engine, redis):
             candles.c.timeframe == "15m", candles.c.is_closed.is_(True)))
         assert stored[0][0] == START + 14 * STEP
         health = await streams.stream_health(engine, redis)
-        assert health["series"]["gap"] == 1 and health["series"]["live"] == 1
+        # The 1m cursor sits in 2024, so its `live` row is reported stale against the real clock.
+        assert health["series"]["gap"] == 1 and health["series"]["stale"] == 1 and health["series"]["live"] == 0
         assert health["series"]["not_live"][0]["timeframe"] == "15m"
 
         # A retry that cannot reach REST keeps the series in `gap`, so orders and bots keep waiting.

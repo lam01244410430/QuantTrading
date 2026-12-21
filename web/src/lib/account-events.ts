@@ -1,6 +1,6 @@
 import * as React from "react";
 
-export const ACCOUNT_EVENT_TYPES = ["ready", "order.updated", "order.filled", "bot.event", "risk.halted"] as const;
+export const ACCOUNT_EVENT_TYPES = ["ready", "order.updated", "order.filled", "bot.event", "risk.halted", "ops.alert"] as const;
 export const ACCOUNT_EVENT = "qt:account-event";
 
 /**

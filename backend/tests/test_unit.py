@@ -56,8 +56,8 @@ def test_backtest_rejects_composite_strategy_without_composite_score(monkeypatch
 def test_worker_cron_jobs_can_be_disabled_for_compose_tests():
     assert worker_cron_jobs(disabled=True) == []
     active = worker_cron_jobs(disabled=False)
-    assert len(active) == 8
-    assert {job.name for job in active} >= {"cron:training_tick", "cron:training_news_tick"}
+    assert len(active) == 9
+    assert {job.name for job in active} >= {"cron:training_tick", "cron:training_news_tick", "cron:ops_health"}
     assert len({job.name for job in active}) == len(active)
 
 

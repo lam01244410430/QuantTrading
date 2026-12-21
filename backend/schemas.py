@@ -573,6 +573,8 @@ class StreamLag(BaseModel):
 
 class StreamCollector(BaseModel):
     connected: bool
+    alive: bool
+    heartbeat_age_seconds: float | None
     last_message_age_seconds: float | None
     reconnects: int
     bars_repaired: int
@@ -581,7 +583,7 @@ class StreamCollector(BaseModel):
 class StreamSeriesIssue(BaseModel):
     symbol: str
     timeframe: str
-    status: Literal["backfilling", "gap"]
+    status: Literal["backfilling", "gap", "stale"]
     last_closed_time: int | None
 
 
@@ -589,6 +591,7 @@ class StreamSeries(BaseModel):
     live: int
     backfilling: int
     gap: int
+    stale: int
     not_live: list[StreamSeriesIssue]
 
 
@@ -621,6 +624,27 @@ class StreamHealth(BaseModel):
     outbox: StreamOutbox
     redis: StreamRedis
     dead_letters: int
+
+
+class OpsCheck(BaseModel):
+    key: str
+    kind: Literal["telemetry", "data", "process", "decisions"]
+    severity: Literal["warning", "critical"]
+    detail: dict
+
+
+class OpsAlert(OpsCheck):
+    status: Literal["open", "resolved"]
+    opened_at: datetime
+    last_seen_at: datetime
+    resolved_at: datetime | None
+    reopen_count: int
+
+
+class OpsAlerts(BaseModel):
+    checked_at: datetime
+    checks: list[OpsCheck]
+    alerts: list[OpsAlert]
 
 
 class PaperTradeOrder(BaseModel):

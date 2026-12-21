@@ -20,11 +20,22 @@ STEPS = {
     "4h": timedelta(hours=4), "1d": timedelta(days=1), "1w": timedelta(weeks=1),
 }
 HEALTH_WINDOW = timedelta(hours=24)
+# How long after a bar's close it may take to be stored before the series counts as stale:
+# one missed one-minute REST sync or collector reconnect, wider for slower bars.
+GRACE = {
+    "1m": timedelta(minutes=3), "15m": timedelta(minutes=4), "1h": timedelta(minutes=5),
+    "4h": timedelta(minutes=10), "1d": timedelta(minutes=15), "1w": timedelta(hours=1),
+}
 logger = logging.getLogger(__name__)
 
 
 def stats_key(source=SOURCE):
     return f"qt:collector:{source[0]}:{source[1]}"
+
+
+def behind(last_open, timeframe, now):
+    """True when the bar after `last_open` closed more than the grace ago and is still missing."""
+    return last_open is None or now > last_open + 2 * STEPS[timeframe] + GRACE[timeframe]
 
 
 def of_source(table, source):
@@ -143,9 +154,14 @@ async def stream_health(engine, redis, source=SOURCE, group=MONITOR_GROUP, *, no
             market_series_state.c.symbol, market_series_state.c.timeframe))).all()
         dead_letters = await connection.scalar(select(func.count()).select_from(candle_dead_letters).where(
             candle_dead_letters.c.stream == stream))
-    counts = {"live": 0, "backfilling": 0, "gap": 0}
-    for row in series:
-        counts[row.status] += 1
+    # A `live` row whose cursor stopped advancing is stale: the collector that maintains it is gone.
+    statuses = [
+        "stale" if row.status == "live" and behind(row.last_closed_open_ts, row.timeframe, now) else row.status
+        for row in series
+    ]
+    counts = {"live": 0, "backfilling": 0, "gap": 0, "stale": 0}
+    for status in statuses:
+        counts[status] += 1
     groups = []
     for info in await group_info(redis, stream):
         name = paper.redis_text(info["name"])
@@ -160,11 +176,17 @@ async def stream_health(engine, redis, source=SOURCE, group=MONITOR_GROUP, *, no
     stats = {paper.redis_text(key): paper.redis_text(value)
              for key, value in (await redis.hgetall(stats_key(source))).items()}
     last_message = int(stats["last_message_ms"]) / 1000 if "last_message_ms" in stats else None
+    heartbeat = int(stats["heartbeat_ms"]) / 1000 if "heartbeat_ms" in stats else None
+    # The `connected` flag is cleared on a clean exit only; a killed collector leaves it set,
+    # so it counts only while the heartbeat key (renewed every 10 s, 60 s TTL) exists.
+    alive = bool(await redis.exists(f"{stats_key(source)}:alive"))
     entries = await redis.xlen(stream)
     return {
         "exchange": source[0], "market": source[1], "stream": stream, "window_seconds": int(HEALTH_WINDOW.total_seconds()),
         "collector": {
-            "connected": stats.get("connected") == "1",
+            "connected": alive and stats.get("connected") == "1",
+            "alive": alive,
+            "heartbeat_age_seconds": round(max(now.timestamp() - heartbeat, 0.0), 3) if heartbeat else None,
             "last_message_age_seconds": round(max(now.timestamp() - last_message, 0.0), 3) if last_message else None,
             "reconnects": int(stats.get("reconnects", 0)),
             "bars_repaired": int(stats.get("bars_repaired", 0)),
@@ -172,9 +194,9 @@ async def stream_health(engine, redis, source=SOURCE, group=MONITOR_GROUP, *, no
         "series": {
             **counts,
             "not_live": [{
-                "symbol": row.symbol, "timeframe": row.timeframe, "status": row.status,
+                "symbol": row.symbol, "timeframe": row.timeframe, "status": status,
                 "last_closed_time": int(row.last_closed_open_ts.timestamp()) if row.last_closed_open_ts else None,
-            } for row in series if row.status != "live"],
+            } for row, status in zip(series, statuses) if status != "live"],
         },
         "lag_seconds": {
             "close_to_persisted": percentiles(

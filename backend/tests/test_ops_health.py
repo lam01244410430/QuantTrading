@@ -1,0 +1,238 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
+from os import environ
+from uuid import uuid4
+
+import pytest
+from arq import create_pool
+from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from backend import collector, market, ops_health, runs, streams
+from backend.database import admins, market_series_state, ops_alerts, paper_bots
+
+compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
+NOW = datetime(2026, 12, 21, 8, 6, 58, tzinfo=timezone.utc)
+
+
+def last_closed(timeframe, now=NOW):
+    """Open time of the newest bar that has closed at `now` (bars align to the epoch, weeks to Monday)."""
+    step = streams.STEPS[timeframe]
+    origin = datetime(1970, 1, 5, tzinfo=timezone.utc) if timeframe == "1w" else datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return origin + ((now - origin) // step) * step - step
+
+
+def fresh_latest(now=NOW):
+    return {(symbol, timeframe): last_closed(timeframe, now)
+            for symbol in market.SYMBOLS for timeframe in market.TIMEFRAMES}
+
+
+def bot(interval="4h", processed=None, symbol="BTCUSDT", now=NOW):
+    return {"id": uuid4(), "name": f"J1 {interval}", "symbol": symbol, "interval": interval,
+            "last_candle_open_ts": processed if processed is not None else last_closed(interval, now)}
+
+
+def production_state(now=NOW, **changes):
+    """What production showed on 2026-12-21: 60 series rows, a fresh Redis, REST-fresh candles."""
+    observed = {
+        "collector_heartbeat": None, "worker_heartbeat": now - timedelta(seconds=30),
+        "series": {(symbol, timeframe): "live" for symbol in market.SYMBOLS for timeframe in market.TIMEFRAMES},
+        "latest": fresh_latest(now), "bots": [bot("4h", now=now), bot("15m", symbol="TRXUSDT", now=now)],
+        "market_sync": True,
+    }
+    return {**observed, **changes}
+
+
+def keys(checks):
+    return {check["key"]: (check["kind"], check["severity"]) for check in checks}
+
+
+def test_behind_allows_one_bar_plus_grace_per_timeframe():
+    for timeframe, grace in streams.GRACE.items():
+        step = streams.STEPS[timeframe]
+        opened = NOW - 2 * step - grace
+        assert not streams.behind(opened, timeframe, NOW)
+        assert streams.behind(opened - timedelta(seconds=1), timeframe, NOW)
+    assert streams.behind(None, "1m", NOW)
+
+
+def test_lost_collector_with_rest_fresh_candles_is_telemetry_not_data_loss():
+    assert keys(ops_health.evaluate(production_state(), NOW)) == {"collector.heartbeat": ("telemetry", "warning")}
+    alive = production_state(collector_heartbeat=NOW - timedelta(seconds=10))
+    assert ops_health.evaluate(alive, NOW) == []
+    expired = production_state(collector_heartbeat=NOW - ops_health.HEARTBEAT_LIMIT - timedelta(seconds=1))
+    [check] = ops_health.evaluate(expired, NOW)
+    assert check["detail"]["heartbeat_age_seconds"] == 181 and check["detail"]["candles_fresh"] is True
+    # A deployment that never ran the collector has no series rows and no heartbeat: nothing to alert.
+    assert ops_health.evaluate(production_state(series={}), NOW) == []
+
+
+def test_stale_candles_alert_per_timeframe_and_escalate_the_collector_alert():
+    # The 04:00 4h bar closed at 08:00; at 08:10 the 08:00 bar it follows should be stored too.
+    at = datetime(2026, 12, 21, 12, 10, 1, tzinfo=timezone.utc)
+    latest = fresh_latest(at)
+    for symbol in ("BTCUSDT", "ETHUSDT"):
+        latest[symbol, "4h"] -= timedelta(hours=4)
+    checks = ops_health.evaluate(production_state(at, latest=latest), at)
+    assert keys(checks) == {"candles.stale.4h": ("data", "critical"), "collector.heartbeat": ("data", "critical")}
+    stale = checks[0]
+    assert stale["detail"]["symbols"] == ["BTCUSDT", "ETHUSDT"] and stale["detail"]["grace_seconds"] == 600
+    # The 4h bot waits on its own stale series: the data alert covers it, not a decision alert.
+    behind = production_state(at, latest=latest, bots=[bot("4h", processed=latest["BTCUSDT", "4h"], now=at)])
+    assert "bot." not in str(keys(ops_health.evaluate(behind, at)))
+    # Inside the grace the late bar is not stale yet.
+    early = at - timedelta(seconds=2)
+    assert keys(ops_health.evaluate(production_state(early, latest=latest), early)) == {
+        "collector.heartbeat": ("telemetry", "warning")}
+    # With market sync off and no collector, an empty candle table is expected.
+    assert ops_health.evaluate(production_state(series={}, latest={}, market_sync=False, bots=[]), NOW) == []
+
+
+def test_worker_alert_needs_an_expired_heartbeat_not_a_missing_one():
+    alive = NOW - timedelta(seconds=10)
+    dead = production_state(collector_heartbeat=alive, worker_heartbeat=NOW - timedelta(minutes=4))
+    assert keys(ops_health.evaluate(dead, NOW)) == {"worker.heartbeat": ("process", "critical")}
+    assert ops_health.evaluate(production_state(collector_heartbeat=alive, worker_heartbeat=None), NOW) == []
+
+
+def test_overdue_decision_on_fresh_candles_is_a_worker_failure():
+    alive = NOW - timedelta(seconds=10)
+    behind = bot("15m", processed=last_closed("15m") - timedelta(minutes=15))
+    observed = production_state(collector_heartbeat=alive, bots=[behind])
+    closed = last_closed("15m") + timedelta(minutes=15)
+    assert ops_health.evaluate(observed, closed + streams.GRACE["15m"]) == []
+    [check] = ops_health.evaluate(observed, closed + streams.GRACE["15m"] + timedelta(seconds=1))
+    assert (check["key"], check["kind"]) == (f"bot.decision_overdue.{behind['id']}", "decisions")
+    assert check["detail"]["newest_open"] == last_closed("15m").isoformat()
+    gap = {**observed["series"], ("BTCUSDT", "15m"): "gap"}
+    [check] = ops_health.evaluate({**observed, "series": gap}, NOW)
+    assert check["kind"] == "data" and check["detail"]["series_gap"] is True
+
+
+async def with_services(dsn, test):
+    engine = create_async_engine(dsn)
+    redis = await create_pool(runs.redis_settings())
+    try:
+        await test(engine, redis)
+    finally:
+        await redis.aclose()
+        await engine.dispose()
+
+
+async def exercise_telemetry(engine, redis):
+    key = streams.stats_key()
+    await redis.delete(key, f"{key}:alive")
+    try:
+        old = datetime.now(timezone.utc) - timedelta(days=3)
+        async with engine.begin() as connection:
+            await connection.execute(insert(market_series_state), [
+                {"exchange": "binance", "market": "spot", "symbol": symbol, "timeframe": timeframe,
+                 "status": "live", "last_closed_open_ts": old}
+                for symbol in market.SYMBOLS for timeframe in ("15m", "1h", "4h", "1d", "1m", "1w")])
+        # Production: a fresh Redis and series rows a collector left behind long ago.
+        health = await streams.stream_health(engine, redis)
+        assert health["collector"]["connected"] is False and health["collector"]["alive"] is False
+        assert health["collector"]["heartbeat_age_seconds"] is None
+        # Cursors three days old are stale for every timeframe except 1w, though the rows still say `live`.
+        assert health["series"]["live"] == 10 and health["series"]["stale"] == 50
+        assert {item["timeframe"] for item in health["series"]["not_live"]} == {"1m", "15m", "1h", "4h", "1d"}
+        assert {item["status"] for item in health["series"]["not_live"]} == {"stale"}
+        # A killed collector never runs its `finally`: the flag stays 1 after the heartbeat expired.
+        await redis.hset(key, mapping={"connected": 1, "heartbeat_ms": int(old.timestamp() * 1000)})
+        health = await streams.stream_health(engine, redis)
+        assert health["collector"]["connected"] is False and health["collector"]["alive"] is False
+        assert health["collector"]["heartbeat_age_seconds"] > 86_400
+        await redis.set(f"{key}:alive", 1, ex=60)
+        assert (await streams.stream_health(engine, redis))["collector"]["connected"] is True
+        # A replacement that renews the heartbeat but cannot connect clears the stale flag first.
+
+        def refuse(_url):
+            raise OSError("unreachable")
+
+        service = collector.Collector(engine, None, redis, collector.Config(symbols=("BTCUSDT",), timeframes=("15m",)),
+                                      connect=refuse, sleep=lambda _: asyncio.sleep(0))
+        await redis.hset(key, mapping={"connected": 1})
+        await service.run(max_sessions=1)
+        health = await streams.stream_health(engine, redis)
+        assert health["collector"]["alive"] is True and health["collector"]["connected"] is False
+    finally:
+        await redis.delete(key, f"{key}:alive")
+
+
+@compose
+def test_stream_health_counts_heartbeat_and_stale_cursors(replay_database):
+    asyncio.run(with_services(replay_database, exercise_telemetry))
+
+
+async def exercise_lifecycle(engine, redis):
+    start = datetime.now(timezone.utc)
+    worker = {"key": "worker.heartbeat", "kind": "process", "severity": "critical", "detail": {"age": 200}}
+    collector = {"key": "collector.heartbeat", "kind": "telemetry", "severity": "warning", "detail": {}}
+
+    async def alert(key):
+        async with engine.connect() as connection:
+            return (await connection.execute(select(ops_alerts).where(ops_alerts.c.key == key))).one()
+
+    assert await ops_health.record(engine, [worker, collector], start) == [
+        ("opened", "worker.heartbeat", "critical"), ("opened", "collector.heartbeat", "warning")]
+    # Repeated failures refresh the open alert without a new transition.
+    later = start + timedelta(minutes=1)
+    assert await ops_health.record(engine, [{**worker, "detail": {"age": 260}}, collector], later) == []
+    row = await alert("worker.heartbeat")
+    assert (row.status, row.opened_at, row.last_seen_at, row.detail) == ("open", start, later, {"age": 260})
+    # Recovery resolves only what passes.
+    assert await ops_health.record(engine, [collector], start + timedelta(minutes=2)) == [
+        ("resolved", "worker.heartbeat", "critical")]
+    # A relapse inside the window reopens the same incident instead of opening a new one.
+    assert await ops_health.record(engine, [worker, collector], start + timedelta(minutes=5)) == [
+        ("reopened", "worker.heartbeat", "critical")]
+    row = await alert("worker.heartbeat")
+    assert (row.status, row.opened_at, row.resolved_at, row.reopen_count) == ("open", start, None, 1)
+    await ops_health.record(engine, [], start + timedelta(minutes=6))
+    relapse = start + timedelta(minutes=6) + ops_health.REOPEN_WINDOW
+    assert await ops_health.record(engine, [worker], relapse) == [("opened", "worker.heartbeat", "critical")]
+    row = await alert("worker.heartbeat")
+    assert (row.opened_at, row.reopen_count) == (relapse, 0)
+    assert (await alert("collector.heartbeat")).status == "resolved"
+
+    # The worker tick beats first, then sweeps; the report re-evaluates on read.
+    await redis.delete(ops_health.WORKER_HEARTBEAT_KEY)
+    try:
+        await ops_health.tick({"engine": engine, "redis": redis})
+        report = await ops_health.report(engine, redis, "admin")
+        assert "worker.heartbeat" not in {check["key"] for check in report["checks"]}
+        assert (await alert("worker.heartbeat")).status == "resolved"
+        await ops_health.beat_worker(redis, datetime.now(timezone.utc) - timedelta(minutes=10))
+        report = await ops_health.report(engine, redis, "admin")
+        assert "worker.heartbeat" in {check["key"] for check in report["checks"]}
+        assert {item["key"] for item in report["alerts"]} >= {"worker.heartbeat", "collector.heartbeat"}
+        # Bot alerts reach only the bot's owner.
+        bot_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(admins), [{"username": name, "password_hash": "x"} for name in ("old", "new")])
+            await connection.execute(insert(paper_bots).values(
+                id=bot_id, username="old", name="private", symbol="BTCUSDT", interval="15m",
+                strategy="sma_cross", params={}, order_notional_usdt=10, status="stopped"))
+        overdue = {"key": f"{ops_health.BOT_KEY}{bot_id}", "kind": "decisions", "severity": "critical",
+                   "detail": {"bot": "private"}}
+        await ops_health.record(engine, [overdue], datetime.now(timezone.utc))
+        assert overdue["key"] in {item["key"] for item in (await ops_health.report(engine, redis, "old"))["alerts"]}
+        assert overdue["key"] not in {item["key"] for item in (await ops_health.report(engine, redis, "new"))["alerts"]}
+    finally:
+        await redis.delete(ops_health.WORKER_HEARTBEAT_KEY)
+
+
+@compose
+def test_alerts_open_once_resolve_and_reopen(replay_database):
+    asyncio.run(with_services(replay_database, exercise_lifecycle))
+
+
+def test_stalled_one_minute_bot_alerts_although_candles_keep_arriving():
+    alive = NOW - timedelta(seconds=10)
+    stalled_at = last_closed("1m") - timedelta(minutes=10)
+    stalled = bot("1m", processed=stalled_at, symbol="TRXUSDT")
+    [check] = ops_health.evaluate(production_state(collector_heartbeat=alive, bots=[stalled]), NOW)
+    assert check["kind"] == "decisions" and check["detail"]["last_decision_open"] == stalled_at.isoformat()
+    # One bar behind and still inside the grace is not an alert.
+    late = bot("1m", processed=last_closed("1m") - timedelta(minutes=1), symbol="TRXUSDT")
+    assert ops_health.evaluate(production_state(collector_heartbeat=alive, bots=[late]), NOW) == []
