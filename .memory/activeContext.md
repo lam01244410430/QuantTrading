@@ -812,3 +812,7 @@ intents, separate from compounding research performance. API state labels these
 diagnostics `operational_observation`; live rotation remains refused, composite
 factor rotation is still outside runtime scope, H1 remains locked, and no real
 batch, live bot/order or deployment occurred.
+
+Q10-A proposal (`research/q10-2026-12/`): dollar-neutral long/short perps on the frozen Q8-B composite,
+3 trials N=111–113, comparator R2b-60 and gates unchanged. Proposed only: not in the ledger, not
+measured; needs Lam's approval, a long/short simulator PR and a perp kline snapshot first. N stays 110.
