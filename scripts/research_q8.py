@@ -462,6 +462,9 @@ def _daily_premium(client, symbol: str, day) -> list[tuple[int, str]]:
 def prepare_positioning(args) -> int:
     """Fetch daily open interest and premium-index (basis) closes for the Q8 universe."""
     out_dir = Path(args.out_dir)
+    if (out_dir / "positioning.json").exists():
+        print(f"{out_dir / 'positioning.json'} already exists; positioning data is fetched once")
+        return 0
     snapshot = read_snapshot(out_dir / "snapshot.json")
     start = datetime.fromisoformat(POSITIONING_START)
     end = datetime.fromtimestamp(snapshot["window"]["end_ms"] / 1000, timezone.utc)
