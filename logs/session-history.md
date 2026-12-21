@@ -1388,3 +1388,4 @@ No bot, holdout or production change.
 - `backend/ops_health.py`, table `ops_alerts` (0037), worker cron `cron:ops_health`, collector sweep, `GET /api/v1/ops/alerts`, SSE `ops.alert`, dashboard Operations alerts panel (en/vi/zh).
 - No production, bot, order or holdout change; external alert channel left for Lam.
 
+- 2026-12-21 (review round on PR #107): overdue bot decisions are timed from the first unprocessed bar (a stalled 1m bot alerted never before); the collector clears a predecessor's `connected` flag at start so a renewed heartbeat with no socket reads disconnected; `/ops/alerts` shows bot alerts only to the bot's owner.
