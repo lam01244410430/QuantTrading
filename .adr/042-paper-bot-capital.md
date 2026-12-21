@@ -13,7 +13,7 @@ bot's gain can hide another's loss, and the A6b monitor estimates per-bot result
   backfilled with `order_notional_usdt`, which is already the runtime budget (ADR 038) and the hedge
   sizing base (PR #90); new bots set it from the same value.
 - `GET /api/v1/paper/bots/capital` derives each bot's ledger read-only from its linked spot fills and
-  its `paper_account_movements` hedge rows, marked at the latest closed 1m candle. Return is P&L over
+  its `paper_account_movements` hedge rows, marked at the latest stored 1m candle, the same mark account equity uses. Return is P&L over
   the bot's own capital.
 - Nothing is netted away: overspending (`capital_exceeded`), an open hedge without its journal row
   (`hedge_journal_gap`, e.g. hedges opened before migration `0034`), unmarked holdings, and the

@@ -1393,5 +1393,6 @@ No bot, holdout or production change.
 ## 2026-12-22 — Per-bot paper capital (ADR 042)
 
 - Migration `0038_paper_bot_capital`: nullable-then-backfilled `paper_bots.capital_usdt` = `order_notional_usdt`, check `> 0`; round-trip test confirms orders and bot state are byte-identical after downgrade/upgrade.
-- `backend/bot_capital.py` + `GET /api/v1/paper/bots/capital`: per-bot cash from linked spot fills and hedge journal deltas, holdings/open hedge at the latest closed 1m close, return on own capital; flags overspend, open hedges without a journal row and unmarked holdings; reports account P&L not explained by bots.
+- `backend/bot_capital.py` + `GET /api/v1/paper/bots/capital`: per-bot cash from linked spot fills and hedge journal deltas, holdings/open hedge at the latest stored 1m close (same mark as account equity), return on own capital; flags overspend, open hedges without a journal row and unmarked holdings; reports account P&L not explained by bots.
 - Tests: `backend/tests/test_bot_capital.py` (independent loss/gain, overspend, hedge margin/fee/funding, journal gap, migration round trip, owner scope, auth). No production, order, or live change.
+- Review round on PR #109: report no longer seeds a paper account (`_read_balances`); unattributed P&L excludes open-hedge marks (account equity holds hedges at margin); BFF `GET /api/paper/bots/capital` added. Marks stay on `trading._latest_candle`, identical to account equity.
