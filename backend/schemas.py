@@ -763,7 +763,7 @@ class CompositeComponent(BaseModel):
 
     @model_validator(mode="after")
     def validate_period(self) -> "CompositeComponent":
-        minimum, maximum = STUDY_FEATURE_PERIODS[self.feature]
+        minimum, maximum = RESEARCH_FEATURE_PERIODS[self.feature]
         if not minimum <= self.period <= maximum:
             raise ValueError(f"composite: {self.feature} period must be between {minimum} and {maximum}")
         return self
@@ -1056,15 +1056,29 @@ PaperBotCreate = Annotated[
 
 
 ResearchSymbol = Annotated[str, Field(pattern=r"^[A-Z0-9]{2,15}USDT$")]
+ResearchFeatureName = StudyFeatureName | Literal["open_interest_change", "basis"]
+RESEARCH_FEATURE_PERIODS = {**STUDY_FEATURE_PERIODS, "open_interest_change": (1, 500), "basis": (1, 500)}
+
+
+class ResearchCompositeComponent(CompositeComponent):
+    """Composite component that may use offline-only positioning features (futures OI, basis)."""
+
+    feature: ResearchFeatureName
+
+
+class ResearchCompositeScore(CompositeScore):
+    components: Annotated[list[ResearchCompositeComponent], Field(min_length=1, max_length=6)]
 
 
 class ResearchRotationRequest(RotationRequest):
     """Offline research rotation over a registered universe wider than the paper symbols.
 
-    Never accepted by the API or bots, which validate against RotationRequest.
+    Never accepted by the API or bots, which validate against RotationRequest and
+    StudyFeatureName; the positioning features have no live data feed.
     """
 
     symbols: Annotated[list[ResearchSymbol], Field(min_length=2, max_length=30)]
+    composite: ResearchCompositeScore | None = None
 
 
 def rotation_parameter_grid(rotation: RotationRequest, grid: dict[str, list[int]]) -> list[dict[str, int]]:

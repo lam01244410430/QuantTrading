@@ -1352,6 +1352,27 @@ R2b-60 comparator on the same universe scored Sharpe 0.50, +55.9%, 7/13 folds.
 Discovery-period (2021-2022) cross-sectional IC did not carry into 2023-2026.
 No bot, holdout or production change.
 
+## 2026-12-21 — Q8-B open interest and basis registration
+
+- Added offline-only features `open_interest_change` and `basis` (`backend/features.py`) and research-only `ResearchCompositeComponent`/`ResearchCompositeScore`; API, paper bots and `StudyFeatureName` are unchanged.
+- `scripts/research_q8.py prepare-positioning` fetched daily OI (`data.binance.vision` UM metrics, last positive record of each UTC day) and premium-index 1d closes (monthly files, daily files for 4 days missing from them) for the 30 Q8-A symbols, 2021-12-01 to 2026-12-01. Coverage: premium complete; OI missing one December-2023 day for XLM, ZEC, THETA, XTZ, SNX.
+- Registered Q8-B before any measurement: hypotheses G01–G04 plus F04/F05, discovery [2022-02-01, 2023-08-01), N=103–110 reserved, gate unchanged at N=110. Review fixes on Q8-A: series validated before trials start; universe selection never overwrites its artifact.
+- No bot, holdout, production or order change.
+
+## 2026-12-21 — Q8-B measured: discovery pass, rotation fail
+
+- Discovery (N=103–108): G01 OI change 20 (IC 0.060, ICIR 0.303, q 0.00004) and G02 (0.063/0.289) pass; basis G03/G04 fail on ICIR (0.111/0.129); F05 0.292 and F04 0.190 pass. Selected G01+F05+F04.
+- Rotation (N=109–110): first run crashed in `CompositeReport` (research component re-validated against `STUDY_FEATURE_PERIODS`) before any metric; fixed by validating periods against `RESEARCH_FEATURE_PERIODS`, recorded `aborted` in the ledger and re-ran the same frozen config.
+- Result `d08dc60e…6a91`: Sharpe 0.25, return +7.1%, MDD 53.5%, 5/12 profitable folds, DSR 0.24, 1,846 fills; R2b-60 on the same universe Sharpe 0.50, +50.0%, 733 fills. Gate fails on verdict, DSR, folds and comparator.
+- No bot, holdout, production or order change.
+
+## 2026-12-21 — Q8-B review fixes
+
+- `open_interest_change` now requires every OI day in its window, as the registered data-quality rule states; it had used only the endpoints. Discovery rows are identical; the rotation trials were ledger-`aborted` (result `d08dc60e` superseded) and re-run with the same frozen config: Sharpe 0.25, +7.3%, 5/12 folds, DSR 0.25, 1,849 fills (`790cf9c0…438b`), still a fail.
+- `backend/factor_catalog.json` pins the new `backend/features.py` digest; momentum/volatility fixtures pass unchanged.
+- `prepare-positioning` refuses to overwrite a registered `positioning.json`.
+
+
 
 ## 2026-12-21 — Q7-A funding verdict date (Devin Review on PR #102)
 

@@ -16,6 +16,8 @@ FEATURES = {
     "atr_share": (2, 100),
     "taker_buy_ratio": (1, 500),
     "funding_rate": (1, 500),
+    "open_interest_change": (1, 500),
+    "basis": (1, 500),
 }
 
 
@@ -128,6 +130,33 @@ def compute(name: str, period: int, bars: Sequence[Mapping]) -> list[float | Non
             if start_ms is None or first_ms is None or start_ms < first_ms:
                 continue
             values[index] = float(running_sum / running_count)
+        return values
+
+    if name == "open_interest_change":
+        levels = []
+        for bar in bars:
+            try:
+                level = float(bar["open_interest"]) if bar.get("open_interest") is not None else None
+            except (TypeError, ValueError):
+                level = None
+            levels.append(level if level is not None and math.isfinite(level) and level > 0 else None)
+        for index in range(period, count):
+            if all(level is not None for level in levels[index - period:index + 1]):
+                values[index] = levels[index] / levels[index - period] - 1
+        return values
+
+    if name == "basis":
+        premiums = []
+        for bar in bars:
+            try:
+                premium = float(bar["premium"]) if bar.get("premium") is not None else None
+            except (TypeError, ValueError):
+                premium = None
+            premiums.append(premium if premium is not None and math.isfinite(premium) else None)
+        for index in range(period - 1, count):
+            window = premiums[index - period + 1:index + 1]
+            if all(value is not None for value in window):
+                values[index] = math.fsum(window) / period
         return values
 
     if name == "momentum":
