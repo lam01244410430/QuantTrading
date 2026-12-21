@@ -287,6 +287,8 @@ def test_execution_costs_split_by_bot_with_hedge_fees_and_funding(replay_databas
     spot_bot, hedge_bot = uuid4(), uuid4()
     now = datetime.now(timezone.utc)
 
+    deleted_bot = uuid4()
+
     def movement(kind, bot_id, free_delta, fee="0", detail=None, age=timedelta(hours=1)):
         return {
             "event_key": f"{kind}:{uuid4()}", "username": owner, "bot_id": bot_id, "order_id": None,
@@ -318,12 +320,15 @@ def test_execution_costs_split_by_bot_with_hedge_fees_and_funding(replay_databas
                         "qty": "10", "entry_price": "50", "exit_price": "48", "notional": "500",
                     }),
                     movement("hedge_funding", hedge_bot, "-9", age=timedelta(days=91)),
+                    # Journal rows outlive a deleted bot; its spot fills do not, so it is left out.
+                    movement("hedge_funding", deleted_bot, "-1"),
                 ])
             return await execution_costs.execution_costs(engine, owner, 90)
         finally:
             await engine.dispose()
 
     result = asyncio.run(scenario())
+    assert len(result.bots) == 2
     bots = {bot.name: bot for bot in result.bots}
     hedge, spot = bots["Hedge bot"], bots["Spot bot"]
     assert result.bots[0].name == "Hedge bot"

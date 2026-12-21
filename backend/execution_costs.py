@@ -160,7 +160,10 @@ async def execution_costs(engine, username: str, lookback_days: int) -> Executio
         )
         .where(
             paper_account_movements.c.username == username,
-            paper_account_movements.c.bot_id.is_not(None),
+            # A deleted bot's intents (and so its spot fills) are gone; report only bots that exist.
+            paper_account_movements.c.bot_id.in_(
+                select(paper_bots.c.id).where(paper_bots.c.username == username)
+            ),
             paper_account_movements.c.kind.in_(("hedge_open", "hedge_close", "hedge_funding")),
             paper_account_movements.c.occurred_at >= since,
         )
