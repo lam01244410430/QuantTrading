@@ -520,6 +520,33 @@ export interface ExecutionCostRow {
   delay_seconds_median: string | null;
 }
 
+export interface PaperBotCapital {
+  bot_id: string;
+  name: string;
+  status: string;
+  capital_usdt: string;
+  cash_usdt: string;
+  holdings_usdt: string;
+  hedge_unrealized_usdt: string;
+  equity_usdt: string;
+  pnl_usdt: string;
+  return_pct: string;
+  fees_usdt: string;
+  fills: number;
+  capital_exceeded: boolean;
+  hedge_journal_gap: boolean;
+  unmarked_symbols: string[];
+}
+
+export interface PaperBotCapitalReport {
+  bots: PaperBotCapital[];
+  allocated_capital_usdt: string;
+  account_equity_usdt: string;
+  account_pnl_usdt: string;
+  bots_pnl_usdt: string;
+  unattributed_pnl_usdt: string;
+}
+
 export interface ExecutionCosts {
   lookback_days: number;
   min_fills: number;
