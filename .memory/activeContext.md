@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-21 — Q8-A registered (N=91-102), not yet measured.** 30-symbol universe by 2020-Q4 volume (`research/q8-2026-12/`), same Q7-A hypotheses/thresholds, breadth 24, top-k 6, R2b-60 comparator on the same universe. Q8-B (open interest/basis) next; Binance metrics archive starts 2021-12 for most symbols, so Q8-B needs its own discovery window. H1 locked.
+
 **2026-12-21 — Q7-B funding re-measurement: insufficient_factors.** Series cut at
 2026-12-01 (last published funding print); full Q7-A panel re-run with funding
 measured. F07 IC 0.050, ICIR 0.141 (< 0.15), q 0.043; F08 IC 0.028, ICIR 0.076.

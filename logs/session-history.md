@@ -1326,3 +1326,18 @@ Q7-B measured: `insufficient_factors`. F07 (funding 20, low) IC 0.050, ICIR
 0.141, q 0.043 misses only the ICIR 0.15 threshold, as does F10 (0.138). F08
 fails. F01-F06/F09-F10 reproduce the Q7-A values. Rotation trials N=89-90
 recorded `blocked`; no rotation run, bot, holdout or production change.
+
+## 2026-12-21 — Q8-A wider universe (registered before measurement)
+
+Lam chose both new directions (A: ~30 symbols, B: open interest/basis) as
+separate registered batches. Q8-A universe rule (`scripts/research_q8.py`,
+fixed before any return was measured): current Binance Spot USDT pairs, no
+stablecoin/fiat/leveraged/wrapped bases, full 2020-Q4 daily bars and a UM
+funding archive from 2021-01, ranked by 2020-Q4 close x volume; top 30 with
+gap-free bars kept (none skipped). Snapshot `[2021-01-01, 2026-12-01)`, 30 x
+2160 bars, full taker and funding coverage. Same ten hypotheses, thresholds,
+discovery window and costs as Q7-A; breadth 24 (8/10 scaled), rotation top-k 6
+(2/10 scaled) with policy caps, comparator R2b-60 on the same 30 symbols.
+Trials N=91-102 reserved in the shared ledger. Rotation uses the offline
+`ResearchRotationRequest` (up to 30 symbols); paper bots keep the 10-symbol
+`RotationRequest`. Known limit: survivorship (only symbols still listed).
