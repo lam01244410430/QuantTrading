@@ -1401,4 +1401,3 @@ No bot, holdout or production change.
 ## 2026-12-22 — Q10-A research proposal (not measured)
 
 - `research/q10-2026-12/q10a-proposal.json` + README: market-neutral long/short on UM perps with the frozen Q8-B composite (G01, F05, F04), long top 5 / short bottom 5, costs 0.1% + 5 bps + actual funding per leg, rebalance grid {7, 14, 28}, trials N=111–113, R2b-60 comparator and DSR/fold gates unchanged, stopping rules and preconditions. Ledger untouched (N=110), no data fetched, no run, H1 locked.
-||||||| 4f6ed6a

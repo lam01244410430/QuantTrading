@@ -328,4 +328,3 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Operator visibility/docs cleanup: roadmap/API/Vietnamese beginner docs updated for ADR 038/039 semantics, composite/rotation admission, fixed-budget runtime parity and observational diagnostics; duplicate ADR 017 files disambiguated without renumbering. No visual UI added.
 - [x] Per-fold turnover and trading costs in every walk-forward report (fees, turnover, modelled slippage, hedge funding, cost %) and per-bot paper costs in `GET /paper/execution-costs` (`bots`).
 - [ ] Q10-A long/short perps proposal (`research/q10-2026-12/`), awaiting approval; N=110 unchanged.
-||||||| 4f6ed6a
