@@ -1351,3 +1351,10 @@ drawdown 55.9%, 4/13 profitable folds, DSR 0.20 at N=102, verdict `weak`. The
 R2b-60 comparator on the same universe scored Sharpe 0.50, +55.9%, 7/13 folds.
 Discovery-period (2021-2022) cross-sectional IC did not carry into 2023-2026.
 No bot, holdout or production change.
+
+## 2026-12-21 — Q8-B open interest and basis registration
+
+- Added offline-only features `open_interest_change` and `basis` (`backend/features.py`) and research-only `ResearchCompositeComponent`/`ResearchCompositeScore`; API, paper bots and `StudyFeatureName` are unchanged.
+- `scripts/research_q8.py prepare-positioning` fetched daily OI (`data.binance.vision` UM metrics, last positive record of each UTC day) and premium-index 1d closes (monthly files, daily files for 4 days missing from them) for the 30 Q8-A symbols, 2021-12-01 to 2026-12-01. Coverage: premium complete; OI missing one December-2023 day for XLM, ZEC, THETA, XTZ, SNX.
+- Registered Q8-B before any measurement: hypotheses G01–G04 plus F04/F05, discovery [2022-02-01, 2023-08-01), N=103–110 reserved, gate unchanged at N=110. Review fixes on Q8-A: series validated before trials start; universe selection never overwrites its artifact.
+- No bot, holdout, production or order change.
