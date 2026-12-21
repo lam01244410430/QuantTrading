@@ -202,3 +202,14 @@ async def exercise_lifecycle(engine, redis):
 @compose
 def test_alerts_open_once_resolve_and_reopen(replay_database):
     asyncio.run(with_services(replay_database, exercise_lifecycle))
+
+
+def test_stalled_one_minute_bot_alerts_although_candles_keep_arriving():
+    alive = NOW - timedelta(seconds=10)
+    stalled_at = last_closed("1m") - timedelta(minutes=10)
+    stalled = bot("1m", processed=stalled_at, symbol="TRXUSDT")
+    [check] = ops_health.evaluate(production_state(collector_heartbeat=alive, bots=[stalled]), NOW)
+    assert check["kind"] == "decisions" and check["detail"]["last_decision_open"] == stalled_at.isoformat()
+    # One bar behind and still inside the grace is not an alert.
+    late = bot("1m", processed=last_closed("1m") - timedelta(minutes=1), symbol="TRXUSDT")
+    assert ops_health.evaluate(production_state(collector_heartbeat=alive, bots=[late]), NOW) == []

@@ -110,8 +110,10 @@ def evaluate(observed, now):
         newest = observed["latest"].get(series)
         if newest is None or bot["symbol"] in stale.get(bot["interval"], ()):
             continue  # the candle check already reports missing data
-        processed = bot["last_candle_open_ts"]
-        if (processed is None or processed < newest) and now > newest + STEPS[bot["interval"]] + GRACE[bot["interval"]]:
+        processed, step = bot["last_candle_open_ts"], STEPS[bot["interval"]]
+        # Count from the first bar the bot has not processed, so fresh bars cannot keep resetting the clock.
+        pending = newest if processed is None else processed + step
+        if (processed is None or processed < newest) and now > pending + step + GRACE[bot["interval"]]:
             gap = observed["series"].get(series) == "gap"
             checks.append({
                 "key": f"bot.decision_overdue.{bot['id']}", "kind": "data" if gap else "decisions",
