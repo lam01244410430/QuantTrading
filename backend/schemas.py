@@ -170,6 +170,37 @@ class PaperAccount(BaseModel):
     pnl_usdt: SignedDecimal
 
 
+class PaperBotCapital(BaseModel):
+    """One bot measured on its own capital: its fills and hedges only (ADR 042)."""
+    bot_id: UUID
+    name: str
+    status: str
+    capital_usdt: Price
+    cash_usdt: SignedDecimal
+    holdings_usdt: SignedDecimal
+    hedge_unrealized_usdt: SignedDecimal
+    equity_usdt: SignedDecimal
+    pnl_usdt: SignedDecimal
+    return_pct: SignedDecimal
+    fees_usdt: Price
+    fills: int
+    # Its cash went below zero: the shared account funded it beyond its capital.
+    capital_exceeded: bool
+    # An open hedge whose opening was never journaled; its opening fee is missing from cash.
+    hedge_journal_gap: bool
+    unmarked_symbols: list[str]
+
+
+class PaperBotCapitalReport(BaseModel):
+    bots: list[PaperBotCapital]
+    allocated_capital_usdt: Price
+    account_equity_usdt: Price
+    account_pnl_usdt: SignedDecimal
+    bots_pnl_usdt: SignedDecimal
+    # Account P&L no bot explains: manual orders, deleted bots and journal gaps.
+    unattributed_pnl_usdt: SignedDecimal
+
+
 PaperRiskDecimal = Annotated[str, Field(pattern=r"^[0-9]{1,10}(\.[0-9]{1,8})?$")]
 
 

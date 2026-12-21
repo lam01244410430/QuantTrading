@@ -17,7 +17,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import auth, bots, credentials, events, exchange, execution_costs, history, knowledge, live, market, monitor, ops_health
+from . import auth, bot_capital, bots, credentials, events, exchange, execution_costs, history, knowledge, live, market, monitor, ops_health
 from . import runs, streams, studies, trading
 from . import training, training_store
 from .database import candles as candle_table, create_engine
@@ -29,7 +29,7 @@ from .schemas import (
     Candle, CandleList, DepthLimit, LoginRequest, LoginResponse, MarketDepth, MarketInterval,
     MarketList, MarketTicker, MarketTrades, PaperOrderRequest, PaperOrderStatus, PaperTradeOrder,
     PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
-    PaperBot, PaperBotCreate, PaperBotList, PaperBotEventList, BotMonitor,
+    PaperBot, PaperBotCapitalReport, PaperBotCreate, PaperBotList, PaperBotEventList, BotMonitor,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
     KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, OpsAlerts, StreamHealth,
     GlobalHaltStatus, LiveAccount, LiveActivity, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
@@ -373,6 +373,11 @@ async def resume_paper_risk(request: Request, admin: CurrentAdmin) -> PaperRiskS
 @router.get("/paper/bots", tags=["paper"], responses=UNAUTHORIZED)
 async def list_paper_bots(request: Request, admin: CurrentAdmin) -> PaperBotList:
     return PaperBotList(bots=await bots.list_bots(request.app.state.engine, admin.admin.username))
+
+
+@router.get("/paper/bots/capital", tags=["paper"], responses=UNAUTHORIZED)
+async def paper_bot_capital(request: Request, admin: CurrentAdmin) -> PaperBotCapitalReport:
+    return await bot_capital.capital_report(request.app.state.engine, admin.admin.username)
 
 
 @router.post(

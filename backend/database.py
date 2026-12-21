@@ -183,6 +183,8 @@ paper_bots = Table(
     Column("signal_spec", JSONB),
     Column("rotation_spec", JSONB),
     Column("order_notional_usdt", Numeric, nullable=False),
+    # The bot's own paper capital for performance accounting; fixed at creation (ADR 042).
+    Column("capital_usdt", Numeric),
     Column("status", String(12), nullable=False),
     Column("position_qty", Numeric, nullable=False, server_default="0"),
     Column("venue", String(8), nullable=False, server_default="paper"),
@@ -204,6 +206,7 @@ paper_bots = Table(
     CheckConstraint("position_qty >= 0"),
     CheckConstraint("venue IN ('paper', 'exchange', 'live')", name="ck_paper_bots_venue"),
     CheckConstraint("risk_pct > 0 AND risk_pct <= 100", name="ck_paper_bots_risk_pct"),
+    CheckConstraint("capital_usdt > 0", name="ck_paper_bots_capital_usdt"),
 )
 Index("ix_paper_bots_owner_created", paper_bots.c.username, paper_bots.c.created_at)
 

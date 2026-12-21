@@ -1748,7 +1748,7 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
             }
         result = await connection.execute(insert(paper_bots).values(
             id=uuid4(), username=username, **values, status="running",
-            position_qty=Decimal("0"),
+            position_qty=Decimal("0"), capital_usdt=values["order_notional_usdt"],
             last_candle_open_ts=await _baseline_open(
                 connection, body.symbol, body.interval, now,
             ),

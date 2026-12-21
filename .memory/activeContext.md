@@ -820,6 +820,11 @@ collector in parallel with REST/cron, Telegram wiring proposal without new secre
 production deploy, stream and Telegram remain separate Lam decisions. Ops alerts are not yet forwarded
 to Telegram (needs a small code PR: `ops_alerts.changed_at` + `telegram.alerts()`).
 
+Per-bot paper capital (ADR 042, migration `0038`): `paper_bots.capital_usdt` backfilled from
+`order_notional_usdt`; read-only `GET /api/v1/paper/bots/capital` reports each bot's equity and return
+on its own capital with `capital_exceeded`, `hedge_journal_gap`, `unmarked_symbols` and unattributed
+account P&L. Shared balance, pre-trade checks, hedge cap and running orders unchanged.
+
 Q10-A proposal (`research/q10-2026-12/`): dollar-neutral long/short perps on the frozen Q8-B composite,
 3 trials N=111–113, comparator R2b-60 and gates unchanged. Proposed only: not in the ledger, not
 measured; needs Lam's approval, a long/short simulator PR and a perp kline snapshot first. N stays 110.
