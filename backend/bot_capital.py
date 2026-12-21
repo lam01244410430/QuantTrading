@@ -85,8 +85,9 @@ async def capital_report(engine, username: str) -> PaperBotCapitalReport:
             row = await trading._latest_candle(connection, symbol)
             if row is not None:
                 marks[symbol] = Decimal(row.close)
-        balances = await trading._account_balances(connection, username)
-        account_equity = await trading._equity_usdt(connection, balances)
+        # Read only: an account never seeded is still at its starting balance.
+        balances = await trading._read_balances(connection, username)
+        account_equity = await trading._equity_usdt(connection, balances) if balances else trading.STARTING_USDT
 
     spot = defaultdict(lambda: {"cash": ZERO, "fees": ZERO, "fills": 0, "holdings": defaultdict(lambda: ZERO)})
     for row in orders:
