@@ -1351,7 +1351,6 @@ drawdown 55.9%, 4/13 profitable folds, DSR 0.20 at N=102, verdict `weak`. The
 R2b-60 comparator on the same universe scored Sharpe 0.50, +55.9%, 7/13 folds.
 Discovery-period (2021-2022) cross-sectional IC did not carry into 2023-2026.
 No bot, holdout or production change.
-||||||| d3ca39e
 
 
 ## 2026-12-21 — Q7-A funding verdict date (Devin Review on PR #102)

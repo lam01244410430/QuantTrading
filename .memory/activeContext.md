@@ -2,7 +2,6 @@
 
 **2026-12-21 — Q8-A (N=91-102): discovery pass, rotation fail.** 30-symbol universe by 2020-Q4 volume (`research/q8-2026-12/`). Discovery selected F05 (low vol) + F04 (MA gap 60, low); the composite rotation OOS 2023-2026 had Sharpe 0.08, -13.8%, 4/13 folds, DSR 0.20 at N=102, below R2b-60 on the same universe (0.50). Q8-B (open interest/basis) next with its own discovery window (metrics archive starts 2021-12). H1 locked.
 
-||||||| d3ca39e
 
 **2026-12-21 — Q7-A funding verdict date fix (Devin Review on PR #102).**
 Discovery now refuses to turn a trailing funding archive gap into missing
