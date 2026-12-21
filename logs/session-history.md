@@ -1401,4 +1401,3 @@ No bot, holdout or production change.
 ## 2026-12-22 — Deploy plan for ops alerts (docs only)
 
 - `docs/deploy-ops-alerts.md`: scope (migrations `0037`/`0038` additive, code rollback without downgrade), pre-deploy checklist (backup, alembic current, read-only bot/order snapshot, live-off check without printing values), deploy commands with explicit `COMPOSE_PROFILES=` (deploy-aws.sh defaults to `stream`), post-deploy expectations (exactly one `collector.heartbeat` telemetry warning without stream), stream collector in parallel with REST/cron, and Telegram wiring proposal. Found: ops alerts are not forwarded to Telegram today; repo has no GCP deploy script. No deploy, no production access.
-||||||| 4f6ed6a
