@@ -1408,3 +1408,7 @@ No bot, holdout or production change.
 - `backend/bot_capital.py` + `GET /api/v1/paper/bots/capital`: per-bot cash from linked spot fills and hedge journal deltas, holdings/open hedge at the latest stored 1m close (same mark as account equity), return on own capital; flags overspend, open hedges without a journal row and unmarked holdings; reports account P&L not explained by bots.
 - Tests: `backend/tests/test_bot_capital.py` (independent loss/gain, overspend, hedge margin/fee/funding, journal gap, migration round trip, owner scope, auth). No production, order, or live change.
 - Review round on PR #109: report no longer seeds a paper account (`_read_balances`); unattributed P&L excludes open-hedge marks (account equity holds hedges at margin); BFF `GET /api/paper/bots/capital` added. Marks stay on `trading._latest_candle`, identical to account equity.
+
+## 2026-12-22 — Q10-A research proposal (not measured)
+
+- `research/q10-2026-12/q10a-proposal.json` + README: market-neutral long/short on UM perps with the frozen Q8-B composite (G01, F05, F04), long top 5 / short bottom 5, costs 0.1% + 5 bps + actual funding per leg, rebalance grid {7, 14, 28}, trials N=111–113, R2b-60 comparator and DSR/fold gates unchanged, stopping rules and preconditions. Ledger untouched (N=110), no data fetched, no run, H1 locked.

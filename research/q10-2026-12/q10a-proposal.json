@@ -1,0 +1,87 @@
+{
+  "artifact_type": "q10a_proposal",
+  "schema_version": 1,
+  "status": "proposed_not_measured",
+  "measurement_authority": "Lam must approve measuring Q10-A; H1 stays locked and is not part of this batch",
+  "hypothesis": "The Q8-B discovery composite (G01 open_interest_change 20 low, F05 volatility 20 low, F04 ma_gap 60 low) ranks the 30-symbol cross-section, but a long-only top-6 spot rotation cannot earn the short side of that ranking. A dollar-neutral long/short book on UM perpetuals tests the full spread with the factors frozen, adding no factor trials.",
+  "inputs": {
+    "q8_snapshot_sha256": "cfa0c670dd01c1a5951c4381a54970db4f3e5761cbb20a8922120abced1b5a2a",
+    "q8_positioning_sha256": "5305960acccedac88671e47fcee788f47bb3d943233c6e24c8b4f1c675aa1f65",
+    "q8b_preregistration_sha256": "2df3c15cba8501ab6c49cb9ea3627d966f41c85f61f348ee9018554b5e209fad",
+    "q8b_factor_discovery_sha256": "89e9eafa961bc1867db5a8c74ea8b46cba903bb61b044088976abe86a97d8a95",
+    "q8b_results_sha256": "790cf9c068825f14c9b1b920de97f3bae4b5353eb77afbcbbc7220273e2e438b",
+    "new_snapshot": "UM perpetual 1d klines for the same 30 symbols from data.binance.vision futures/um monthly klines, 2021-05-01 to 2026-12-01 exclusive; a missing day leaves the symbol unavailable for every window covering it, nothing imputed"
+  },
+  "universe": "the Q8 30 symbols, unchanged (survivorship bias as recorded in Q8)",
+  "signal": {
+    "components": [
+      {"id": "G01", "feature": "open_interest_change", "period": 20, "direction": "low"},
+      {"id": "F05", "feature": "volatility", "period": 20, "direction": "low"},
+      {"id": "F04", "feature": "ma_gap", "period": 60, "direction": "low"}
+    ],
+    "score": "equal-weight mean of cross-sectional z-scores at the rebalance bar's close, from data closed at or before that bar",
+    "feature_definitions": "exactly as frozen in q8b-preregistration.json and backend/features.py at the registration commit",
+    "min_symbols": 24
+  },
+  "portfolio": {
+    "long": "top 5 by score, equal weight",
+    "short": "bottom 5 by score, equal weight",
+    "gross_exposure": "1.0 of equity (0.5 long, 0.5 short), dollar neutral at each rebalance",
+    "leverage": "1x isolated per leg; no regime filter (market neutral by construction)",
+    "execution": "next bar open after the signal bar",
+    "max_weight_per_symbol": "0.10 of equity"
+  },
+  "costs": {
+    "fee_rate": "0.001 per fill, the frozen spot rate (perp taker is lower; not loosened)",
+    "slippage_bps": "5 per fill",
+    "funding": "actual 8h funding prints from the Q8 snapshot: longs pay positive funding, shorts receive it; a missing print leaves the symbol unavailable for that bar",
+    "per_fold_report": "fills, turnover, fees, modelled slippage, funding, cost_pct (PR #108 fields)"
+  },
+  "walk_forward": {
+    "train_bars": 800,
+    "test_bars": 100,
+    "out_of_sample": "2023-08-19 to 2026-11-30, the Q8-B folds (about 12)",
+    "rebalance_grid": [7, 14, 28],
+    "selection": "per fold, the rebalance with the best train Sharpe; the gate scores that procedure",
+    "rebalance_anchor": "fold_start + train_bars, reset each fold"
+  },
+  "trials": [
+    {"id": "Q10-A-rebalance-7", "n": 111, "rebalance_bars": 7},
+    {"id": "Q10-A-rebalance-14", "n": 112, "rebalance_bars": 14},
+    {"id": "Q10-A-rebalance-28", "n": 113, "rebalance_bars": 28}
+  ],
+  "ledger": {"start_n": 110, "end_n": 113, "rule": "trials are appended to research/quant-upgrade-2026-12/ledger.jsonl at registration, before any measurement; an aborted run stays in the ledger with its reason"},
+  "comparator": {
+    "id": "R2b-60",
+    "definition": "unchanged from q8b-preregistration.json: momentum 60, top 6, rebalance 7, regime SMA 200, absolute filter, same 30 symbols, reset each fold",
+    "reason": "the frozen comparator is kept; a market-neutral comparator would be a new choice made after seeing Q8"
+  },
+  "gate": {
+    "deflated_sharpe_min": 0.6,
+    "trials_n": 113,
+    "min_folds": 4,
+    "min_profitable_folds": 7,
+    "min_oos_fills": 10,
+    "oos_sharpe_vs_comparator": "candidate >= R2b-60 on the same 30 symbols",
+    "after_costs": "every gate metric is net of fees, slippage and funding",
+    "feasibility_report": "per-fold cost_pct and the largest single-symbol position as a share of its 30-day median quote volume at 10,000 USDT; reported, not a pass criterion"
+  },
+  "stopping_rules": [
+    "one run per trial on the frozen configuration; no parameter, universe, cost or comparator change after any result",
+    "if the gate fails, Q10-A is reported as failed with all numbers; no follow-up variant on the same out-of-sample window",
+    "a code defect found after measurement: record the run as aborted with its reason, fix, rerun the identical frozen configuration, report old and new numbers",
+    "a pass is not admission: it still needs H1 confirmation after Lam opens the holdout, and a separate paper admission"
+  ],
+  "preconditions_before_measurement": [
+    "Lam approves measuring Q10-A",
+    "a reviewed and merged PR adds a dollar-neutral long/short perpetual simulator with tests (short P&L, per-leg funding, rebalance to neutral, no look-ahead)",
+    "the UM perpetual kline snapshot is built, gap-checked and hashed",
+    "the registration (this proposal frozen with code and snapshot hashes) is committed and the trials are appended to the ledger before the first run"
+  ],
+  "known_limits": [
+    "survivorship: symbols still trading in 2026-12",
+    "the out-of-sample window is the one Q8-A/Q8-B already used; DSR counts all 113 trials",
+    "open interest starts 2021-12-01, so early training windows have fewer G01 observations",
+    "shorting small caps on perpetuals has borrow-free but liquidation and funding-spike risk not modelled beyond 1x isolated"
+  ]
+}
