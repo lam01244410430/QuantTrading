@@ -14,6 +14,14 @@ from .research_data import SnapshotError, attach_funding_rows, verify_snapshot
 # whose observed gap is sixteen hours.
 MAX_FUNDING_GAP_MS = 8 * 3_600_000 + 60_000
 
+# Plan §7.5(2): a trailing funding archive gap becomes missing evidence only from
+# the 31/12/2026 freeze date; before that the measurement waits.
+FUNDING_VERDICT_DATE = datetime(2026, 12, 31, tzinfo=timezone.utc)
+
+
+class FundingEvidencePending(RuntimeError):
+    """The funding archive is incomplete and the registered verdict date has not come."""
+
 
 def _funding_gap_intervals(times: Sequence[int], start_ms: int, end_ms: int) -> list[tuple[int, int]]:
     if not times:
@@ -72,6 +80,18 @@ def drop_all_funding(series: dict[str, list[dict]]) -> None:
             row.pop("funding_first_ms", None)
 
 
+def funding_verdict_pending(snapshot: Mapping, preregistration: Mapping) -> bool:
+    measures_funding = any(
+        hypothesis["feature"] == "funding_rate"
+        for hypothesis in preregistration["factor_measurement"]["hypotheses"]
+    )
+    return (
+        measures_funding
+        and bool(trailing_funding_gap_symbols(snapshot))
+        and datetime.now(timezone.utc) < FUNDING_VERDICT_DATE
+    )
+
+
 def series_from_snapshot(snapshot: Mapping) -> dict[str, list[dict]]:
     """Convert a verified canonical snapshot into aligned per-symbol bar series."""
     errors = verify_snapshot(snapshot)
@@ -113,6 +133,11 @@ def measure_factor_discovery(
         # funding family missing evidence (undefined, p=1 in BH/Holm), not a partial
         # measurement on the covered prefix.
         missing = trailing_funding_gap_symbols(snapshot)
+        if missing and funding_verdict_pending(snapshot, preregistration):
+            raise FundingEvidencePending(
+                f"funding archive incomplete for {', '.join(missing)}; "
+                f"wait until {FUNDING_VERDICT_DATE.date().isoformat()} (plan §7.5(2))"
+            )
         if missing:
             drop_all_funding(series)
             funding_evidence = {"status": "missing", "reason": "trailing_archive_gap", "symbols": missing}
