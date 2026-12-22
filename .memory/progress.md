@@ -1,5 +1,8 @@
 # Progress
 
+- Audit evidence is becoming externally verifiable: operators can read bounded newest-first caller-owned plus system audit rows through the authenticated ops API/BFF without direct database access, while defensive recursive redaction reduces the blast radius if a future audit writer accidentally records a sensitive field.
+
+
 - Deployment provenance is implemented as a read-only ops endpoint: backend images can carry git revision/branch/dirty/deploy timestamp as non-secret build-time environment, and authenticated operators can compare it with the live Alembic migration revision. Deploy scripting exports the values without persisting them in `prod.env`, avoiding stale false provenance.
 
 

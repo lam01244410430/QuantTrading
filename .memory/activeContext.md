@@ -1,5 +1,8 @@
 # Active context
 
+**2026-12-23 — Audit-log read endpoint.** Production interventions could not be re-queried externally because audit rows required direct database access. Authenticated `GET /api/v1/ops/audit-log` and BFF `/api/ops/audit-log` now expose newest-first audit rows with bounded `limit`, stable `before_id` pagination and exact `action` filtering. Detail is recursively redacted for keys containing password/secret/token/api_key as defense in depth; normal audit writes remain non-secret by design. Read-only; no production, collector, trading or bot-source change.
+
+
 **2026-12-23 — Deployment provenance endpoint (PR in preparation).** Production audits could not prove which git revision or migration the host was actually serving. The backend image now accepts optional non-secret build-time `QT_DEPLOY_*` provenance exported by `deploy/export-revision.sh`; `deploy-aws.sh` sources it for real deploys, while manual Compose operators must source it explicitly. Provenance is deliberately not persisted in `prod.env`, so stale files cannot misreport a later build. Authenticated `GET /api/v1/ops/deployment` and BFF `/api/ops/deployment` report revision/branch/dirty/deploy time plus the live `alembic_version`. No deployment, runtime trading, collector or bot-source change.
 
 

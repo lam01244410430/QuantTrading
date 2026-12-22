@@ -686,6 +686,18 @@ class DeploymentStatus(BaseModel):
     migration_revision: str | None
 
 
+class AuditLogEntry(BaseModel):
+    id: int
+    username: str
+    action: str
+    detail: dict
+    created_at: datetime
+
+
+class AuditLogList(BaseModel):
+    entries: list[AuditLogEntry]
+
+
 class PaperTradeOrder(BaseModel):
     id: UUID
     symbol: PaperSymbol
