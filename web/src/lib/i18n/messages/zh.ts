@@ -521,6 +521,7 @@ export const zh: Record<MessageKey, string> = {
   "ops.collectorTelemetry": "采集器心跳丢失（{age}）；K 线仍通过 REST 保持最新，仅数据流链路中断，数据未缺失。",
   "ops.collectorData": "采集器心跳丢失（{age}）且 K 线已过期：真实数据缺失。",
   "ops.worker": "worker 定时任务已 {age} 未运行：行情同步、订单撮合和机器人决策均已停止。",
+  "ops.workerMissing": "worker 从未在此 Redis 写入心跳：无法证明定时任务正在运行。",
   "ops.candles": "{timeframe} K 线超过 {grace} 未更新：{symbols}。",
   "ops.decisions": "机器人 {bot}（{symbol} {interval}）尚未对 {newest} 的 K 线做出决策。",
   "ops.decisionsGap": "机器人 {bot}（{symbol} {interval}）正在等待其序列的缺口。",

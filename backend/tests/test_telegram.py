@@ -538,6 +538,9 @@ def test_ops_alert_line_separates_telemetry_from_data_loss():
     assert stale == "CẢNH BÁO vận hành NGHIÊM TRỌNG (mất dữ liệu, tái phát lần 2): nến 15m cũ: BTCUSDT, ETHUSDT"
     assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
                                    {"heartbeat_age_seconds": 200}) == "ĐÃ HỒI PHỤC vận hành: worker mất heartbeat (200 s)"
+    assert telegram.ops_alert_line("worker.heartbeat", "open", "process", "warning",
+                                   {"heartbeat_missing": True}) == (
+        "CẢNH BÁO vận hành cảnh báo (tiến trình): worker chưa từng ghi heartbeat trên Redis này")
     opened = datetime(2026, 12, 22, 9, 1, tzinfo=timezone.utc)
     assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
                                    {"heartbeat_age_seconds": 200}, 0, opened) == (

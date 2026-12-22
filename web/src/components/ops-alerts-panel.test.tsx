@@ -22,6 +22,9 @@ suite("ops alerts panel", () => {
     expect(describe(t, { ...collector, kind: "data", severity: "critical" })).toContain("real data loss");
     expect(describe(t, worker)).toBe("Worker cron has not run for 10m: no market sync, order matching or bot decisions.");
     expect(describe(t, {
+      ...worker, severity: "warning", detail: { heartbeat_age_seconds: null, heartbeat_missing: true, limit_seconds: 180 },
+    })).toBe("Worker cron has never written a heartbeat on this Redis: cron liveness is unproven.");
+    expect(describe(t, {
       key: "candles.stale.4h", kind: "data", severity: "critical",
       detail: { timeframe: "4h", symbols: ["BTCUSDT", "ETHUSDT"], grace_seconds: 600 },
     })).toBe("4h candles stale beyond 10m: BTCUSDT, ETHUSDT.");

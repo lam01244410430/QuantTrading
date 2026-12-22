@@ -88,11 +88,18 @@ def test_stale_candles_alert_per_timeframe_and_escalate_the_collector_alert():
     assert ops_health.evaluate(production_state(series={}, latest={}, market_sync=False, bots=[]), NOW) == []
 
 
-def test_worker_alert_needs_an_expired_heartbeat_not_a_missing_one():
+def test_worker_missing_heartbeat_warns_only_when_cron_is_enabled():
     alive = NOW - timedelta(seconds=10)
     dead = production_state(collector_heartbeat=alive, worker_heartbeat=NOW - timedelta(minutes=4))
-    assert keys(ops_health.evaluate(dead, NOW)) == {"worker.heartbeat": ("process", "critical")}
-    assert ops_health.evaluate(production_state(collector_heartbeat=alive, worker_heartbeat=None), NOW) == []
+    [expired] = ops_health.evaluate(dead, NOW)
+    assert (expired["key"], expired["kind"], expired["severity"]) == ("worker.heartbeat", "process", "critical")
+    assert expired["detail"]["heartbeat_missing"] is False
+
+    missing = production_state(collector_heartbeat=alive, worker_heartbeat=None)
+    [check] = ops_health.evaluate(missing, NOW)
+    assert (check["key"], check["kind"], check["severity"]) == ("worker.heartbeat", "process", "warning")
+    assert check["detail"]["heartbeat_missing"] is True and check["detail"]["heartbeat_age_seconds"] is None
+    assert ops_health.evaluate({**missing, "worker_cron": False}, NOW) == []
 
 
 def test_overdue_decision_on_fresh_candles_is_a_worker_failure():
@@ -276,6 +283,7 @@ async def exercise_stream_observation(engine, redis):
             pipeline.xadd(stream, {"type": paper.EVENT_TYPE, "event_id": str(uuid4()), "seq": index})
         await pipeline.execute()
         observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
+        assert observed["worker_cron"] is False
         assert observed["stream"]["entries"] == 501
         assert observed["stream"]["consumer_lag"] == 501
         checks = ops_health.evaluate(observed, datetime.now(timezone.utc))

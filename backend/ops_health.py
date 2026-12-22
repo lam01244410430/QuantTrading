@@ -80,6 +80,7 @@ async def observe(engine, redis, now):
         "collector_heartbeat": collector_heartbeat, "worker_heartbeat": worker_heartbeat,
         "series": series, "latest": latest, "bots": bots, "stream": stream_state,
         "market_sync": environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0",
+        "worker_cron": environ.get("QT_DISABLE_WORKER_CRON", "0") != "1",
         "bots_stream": environ.get("QT_BOTS_SOURCE", "cron") == "stream",
     }
 
@@ -151,9 +152,19 @@ def evaluate(observed, now):
                        "limit_seconds": int(HEARTBEAT_LIMIT.total_seconds())},
         })
     beat = observed["worker_heartbeat"]
-    if beat is not None and now - beat > HEARTBEAT_LIMIT:
+    worker_cron = observed.get("worker_cron", True)
+    if worker_cron and beat is None:
+        # A missing key means the worker never proved liveness on this Redis (fresh deploy,
+        # never-started worker, or Redis data loss). Keep it a warning because the first cron
+        # beat can be almost a minute after startup; expired beats below are critical.
+        checks.append({"key": "worker.heartbeat", "kind": "process", "severity": "warning", "detail": {
+            "heartbeat_age_seconds": None, "heartbeat_missing": True,
+            "limit_seconds": int(HEARTBEAT_LIMIT.total_seconds()),
+        }})
+    elif beat is not None and now - beat > HEARTBEAT_LIMIT:
         checks.append({"key": "worker.heartbeat", "kind": "process", "severity": "critical", "detail": {
-            "heartbeat_age_seconds": _age(now, beat), "limit_seconds": int(HEARTBEAT_LIMIT.total_seconds()),
+            "heartbeat_age_seconds": _age(now, beat), "heartbeat_missing": False,
+            "limit_seconds": int(HEARTBEAT_LIMIT.total_seconds()),
         }})
     for bot in observed["bots"]:
         series = (bot["symbol"], bot["interval"])
