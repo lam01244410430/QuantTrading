@@ -1,5 +1,8 @@
 # Active context
 
+**2026-12-23 — Dependency vulnerability audit enforcement (PR in preparation).** Manual production-dependency audits were clean but only point-in-time because CI did not audit backend or web dependencies. CI now runs pinned `pip-audit` against the hashed backend production requirements and `npm audit --omit=dev` against the web lockfile, so newly disclosed production dependency vulnerabilities fail pull requests before merge. This is CI-only: no runtime, production, collector, bot-source or trading change.
+
+
 **2026-12-23 — Collector lightweight container healthcheck (PR in review, not deployed).** The collector Docker check previously ran `python -m backend.collector --check`, importing the market/database collector stack merely to read one Redis heartbeat key. Compose now uses `python -m backend.collector_healthcheck`, reusing the lightweight Redis key checker; local import cost falls from about 0.80s to 0.19s on this VM. No collector restart, production change or bot-source change.
 
 **2026-12-23 — Worker container health check fix (PR in review, not deployed).** The Docker healthcheck imported the full ARQ worker settings just to read Redis, taking about 1.5 seconds even on a warm local VM against a 3-second timeout and plausibly timing out on a smaller/busier host. The worker also coupled sentinel writes to its main polling loop with only a one-second expiry margin. The worker now maintains an independent `qt:worker:arq-health` sentinel every five seconds (15-second TTL), and Compose uses a lightweight `backend.worker_healthcheck` module that reads that key without importing trading/backtest dependencies. Application-level ops alerts remain responsible for missed work. No production or trading change.

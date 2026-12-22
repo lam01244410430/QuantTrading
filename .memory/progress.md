@@ -1,6 +1,8 @@
 # Progress
 
-- Rotation monitor read scaling is fixed on the unmerged review branch: warmup depth now follows the model lookback instead of a fixed 1,000 bars per symbol, hedge funding is attached only for the hedge symbol, and the ops deployment note uses the actual stream group names/migration head. Production remains unchanged until owner review/deploy.
+- Production dependency vulnerability scanning is enforced in CI: backend hashed requirements are audited with pinned `pip-audit`, and web production dependencies are audited from the npm lockfile. This closes the point-in-time/manual-audit gap without changing runtime code.
+
+- Rotation monitor read scaling is merged: warmup depth now follows the model lookback instead of a fixed 1,000 bars per symbol, hedge funding is attached only for the hedge symbol, and the ops deployment note uses the actual stream group names/migration head. Production remains unchanged until owner review/deploy.
 
 - Branch audit hygiene is recorded: 107 merged or superseded non-backup
   branches were removed after the quant-evolution stack landed. Five
