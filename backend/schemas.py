@@ -678,6 +678,14 @@ class OpsAlerts(BaseModel):
     alerts: list[OpsAlert]
 
 
+class DeploymentStatus(BaseModel):
+    revision: str | None
+    branch: str | None
+    dirty: bool | None
+    deployed_at: datetime | None
+    migration_revision: str | None
+
+
 class PaperTradeOrder(BaseModel):
     id: UUID
     symbol: PaperSymbol

@@ -6,6 +6,10 @@ x-backend: &backend
     target: runtime
     args:
       PYTHON_IMAGE: ${QT_PYTHON_IMAGE:-python:3.12-slim}
+      QT_DEPLOY_REVISION: ${QT_DEPLOY_REVISION:-}
+      QT_DEPLOY_BRANCH: ${QT_DEPLOY_BRANCH:-}
+      QT_DEPLOY_DIRTY: ${QT_DEPLOY_DIRTY:-}
+      QT_DEPLOYED_AT: ${QT_DEPLOYED_AT:-}
 
 x-database-env: &database-env
   QT_DATABASE_URL: postgresql+asyncpg://quanttrading:${QT_POSTGRES_PASSWORD:?set QT_POSTGRES_PASSWORD}@postgres:5432/quanttrading

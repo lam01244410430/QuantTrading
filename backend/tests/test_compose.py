@@ -470,6 +470,36 @@ def test_ops_alerts_requires_auth_and_reports_checks_and_alerts(client, headers)
     assert body["checks"] == [] and body["alerts"] == []
 
 
+@requires_compose
+def test_ops_deployment_requires_auth_and_reports_migration(client, headers):
+    assert client.get("/ops/deployment").status_code == 401
+    response = client.get("/ops/deployment", headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"revision", "branch", "dirty", "deployed_at", "migration_revision"}
+    assert body["migration_revision"]
+    # Provenance fields depend on the image build environment; parsing is pinned separately below.
+    assert body["revision"] is None or isinstance(body["revision"], str)
+    assert body["dirty"] is None or isinstance(body["dirty"], bool)
+
+
+def test_deployment_environment_parsing(monkeypatch):
+    from backend import main
+
+    monkeypatch.setenv("QT_DEPLOY_REVISION", "abc123")
+    monkeypatch.setenv("QT_DEPLOY_DIRTY", "1")
+    assert main.deployment_text("QT_DEPLOY_REVISION") == "abc123"
+    assert main.deployment_bool("QT_DEPLOY_DIRTY") is True
+    monkeypatch.setenv("QT_DEPLOY_REVISION", "unknown")
+    monkeypatch.setenv("QT_DEPLOY_DIRTY", "not-a-bool")
+    assert main.deployment_text("QT_DEPLOY_REVISION") is None
+    assert main.deployment_bool("QT_DEPLOY_DIRTY") is None
+    monkeypatch.setenv("QT_DEPLOYED_AT", "2026-12-23T00:00:00Z")
+    assert main.deployment_datetime("QT_DEPLOYED_AT") == datetime(2026, 12, 23, tzinfo=timezone.utc)
+    monkeypatch.setenv("QT_DEPLOYED_AT", "not-a-date")
+    assert main.deployment_datetime("QT_DEPLOYED_AT") is None
+
+
 def test_caddy_routes_public_api_v1_to_backend():
     caddyfile = (Path(__file__).resolve().parents[2] / "deploy" / "caddy" / "Caddyfile").read_text()
     assert "handle /api/v1/*" in caddyfile
