@@ -14,7 +14,7 @@ import yaml
 from arq import create_pool
 from sqlalchemy import delete, insert, select, text, update
 
-from backend import auth, runs, worker
+from backend import auth, runs, worker_healthcheck
 from backend.database import admins, backtests, candles, create_engine, sessions
 from backend.schemas import BacktestRequest
 from backend.synthetic import FIXTURE
@@ -60,7 +60,7 @@ def test_worker_container_health_sentinel_is_present():
     async def check():
         redis = await create_pool(runs.redis_settings())
         try:
-            assert await redis.exists(worker.DOCKER_HEALTH_KEY) == 1
+            assert await redis.exists(worker_healthcheck.DOCKER_HEALTH_KEY) == 1
         finally:
             await redis.aclose()
 

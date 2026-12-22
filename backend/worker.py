@@ -25,24 +25,9 @@ from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
 from .rotation import simulate_rotation, walk_forward_rotation
+from .worker_healthcheck import docker_health
 
 logger = logging.getLogger(__name__)
-
-DOCKER_HEALTH_KEY = "qt:worker:arq-health"
-DOCKER_HEALTH_TTL_MS = 15_000
-DOCKER_HEALTH_INTERVAL_SECONDS = 5.0
-
-
-async def docker_health(redis, *, sleep=asyncio.sleep) -> None:
-    """Keep the container health sentinel fresh even when every ARQ job slot is occupied."""
-    while True:
-        try:
-            await redis.psetex(DOCKER_HEALTH_KEY, DOCKER_HEALTH_TTL_MS, "alive")
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.warning("Worker container heartbeat failed")
-        await sleep(DOCKER_HEALTH_INTERVAL_SECONDS)
 
 
 def unix_time(value: str) -> int | None:
