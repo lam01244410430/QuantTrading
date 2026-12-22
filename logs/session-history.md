@@ -1442,3 +1442,9 @@ No bot, holdout or production change.
 - Tests pin tuned-period overrides, inverse-volatility/ATR depth, mean-variance/risk lookbacks, and the realistic hedge lifecycle spy. Full rebuilt Compose backend suite: **1026 passed, 1 skipped**; Ruff passed on changed backend files.
 - `docs/deploy-ops-alerts.md` now expects migration head `0039_ops_alert_changed_at` and the actual Redis group names `candle-monitor`/`paper-bots` instead of stale implementation names.
 - Production was not changed. The stream collector backlog/reconnect storm and missing backlog alerts remain separate production findings requiring host verification and a dedicated design; this PR does not alter collector, bots, orders, migrations or runtime semantics.
+
+## 2026-12-23 — Live startup/config hardening
+
+- Independent live-safety review found the worker validated `QT_EXCHANGE_MODE` at startup but the API lifespan did not, despite deploy/API documentation saying unacknowledged live mode is refused at startup. The API now fails closed before service initialization when `QT_EXCHANGE_MODE=live` lacks exact `QT_LIVE_TRADING=real-money`.
+- The live roadmap incorrectly named `QT_LIVE_TRADING_ENABLED=1`; it now documents the actual exact acknowledgement `QT_LIVE_TRADING=real-money`. No credential, order, bot-source, deployment or live-trading behavior was enabled.
+- Regression coverage enters the API lifespan with unacknowledged live mode and asserts the exact startup refusal. No production mutation.

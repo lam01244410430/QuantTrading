@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import auth, bots, exchange, live, market as market_data, trading, user_stream
+from backend import auth, bots, exchange, live, main as api_main, market as market_data, trading, user_stream
 from backend.database import (
     admins, audit_log, backtests, candles, live_equity_snapshots, live_fills, live_orders, live_risk_settings,
     paper_balances, paper_bot_intents, paper_bots, paper_trade_orders, trading_controls,
@@ -197,6 +197,20 @@ def test_mode_defaults_to_paper_and_live_needs_the_acknowledgement(monkeypatch):
         assert exchange.sandbox() == "testnet"
         with pytest.raises(ValueError):
             exchange.BinanceSpotAdapter(None, "k", "s", "https://api.binance.com")
+
+
+def test_api_lifespan_rejects_unacknowledged_live_mode(monkeypatch):
+    monkeypatch.setenv("QT_ADMIN_USERNAME", "admin")
+    monkeypatch.setenv("QT_JWT_SECRET", "x" * 32)
+    monkeypatch.setenv("QT_EXCHANGE_MODE", "live")
+    monkeypatch.delenv("QT_LIVE_TRADING", raising=False)
+
+    async def enter():
+        async with api_main.lifespan(FastAPI()):
+            pass
+
+    with pytest.raises(ValueError, match="QT_LIVE_TRADING=real-money"):
+        asyncio.run(enter())
 
 
 def test_live_mode_uses_the_mainnet_host_and_only_the_live_key_variables(monkeypatch):
