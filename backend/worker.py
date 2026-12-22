@@ -432,10 +432,10 @@ async def startup(ctx) -> None:
     exchange.mode()
     credentials.master_key()
     ctx["engine"] = create_engine()
-    ctx["docker_health"] = asyncio.create_task(docker_health(ctx["redis"]))
     await reconcile(ctx)
     from . import user_stream
     ctx["user_stream"] = asyncio.create_task(user_stream.run(ctx["engine"]))
+    ctx["docker_health"] = asyncio.create_task(docker_health(ctx["redis"]))
 
 
 async def shutdown(ctx) -> None:
