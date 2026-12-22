@@ -97,15 +97,15 @@ Chuyển `QT_MARKET_SOURCE`/`QT_BOTS_SOURCE` sang `stream` là quyết định s
 
 ## 5. Nối cảnh báo vận hành qua Telegram (quyết định riêng)
 
-**Hiện trạng:** worker (`backend/telegram.py`, cron mỗi phút) đã gửi lệnh bot, lệnh bị từ chối, dừng
-giao dịch và báo cáo ngày khi có `QT_TELEGRAM_BOT_TOKEN` và `QT_TELEGRAM_CHAT_ID`
-(`docker-compose.yml` truyền sẵn hai biến này). **Cảnh báo `ops_alerts` chưa được gửi**; cần một PR
-code nhỏ, không thêm secret:
+**Hiện trạng:** worker (`backend/telegram.py`, cron mỗi phút) gửi lệnh bot, lệnh bị từ chối, dừng
+giao dịch, báo cáo ngày và **mọi thay đổi trạng thái `ops_alerts`** (mở, mở lại, hồi phục) khi có
+`QT_TELEGRAM_BOT_TOKEN` và `QT_TELEGRAM_CHAT_ID` (`docker-compose.yml` truyền sẵn hai biến này):
 
-- Thêm cột `ops_alerts.changed_at` (đặt mỗi lần opened/reopened/resolved trong `ops_health.record`).
-- `telegram.alerts()` đọc thêm các dòng `ops_alerts` có `changed_at` trong cửa sổ con trỏ
-  `(cursor, until]` sẵn có, nên gửi lỗi sẽ được thử lại ở tick sau như các cảnh báo khác.
-- Đề xuất gửi: mọi `critical` khi mở/mở lại/hồi phục; `telemetry warning` chỉ khi mở và hồi phục.
+- Migration `0039_ops_alert_changed_at` thêm `ops_alerts.changed_at`, đặt ở mỗi lần opened/reopened/resolved
+  trong `ops_health.record`; một lần quét làm mới alert đang mở không đổi cột này.
+- `telegram.alerts()` đọc các dòng có `changed_at` trong cửa sổ con trỏ `(cursor, until]` sẵn có, nên gửi
+  lỗi được thử lại ở tick sau và mỗi thay đổi chỉ gửi một lần. Dòng telemetry ghi rõ "(telemetry)" và
+  "nến vẫn mới (REST)" để không đọc nhầm thành mất dữ liệu.
 
 Kiểm tra secret có sẵn mà **không in giá trị**:
 

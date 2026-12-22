@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, telegram, trading
 from backend.database import (
-    admins, audit_log, backtests, create_engine, live_equity_snapshots, paper_bot_events, paper_bots,
+    admins, audit_log, backtests, create_engine, live_equity_snapshots, ops_alerts, paper_bot_events, paper_bots,
     paper_equity_snapshots, telegram_state,
 )
 from backend.schemas import BotMonitor
@@ -524,3 +524,55 @@ def test_send_posts_to_the_chat_and_hides_the_token_on_failure(monkeypatch, capl
     assert b'"chat_id":"42"' in seen[0][1].replace(b" ", b"") and seen[0][1].count(b"z") == telegram.MESSAGE_LIMIT
     assert "secret-token" not in caplog.text
     assert telegram.REPORT_AFTER == time(0, 5)
+
+
+def test_ops_alert_line_separates_telemetry_from_data_loss():
+    telemetry = telegram.ops_alert_line(
+        "collector.heartbeat", "open", "telemetry", "warning",
+        {"heartbeat_age_seconds": None, "candles_fresh": True}, 0,
+    )
+    assert telemetry == "CẢNH BÁO vận hành cảnh báo (telemetry): collector mất heartbeat (None s), nến vẫn mới (REST)"
+    stale = telegram.ops_alert_line(
+        "candles.stale.15m", "open", "data", "critical", {"timeframe": "15m", "symbols": ["BTCUSDT", "ETHUSDT"]}, 2,
+    )
+    assert stale == "CẢNH BÁO vận hành NGHIÊM TRỌNG (mất dữ liệu, tái phát lần 2): nến 15m cũ: BTCUSDT, ETHUSDT"
+    assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
+                                   {"heartbeat_age_seconds": 200}) == "ĐÃ HỒI PHỤC vận hành: worker mất heartbeat (200 s)"
+
+
+def test_tick_forwards_each_ops_alert_change_once(sent):
+    messages, _ = sent
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            db_now = await connection.scalar(select(func.now()))
+            await connection.execute(delete(ops_alerts).where(ops_alerts.c.key.like("telegram.test.%")))
+            rows = {
+                "old": db_now - timedelta(minutes=11),
+                "opened": db_now - timedelta(minutes=7),
+                "resolved": db_now - timedelta(minutes=6),
+                "settling": db_now - timedelta(minutes=1),
+            }
+            await connection.execute(insert(ops_alerts), [{
+                "key": f"telegram.test.{name}", "kind": "process", "severity": "critical",
+                "status": "resolved" if name == "resolved" else "open", "detail": {},
+                "opened_at": at, "last_seen_at": at, "changed_at": at,
+                "resolved_at": at if name == "resolved" else None,
+            } for name, at in rows.items()])
+            await connection.execute(delete(telegram_state))
+            await connection.execute(insert(telegram_state).values(
+                id=1, cursor=db_now - timedelta(minutes=10),
+                report_day=db_now.astimezone(timezone.utc).date() + timedelta(days=1),
+            ))
+        try:
+            await telegram.tick({"engine": engine})
+            await telegram.tick({"engine": engine})
+        finally:
+            async with engine.begin() as connection:
+                await connection.execute(delete(ops_alerts).where(ops_alerts.c.key.like("telegram.test.%")))
+
+    run(scenario)
+    assert len(messages) == 1
+    assert "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): telegram.test.opened" in messages[0]
+    assert "ĐÃ HỒI PHỤC vận hành: telegram.test.resolved" in messages[0]
+    assert "telegram.test.old" not in messages[0] and "telegram.test.settling" not in messages[0]

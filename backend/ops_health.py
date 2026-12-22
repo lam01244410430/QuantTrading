@@ -143,7 +143,7 @@ async def record(engine, checks, now):
                     **fields, last_seen_at=now))
                 continue
             reopen = row is not None and row.resolved_at and now - row.resolved_at < REOPEN_WINDOW
-            values = {**fields, "status": "open", "last_seen_at": now, "resolved_at": None,
+            values = {**fields, "status": "open", "last_seen_at": now, "changed_at": now, "resolved_at": None,
                       "opened_at": row.opened_at if reopen else now,
                       "reopen_count": row.reopen_count + 1 if reopen else 0}
             await connection.execute(insert(ops_alerts).values(key=key, **values).on_conflict_do_update(
@@ -152,7 +152,7 @@ async def record(engine, checks, now):
         for key, row in rows.items():
             if row.status == "open" and key not in failing:
                 await connection.execute(update(ops_alerts).where(ops_alerts.c.key == key).values(
-                    status="resolved", resolved_at=now))
+                    status="resolved", resolved_at=now, changed_at=now))
                 transitions.append(("resolved", key, row.severity))
     for change, key, severity in transitions:
         level = logging.INFO if change == "resolved" else logging.WARNING

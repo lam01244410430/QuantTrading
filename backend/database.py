@@ -602,6 +602,7 @@ ops_alerts = Table(
     Column("last_seen_at", DateTime(timezone=True), nullable=False),
     Column("resolved_at", DateTime(timezone=True)),
     Column("reopen_count", Integer, nullable=False, server_default="0"),
+    Column("changed_at", DateTime(timezone=True), nullable=False),
     CheckConstraint("kind IN ('telemetry', 'data', 'process', 'decisions')", name="ck_ops_alerts_kind"),
     CheckConstraint("severity IN ('warning', 'critical')", name="ck_ops_alerts_severity"),
     CheckConstraint(

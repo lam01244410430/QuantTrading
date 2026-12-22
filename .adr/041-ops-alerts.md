@@ -56,8 +56,10 @@ No process alerted when the collector or the worker stopped.
 
 ## Consequences
 
-- Alerts stay in the application (dashboard panel, SSE refetch, log lines). Telegram or
-  any other external channel is a separate product decision; no new service or secret.
+- Alerts show in the application (dashboard panel, SSE refetch, log lines). Every state
+  change (opened, reopened, resolved) is also forwarded by the existing Telegram tick when
+  its token and chat are configured: `changed_at` (migration `0039`) marks the change and
+  the tick's cursor window delivers it once, retrying after a failed send. No new secret.
 - Deployments without the collector and without market sync raise no collector or
   candle alert; the worker alert needs a heartbeat that this worker wrote at least once.
 - Thresholds are code constants, not settings, so tests pin them.

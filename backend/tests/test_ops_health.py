@@ -180,6 +180,7 @@ async def exercise_lifecycle(engine, redis):
     assert await ops_health.record(engine, [{**worker, "detail": {"age": 260}}, collector], later) == []
     row = await alert("worker.heartbeat")
     assert (row.status, row.opened_at, row.last_seen_at, row.detail) == ("open", start, later, {"age": 260})
+    assert row.changed_at == start  # a refresh is not a state change
     # Recovery resolves only what passes.
     assert await ops_health.record(engine, [collector], start + timedelta(minutes=2)) == [
         ("resolved", "worker.heartbeat", "critical")]
@@ -188,6 +189,7 @@ async def exercise_lifecycle(engine, redis):
         ("reopened", "worker.heartbeat", "critical")]
     row = await alert("worker.heartbeat")
     assert (row.status, row.opened_at, row.resolved_at, row.reopen_count) == ("open", start, None, 1)
+    assert row.changed_at == start + timedelta(minutes=5)
     await ops_health.record(engine, [], start + timedelta(minutes=6))
     relapse = start + timedelta(minutes=6) + ops_health.REOPEN_WINDOW
     assert await ops_health.record(engine, [worker], relapse) == [("opened", "worker.heartbeat", "critical")]
