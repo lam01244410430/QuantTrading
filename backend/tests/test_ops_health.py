@@ -8,7 +8,7 @@ from arq import create_pool
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import collector, market, ops_health, runs, streams
+from backend import collector, market, ops_health, paper, runs, streams
 from backend.database import admins, market_series_state, ops_alerts, paper_bots
 
 compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
@@ -238,3 +238,52 @@ def test_stalled_one_minute_bot_alerts_although_candles_keep_arriving():
     # One bar behind and still inside the grace is not an alert.
     late = bot("1m", processed=last_closed("1m") - timedelta(minutes=1), symbol="TRXUSDT")
     assert ops_health.evaluate(production_state(collector_heartbeat=alive, bots=[late]), NOW) == []
+
+
+def test_stream_lag_and_outbox_backlog_alert_before_bots_depend_on_stream():
+    alive = NOW - timedelta(seconds=10)
+    stream = {
+        "entries": 30_000, "consumer_lag": 501, "consumer_pending": 0,
+        "outbox_unpublished": 101, "oldest_unpublished": NOW - timedelta(minutes=8), "reconnects": 357,
+    }
+    checks = ops_health.evaluate(production_state(collector_heartbeat=alive, stream=stream), NOW)
+    assert keys(checks) == {
+        "stream.consumer_lag": ("telemetry", "warning"),
+        "stream.outbox_backlog": ("telemetry", "warning"),
+    }
+    lag, outbox = checks
+    assert lag["detail"]["reconnects"] == 357 and lag["detail"]["lag_threshold"] == 500
+    assert outbox["detail"]["oldest_unpublished_age_seconds"] == 480
+    # Once bots consume the stream, the same backlog is a process outage rather than telemetry.
+    checks = ops_health.evaluate(production_state(
+        collector_heartbeat=alive, stream=stream, bots_stream=True), NOW)
+    assert keys(checks) == {
+        "stream.consumer_lag": ("process", "critical"),
+        "stream.outbox_backlog": ("process", "critical"),
+    }
+    quiet = {**stream, "consumer_lag": 500, "outbox_unpublished": 100,
+             "oldest_unpublished": NOW - timedelta(minutes=5)}
+    assert ops_health.evaluate(production_state(collector_heartbeat=alive, stream=quiet), NOW) == []
+
+
+async def exercise_stream_observation(engine, redis):
+    stream = paper.stream_for(*streams.SOURCE)
+    await redis.delete(stream)
+    try:
+        await redis.xgroup_create(stream, streams.MONITOR_GROUP, id="0-0", mkstream=True)
+        pipeline = redis.pipeline(transaction=False)
+        for index in range(501):
+            pipeline.xadd(stream, {"type": paper.EVENT_TYPE, "event_id": str(uuid4()), "seq": index})
+        await pipeline.execute()
+        observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
+        assert observed["stream"]["entries"] == 501
+        assert observed["stream"]["consumer_lag"] == 501
+        checks = ops_health.evaluate(observed, datetime.now(timezone.utc))
+        assert "stream.consumer_lag" in keys(checks)
+    finally:
+        await redis.delete(stream)
+
+
+@compose
+def test_observe_reads_redis_stream_consumer_lag(replay_database):
+    asyncio.run(with_services(replay_database, exercise_stream_observation))

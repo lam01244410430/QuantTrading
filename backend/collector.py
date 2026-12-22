@@ -56,6 +56,8 @@ class Config:
     max_entries: int = 100_000
     outbox_retention_days: int = 30
     gap_retry_seconds: int = 300
+    republish_seconds: int = 900
+    reconnect_stable_seconds: int = 60
     bots_stream: bool = False
 
     @classmethod
@@ -74,6 +76,8 @@ class Config:
             max_entries=env_int("QT_STREAM_MAX_ENTRIES", 100_000),
             outbox_retention_days=env_int("QT_OUTBOX_RETENTION_DAYS", 30),
             gap_retry_seconds=env_int("QT_COLLECTOR_GAP_RETRY_SECONDS", 300),
+            republish_seconds=env_int("QT_STREAM_REPUBLISH_SECONDS", 900),
+            reconnect_stable_seconds=env_int("QT_COLLECTOR_RECONNECT_STABLE_SECONDS", 60),
         )
 
 
@@ -84,7 +88,7 @@ class Series:
     status: str = "backfilling"
     cursor: datetime | None = None
     buffer: dict = field(default_factory=dict)
-    flushed: float = 0.0
+    pending_open: dict | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     task: asyncio.Task | None = None
 
@@ -164,14 +168,15 @@ class Collector:
     async def apply(self, series, candle):
         """Apply one bar to a live series. Returns False when a gap paused the series."""
         cursor, step = series.cursor, STEPS[series.timeframe]
+        if (candle["is_closed"] and series.pending_open is not None
+                and series.pending_open["open_ts"] <= candle["open_ts"]):
+            series.pending_open = None
         if cursor is not None and candle["open_ts"] <= cursor:
             return True
         if not candle["is_closed"]:
-            now = time.monotonic()
-            if (now - series.flushed) * 1000 >= self.config.open_bar_flush_ms:
-                async with self.engine.begin() as connection:
-                    await save_candle(connection, candle)
-                series.flushed = now
+            # Open bars are mutable previews, not evidence. Keep only the newest one in memory
+            # so websocket reads never wait on PostgreSQL; a separate loop persists them in batches.
+            series.pending_open = candle
             return True
         if cursor is not None and candle["open_ts"] > cursor + step:
             series.status = "backfilling"
@@ -191,6 +196,41 @@ class Collector:
         series.buffer[candle["open_ts"]] = candle
         while len(series.buffer) > BUFFER_BARS:
             del series.buffer[min(series.buffer)]
+
+    async def flush_open_bars(self):
+        """Persist the newest pending open bar of every series in one transaction."""
+        pending = []
+        for series in self.series.values():
+            async with series.lock:
+                if series.pending_open is not None:
+                    pending.append((series, series.pending_open))
+                    series.pending_open = None
+        if not pending:
+            return 0
+        try:
+            async with self.engine.begin() as connection:
+                for _, candle in pending:
+                    await save_candle(connection, candle)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            for series, candle in pending:
+                async with series.lock:
+                    if series.pending_open is None:
+                        series.pending_open = candle
+            raise
+        return len(pending)
+
+    async def flush_open_loop(self):
+        interval = max(self.config.open_bar_flush_ms, 1) / 1000
+        while True:
+            try:
+                await self.flush_open_bars()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning("Open-bar flush failed error=%s detail=%s", type(error).__name__, str(error))
+            await self.sleep(interval)
 
     async def handle(self, raw):
         candle = parse_kline(raw, self.config.symbols, self.config.timeframes)
@@ -291,6 +331,9 @@ class Collector:
                 if len(rows) < PAGE_BARS:
                     break
         async with series.lock:
+            if (series.pending_open is not None and series.cursor is not None
+                    and series.pending_open["open_ts"] <= series.cursor):
+                series.pending_open = None
             pending, series.buffer = sorted(series.buffer.items()), {}
             series.status = "live"
             for index, (_, candle) in enumerate(pending):
@@ -334,19 +377,28 @@ class Collector:
         connect = self.connect or default_connect
         delay, sessions = 1.0, 0
         while max_sessions is None or sessions < max_sessions:
-            started = self.last_message
+            connected_at = time.monotonic()
+            error_type, error_detail = "ConnectionClosed", "socket ended"
             try:
                 async with connect(stream_url(self.config)) as socket:
                     await self.session(socket)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
-                logger.warning("Market stream disconnected error=%s", type(error).__name__)
+                error_type, error_detail = type(error).__name__, str(error)
+            uptime = time.monotonic() - connected_at
             sessions += 1
             await self.redis.hincrby(self.stats, "reconnects", 1)
-            delay = 1.0 if self.last_message != started else min(delay * 2, 60.0)
+            stable = uptime >= self.config.reconnect_stable_seconds
+            sleep_delay = 1.0 if stable else delay
+            if not stable:
+                delay = min(delay * 2, 60.0)
+            logger.warning(
+                "Market stream disconnected error=%s detail=%s uptime=%.3f next_backoff=%.3f",
+                error_type, error_detail, uptime, sleep_delay,
+            )
             if max_sessions is None or sessions < max_sessions:
-                await self.sleep(delay * random.uniform(0.5, 1.0))
+                await self.sleep(sleep_delay * random.uniform(0.5, 1.0))
 
     async def retry_gaps(self):
         for series in self.series.values():
@@ -387,12 +439,22 @@ class Collector:
 
     async def deliver(self, consumer):
         """Relay exchange outbox rows and run the consumer groups (monitor, and bots when enabled)."""
+        republish_seconds = max(self.config.republish_seconds, 1)
+        next_republish = time.monotonic() + republish_seconds
         while True:
             try:
-                moved = await streams.relay_pending(self.engine, self.redis)
+                moved = await streams.relay_pending(
+                    self.engine, self.redis, max_entries=self.config.max_entries)
                 moved += await streams.consume_monitor(self.engine, self.redis, consumer)
                 if self.config.bots_stream:
                     moved += await streams.consume_bots(self.engine, self.redis, consumer)
+                now = time.monotonic()
+                if now >= next_republish:
+                    next_republish = now + republish_seconds
+                    moved += await streams.republish_stale(
+                        self.engine, self.redis, ack_timeout=republish_seconds,
+                        max_entries=self.config.max_entries,
+                    )
             except asyncio.CancelledError:
                 raise
             except Exception as error:
@@ -429,7 +491,8 @@ async def main(args):
             async with httpx.AsyncClient(timeout=10.0) as http:
                 collector = Collector(engine, http, redis, Config.from_env())
                 tasks = [asyncio.ensure_future(job) for job in (
-                    collector.run(), collector.maintain(), collector.deliver(f"collector-{uuid4()}"),
+                    collector.run(), collector.maintain(), collector.flush_open_loop(),
+                    collector.deliver(f"collector-{uuid4()}"),
                 )]
                 loop = asyncio.get_running_loop()
                 for name in (signal.SIGTERM, signal.SIGINT):

@@ -13,8 +13,8 @@ from os import environ
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
-from . import market, paper
-from .database import candles, market_series_state, ops_alerts, paper_bots
+from . import market, paper, streams
+from .database import candle_outbox, candles, market_series_state, ops_alerts, paper_bots
 from .streams import GRACE, SOURCE, STEPS, behind, of_source, stats_key
 
 WORKER_HEARTBEAT_KEY = "qt:worker:heartbeat"
@@ -27,6 +27,10 @@ RESOLVED_SHOWN = timedelta(hours=24)
 LOOKBACK = timedelta(days=15)
 SWEEP_LOCK = 0x5174_0041
 BOT_KEY = "bot.decision_overdue."
+STREAM_CONSUMER_LAG_ALERT = 500
+STREAM_PENDING_ALERT = 100
+STREAM_OUTBOX_ALERT = 100
+STREAM_OUTBOX_AGE_ALERT = timedelta(minutes=5)
 logger = logging.getLogger(__name__)
 
 
@@ -57,10 +61,26 @@ async def observe(engine, redis, now):
             paper_bots.c.id, paper_bots.c.name, paper_bots.c.symbol, paper_bots.c.interval,
             paper_bots.c.last_candle_open_ts,
         ).where(paper_bots.c.status == "running").order_by(paper_bots.c.created_at))).mappings()]
+        unpublished, oldest_unpublished = (await connection.execute(select(
+            func.count(), func.min(candle_outbox.c.created_at),
+        ).where(of_source(candle_outbox, SOURCE), candle_outbox.c.published_at.is_(None)))).one()
+    stream = paper.stream_for(*SOURCE)
+    groups = await streams.group_info(redis, stream)
+    monitor_group = next((info for info in groups if paper.redis_text(info["name"]) == streams.MONITOR_GROUP), {})
+    reconnects = await redis.hget(stats_key(), "reconnects")
+    stream_state = {
+        "entries": await redis.xlen(stream),
+        "consumer_lag": max(int(monitor_group.get("lag") or 0), 0),
+        "consumer_pending": int(monitor_group.get("pending") or 0),
+        "outbox_unpublished": int(unpublished),
+        "oldest_unpublished": oldest_unpublished,
+        "reconnects": int(paper.redis_text(reconnects) or 0) if reconnects else 0,
+    }
     return {
         "collector_heartbeat": collector_heartbeat, "worker_heartbeat": worker_heartbeat,
-        "series": series, "latest": latest, "bots": bots,
+        "series": series, "latest": latest, "bots": bots, "stream": stream_state,
         "market_sync": environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0",
+        "bots_stream": environ.get("QT_BOTS_SOURCE", "cron") == "stream",
     }
 
 
@@ -89,6 +109,35 @@ def evaluate(observed, now):
             "timeframe": timeframe, "symbols": symbols,
             "newest_open": _iso(max((value for value in newest if value), default=None)),
             "grace_seconds": int(GRACE[timeframe].total_seconds()),
+        }})
+    stream = observed.get("stream") or {}
+    stream_kind = "process" if observed.get("bots_stream") else "telemetry"
+    stream_severity = "critical" if observed.get("bots_stream") else "warning"
+    stream_detail = {
+        "entries": stream.get("entries", 0),
+        "consumer_lag": stream.get("consumer_lag", 0),
+        "consumer_pending": stream.get("consumer_pending", 0),
+        "outbox_unpublished": stream.get("outbox_unpublished", 0),
+        "reconnects": stream.get("reconnects", 0),
+        "backfilling_series": sum(status == "backfilling" for status in observed["series"].values()),
+    }
+    if (stream.get("consumer_lag", 0) > STREAM_CONSUMER_LAG_ALERT
+            or stream.get("consumer_pending", 0) > STREAM_PENDING_ALERT):
+        checks.append({"key": "stream.consumer_lag", "kind": stream_kind, "severity": stream_severity, "detail": {
+            **stream_detail,
+            "lag_threshold": STREAM_CONSUMER_LAG_ALERT,
+            "pending_threshold": STREAM_PENDING_ALERT,
+        }})
+    oldest = stream.get("oldest_unpublished")
+    oldest_age = (now - oldest) if oldest else None
+    if (stream.get("outbox_unpublished", 0) > STREAM_OUTBOX_ALERT
+            or (oldest_age is not None and oldest_age > STREAM_OUTBOX_AGE_ALERT)):
+        checks.append({"key": "stream.outbox_backlog", "kind": stream_kind, "severity": stream_severity, "detail": {
+            **stream_detail,
+            "oldest_unpublished": _iso(oldest),
+            "oldest_unpublished_age_seconds": round(oldest_age.total_seconds(), 3) if oldest_age else None,
+            "count_threshold": STREAM_OUTBOX_ALERT,
+            "age_threshold_seconds": int(STREAM_OUTBOX_AGE_ALERT.total_seconds()),
         }})
     beat = observed["collector_heartbeat"]
     if collector_expected and (beat is None or now - beat > HEARTBEAT_LIMIT):

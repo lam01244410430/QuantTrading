@@ -4,11 +4,13 @@ from datetime import datetime, timedelta, timezone
 from math import ceil
 
 from redis.exceptions import ResponseError
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 
 from . import paper
 from .database import (
-    candle_dead_letters, candle_outbox, market_series_state, paper_orders, processed_candle_events,
+    candle_dead_letters, candle_identity, candle_outbox, candles, market_series_state, paper_orders,
+    processed_candle_events,
 )
 from .market import EXCHANGE, MARKET
 
@@ -46,18 +48,128 @@ async def monitor(connection, event_id, current, signal):
     """The candle-monitor group only records that a closed candle arrived."""
 
 
-async def relay_pending(engine, redis, source=SOURCE, group=MONITOR_GROUP, limit=500):
-    count = 0
-    as_of = datetime.now(timezone.utc)
-    while count < limit and await paper.relay_next(engine, redis, source=source, group=group, as_of=as_of):
-        count += 1
-    return count
+def _unprocessed(group):
+    done = select(processed_candle_events.c.event_id).where(
+        processed_candle_events.c.event_id == candle_outbox.c.id,
+        processed_candle_events.c.consumer_group == group,
+    ).exists()
+    quarantined = select(candle_dead_letters.c.event_id).where(
+        candle_dead_letters.c.event_id == candle_outbox.c.id,
+        candle_dead_letters.c.consumer_group == group,
+    ).exists()
+    return ~done, ~quarantined
 
 
-async def consume_monitor(engine, redis, consumer, source=SOURCE, **options):
-    return await paper.consume(
-        engine, redis, consumer, paper.stream_for(*source), group=MONITOR_GROUP, handler=monitor, **options,
+async def _publish_batch(engine, redis, source, group, limit, published_filter, max_entries=None):
+    """Publish one batch of outbox rows in open_ts order, marking them in one transaction."""
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    stream = paper.stream_for(*source)
+    if max_entries is not None and await redis.xlen(stream) >= max_entries:
+        return 0
+    async with engine.begin() as connection:
+        events = (await connection.execute(select(candle_outbox).where(
+            of_source(candle_outbox, source), published_filter, *_unprocessed(group),
+        ).order_by(candle_outbox.c.open_ts, candle_outbox.c.id).limit(limit)
+        .with_for_update(skip_locked=True))).mappings().all()
+        if not events:
+            return 0
+        pipeline = redis.pipeline(transaction=False)
+        for event in events:
+            pipeline.xadd(stream, paper.event_fields(event))
+        await pipeline.execute()
+        await connection.execute(update(candle_outbox).where(
+            candle_outbox.c.id.in_([event["id"] for event in events]),
+        ).values(published_at=func.now()))
+    return len(events)
+
+
+async def relay_pending(engine, redis, source=SOURCE, group=MONITOR_GROUP, limit=500, max_entries=None):
+    """Publish new outbox rows as a batch; stale published rows belong to the recovery sweep."""
+    return await _publish_batch(
+        engine, redis, source, group, limit, candle_outbox.c.published_at.is_(None), max_entries,
     )
+
+
+async def republish_stale(engine, redis, source=SOURCE, group=MONITOR_GROUP, limit=100,
+                          ack_timeout=paper.RELAY_ACK_TIMEOUT, as_of=None, max_entries=None):
+    """Republish a bounded batch of old published rows for Redis-loss recovery.
+
+    This is deliberately outside the hot relay loop: Redis consumer groups already retry
+    pending entries, so republishing merely because processing is slow only amplifies a backlog.
+    """
+    cutoff = (as_of or datetime.now(timezone.utc)) - timedelta(seconds=ack_timeout)
+    return await _publish_batch(
+        engine, redis, source, group, limit, candle_outbox.c.published_at <= cutoff, max_entries,
+    )
+
+
+async def _process_monitor_batch(engine, event_ids, group):
+    """Validate and mark monitor events in one transaction; the monitor has no other side effect."""
+    unique = list(dict.fromkeys(event_ids))
+    if not unique:
+        return set()
+    join = and_(
+        candle_dead_letters.c.event_id == candle_outbox.c.id,
+        candle_dead_letters.c.consumer_group == group,
+    )
+    candle_join = and_(
+        *(candles.c[name] == candle_outbox.c[name] for name in candle_identity),
+        candles.c.is_closed.is_(True),
+    )
+    async with engine.begin() as connection:
+        rows = (await connection.execute(select(
+            candle_outbox.c.id, candles.c.signal, candle_dead_letters.c.message_id,
+        ).select_from(candle_outbox.outerjoin(
+            candles, candle_join,
+        ).outerjoin(candle_dead_letters, join)).where(
+            candle_outbox.c.id.in_(unique),
+        ))).mappings().all()
+        valid = [row.id for row in rows if row.signal is not None and row.message_id is None]
+        if valid:
+            await connection.execute(insert(processed_candle_events).values([
+                {"event_id": event_id, "consumer_group": group} for event_id in valid
+            ]).on_conflict_do_nothing())
+    return set(valid)
+
+
+async def _group_messages(redis, consumer, stream, group, reclaim_idle_ms, limit):
+    messages, seen, start = [], 0, "0-0"
+    while seen < limit:
+        start, claimed, _ = await redis.xautoclaim(
+            stream, group, consumer, reclaim_idle_ms, start_id=start, count=limit - seen,
+        )
+        for message_id, values in claimed:
+            messages.append((message_id, values))
+            seen += 1
+        if start in ("0-0", b"0-0"):
+            break
+    if seen < limit:
+        streams = await redis.xreadgroup(group, consumer, {stream: ">"}, count=limit - seen)
+        for _, unread in streams:
+            messages.extend(unread)
+    return messages
+
+
+async def consume_monitor(engine, redis, consumer, source=SOURCE, reclaim_idle_ms=30_000, limit=500,
+                          max_deliveries=paper.MAX_DELIVERIES, **_):
+    """Drain the side-effect-free monitor group in batches without weakening poison-message handling."""
+    stream = paper.stream_for(*source)
+    await paper.ensure_group(redis, stream, MONITOR_GROUP)
+    messages = await _group_messages(redis, consumer, stream, MONITOR_GROUP, reclaim_idle_ms, limit)
+    parsed = [paper.parse_message(values) for _, values in messages]
+    valid = await _process_monitor_batch(
+        engine, [event_id for event_id, error in parsed if event_id is not None], MONITOR_GROUP,
+    )
+    acked = 0
+    for (message_id, values), (event_id, _) in zip(messages, parsed):
+        if event_id in valid:
+            acked += await redis.xack(stream, MONITOR_GROUP, message_id)
+        else:
+            acked += await paper.consume_message(
+                engine, redis, stream, message_id, values, MONITOR_GROUP, monitor, max_deliveries,
+            )
+    return acked
 
 
 async def consume_bots(engine, redis, consumer, source=SOURCE, *, now=None, books=None, **options):
