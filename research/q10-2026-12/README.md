@@ -1,6 +1,30 @@
-# Q10-A proposal: market-neutral long/short on the Q8-B composite (not measured)
+# Q10-A: market-neutral long/short on the Q8-B composite — measured, **fail**
 
-Status: **proposed, not registered in the ledger, not measured.** H1 stays locked and is outside this batch.
+Status: **measured 2026-12-22, gate failed; the batch ends here.** H1 stays locked and is outside this batch.
+Ledger N=113 (trials 111–113). Registration [`q10a-preregistration.json`](q10a-preregistration.json),
+perp snapshot [`perp-snapshot.json`](perp-snapshot.json) (30 symbols, 2021-05-01 → 2026-11-30, no missing day),
+result [`q10a-results.json`](q10a-results.json).
+
+| Metric (OOS 2023-08-19 → 2026-11-30, net of costs) | Q10-A | Gate |
+|---|---|---|
+| OOS Sharpe | 0.339 | ≥ R2b-60 0.496 — **fail** |
+| Deflated Sharpe (N=113) | 0.066 | ≥ 0.6 — **fail** |
+| Profitable folds | 7 / 12 | ≥ 7 — pass |
+| Fills | 799 | ≥ 10 — pass |
+| Return / max drawdown | +19.9% / 42.5% | — |
+| Fees / funding PnL | −709 / −199 USDT on 10k | — |
+| Short liquidations (2× entry, 1x isolated) | 12 | — |
+
+Folds chose rebalance 28 in 11 of 12 folds. Fold returns range from −21.4% (2025-07-19 → 2025-10-26)
+to +24.7% (2026-02-04 → 2026-05-14); the bootstrap Sharpe interval is −0.63 to 1.39.
+For context, Q8-B long-only spot had OOS Sharpe 0.251 and DSR 0.250 on the same folds.
+
+The first `measure` crashed in the gate check before writing or printing any figure (string DSR, numpy
+bools). The trials were recorded `aborted`, the script fix is pinned by
+[`q10a-amendment-1.json`](q10a-amendment-1.json) (only `scripts/research_q10.py` changed), and the identical
+frozen configuration was re-run.
+
+## Proposal (frozen before measurement)
 Full specification: [`q10a-proposal.json`](q10a-proposal.json).
 
 | Item | Choice |

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import hashlib  # noqa: E402
+import math  # noqa: E402
 import json  # noqa: E402
 
 import numpy as np  # noqa: E402
@@ -162,6 +163,45 @@ def _code_digest() -> dict:
     return {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in CODE}
 
 
+def _registered_code(out_dir: Path, prereg) -> dict:
+    """Registered code hashes with every recorded amendment applied, in order."""
+    code = dict(prereg["code_sha256"])
+    for path in sorted(out_dir.glob("q10a-amendment-*.json")):
+        amendment = read_json_artifact(path)
+        if amendment["q10a_preregistration_sha256"] != prereg["sha256"]:
+            raise SystemExit(f"{path.name} amends another registration")
+        for name, change in amendment["code_sha256"].items():
+            if name not in code or code[name] != change["from"]:
+                raise SystemExit(f"{path.name} does not follow the registered {name}")
+            code[name] = change["to"]
+    return code
+
+
+def _plain(value):
+    """JSON-safe copy: numpy scalars to Python, NaN/inf to None (artifacts reject NaN)."""
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def gate_checks(report, comparator_sharpe: float, gate) -> dict:
+    oos = report["out_of_sample_sharpe"]
+    deflated = report["deflated_sharpe"]
+    return {
+        "deflated_sharpe": bool(deflated is not None and float(deflated) >= gate["deflated_sharpe_min"]),
+        "folds": bool(len(report["folds"]) >= gate["min_folds"]),
+        "profitable_folds": bool(report["profitable_folds"] >= gate["min_profitable_folds"]),
+        "oos_fills": bool(report["fills"] >= gate["min_oos_fills"]),
+        "beats_comparator": bool(oos is not None and float(oos) >= comparator_sharpe),
+    }
+
+
 def _trials(proposal) -> list[dict]:
     return [{**trial, "kind": "rotation"} for trial in proposal["trials"]]
 
@@ -259,7 +299,7 @@ def measure(args) -> int:
     perp = read_json_artifact(out_dir / "perp-snapshot.json")
     if prereg["perp_snapshot_sha256"] != perp["sha256"]:
         raise SystemExit("perp snapshot changed after registration")
-    if prereg["code_sha256"] != _code_digest():
+    if _registered_code(out_dir, prereg) != _code_digest():
         raise SystemExit(f"code changed after registration: {_code_digest()}")
     trials = _trials(prereg)
     entries = read_ledger(LEDGER)
@@ -282,21 +322,12 @@ def measure(args) -> int:
     if comparator["sha256"] != prereg["inputs"]["q8b_results_sha256"]:
         raise SystemExit("comparator result changed")
     comparator_sharpe = float(comparator["comparator"]["oos_sharpe"])
-    gate = prereg["gate"]
-    oos = report["out_of_sample_sharpe"]
-    checks = {
-        "deflated_sharpe": report["deflated_sharpe"] is not None
-        and report["deflated_sharpe"] >= gate["deflated_sharpe_min"],
-        "folds": len(report["folds"]) >= gate["min_folds"],
-        "profitable_folds": report["profitable_folds"] >= gate["min_profitable_folds"],
-        "oos_fills": report["fills"] >= gate["min_oos_fills"],
-        "beats_comparator": oos is not None and oos >= comparator_sharpe,
-    }
+    checks = gate_checks(report, comparator_sharpe, prereg["gate"])
     result = write_json_artifact({
         "schema_version": 1,
         "artifact_type": "q10a_results",
         "q10a_preregistration_sha256": prereg["sha256"],
-        "candidate": report,
+        "candidate": _plain(report),
         "comparator": {"id": "R2b-60", "oos_sharpe": comparator_sharpe, "source_sha256": comparator["sha256"]},
         "checks": checks,
         "status": "pass" if all(checks.values()) else "fail",
@@ -305,7 +336,7 @@ def measure(args) -> int:
     summary = {key: report[key] for key in ("out_of_sample_sharpe", "return_pct", "max_drawdown_pct",
                                             "profitable_folds", "deflated_sharpe", "fills", "fees",
                                             "funding_pnl", "liquidations", "missing_funding", "verdict")}
-    print(f"q10a_results_sha256={result['sha256']} status={result['status']} checks={checks} {summary}")
+    print(f"q10a_results_sha256={result['sha256']} status={result['status']} checks={checks} {_plain(summary)}")
     return 0
 
 
