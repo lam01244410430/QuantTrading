@@ -121,8 +121,9 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         .where(paper_bot_events.c.created_at > after, paper_bot_events.c.created_at <= until)
         .order_by(paper_bot_events.c.created_at)
     )
+    trading = []
     for name, symbol, venue, action, detail in events:
-        lines.append(f"Bot {name} ({symbol}, {venue}): {ACTIONS[action]}" + (f" — {detail}" if detail else ""))
+        trading.append(f"Bot {name} ({symbol}, {venue}): {ACTIONS[action]}" + (f" — {detail}" if detail else ""))
     halt_actions = (*USER_HALT_ACTIONS, *SYSTEM_HALT_ACTIONS)
     halts = await connection.execute(
         select(audit_log.c.username, audit_log.c.action, audit_log.c.detail)
@@ -146,11 +147,20 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         .where(ops_alerts.c.changed_at > after, ops_alerts.c.changed_at <= until)
         .order_by(ops_alerts.c.changed_at, ops_alerts.c.key)
     )
-    # Ops changes go first: the line cap below must cut the trading backlog, never an ops alert.
-    lines[:0] = [ops_alert_line(*row) for row in changes]
-    if len(lines) > MAX_ALERT_LINES:
-        lines = lines[:MAX_ALERT_LINES] + [f"… và {len(lines) - MAX_ALERT_LINES} sự kiện khác"]
-    return lines
+    # Halts, then ops changes, then bot events: the caps below cut the bot-event backlog first.
+    lines.extend(ops_alert_line(*row) for row in changes)
+    lines.extend(trading)
+    total = len(lines)
+
+    def message(kept: list[str]) -> list[str]:
+        return kept + [f"… và {total - len(kept)} sự kiện khác"] if len(kept) < total else kept
+
+    # Lines are dropped here, with a count, never clipped mid-text by `send`.
+    kept = lines[:MAX_ALERT_LINES]
+    while kept and len("\n".join(message(kept))) > MESSAGE_LIMIT:
+        kept.pop()
+    kept = message(kept)
+    return kept
 
 
 async def monitor_lines(connection) -> tuple[list[str], list[str]]:
