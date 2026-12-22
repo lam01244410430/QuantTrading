@@ -582,6 +582,11 @@ def test_tick_forwards_each_ops_alert_change_once(sent):
     assert "telegram.test.old" not in messages[0] and "telegram.test.settling" not in messages[0]
 
 
+from collections import namedtuple  # noqa: E402
+
+_Change = namedtuple("_Change", "key status kind severity detail reopen_count opened_at")
+
+
 class _Rows:
     def __init__(self, rows):
         self.rows = rows
@@ -609,7 +614,7 @@ def test_ops_alert_lines_survive_a_trading_backlog():
     batch = _Batch(
         [("bot", "BTCUSDT", "paper", "BUY", None)] * 40,
         [("admin", "controls.global_halt", {"reason": "test"})],
-        [("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0, None)],
+        [_Change("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0, None)],
     )
     lines = asyncio.run(telegram.alerts(batch, *_window()))
     assert lines[0].startswith(telegram.SYSTEM_HALT_ACTIONS["controls.global_halt"])
@@ -620,7 +625,7 @@ def test_ops_alert_lines_survive_a_trading_backlog():
 
 def test_alerts_drop_whole_lines_with_a_count_instead_of_clipping():
     opened = datetime(2026, 12, 22, 8, tzinfo=timezone.utc)
-    changes = [(f"bot.decision_overdue.{index}", "resolved", "decisions", "warning", {}, 0, opened)
+    changes = [_Change(f"bot.decision_overdue.{index}", "resolved", "decisions", "warning", {}, 0, opened)
                for index in range(10)]
     batch = _Batch([("bot", "BTCUSDT", "paper", "BUY", "x" * 300)] * 20, [], changes)
     lines = asyncio.run(telegram.alerts(batch, *_window()))
@@ -628,3 +633,12 @@ def test_alerts_drop_whole_lines_with_a_count_instead_of_clipping():
     assert all(line.startswith("ĐÃ HỒI PHỤC") for line in lines[:10])
     dropped = int(lines[-1].split()[2])
     assert len(lines) - 1 + dropped == 30
+
+
+def test_a_worker_outage_outranks_a_flood_of_overdue_decisions():
+    overdue = [_Change(f"bot.decision_overdue.{index}", "open", "decisions", "warning", {}, 0, None)
+               for index in range(40)]
+    worker = _Change("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0, None)
+    lines = asyncio.run(telegram.alerts(_Batch([], [], [*overdue, worker]), *_window()))
+    assert lines[0] == "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): worker mất heartbeat (400 s)"
+    assert lines[-1] == f"… và {41 - telegram.MAX_ALERT_LINES} sự kiện khác"

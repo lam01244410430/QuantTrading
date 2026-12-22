@@ -148,7 +148,9 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         .order_by(ops_alerts.c.changed_at, ops_alerts.c.key)
     )
     # Halts, then ops changes, then bot events: the caps below cut the bot-event backlog first.
-    lines.extend(ops_alert_line(*row) for row in changes)
+    # Process, data and telemetry changes outrank per-bot overdue decisions, critical before warning.
+    ranked = sorted(changes, key=lambda row: (row.kind == "decisions", row.severity != "critical"))
+    lines.extend(ops_alert_line(*row) for row in ranked)
     lines.extend(trading)
     total = len(lines)
 
