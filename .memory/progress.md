@@ -338,3 +338,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Stream entry-ceiling exactness: relay batches are clipped to remaining Redis Stream capacity so backpressure cannot overshoot the configured ceiling; merged in PR #118, not deployed.
 - [x] Live startup/config hardening: API validates exchange mode before startup and live roadmap uses the real `QT_LIVE_TRADING=real-money` acknowledgement; merged in PR #117, not deployed.
 - [x] Worker container health check fix: lightweight Redis-only healthcheck plus independent `qt:worker:arq-health` sentinel avoids heavyweight healthcheck imports and polling-loop heartbeat expiry; PR in review, not deployed.
+- [x] Collector lightweight container healthcheck: Compose reads the collector heartbeat through `backend.collector_healthcheck` instead of importing the full collector stack; PR in review, not deployed.

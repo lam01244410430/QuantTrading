@@ -25,14 +25,18 @@ async def docker_health(redis_client, *, sleep=asyncio.sleep) -> None:
         await sleep(DOCKER_HEALTH_INTERVAL_SECONDS)
 
 
-async def check() -> int:
+async def check_key(key: str) -> int:
     client = redis.from_url(
         environ["QT_REDIS_URL"], socket_connect_timeout=2, socket_timeout=2,
     )
     try:
-        return 0 if await client.exists(DOCKER_HEALTH_KEY) else 1
+        return 0 if await client.exists(key) else 1
     finally:
         await client.aclose()
+
+
+async def check() -> int:
+    return await check_key(DOCKER_HEALTH_KEY)
 
 
 if __name__ == "__main__":
