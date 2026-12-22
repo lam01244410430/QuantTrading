@@ -1,6 +1,6 @@
 # Active context
 
-**2026-12-23 — Worker container health starvation fix (PR in preparation, not deployed).** ARQ writes its health sentinel only after job polling, so a worker with all `max_jobs` slots occupied can be marked Docker-unhealthy even while the event loop is alive. The worker now maintains an independent `qt:worker:arq-health` sentinel every five seconds (15-second TTL), and the Compose/ARQ health check reads that key. This separates process liveness from job throughput; application-level ops alerts remain responsible for missed work. No production or trading change.
+**2026-12-23 — Worker container health starvation fix (PR in review, not deployed).** ARQ writes its health sentinel only after job polling, so a worker with all `max_jobs` slots occupied can be marked Docker-unhealthy even while the event loop is alive. The worker now maintains an independent `qt:worker:arq-health` sentinel every five seconds (15-second TTL), and the Compose/ARQ health check reads that key. This separates process liveness from job throughput; application-level ops alerts remain responsible for missed work. No production or trading change.
 
 **2026-12-23 — Stream entry-ceiling exactness (merged in PR #118, not deployed).** Relay backpressure now clips each PostgreSQL outbox batch to the remaining Redis Stream capacity instead of overshooting `QT_STREAM_MAX_ENTRIES` by up to a full batch. Candles that do not fit remain unpublished in PostgreSQL until capacity returns. No collector restart, production change or bot-source change.
 
