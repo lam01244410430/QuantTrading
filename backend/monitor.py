@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from quanttrading.metrics import sharpe
 
-from . import market
+from . import allocation as allocator, market, portfolio_risk
 from .alpha_study import _forward_returns, _spearman
 from .bots import (
     HEDGE_MARKET, INTERVALS, ROTATION_RISK_DETAIL, _floor_utc, _rotation_current_weights,
@@ -26,6 +26,7 @@ from .rotation import rotation_selection, simulate_rotation
 from .schemas import (
     BotMonitor, BotMonitorDifference, CompositeSignalSpec, INTERVAL_SECONDS, RotationRequest,
 )
+from .sizing import ATR_PERIOD
 from .strategies import decide, indicators
 from .trading import FEE_RATE
 from .walk_forward import _text as _walk_forward_text
@@ -37,6 +38,23 @@ MONITOR_MAX_WARMUP_BARS = 1000
 MONITOR_STRATEGIES = {
     "sma_cross", "rsi_reversion", "ma_deviation", "breakout", "momentum", "composite", "rotation",
 }
+
+
+def rotation_monitor_warmup_bars(rotation: RotationRequest, params: Mapping | None = None) -> int:
+    """Closed bars needed before the live window for rotation decisions, plus one safety bar."""
+    if rotation.feature == "composite":
+        required = max(component.period for component in rotation.composite.components)
+    else:
+        required = (params or {}).get("period", rotation.period) or 1
+    if rotation.regime_sma is not None:
+        required = max(required, rotation.regime_sma)
+    if rotation.weighting == "inverse_volatility":
+        required = max(required, ATR_PERIOD + 1)
+    if rotation.allocation == "mean_variance":
+        required = max(required, allocator.LOOKBACK)
+    if rotation.risk_gate is not None:
+        required = max(required, portfolio_risk.LOOKBACK)
+    return min(MONITOR_MAX_WARMUP_BARS, required + 1)
 
 
 def _utc(value) -> datetime:
@@ -450,13 +468,17 @@ def compute_monitor(
         and unaligned_clock_start < live_start
     ):
         gap = True
+    warmup_limit = (
+        rotation_monitor_warmup_bars(rotation_spec, bot["params"])
+        if rotation_spec is not None else MONITOR_MAX_WARMUP_BARS
+    )
     pre_live = sorted(
         (
             row for row in clock_bars
             if live_start is not None and _utc(row["open_ts"]) < live_start
         ),
         key=lambda row: _utc(row["open_ts"]),
-    )[-MONITOR_MAX_WARMUP_BARS:]
+    )[-warmup_limit:]
     warmup = _contiguous_warmup(pre_live, live_start, interval_seconds) if live else []
     simulation_bars = [*warmup, *live]
     start = len(warmup)
@@ -700,6 +722,7 @@ async def monitor_for_bot(connection, bot: Mapping) -> BotMonitor:
     first_live_open = _floor_utc(_utc(bot["created_at"]), INTERVALS[interval])
     if bot["strategy"] == "rotation":
         rotation = RotationRequest.model_validate(bot["rotation_spec"])
+        warmup_limit = rotation_monitor_warmup_bars(rotation, bot["params"])
         live_by_symbol = {}
         for symbol in rotation.symbols:
             live_by_symbol[symbol] = list(reversed((await connection.execute(select(candles).where(
@@ -725,7 +748,7 @@ async def monitor_for_bot(connection, bot: Mapping) -> BotMonitor:
                     candles.c.timeframe == interval,
                     candles.c.is_closed.is_(True),
                     candles.c.open_ts < warmup_end,
-                ).order_by(candles.c.open_ts.desc()).limit(MONITOR_MAX_WARMUP_BARS))).mappings().all()))
+                ).order_by(candles.c.open_ts.desc()).limit(warmup_limit))).mappings().all()))
                 bars_by_symbol[symbol] = [*warmup, *symbol_live]
             intents = (await connection.execute(select(
                 paper_bot_intents.c.open_ts,
@@ -751,10 +774,10 @@ async def monitor_for_bot(connection, bot: Mapping) -> BotMonitor:
             bars_by_symbol = live_by_symbol
         bars_by_symbol = align(bars_by_symbol)
         if rotation.hedge is not None and rotation.hedge.enabled:
-            for symbol, symbol_rows in bars_by_symbol.items():
-                bars_by_symbol[symbol] = await attach_funding(
-                    connection, symbol, interval, symbol_rows,
-                )
+            hedge_symbol = rotation.hedge.hedge_symbol
+            bars_by_symbol[hedge_symbol] = await attach_funding(
+                connection, hedge_symbol, interval, bars_by_symbol[hedge_symbol],
+            )
         return compute_monitor(bot, run, bars_by_symbol, [], intents)
 
     live_rows = list(reversed((await connection.execute(select(candles).where(
