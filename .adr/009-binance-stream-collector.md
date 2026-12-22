@@ -19,11 +19,22 @@ pauses, pages `/api/v3/klines?startTime=` from the cursor and replays the
 buffered socket messages. A hole REST cannot fill leaves the series in `gap`
 and emits nothing further until it is repaired or an operator accepts it.
 
-Closed bars reuse the candle/outbox transaction. The relay routes outbox rows
-by `(exchange, market)` to one Redis stream per source, and processed events
-and dead letters are keyed by consumer group so several groups can consume
-one event. Retention trims by `MINID` below every group's pending and unread
-entries; PostgreSQL stays authoritative.
+Open bars are mutable previews, not evidence: the WebSocket read loop keeps only
+the newest pending open bar in memory and a separate flusher persists the set in
+one transaction. Closed bars reuse the candle/outbox transaction. The relay routes
+new unpublished outbox rows by `(exchange, market)` to one Redis stream per source
+in open-time batches. Relay pauses at the configured stream-entry ceiling rather
+than amplifying Redis memory; PostgreSQL keeps the unpublished backlog safely.
+Processed events and dead letters are keyed by consumer
+group so several groups can consume one event. Consumer-group pending entries are
+the retry mechanism; republication of already-published rows is a slower recovery
+sweep for Redis loss, not part of hot consumer lag. Retention trims by `MINID`
+below every group's pending and unread entries; PostgreSQL stays authoritative.
+
+A WebSocket session must stay up for `QT_COLLECTOR_RECONNECT_STABLE_SECONDS`
+(default 60 s) before reconnect backoff resets. Otherwise reconnect sleep grows
+exponentially from 1 s to 60 s with the existing 0.5-1.0 jitter, so a session that
+receives one message and immediately drops cannot flap at one-second intervals.
 
 The collector is opt-in (`COMPOSE_PROFILES=stream`) and REST polling remains
 the default until `QT_MARKET_SOURCE=stream`.

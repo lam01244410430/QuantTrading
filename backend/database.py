@@ -88,6 +88,14 @@ candle_outbox = Table(
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     UniqueConstraint(*candle_identity),
 )
+Index(
+    "ix_candle_outbox_unpublished",
+    candle_outbox.c.exchange,
+    candle_outbox.c.market,
+    candle_outbox.c.open_ts,
+    candle_outbox.c.id,
+    postgresql_where=candle_outbox.c.published_at.is_(None),
+)
 processed_candle_events = Table(
     "processed_candle_events",
     metadata,

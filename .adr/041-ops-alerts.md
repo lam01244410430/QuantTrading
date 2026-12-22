@@ -32,9 +32,12 @@ No process alerted when the collector or the worker stopped.
 - Stream health counts `connected` only while the `:alive` heartbeat key exists, adds
   `alive` and `heartbeat_age_seconds` (collector writes `heartbeat_ms` every 10 s) and
   reports a `live` row whose cursor has stopped advancing as `stale`.
-- `backend/ops_health.py` evaluates four checks and records them in `ops_alerts`, one
-  row per key: collector heartbeat, worker heartbeat (`qt:worker:heartbeat`, no TTL),
-  closed candles per timeframe, and running bots that have not decided on a fresh bar.
+- `backend/ops_health.py` evaluates six check families and records them in
+  `ops_alerts`, one row per key: collector heartbeat, worker heartbeat
+  (`qt:worker:heartbeat`, no TTL), closed candles per timeframe, running bots that
+  have not decided on a fresh bar, Redis stream consumer lag/pending backlog, and
+  unpublished candle-outbox backlog. Stream checks include entries, reconnects and
+  backfilling series in their detail.
 - Every alert has a kind. A lost collector heartbeat with fresh candles is `telemetry`
   (warning: the stream path is down, no data is missing); with stale candles it is `data`
   (critical). Stale candles are `data`; a dead worker cron is `process`; a bot behind
@@ -44,6 +47,8 @@ No process alerted when the collector or the worker stopped.
   passes resolves the alert; a relapse within 15 minutes reopens the same incident
   (`reopen_count`). `GET /api/v1/ops/alerts` re-evaluates on read, so the dashboard shows
   failures even when no sweeper is left, and the SSE stream emits `ops.alert` on changes.
+  Stream backlog is `telemetry`/warning while bots use REST cron and becomes
+  `process`/critical when `QT_BOTS_SOURCE=stream` makes decisions depend on it.
 
 ### Thresholds
 
@@ -53,6 +58,8 @@ No process alerted when the collector or the worker stopped.
 | Worker heartbeat | 180 s | Cron runs each minute; one overrunning `scheduled_market_tick` (130 s timeout) does not fire it |
 | Candles 1m / 15m / 1h / 4h / 1d / 1w | next bar closed for more than 3 / 4 / 5 / 10 / 15 / 60 min | One missed one-minute REST sync or collector reconnect, wider for slow bars; well under one bar |
 | Bot decision | newest stored bar closed more than the same grace ago and not processed | The worker decides each minute on the newest stored bar |
+| Stream consumer lag / pending | lag > 500 entries or pending > 100 entries | A backlog beyond one relay batch is already operationally significant |
+| Stream outbox backlog | unpublished > 100 rows or oldest unpublished older than 5 min | One normal relay batch is 500 rows; 5 min is far beyond the sub-second hot loop |
 
 ## Consequences
 

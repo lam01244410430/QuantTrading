@@ -29,6 +29,16 @@ suite("ops alerts panel", () => {
       key: "bot.decision_overdue.x", kind: "decisions", severity: "critical",
       detail: { bot: "J1 4h", symbol: "BTCUSDT", interval: "4h", newest_open: "2026-12-21T04:00:00+00:00" },
     })).toBe("Bot J1 4h (BTCUSDT 4h) has not decided on the 2026-12-21 04:00Z candle.");
+    expect(describe(t, {
+      key: "stream.consumer_lag", kind: "telemetry", severity: "warning",
+      detail: { consumer_lag: 501, consumer_pending: 12, entries: 30000 },
+    })).toBe("Stream consumer lag is 501 entries with 12 pending; Redis holds 30000 entries.");
+    expect(describe(t, {
+      key: "stream.outbox_backlog", kind: "telemetry", severity: "warning",
+      detail: { outbox_unpublished: 101, oldest_unpublished_age_seconds: 400 },
+    })).toBe("Candle outbox has 101 unpublished rows; oldest is 7m old.");
+    expect(describe(t, { key: "future.check", kind: "process", severity: "critical", detail: {} }))
+      .toBe("Operations check future.check is failing.");
   });
 
   it("formats heartbeat ages and flags checks no sweep recorded", () => {

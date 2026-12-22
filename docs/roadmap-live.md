@@ -107,10 +107,11 @@ and publishes closed-candle events through the existing outbox/Streams path.
   with `XTRIM <stream> MINID ~ <id>`, where the ID is the minimum of: the
   oldest pending ID of every group, every group's last-delivered ID, and
   `now - QT_STREAM_RETENTION_HOURS` (default 72). A hard cap
-  `QT_STREAM_MAX_ENTRIES` (default 100,000) only raises an alert; it never
-  trims unprocessed work.
+  `QT_STREAM_MAX_ENTRIES` (default 100,000) raises an alert and pauses relay;
+  it never trims unprocessed work.
 - PostgreSQL stays authoritative: a trimmed but unprocessed event is
-  republished by the existing 120-second relay rule.
+  republished by the slow recovery sweep after `QT_STREAM_REPUBLISH_SECONDS`
+  (default 900), not by ordinary consumer lag.
 - Outbox rows processed by every group and older than
   `QT_OUTBOX_RETENTION_DAYS` (default 30) are pruned for exchange sources only;
   synthetic rows are referenced by `paper_orders` and are kept.

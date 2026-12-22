@@ -85,10 +85,14 @@ resuming strategy processing for an affected series.
 Persist candles in PostgreSQL/TimescaleDB with unique identity
 `(exchange, market, symbol, timeframe, open_ts)`. In the transaction that
 commits the closed candle, insert a unique outbox row for that candle
-identity. A relay publishes candle-closed events to Redis **Streams**, not
-Pub/Sub. A crash between publish and marking the outbox sent can deliver
-duplicates, so consumers persist deduplication alongside their side
-effects, then acknowledge. Use consumer groups, pending-message recovery,
+identity. A relay publishes new unpublished candle-closed events to Redis
+**Streams** in open-time batches, not Pub/Sub. A crash between publish and
+marking the outbox sent can deliver duplicates, so consumers persist
+deduplication alongside their side effects, then acknowledge. Consumer-group
+pending entries provide retry; already-published rows are republished only by a
+slow recovery sweep for Redis loss, so consumer lag does not amplify the stream.
+Relay pauses at the configured stream-entry ceiling; PostgreSQL retains the
+unpublished backlog safely. Use consumer groups, pending-message recovery,
 and, before a persistent external feed, configure safe stream retention
 and monitor relay lag and missed gaps. The local replay has a finite source
 and does not trim pending work. Redis can

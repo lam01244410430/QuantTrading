@@ -542,6 +542,12 @@ def test_ops_alert_line_separates_telemetry_from_data_loss():
     assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
                                    {"heartbeat_age_seconds": 200}, 0, opened) == (
         "ĐÃ HỒI PHỤC vận hành (mở từ 2026-12-22 09:01 UTC): worker mất heartbeat (200 s)")
+    lag = telegram.ops_alert_line("stream.consumer_lag", "open", "telemetry", "warning", {
+        "consumer_lag": 501, "consumer_pending": 3, "entries": 30_000}, 0)
+    assert "stream lag consumer 501 mục, pending 3, Redis 30000 mục" in lag
+    outbox = telegram.ops_alert_line("stream.outbox_backlog", "open", "telemetry", "warning", {
+        "outbox_unpublished": 101, "oldest_unpublished_age_seconds": 480}, 0)
+    assert "outbox nến chưa phát 101 mục, cũ nhất 480 s" in outbox
 
 
 def test_tick_forwards_each_ops_alert_change_once(sent):

@@ -11,12 +11,14 @@ from uuid import uuid4
 import httpx
 import pytest
 from arq import create_pool
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import collector, paper, runs, streams
 from backend.candle_store import save_candle
-from backend.database import candle_outbox, candles, market_series_state, processed_candle_events
+from backend.database import (
+    candle_dead_letters, candle_outbox, candles, market_series_state, processed_candle_events,
+)
 
 compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
 START = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -147,6 +149,18 @@ async def exercise_collector(engine, redis):
         closed = await rows(engine, select(candles.c.is_closed).where(candles.c.timeframe == "15m").order_by(candles.c.open_ts))
         assert [row.is_closed for row in closed] == [True] * 5
         assert not await rows(engine, select(candle_outbox.c.id).where(candle_outbox.c.timeframe == "1m"))
+
+        # Open bars stay out of the websocket read path: `handle` only keeps the newest
+        # mutable preview in memory, and the flusher persists it separately.
+        await service.handle(message(5, False))
+        series = service.series["BTCUSDT", "15m"]
+        assert series.pending_open is not None
+        assert not await rows(engine, select(candles.c.open_ts).where(
+            candles.c.timeframe == "15m", candles.c.open_ts == START + 5 * STEP, candles.c.is_closed.is_(False)))
+        assert await service.flush_open_bars() == 1
+        assert series.pending_open is None
+        assert len(await rows(engine, select(candles.c.open_ts).where(
+            candles.c.timeframe == "15m", candles.c.open_ts == START + 5 * STEP, candles.c.is_closed.is_(False)))) == 1
 
         # Reconnect: bars 5-7 closed while offline are repaired over REST before bar 8 from the socket.
         exchange.last["15m"] = 8
@@ -288,6 +302,146 @@ async def exercise_delivery(engine, redis):
 @compose
 def test_exchange_events_route_to_their_own_stream_with_per_group_dedupe(replay_database):
     asyncio.run(with_services(replay_database, exercise_delivery))
+
+
+async def exercise_reconnect_backoff(engine, redis):
+    sleeps = []
+
+    async def remember(seconds):
+        sleeps.append(seconds)
+
+    def failing(_url):
+        raise ConnectionError("boom")
+
+    original = collector.random.uniform
+    collector.random.uniform = lambda low, high: high
+    service = collector.Collector(
+        engine, None, redis,
+        collector.Config(symbols=("BTCUSDT",), timeframes=("15m",), reconnect_stable_seconds=60),
+        connect=failing, sleep=remember,
+    )
+    service.stats = f"{service.stats}:test:{uuid4()}"
+    try:
+        await service.run(max_sessions=6)
+        assert sleeps == [1.0, 2.0, 4.0, 8.0, 16.0]
+        assert int(await redis.hget(service.stats, "reconnects")) == 6
+
+        sleeps.clear()
+        stable = collector.Collector(
+            engine, None, redis,
+            collector.Config(symbols=("BTCUSDT",), timeframes=("15m",), reconnect_stable_seconds=0),
+            connect=failing, sleep=remember,
+        )
+        stable.stats = service.stats
+        await stable.run(max_sessions=3)
+        assert sleeps == [1.0, 1.0]
+
+        sleeps.clear()
+        mixed = None
+        calls = 0
+
+        def sometimes_stable(_url):
+            nonlocal calls
+            calls += 1
+            mixed.config.reconnect_stable_seconds = 0 if calls == 3 else 60
+            raise ConnectionError("boom")
+
+        mixed = collector.Collector(
+            engine, None, redis,
+            collector.Config(symbols=("BTCUSDT",), timeframes=("15m",), reconnect_stable_seconds=60),
+            connect=sometimes_stable, sleep=remember,
+        )
+        mixed.stats = service.stats
+        await mixed.run(max_sessions=6)
+        assert sleeps == [1.0, 2.0, 1.0, 1.0, 2.0]
+    finally:
+        collector.random.uniform = original
+        await redis.delete(service.stats)
+
+
+@compose
+def test_flapping_websocket_backoff_is_bounded_by_session_stability(replay_database):
+    asyncio.run(with_services(replay_database, exercise_reconnect_backoff))
+
+
+def backlog_bar(source, index, base):
+    return {
+        "exchange": source[0], "market": source[1], "symbol": "BTCUSDT", "timeframe": "15m",
+        "open_ts": base + index * STEP, "open": 1, "high": 2, "low": 1, "close": 2, "volume": 3,
+        "is_closed": True, "signal": 0,
+    }
+
+
+async def exercise_backlog_drain(engine, redis):
+    source = ("binance", f"test-{uuid4().hex[:12]}")
+    stream = paper.stream_for(*source)
+    base = datetime.now(timezone.utc) - timedelta(days=2)
+    try:
+        async with engine.begin() as connection:
+            for index in range(120):
+                assert await save_candle(connection, backlog_bar(source, index, base)) == 1
+        assert await streams.relay_pending(engine, redis, source) == 120
+        assert await streams.relay_pending(engine, redis, source) == 0
+        assert await redis.xlen(stream) == 120
+        assert await streams.consume_monitor(engine, redis, "monitor", source, limit=120) == 120
+        assert await streams.consume_monitor(engine, redis, "monitor", source, reclaim_idle_ms=0, limit=120) == 0
+        processed = await rows(engine, select(func.count()).select_from(processed_candle_events).where(
+            processed_candle_events.c.consumer_group == streams.MONITOR_GROUP))
+        assert processed[0][0] == 120
+
+        await redis.xadd(stream, {"type": paper.EVENT_TYPE, "event_id": "not-a-uuid"})
+        outcomes = [
+            await streams.consume_monitor(engine, redis, "monitor", source, reclaim_idle_ms=0, limit=10)
+            for _ in range(paper.MAX_DELIVERIES)
+        ]
+        assert outcomes == [0, 0, 1]
+        dead = await rows(engine, select(candle_dead_letters.c.error_code).where(
+            candle_dead_letters.c.consumer_group == streams.MONITOR_GROUP))
+        assert [row.error_code for row in dead] == ["invalid_event_payload"]
+    finally:
+        await redis.delete(stream)
+
+
+@compose
+def test_outbox_backlog_relay_and_monitor_drain_in_batches_without_losing_poison_events(replay_database):
+    asyncio.run(with_services(replay_database, exercise_backlog_drain))
+
+
+async def exercise_stale_republish(engine, redis):
+    source = ("binance", f"test-{uuid4().hex[:12]}")
+    stream = paper.stream_for(*source)
+    base = datetime.now(timezone.utc) - timedelta(hours=2)
+    try:
+        async with engine.begin() as connection:
+            assert await save_candle(connection, backlog_bar(source, 0, base)) == 1
+        assert await streams.relay_pending(engine, redis, source) == 1
+        [(message_id, _)] = await redis.xrange(stream)
+        assert await redis.xdel(stream, message_id) == 1
+        # Consumer lag alone never republishes: Redis pending entries already provide retry.
+        assert await streams.relay_pending(engine, redis, source) == 0
+        async with engine.begin() as connection:
+            await connection.execute(update(candle_outbox).where(
+                candle_outbox.c.market == source[1],
+            ).values(published_at=datetime.now(timezone.utc) - timedelta(seconds=901)))
+        assert await streams.republish_stale(engine, redis, source, ack_timeout=900) == 1
+        assert await redis.xlen(stream) == 1
+        assert await streams.consume_monitor(engine, redis, "monitor", source) == 1
+
+        # At the configured entry ceiling relay applies backpressure instead of growing Redis;
+        # the candle remains safe as an unpublished PostgreSQL outbox row until capacity returns.
+        async with engine.begin() as connection:
+            assert await save_candle(connection, backlog_bar(source, 1, base)) == 1
+        assert await streams.relay_pending(engine, redis, source, max_entries=1) == 0
+        assert await streams.relay_pending(engine, redis, source, max_entries=2) == 1
+        assert await redis.xlen(stream) == 2
+        assert await streams.consume_monitor(engine, redis, "monitor", source) == 1
+    finally:
+        await redis.delete(stream)
+
+
+@compose
+def test_stale_republish_is_separate_from_hot_first_publish(replay_database):
+    asyncio.run(with_services(replay_database, exercise_stale_republish))
 
 
 @compose

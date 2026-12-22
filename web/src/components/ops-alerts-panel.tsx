@@ -38,8 +38,21 @@ export function describe(t: Translate, check: OpsCheck) {
       symbols: Array.isArray(d.symbols) ? d.symbols.join(", ") : "",
     });
   }
-  const bot = { bot: String(d.bot), symbol: String(d.symbol), interval: String(d.interval) };
-  return d.series_gap ? t("ops.decisionsGap", bot) : t("ops.decisions", { ...bot, newest: shortTime(d.newest_open) });
+  if (check.key === "stream.consumer_lag") {
+    return t("ops.streamConsumerLag", {
+      lag: Number(d.consumer_lag ?? 0), pending: Number(d.consumer_pending ?? 0), entries: Number(d.entries ?? 0),
+    });
+  }
+  if (check.key === "stream.outbox_backlog") {
+    return t("ops.streamOutboxBacklog", {
+      count: Number(d.outbox_unpublished ?? 0), age: formatAge(t, d.oldest_unpublished_age_seconds),
+    });
+  }
+  if (check.key.startsWith("bot.decision_overdue.")) {
+    const bot = { bot: String(d.bot), symbol: String(d.symbol), interval: String(d.interval) };
+    return d.series_gap ? t("ops.decisionsGap", bot) : t("ops.decisions", { ...bot, newest: shortTime(d.newest_open) });
+  }
+  return t("ops.unknown", { key: check.key });
 }
 
 /** Live checks that no sweep has recorded yet mean nothing is left running to record them. */
