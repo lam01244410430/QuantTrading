@@ -1427,3 +1427,11 @@ No bot, holdout or production change.
 - Built the UM perp snapshot (`perp-snapshot.json`, sha `51225f4c…`, 30 symbols, no missing day), committed the registration and N=111-113 reservations before measuring.
 - First `measure` crashed in the gate check (string DSR) before any figure was written or printed; recorded `aborted`, fixed `gate_checks`/`_plain` with tests, pinned the script change in `q10a-amendment-1.json`, re-ran the identical config.
 - Result **fail**: OOS Sharpe 0.339 < R2b-60 0.496, DSR 0.066 < 0.6, 7/12 profitable folds, MDD 42.5%, 12 liquidations. Ledger N=113, H1 locked, no production change (GCP shell access still missing).
+
+## 2026-12-23 — Rotation monitor read scaling and deploy note correction
+
+- Production J1/R2b rotation monitor endpoints timed out through the 15-second BFF proxy. The rotation monitor reread up to 1,000 warmup bars per rotation symbol on every request and attached funding rows to all ten symbols even though rotation funding consumption uses only the hedge symbol.
+- `backend/monitor.py` now derives warmup depth from the model: tuned/fixed feature period, composite component periods, regime SMA, inverse-volatility ATR, mean-variance allocation and risk-gate lookbacks, capped by the existing 1,000-bar guard. The current 20/200 rotation configuration needs 201 bars instead of 1,000; hedge funding attachment is limited to the hedge symbol.
+- Tests pin tuned-period overrides, inverse-volatility/ATR depth, mean-variance/risk lookbacks, and the realistic hedge lifecycle spy. Full rebuilt Compose backend suite: **1026 passed, 1 skipped**; Ruff passed on changed backend files.
+- `docs/deploy-ops-alerts.md` now expects migration head `0039_ops_alert_changed_at` and the actual Redis group names `candle-monitor`/`paper-bots` instead of stale implementation names.
+- Production was not changed. The stream collector backlog/reconnect storm and missing backlog alerts remain separate production findings requiring host verification and a dedicated design; this PR does not alter collector, bots, orders, migrations or runtime semantics.

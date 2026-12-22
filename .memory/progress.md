@@ -1,5 +1,7 @@
 # Progress
 
+- Rotation monitor read scaling is fixed on the unmerged review branch: warmup depth now follows the model lookback instead of a fixed 1,000 bars per symbol, hedge funding is attached only for the hedge symbol, and the ops deployment note uses the actual stream group names/migration head. Production remains unchanged until owner review/deploy.
+
 - Branch audit hygiene is recorded: 107 merged or superseded non-backup
   branches were removed after the quant-evolution stack landed. Five
   `backup/oregon-2026-12-12/*` branches remain intentionally: two unaudited

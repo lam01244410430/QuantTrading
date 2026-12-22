@@ -496,6 +496,30 @@ def test_rotation_shadow_uses_exchange_filled_quantity(monkeypatch):
     assert captured["BTCUSDT"] == Decimal("2")
 
 
+def test_rotation_monitor_warmup_tracks_model_lookback():
+    spec = RotationRequest.model_validate(_rotation_spec(hedge=True))
+    assert monitor.rotation_monitor_warmup_bars(spec, {"period": 2}) == 4
+    assert monitor.rotation_monitor_warmup_bars(spec, {"period": 9}) == 10
+
+    inverse = _rotation_spec()
+    inverse["weighting"] = "inverse_volatility"
+    assert monitor.rotation_monitor_warmup_bars(
+        RotationRequest.model_validate(inverse), {"period": 2},
+    ) == monitor.ATR_PERIOD + 2
+
+    symbols = list(market.SYMBOLS[:8])
+    risk = _rotation_spec() | {
+        "symbols": symbols,
+        "enforce_policy_caps": True,
+        "allocation": "mean_variance",
+        "risk_aversion": 5,
+        "risk_gate": {"var_limit": 0.03, "cvar_limit": 0.03, "stress_limit": 0.12},
+    }
+    assert monitor.rotation_monitor_warmup_bars(
+        RotationRequest.model_validate(risk), {"period": 2},
+    ) == 251
+
+
 def test_rotation_monitor_preserves_rebalance_phase_when_window_slides(monkeypatch):
     bars = _rotation_bars(100)
     for index, row in enumerate(bars["ETHUSDT"]):
@@ -999,10 +1023,18 @@ def _database_candle(symbol, row, timeframe="1d"):
 
 
 @pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
-def test_rotation_monitor_matches_real_bot_decisions_and_hedge_lifecycle(replay_database):
+def test_rotation_monitor_matches_real_bot_decisions_and_hedge_lifecycle(replay_database, monkeypatch):
     owner = f"monitor_rotation_{uuid4().hex[:8]}"
     bot_id, research_id = uuid4(), uuid4()
     spec = _rotation_spec(hedge=True)
+    attached_symbols = []
+    original_attach_funding = monitor.attach_funding
+
+    async def attach_funding_spy(connection, symbol, interval, rows):
+        attached_symbols.append(symbol)
+        return await original_attach_funding(connection, symbol, interval, rows)
+
+    monkeypatch.setattr(monitor, "attach_funding", attach_funding_spy)
     series = _rotation_regime_bars()
     live_start_index = 5
     created_at = series["BTCUSDT"][live_start_index]["open_ts"]
@@ -1116,6 +1148,7 @@ def test_rotation_monitor_matches_real_bot_decisions_and_hedge_lifecycle(replay_
     result, intents = asyncio.run(scenario())
 
     assert result.status != "unsupported"
+    assert attached_symbols == ["BTCUSDT"]
     assert result.decisions_missed == result.decisions_extra == 0
     assert result.decisions_matched > 0
     assert result.hedge_actions is not None and result.hedge_actions >= 1
