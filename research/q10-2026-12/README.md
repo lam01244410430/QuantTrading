@@ -15,6 +15,8 @@ result [`q10a-results.json`](q10a-results.json).
 | Fees / funding PnL | −709 / −199 USDT on 10k | — |
 | Short liquidations (2× entry, 1x isolated) | 12 | — |
 
+The fee total counts regular fills only. Each liquidation also pays 0.1% on about 0.2× equity (a 0.1× short leg at twice its entry), so at most about 3 USDT each and under 40 USDT for all 12. Equity, Sharpe, DSR and every gate check already include these fees.
+
 Folds chose rebalance 28 in 11 of 12 folds. Fold returns range from −21.4% (2025-07-19 → 2025-10-26)
 to +24.7% (2026-02-04 → 2026-05-14); the bootstrap Sharpe interval is −0.63 to 1.39.
 For context, Q8-B long-only spot had OOS Sharpe 0.251 and DSR 0.250 on the same folds.
