@@ -53,6 +53,9 @@ def test_collector_environment_excludes_exchange_credentials():
     }
     assert exchange_credentials.isdisjoint(collector_env)
     assert api_env["QT_API_DOCS"] == "${QT_API_DOCS:-0}"
+    assert compose["services"]["collector"]["healthcheck"]["test"] == [
+        "CMD", "python", "-m", "backend.collector_healthcheck",
+    ]
 
 
 @requires_compose

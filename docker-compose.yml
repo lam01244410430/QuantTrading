@@ -177,7 +177,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: [CMD, python, -m, backend.collector, --check]
+      test: [CMD, python, -m, backend.collector_healthcheck]
       interval: 10s
       timeout: 5s
       retries: 12
