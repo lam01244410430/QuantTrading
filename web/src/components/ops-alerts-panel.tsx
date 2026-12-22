@@ -31,7 +31,11 @@ export function describe(t: Translate, check: OpsCheck) {
   if (check.key === "collector.heartbeat") {
     return t(check.kind === "telemetry" ? "ops.collectorTelemetry" : "ops.collectorData", { age: formatAge(t, d.heartbeat_age_seconds) });
   }
-  if (check.key === "worker.heartbeat") return t("ops.worker", { age: formatAge(t, d.heartbeat_age_seconds) });
+  if (check.key === "worker.heartbeat") {
+    return d.heartbeat_missing
+      ? t("ops.workerMissing")
+      : t("ops.worker", { age: formatAge(t, d.heartbeat_age_seconds) });
+  }
   if (check.key.startsWith("candles.stale.")) {
     return t("ops.candles", {
       timeframe: String(d.timeframe), grace: minutes(d.grace_seconds),

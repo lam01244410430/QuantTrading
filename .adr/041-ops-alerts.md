@@ -55,7 +55,7 @@ No process alerted when the collector or the worker stopped.
 | Check | Threshold | Reason |
 | --- | --- | --- |
 | Collector heartbeat | 180 s | Renewed every 10 s with a 60 s TTL; three missed worker sweeps |
-| Worker heartbeat | 180 s | Cron runs each minute; one overrunning `scheduled_market_tick` (130 s timeout) does not fire it |
+| Worker heartbeat | 180 s after the last beat, or warning immediately when no beat exists while cron is enabled | Cron runs each minute; one overrunning `scheduled_market_tick` (130 s timeout) does not fire it. A missing key can also be the first minute after startup or Redis data loss, so it is a warning rather than a critical expired heartbeat |
 | Candles 1m / 15m / 1h / 4h / 1d / 1w | next bar closed for more than 3 / 4 / 5 / 10 / 15 / 60 min | One missed one-minute REST sync or collector reconnect, wider for slow bars; well under one bar |
 | Bot decision | newest stored bar closed more than the same grace ago and not processed | The worker decides each minute on the newest stored bar |
 | Stream consumer lag / pending | lag > 500 entries or pending > 100 entries | A backlog beyond one relay batch is already operationally significant |
@@ -68,5 +68,8 @@ No process alerted when the collector or the worker stopped.
   its token and chat are configured: `changed_at` (migration `0039`) marks the change and
   the tick's cursor window delivers it once, retrying after a failed send. No new secret.
 - Deployments without the collector and without market sync raise no collector or
-  candle alert; the worker alert needs a heartbeat that this worker wrote at least once.
+  candle alert. When worker cron is enabled, a completely missing worker heartbeat is a
+  warning (startup/Redis-reset ambiguity), while a heartbeat older than the limit is
+  critical; `QT_DISABLE_WORKER_CRON=1` suppresses the missing-heartbeat warning because
+  no cron is expected in that environment.
 - Thresholds are code constants, not settings, so tests pin them.

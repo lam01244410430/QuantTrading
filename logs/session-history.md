@@ -1473,3 +1473,9 @@ No bot, holdout or production change.
 - Manual backend/web production dependency audits were clean, but CI had no recurring dependency-vulnerability gate, so a new advisory could merge after the manual audit went stale.
 - CI now audits the hashed backend production requirements with pinned `pip-audit==2.10.1` and audits the web production lockfile with `npm audit --omit=dev`. Backend pip-audit currently reports no known vulnerabilities; the minimal-lockfile npm audit path was verified without `node_modules` and reports zero production vulnerabilities.
 - This is CI-only: no runtime, production, collector, bot-source or trading behavior changes.
+
+## 2026-12-23 — Worker missing-heartbeat visibility
+
+- Independent ops review found a remaining blind spot after the worker healthcheck fix: `worker.heartbeat` alerted only when a heartbeat existed and expired, so a worker that never wrote to this Redis (or a Redis data reset before the next cron beat) produced no alert at all.
+- When worker cron is enabled, a missing heartbeat now opens a process warning; expired heartbeats remain critical. The warning is suppressed with `QT_DISABLE_WORKER_CRON=1` because test/local environments intentionally run without cron. Dashboard and Telegram text distinguish never-seen heartbeats.
+- Targeted validation: backend ops/telegram tests `7 passed, 21 skipped`; ops-alerts panel tests `2 passed`. No runtime trading, collector, deployment or bot-source behavior changes.

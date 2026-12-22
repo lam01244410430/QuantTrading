@@ -521,6 +521,7 @@ export const vi: Record<MessageKey, string> = {
   "ops.collectorTelemetry": "Collector mất heartbeat ({age}); nến vẫn mới nhờ REST, chỉ đường luồng dữ liệu bị dừng, không thiếu dữ liệu.",
   "ops.collectorData": "Collector mất heartbeat ({age}) và nến đã cũ: mất dữ liệu thật.",
   "ops.worker": "Cron của worker không chạy {age}: không đồng bộ thị trường, không khớp lệnh, bot không quyết định.",
+  "ops.workerMissing": "Worker chưa từng ghi heartbeat trên Redis này: chưa chứng minh được cron đang chạy.",
   "ops.candles": "Nến {timeframe} cũ quá {grace}: {symbols}.",
   "ops.decisions": "Bot {bot} ({symbol} {interval}) chưa quyết định trên nến {newest}.",
   "ops.decisionsGap": "Bot {bot} ({symbol} {interval}) đang chờ chuỗi nến bị thiếu.",

@@ -84,7 +84,8 @@ def ops_alert_line(
         if detail.get("candles_fresh"):
             what += ", nến vẫn mới (REST)"
     elif key == "worker.heartbeat":
-        what = f"worker mất heartbeat ({detail.get('heartbeat_age_seconds')} s)"
+        what = ("worker chưa từng ghi heartbeat trên Redis này" if detail.get("heartbeat_missing")
+                else f"worker mất heartbeat ({detail.get('heartbeat_age_seconds')} s)")
     elif key.startswith("candles.stale."):
         what = f"nến {detail.get('timeframe')} cũ: {', '.join(detail.get('symbols') or [])}"
     elif key.startswith("bot.decision_overdue."):

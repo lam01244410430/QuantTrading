@@ -519,6 +519,7 @@ export const en = {
   "ops.collectorTelemetry": "Collector heartbeat lost ({age}); candles are still fresh via REST, so only the stream path is down, no data is missing.",
   "ops.collectorData": "Collector heartbeat lost ({age}) and candles are stale: real data loss.",
   "ops.worker": "Worker cron has not run for {age}: no market sync, order matching or bot decisions.",
+  "ops.workerMissing": "Worker cron has never written a heartbeat on this Redis: cron liveness is unproven.",
   "ops.candles": "{timeframe} candles stale beyond {grace}: {symbols}.",
   "ops.decisions": "Bot {bot} ({symbol} {interval}) has not decided on the {newest} candle.",
   "ops.decisionsGap": "Bot {bot} ({symbol} {interval}) is waiting on a gap in its series.",

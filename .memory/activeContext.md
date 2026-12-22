@@ -1,5 +1,8 @@
 # Active context
 
+**2026-12-23 — Worker missing-heartbeat visibility (PR in preparation).** Ops alerts previously stayed silent when the worker heartbeat key was completely absent, even though an expired heartbeat was critical. With worker cron enabled, a missing heartbeat now opens a process warning (startup/Redis-reset ambiguity), while an expired heartbeat remains critical; `QT_DISABLE_WORKER_CRON=1` suppresses the warning because no cron is expected. Dashboard and Telegram copy distinguish never-seen heartbeats instead of printing an empty/`None` age. No runtime trading, collector, deployment or bot-source change.
+
+
 **2026-12-23 — Dependency vulnerability audit enforcement (PR in preparation).** Manual production-dependency audits were clean but only point-in-time because CI did not audit backend or web dependencies. CI now runs pinned `pip-audit` against the hashed backend production requirements and `npm audit --omit=dev` against the web lockfile, so newly disclosed production dependency vulnerabilities fail pull requests before merge. This is CI-only: no runtime, production, collector, bot-source or trading change.
 
 
