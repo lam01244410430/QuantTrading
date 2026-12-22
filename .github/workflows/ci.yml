@@ -29,6 +29,24 @@ jobs:
       - run: python -m pip install ruff==0.8.6
       - run: ruff check .
 
+  dependency-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Audit backend production dependencies
+        run: |
+          python -m pip install pip-audit==2.10.1
+          python -m pip_audit -r backend/requirements.txt --disable-pip --progress-spinner off
+      - name: Audit web production dependencies
+        working-directory: web
+        run: npm audit --omit=dev
+
   web:
     runs-on: ubuntu-latest
     defaults:

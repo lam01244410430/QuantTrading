@@ -1467,3 +1467,9 @@ No bot, holdout or production change.
 - The collector healthcheck ran `python -m backend.collector --check`, which imported the full market/database collector stack merely to test one Redis heartbeat key. This repeats the worker healthcheck flaw in a smaller form and can consume much of the 5-second Docker timeout on a loaded host.
 - `backend.worker_healthcheck` now exposes a reusable lightweight `check_key`; `backend.collector_healthcheck` uses it for `qt:collector:binance:spot:alive`, and Compose invokes that module directly. A regression pins the key to `streams.stats_key()` and the Compose command.
 - Targeted tests passed and local import cost fell from about 0.80 seconds (`backend.collector`) to 0.19 seconds (`backend.collector_healthcheck`) on this VM. No collector restart, production change or bot-source change.
+
+## 2026-12-23 — Dependency vulnerability audit enforcement
+
+- Manual backend/web production dependency audits were clean, but CI had no recurring dependency-vulnerability gate, so a new advisory could merge after the manual audit went stale.
+- CI now audits the hashed backend production requirements with pinned `pip-audit==2.10.1` and audits the web production lockfile with `npm audit --omit=dev`. Backend pip-audit currently reports no known vulnerabilities; the minimal-lockfile npm audit path was verified without `node_modules` and reports zero production vulnerabilities.
+- This is CI-only: no runtime, production, collector, bot-source or trading behavior changes.
