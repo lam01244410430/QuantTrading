@@ -2,11 +2,15 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from backend import long_short
 from backend.research_data import canonical_json_bytes
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+if not (SCRIPTS / "research_q10.py").exists():
+    pytest.skip("research scripts are not shipped in the backend image", allow_module_level=True)
+sys.path.insert(0, str(SCRIPTS))
 import research_q10  # noqa: E402
 
 GATE = {"deflated_sharpe_min": 0.6, "min_folds": 4, "min_profitable_folds": 7, "min_oos_fills": 10}
