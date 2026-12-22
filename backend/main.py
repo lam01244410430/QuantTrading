@@ -45,6 +45,7 @@ from quanttrading.engine import ACCOUNTING
 async def lifespan(app: FastAPI):
     auth.admin_username()
     auth.signing_key()
+    exchange.mode()
     app.state.login_throttle = LoginThrottle.from_env()
     app.state.login_capacity = CapacityLimiter(HASH_CONCURRENCY)
     engine = app.state.engine = create_engine()

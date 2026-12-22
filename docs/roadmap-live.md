@@ -347,8 +347,8 @@ stays: no exchange credentials, no testnet or live orders.
 - Validate `LOT_SIZE`, `PRICE_FILTER` and `NOTIONAL` filters from
   `exchangeInfo` before submission.
 - `QT_EXCHANGE_MODE=paper | testnet | live` (default `paper`). Testnet uses
-  `https://testnet.binance.vision`. Live also requires
-  `QT_LIVE_TRADING_ENABLED=1`, a per-user enable flag, and no active kill
+  `https://testnet.binance.vision`. Live also requires the exact acknowledgement
+  `QT_LIVE_TRADING=real-money`, a per-user enable flag, and no active kill
   switch.
 - Live orders and fills use separate tables (`live_orders`, `live_fills`),
   as paper uses tables separate from replay.
