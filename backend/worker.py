@@ -28,6 +28,22 @@ from .rotation import simulate_rotation, walk_forward_rotation
 
 logger = logging.getLogger(__name__)
 
+DOCKER_HEALTH_KEY = "qt:worker:arq-health"
+DOCKER_HEALTH_TTL_MS = 15_000
+DOCKER_HEALTH_INTERVAL_SECONDS = 5.0
+
+
+async def docker_health(redis, *, sleep=asyncio.sleep) -> None:
+    """Keep the container health sentinel fresh even when every ARQ job slot is occupied."""
+    while True:
+        try:
+            await redis.psetex(DOCKER_HEALTH_KEY, DOCKER_HEALTH_TTL_MS, "alive")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("Worker container heartbeat failed")
+        await sleep(DOCKER_HEALTH_INTERVAL_SECONDS)
+
 
 def unix_time(value: str) -> int | None:
     return int(datetime.fromisoformat(value).timestamp()) if value else None
@@ -416,6 +432,7 @@ async def startup(ctx) -> None:
     exchange.mode()
     credentials.master_key()
     ctx["engine"] = create_engine()
+    ctx["docker_health"] = asyncio.create_task(docker_health(ctx["redis"]))
     await reconcile(ctx)
     from . import user_stream
     ctx["user_stream"] = asyncio.create_task(user_stream.run(ctx["engine"]))
@@ -423,5 +440,6 @@ async def startup(ctx) -> None:
 
 async def shutdown(ctx) -> None:
     ctx["user_stream"].cancel()
-    await asyncio.gather(ctx["user_stream"], return_exceptions=True)
+    ctx["docker_health"].cancel()
+    await asyncio.gather(ctx["user_stream"], ctx["docker_health"], return_exceptions=True)
     await ctx["engine"].dispose()

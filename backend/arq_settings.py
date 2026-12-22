@@ -39,6 +39,7 @@ class WorkerSettings:
     max_jobs = 4
     keep_result = runs.QUEUE_TTL
     health_check_interval = 5
+    health_check_key = worker.DOCKER_HEALTH_KEY
     timezone = datetime_timezone.utc
     job_serializer = runs.serialize_job
     job_deserializer = json.loads

@@ -14,7 +14,7 @@ import yaml
 from arq import create_pool
 from sqlalchemy import delete, insert, select, text, update
 
-from backend import auth, runs
+from backend import auth, runs, worker
 from backend.database import admins, backtests, candles, create_engine, sessions
 from backend.schemas import BacktestRequest
 from backend.synthetic import FIXTURE
@@ -53,6 +53,18 @@ def test_collector_environment_excludes_exchange_credentials():
     }
     assert exchange_credentials.isdisjoint(collector_env)
     assert api_env["QT_API_DOCS"] == "${QT_API_DOCS:-0}"
+
+
+@requires_compose
+def test_worker_container_health_sentinel_is_present():
+    async def check():
+        redis = await create_pool(runs.redis_settings())
+        try:
+            assert await redis.exists(worker.DOCKER_HEALTH_KEY) == 1
+        finally:
+            await redis.aclose()
+
+    asyncio.run(check())
 
 
 def login(api):
