@@ -1486,3 +1486,9 @@ No bot, holdout or production change.
 - `deploy/export-revision.sh` exports non-secret provenance for Compose build args; `deploy-aws.sh` sources it on real deploys. The values are baked into the backend image and intentionally not written to `prod.env`, so stale persistent files cannot falsely prove a later manual build. Manual deploy documentation now sources the same helper.
 - Deploy runbook migration expectations were corrected to `0040_stream_unpublished_index`; post-deploy verification now compares the endpoint revision with the approved commit and treats `revision=null` as missing provenance rather than evidence.
 - Validation: deployment env parsing unit test, Ruff, web typecheck, Compose config, shell syntax and `deploy/test-deploy-aws.sh` all passed locally; full Compose endpoint coverage runs in CI. No production, collector, bot-source or trading change.
+
+## 2026-12-23 — Audit-log ops endpoint
+
+- Verification follow-up: intervention and control audit rows were only visible through direct database access, so external production checks could not confirm them after deployment. `GET /api/v1/ops/audit-log` now returns newest-first rows with bounded `limit`, stable `before_id` pagination and exact `action` filtering; `/api/ops/audit-log` proxies the same validated query through the BFF.
+- Audit detail is recursively redacted for keys containing `password`, `secret`, `token` or `api_key` as defense in depth. `key_hint` remains visible because it is intentionally non-secret.
+- `backend/openapi.json`, the API contract and BFF/API architecture docs were regenerated or updated. Validation includes focused Compose backend coverage, BFF route tests, Ruff and web typecheck. No production, collector, bot-source or trading behavior change.

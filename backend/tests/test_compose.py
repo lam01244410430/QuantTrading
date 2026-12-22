@@ -15,7 +15,7 @@ from arq import create_pool
 from sqlalchemy import delete, insert, select, text, update
 
 from backend import auth, runs, worker_healthcheck
-from backend.database import admins, backtests, candles, create_engine, sessions
+from backend.database import admins, audit_log, backtests, candles, create_engine, sessions
 from backend.schemas import BacktestRequest
 from backend.synthetic import FIXTURE
 
@@ -481,6 +481,59 @@ def test_ops_deployment_requires_auth_and_reports_migration(client, headers):
     # Provenance fields depend on the image build environment; parsing is pinned separately below.
     assert body["revision"] is None or isinstance(body["revision"], str)
     assert body["dirty"] is None or isinstance(body["dirty"], bool)
+
+
+@requires_compose
+def test_ops_audit_log_requires_auth_filters_and_redacts(client, headers):
+    assert client.get("/ops/audit-log").status_code == 401
+
+    async def insert_rows(connection):
+        ids = (await connection.execute(insert(audit_log).values([
+            {
+                "username": "admin",
+                "action": "test.audit",
+                "detail": {
+                    "reason": "first",
+                    "nested": {"apiKey": "not-a-real-key", "ok": 1},
+                },
+            },
+            {
+                "username": "admin",
+                "action": "test.audit",
+                "detail": {"reason": "second", "password": "not-a-real-password", "key_hint": "1234"},
+            },
+            {
+                "username": "other-admin",
+                "action": "test.audit",
+                "detail": {"reason": "hidden"},
+            },
+        ]).returning(audit_log.c.id))).scalars().all()
+        return ids
+
+    ids = database(insert_rows)
+    try:
+        response = client.get("/ops/audit-log?limit=2&action=test.audit", headers=headers)
+        assert response.status_code == 200
+        entries = response.json()["entries"]
+        assert len(entries) == 2
+        visible_ids = sorted(ids)[:2]
+        older_id, newer_id = visible_ids
+        assert [entry["id"] for entry in entries] == [newer_id, older_id]
+        newest = entries[0]
+        assert newest["detail"]["reason"] == "second"
+        assert newest["detail"]["password"] == "[redacted]"
+        assert newest["detail"]["key_hint"] == "1234"
+        assert entries[1]["detail"]["nested"]["apiKey"] == "[redacted]"
+        assert entries[1]["detail"]["nested"]["ok"] == 1
+
+        before = client.get(f"/ops/audit-log?limit=5&action=test.audit&before_id={newer_id}", headers=headers)
+        assert [entry["id"] for entry in before.json()["entries"]] == [older_id]
+        assert client.get("/ops/audit-log?limit=0", headers=headers).status_code == 422
+    finally:
+        async def remove_rows(connection):
+            await connection.execute(delete(audit_log).where(audit_log.c.id.in_(ids)))
+
+        database(remove_rows)
 
 
 def test_deployment_environment_parsing(monkeypatch):

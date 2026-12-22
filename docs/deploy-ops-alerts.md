@@ -61,16 +61,17 @@ làm sai lệch commit thật; nếu deploy tay mà quên `source ./deploy/expor
    cổng 80/443 publish.
 2. Migration: `alembic current` = `0040_stream_unpublished_index` (gồm `0037_ops_alerts`, `0038_paper_bot_capital`, `0039_ops_alert_changed_at`).
 3. `GET /api/v1/ops/deployment`: `revision` đúng commit đã duyệt, `dirty=false`, `deployed_at` là thời điểm deploy này và `migration_revision` trùng migration hiện tại. Nếu `revision=null`, script deploy không export được provenance và phải xem lại bước deploy trước khi tin kết quả kiểm chứng.
-4. `GET /healthz` trả 200.
-5. `GET /api/v1/ops/stream-health` khi **không** bật stream: `collector.connected=false`,
+4. `GET /api/v1/ops/audit-log?limit=5` trả newest-first audit rows; dùng `action`/`before_id` khi cần đối chiếu intervention hoặc control đã ghi. Không được xuất hiện password/secret/token/api_key dạng plaintext trong `detail`.
+5. `GET /healthz` trả 200.
+6. `GET /api/v1/ops/stream-health` khi **không** bật stream: `collector.connected=false`,
    `collector.heartbeat_age_seconds=null`, series báo `stale`. Đây là trạng thái đúng.
-6. `GET /api/v1/ops/alerts` sau một lượt quét (cron giây 25 mỗi phút), kỳ vọng **đúng một** cảnh báo:
+7. `GET /api/v1/ops/alerts` sau một lượt quét (cron giây 25 mỗi phút), kỳ vọng **đúng một** cảnh báo:
    `collector.heartbeat`, `kind=telemetry`, `severity=warning`, `candles_fresh=true`. Không được có
    `candles.stale.*`, `worker.heartbeat` hay `bot.decision_overdue.*`; nếu có thì đó là sự cố thật.
-7. So với ảnh chụp mục 1.5: số lệnh, position, hedge, status bot không đổi; `last_candle_open_ts`
+8. So với ảnh chụp mục 1.5: số lệnh, position, hedge, status bot không đổi; `last_candle_open_ts`
    chỉ tiến lên theo lịch nến.
-8. Theo dõi tới mốc quyết định kế tiếp của một bot 15m: bot xử lý đúng nến, không sinh cảnh báo overdue.
-9. Có PR #109: `GET /api/v1/paper/bots/capital` trả mỗi bot với `capital_usdt = order_notional_usdt`.
+9. Theo dõi tới mốc quyết định kế tiếp của một bot 15m: bot xử lý đúng nến, không sinh cảnh báo overdue.
+10. Có PR #109: `GET /api/v1/paper/bots/capital` trả mỗi bot với `capital_usdt = order_notional_usdt`.
 
 Rollback: checkout commit ở mục 1.2 rồi chạy lại lệnh mục 2. Không downgrade migration.
 

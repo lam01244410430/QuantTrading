@@ -20,7 +20,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import auth, bot_capital, bots, credentials, events, exchange, execution_costs, history, knowledge, live, market, monitor, ops_health
 from . import runs, streams, studies, trading
 from . import training, training_store
-from .database import candles as candle_table, create_engine
+from .database import audit_log, candles as candle_table, create_engine
 from .login_throttle import HASH_CONCURRENCY, LoginThrottle
 from .schemas import (
     BacktestInterval, ExecutionCosts, HistoryCoverage, PaperSymbol,
@@ -31,7 +31,7 @@ from .schemas import (
     PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
     PaperBot, PaperBotCapitalReport, PaperBotCreate, PaperBotList, PaperBotEventList, BotMonitor,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
-    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, OpsAlerts, StreamHealth, DeploymentStatus,
+    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, OpsAlerts, StreamHealth, DeploymentStatus, AuditLogList,
     GlobalHaltStatus, LiveAccount, LiveActivity, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
     LiveCredentialsUpdate, LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
     TradingControls, PasswordConfirmation, PaperBotStatusRequest,
@@ -880,6 +880,57 @@ async def deployment_status(request: Request, _admin: CurrentAdmin) -> Deploymen
         deployed_at=deployment_datetime("QT_DEPLOYED_AT"),
         migration_revision=migration_revision,
     )
+
+
+SENSITIVE_AUDIT_KEY_PARTS = ("password", "secret", "token", "apikey")
+
+
+def redact_audit_detail(value):
+    if isinstance(value, dict):
+        redacted = {}
+        for key, item in value.items():
+            normalized = str(key).lower().replace("-", "").replace("_", "")
+            if any(part in normalized for part in SENSITIVE_AUDIT_KEY_PARTS):
+                redacted[key] = "[redacted]"
+            else:
+                redacted[key] = redact_audit_detail(item)
+        return redacted
+    if isinstance(value, list):
+        return [redact_audit_detail(item) for item in value]
+    return value
+
+
+@router.get("/ops/audit-log", tags=["ops"], responses=UNAUTHORIZED)
+async def ops_audit_log(
+    request: Request,
+    admin: CurrentAdmin,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before_id: Annotated[int | None, Query(ge=1)] = None,
+    action: Annotated[str | None, Query(pattern=r"^[a-z0-9_.-]{1,48}$")] = None,
+) -> AuditLogList:
+    """Newest audit rows, with defensive redaction of any accidentally sensitive detail fields."""
+    query = (
+        select(audit_log.c.id, audit_log.c.username, audit_log.c.action, audit_log.c.detail, audit_log.c.created_at)
+        .order_by(audit_log.c.id.desc())
+        .limit(limit)
+    )
+    query = query.where(audit_log.c.username.in_((admin.admin.username, "system")))
+    if before_id is not None:
+        query = query.where(audit_log.c.id < before_id)
+    if action is not None:
+        query = query.where(audit_log.c.action == action)
+    async with request.app.state.engine.connect() as connection:
+        rows = (await connection.execute(query)).mappings().all()
+    return AuditLogList(entries=[
+        {
+            "id": row["id"],
+            "username": row["username"],
+            "action": row["action"],
+            "detail": redact_audit_detail(row["detail"]),
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ])
 
 
 @router.get("/events", tags=["ops"], responses={**UNAUTHORIZED, 200: {
