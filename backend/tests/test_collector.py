@@ -431,10 +431,14 @@ async def exercise_stale_republish(engine, redis):
         # the candle remains safe as an unpublished PostgreSQL outbox row until capacity returns.
         async with engine.begin() as connection:
             assert await save_candle(connection, backlog_bar(source, 1, base)) == 1
+            assert await save_candle(connection, backlog_bar(source, 2, base)) == 1
         assert await streams.relay_pending(engine, redis, source, max_entries=1) == 0
         assert await streams.relay_pending(engine, redis, source, max_entries=2) == 1
         assert await redis.xlen(stream) == 2
         assert await streams.consume_monitor(engine, redis, "monitor", source) == 1
+        unpublished = await rows(engine, select(func.count()).select_from(candle_outbox).where(
+            candle_outbox.c.market == source[1], candle_outbox.c.published_at.is_(None)))
+        assert unpublished[0][0] == 1
     finally:
         await redis.delete(stream)
 

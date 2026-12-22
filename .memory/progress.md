@@ -335,5 +335,6 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Q10-A long/short perpetual simulator (`backend/long_short.py`) with tests; no data, no run.
 - [x] Q10-A measured (N=111-113, ledger N=113): **fail** — OOS Sharpe 0.339 < R2b-60 0.496, DSR 0.066 < 0.6, 7/12 profitable folds; batch closed.
 - [x] Stream reconnect/backlog remediation: batched first-publish relay with partial unpublished index, separated slow stale republication, batched monitor drain with poison fallback, backpressured stream ceiling, batched open-bar persistence, stable-session reconnect backoff, and stream backlog ops alerts. Focused Compose regression coverage added; merged in PR #116, not deployed.
-- [x] Live startup/config hardening: API validates exchange mode before startup and live roadmap uses the real `QT_LIVE_TRADING=real-money` acknowledgement; PR open, not deployed.
+- [x] Stream entry-ceiling exactness: relay batches are clipped to remaining Redis Stream capacity so backpressure cannot overshoot the configured ceiling; merged in PR #118, not deployed.
+- [x] Live startup/config hardening: API validates exchange mode before startup and live roadmap uses the real `QT_LIVE_TRADING=real-money` acknowledgement; merged in PR #117, not deployed.
 - [x] Worker container health starvation fix: independent `qt:worker:arq-health` sentinel keeps Docker health from being starved by fully occupied ARQ job slots; PR in preparation, not deployed.

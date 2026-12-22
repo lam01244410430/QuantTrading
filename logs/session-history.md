@@ -1443,6 +1443,13 @@ No bot, holdout or production change.
 - `docs/deploy-ops-alerts.md` now expects migration head `0039_ops_alert_changed_at` and the actual Redis group names `candle-monitor`/`paper-bots` instead of stale implementation names.
 - Production was not changed. The stream collector backlog/reconnect storm and missing backlog alerts remain separate production findings requiring host verification and a dedicated design; this PR does not alter collector, bots, orders, migrations or runtime semantics.
 
+
+## 2026-12-23 — Stream entry-ceiling exactness
+
+- Independent review of the merged stream remediation found a residual backpressure defect: `_publish_batch` only checked whether the stream was already at `max_entries`, then published a full batch, so it could exceed the configured ceiling by up to `limit - 1` entries.
+- The relay now calculates remaining capacity before locking outbox rows and clips the batch to that capacity. Rows that do not fit stay unpublished in PostgreSQL, preserving candles for later delivery without deleting or mutating data.
+- Regression coverage seeds two unpublished candles with one slot of Redis capacity and asserts exactly one publish while one outbox row remains unpublished. No production, collector, bot-source or live-trading change.
+
 ## 2026-12-23 — Live startup/config hardening
 
 - Independent live-safety review found the worker validated `QT_EXCHANGE_MODE` at startup but the API lifespan did not, despite deploy/API documentation saying unacknowledged live mode is refused at startup. The API now fails closed before service initialization when `QT_EXCHANGE_MODE=live` lacks exact `QT_LIVE_TRADING=real-money`.
