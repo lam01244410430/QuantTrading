@@ -25,7 +25,7 @@ deploy phải xác nhận host GCP dùng cùng `prod.env` và cùng bộ file Co
 1. Lam đã duyệt deploy, và đã quyết riêng: có bật stream (mục 4) không, có nối Telegram (mục 5) không.
 2. Ghi commit đang chạy: `git -C /opt/quanttrading rev-parse HEAD`.
 3. Sao lưu DB: `sudo ./deploy/backup-postgres.sh` và xác nhận file backup mới.
-4. Kiểm tra migration hiện tại, kỳ vọng `0036_paper_hedge_account_cap`:
+4. Kiểm tra migration hiện tại, kỳ vọng `0040_stream_unpublished_index` khi deploy main hiện tại:
    `docker compose <files> --env-file /etc/quanttrading/prod.env run --rm migrate python -m alembic -c backend/alembic.ini current`
 5. Chụp trạng thái chỉ đọc để so sau deploy (qua API đã đăng nhập):
    `GET /api/v1/paper/bots` (status, `last_candle_open_ts`, position, hedge trong state),
@@ -45,28 +45,32 @@ Không bật stream (giữ như hiện tại):
 ```sh
 cd /opt/quanttrading && git fetch origin && git checkout <commit main đã duyệt>
 sudo COMPOSE_PROFILES= ./deploy/deploy-aws.sh          # nếu host dùng script
-# hoặc, host GCP dựng tay với prod.env có sẵn:
-sudo COMPOSE_PROFILES= docker compose <files> --env-file /etc/quanttrading/prod.env up --build -d --wait
+# hoặc, host GCP dựng tay với prod.env có sẵn (phải source provenance trước):
+source ./deploy/export-revision.sh
+sudo -E COMPOSE_PROFILES= docker compose <files> --env-file /etc/quanttrading/prod.env up --build -d --wait
 ```
 
 Lưu ý `deploy-aws.sh` **mặc định bật** `COMPOSE_PROFILES=stream`; muốn không bật phải truyền
-`COMPOSE_PROFILES=` rỗng như trên.
+`COMPOSE_PROFILES=` rỗng như trên. Provenance không được ghi vào `prod.env` để tránh một file cũ
+làm sai lệch commit thật; nếu deploy tay mà quên `source ./deploy/export-revision.sh`, endpoint sẽ báo
+`revision=null` thay vì bịa hoặc giữ commit cũ.
 
 ## 3. Kiểm tra sau deploy
 
 1. `docker compose <files> --env-file /etc/quanttrading/prod.env ps`: mọi service `healthy`, chỉ
    cổng 80/443 publish.
-2. Migration: `alembic current` = `0039_ops_alert_changed_at` (gồm `0037_ops_alerts` và `0038_paper_bot_capital`).
-3. `GET /healthz` trả 200.
-4. `GET /api/v1/ops/stream-health` khi **không** bật stream: `collector.connected=false`,
+2. Migration: `alembic current` = `0040_stream_unpublished_index` (gồm `0037_ops_alerts`, `0038_paper_bot_capital`, `0039_ops_alert_changed_at`).
+3. `GET /api/v1/ops/deployment`: `revision` đúng commit đã duyệt, `dirty=false`, `deployed_at` là thời điểm deploy này và `migration_revision` trùng migration hiện tại. Nếu `revision=null`, script deploy không export được provenance và phải xem lại bước deploy trước khi tin kết quả kiểm chứng.
+4. `GET /healthz` trả 200.
+5. `GET /api/v1/ops/stream-health` khi **không** bật stream: `collector.connected=false`,
    `collector.heartbeat_age_seconds=null`, series báo `stale`. Đây là trạng thái đúng.
-5. `GET /api/v1/ops/alerts` sau một lượt quét (cron giây 25 mỗi phút), kỳ vọng **đúng một** cảnh báo:
+6. `GET /api/v1/ops/alerts` sau một lượt quét (cron giây 25 mỗi phút), kỳ vọng **đúng một** cảnh báo:
    `collector.heartbeat`, `kind=telemetry`, `severity=warning`, `candles_fresh=true`. Không được có
    `candles.stale.*`, `worker.heartbeat` hay `bot.decision_overdue.*`; nếu có thì đó là sự cố thật.
-6. So với ảnh chụp mục 1.5: số lệnh, position, hedge, status bot không đổi; `last_candle_open_ts`
+7. So với ảnh chụp mục 1.5: số lệnh, position, hedge, status bot không đổi; `last_candle_open_ts`
    chỉ tiến lên theo lịch nến.
-7. Theo dõi tới mốc quyết định kế tiếp của một bot 15m: bot xử lý đúng nến, không sinh cảnh báo overdue.
-8. Có PR #109: `GET /api/v1/paper/bots/capital` trả mỗi bot với `capital_usdt = order_notional_usdt`.
+8. Theo dõi tới mốc quyết định kế tiếp của một bot 15m: bot xử lý đúng nến, không sinh cảnh báo overdue.
+9. Có PR #109: `GET /api/v1/paper/bots/capital` trả mỗi bot với `capital_usdt = order_notional_usdt`.
 
 Rollback: checkout commit ở mục 1.2 rồi chạy lại lệnh mục 2. Không downgrade migration.
 

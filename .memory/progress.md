@@ -1,5 +1,8 @@
 # Progress
 
+- Deployment provenance is implemented as a read-only ops endpoint: backend images can carry git revision/branch/dirty/deploy timestamp as non-secret build-time environment, and authenticated operators can compare it with the live Alembic migration revision. Deploy scripting exports the values without persisting them in `prod.env`, avoiding stale false provenance.
+
+
 - Worker liveness observability is tightened: when worker cron is enabled, a completely missing heartbeat now opens a warning instead of remaining invisible, while expired heartbeats remain critical and intentionally disabled cron environments stay quiet. Operator copy explicitly distinguishes a never-seen heartbeat.
 
 

@@ -1,5 +1,8 @@
 # Active context
 
+**2026-12-23 — Deployment provenance endpoint (PR in preparation).** Production audits could not prove which git revision or migration the host was actually serving. The backend image now accepts optional non-secret build-time `QT_DEPLOY_*` provenance exported by `deploy/export-revision.sh`; `deploy-aws.sh` sources it for real deploys, while manual Compose operators must source it explicitly. Provenance is deliberately not persisted in `prod.env`, so stale files cannot misreport a later build. Authenticated `GET /api/v1/ops/deployment` and BFF `/api/ops/deployment` report revision/branch/dirty/deploy time plus the live `alembic_version`. No deployment, runtime trading, collector or bot-source change.
+
+
 **2026-12-23 — Worker missing-heartbeat visibility (PR in preparation).** Ops alerts previously stayed silent when the worker heartbeat key was completely absent, even though an expired heartbeat was critical. With worker cron enabled, a missing heartbeat now opens a process warning (startup/Redis-reset ambiguity), while an expired heartbeat remains critical; `QT_DISABLE_WORKER_CRON=1` suppresses the warning because no cron is expected. Dashboard and Telegram copy distinguish never-seen heartbeats instead of printing an empty/`None` age. No runtime trading, collector, deployment or bot-source change.
 
 

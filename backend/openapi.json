@@ -2018,6 +2018,75 @@
         "title": "ConsensusParams",
         "type": "object"
       },
+      "DeploymentStatus": {
+        "properties": {
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "deployed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployed At"
+          },
+          "dirty": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dirty"
+          },
+          "migration_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Migration Revision"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "revision",
+          "branch",
+          "dirty",
+          "deployed_at",
+          "migration_revision"
+        ],
+        "title": "DeploymentStatus",
+        "type": "object"
+      },
       "EquityPoint": {
         "properties": {
           "cash": {
@@ -11083,6 +11152,36 @@
           }
         ],
         "summary": "Ops Alerts",
+        "tags": [
+          "ops"
+        ]
+      }
+    },
+    "/api/v1/ops/deployment": {
+      "get": {
+        "description": "Deploy-time source revision plus the live database migration revision.",
+        "operationId": "deployment_status_api_v1_ops_deployment_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid credentials or expired, revoked, or missing session"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Deployment Status",
         "tags": [
           "ops"
         ]

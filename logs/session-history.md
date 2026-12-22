@@ -1479,3 +1479,10 @@ No bot, holdout or production change.
 - Independent ops review found a remaining blind spot after the worker healthcheck fix: `worker.heartbeat` alerted only when a heartbeat existed and expired, so a worker that never wrote to this Redis (or a Redis data reset before the next cron beat) produced no alert at all.
 - When worker cron is enabled, a missing heartbeat now opens a process warning; expired heartbeats remain critical. The warning is suppressed with `QT_DISABLE_WORKER_CRON=1` because test/local environments intentionally run without cron. Dashboard and Telegram text distinguish never-seen heartbeats.
 - Targeted validation: backend ops/telegram tests `7 passed, 21 skipped`; ops-alerts panel tests `2 passed`. No runtime trading, collector, deployment or bot-source behavior changes.
+
+## 2026-12-23 — Deployment provenance endpoint
+
+- Audit follow-up: external checks could not prove the exact git revision or migration actually serving production. `GET /api/v1/ops/deployment` now reports build-time revision/branch/dirty/deploy timestamp and the live `alembic_version`, with a BFF route at `/api/ops/deployment`; `backend/openapi.json` was regenerated for the new schema.
+- `deploy/export-revision.sh` exports non-secret provenance for Compose build args; `deploy-aws.sh` sources it on real deploys. The values are baked into the backend image and intentionally not written to `prod.env`, so stale persistent files cannot falsely prove a later manual build. Manual deploy documentation now sources the same helper.
+- Deploy runbook migration expectations were corrected to `0040_stream_unpublished_index`; post-deploy verification now compares the endpoint revision with the approved commit and treats `revision=null` as missing provenance rather than evidence.
+- Validation: deployment env parsing unit test, Ruff, web typecheck, Compose config, shell syntax and `deploy/test-deploy-aws.sh` all passed locally; full Compose endpoint coverage runs in CI. No production, collector, bot-source or trading change.

@@ -230,6 +230,10 @@ if [[ "${RENDER_ONLY}" -eq 1 ]]; then
 fi
 
 cd "${REPO_ROOT}"
+# Build-time provenance is intentionally shell-exported rather than persisted in prod.env:
+# a stale file must never make a manually built image look like the wrong revision.
+source "${SCRIPT_DIR}/export-revision.sh"
+
 COMPOSE_ARGS=(-f docker-compose.yml -f docker-compose.prod.yml)
 if [[ -f "${REPO_ROOT}/deploy/gcp-wif.json" ]]; then
   COMPOSE_ARGS+=(-f docker-compose.gcp.yml)

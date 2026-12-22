@@ -8,6 +8,14 @@ RUN python -m pip install --no-cache-dir -r backend/requirements.txt
 COPY quanttrading quanttrading
 COPY fixtures/fixture_v1_basic.csv fixtures/fixture_v1_basic.csv
 COPY backend backend
+ARG QT_DEPLOY_REVISION=""
+ARG QT_DEPLOY_BRANCH=""
+ARG QT_DEPLOY_DIRTY=""
+ARG QT_DEPLOYED_AT=""
+ENV QT_DEPLOY_REVISION="${QT_DEPLOY_REVISION}" \
+    QT_DEPLOY_BRANCH="${QT_DEPLOY_BRANCH}" \
+    QT_DEPLOY_DIRTY="${QT_DEPLOY_DIRTY}" \
+    QT_DEPLOYED_AT="${QT_DEPLOYED_AT}"
 USER 10001:10001
 
 FROM runtime AS test

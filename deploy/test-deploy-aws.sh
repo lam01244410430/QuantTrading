@@ -329,4 +329,35 @@ else
   echo "Skipping root-only override success and validation cases; run as root to exercise them."
 fi
 
+echo "Test 12: real deploy renders non-secret git provenance for Compose"
+rm -f "${QT_ENV_OVERRIDES_FILE}"
+write_stub_aws "${PAYLOAD_OK}"
+cat > "${TMPDIR_TEST}/docker" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" > "${TMPDIR_TEST}/docker-args"
+{
+  printf 'QT_DEPLOY_REVISION=%s\n' "\${QT_DEPLOY_REVISION}"
+  printf 'QT_DEPLOY_BRANCH=%s\n' "\${QT_DEPLOY_BRANCH}"
+  printf 'QT_DEPLOY_DIRTY=%s\n' "\${QT_DEPLOY_DIRTY}"
+  printf 'QT_DEPLOYED_AT=%s\n' "\${QT_DEPLOYED_AT}"
+} > "${TMPDIR_TEST}/docker-env"
+EOF
+chmod +x "${TMPDIR_TEST}/docker"
+ENV_DEPLOY="${TMPDIR_TEST}/etc/deploy.env"
+PATH="${TMPDIR_TEST}:${PATH}" QT_ENV_FILE="${ENV_DEPLOY}" "${DEPLOY_SCRIPT}" >/dev/null
+EXPECTED_REVISION="$(git -C "${SCRIPT_DIR}/.." rev-parse HEAD)"
+[[ "$(sed -n 's/^QT_DEPLOY_REVISION=//p' "${TMPDIR_TEST}/docker-env")" == "${EXPECTED_REVISION}" ]]
+[[ "$(sed -n 's/^QT_DEPLOY_DIRTY=//p' "${TMPDIR_TEST}/docker-env")" =~ ^[01]$ ]]
+[[ "$(sed -n 's/^QT_DEPLOY_BRANCH=//p' "${TMPDIR_TEST}/docker-env")" != "" ]]
+[[ "$(sed -n 's/^QT_DEPLOYED_AT=//p' "${TMPDIR_TEST}/docker-env")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
+if grep -q '^QT_DEPLOY_REVISION=' "${ENV_DEPLOY}"; then
+  echo "FAIL: deploy provenance was persisted where it could become stale" >&2
+  exit 1
+fi
+grep -Fq 'up --build -d --wait' "${TMPDIR_TEST}/docker-args"
+if grep -Fq "${ADMIN_B64}" "${TMPDIR_TEST}/docker-args"; then
+  echo "FAIL: secret appeared in docker invocation" >&2
+  exit 1
+fi
+
 echo "All deploy-aws.sh tests passed!"

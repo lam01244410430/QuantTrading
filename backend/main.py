@@ -31,7 +31,7 @@ from .schemas import (
     PaperTradeFillList, PaperTradeOrderList, PaperAccount, PaperRiskHaltStatus, PaperRiskSettingsUpdate, PaperRiskStatus,
     PaperBot, PaperBotCapitalReport, PaperBotCreate, PaperBotList, PaperBotEventList, BotMonitor,
     KnowledgeAnswer, KnowledgeAskRequest, KnowledgeQueryHistory, KnowledgeRecrawlResponse,
-    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, OpsAlerts, StreamHealth,
+    KnowledgeSource, KnowledgeSourceCreate, KnowledgeSourceList, KnowledgeStatus, OpsAlerts, StreamHealth, DeploymentStatus,
     GlobalHaltStatus, LiveAccount, LiveActivity, LiveHaltStatus, LiveOrder, LiveOrderList, LiveOrderRequest,
     LiveCredentialsUpdate, LiveRiskSettingsUpdate, LiveRiskStatus, LiveStatus, ReconciliationBreak, ReconciliationBreakList,
     TradingControls, PasswordConfirmation, PaperBotStatusRequest,
@@ -842,6 +842,44 @@ async def ops_alerts(request: Request, admin: CurrentAdmin) -> OpsAlerts:
     """Collector/worker heartbeats, candle freshness and bot decisions: live checks and recorded alerts."""
     return OpsAlerts.model_validate(await ops_health.report(
         request.app.state.engine, request.app.state.redis, admin.admin.username))
+
+
+def deployment_text(name: str) -> str | None:
+    value = environ.get(name, "").strip()
+    return None if not value or value == "unknown" else value
+
+
+def deployment_bool(name: str) -> bool | None:
+    value = environ.get(name, "").strip().lower()
+    if value in {"1", "true", "yes"}:
+        return True
+    if value in {"0", "false", "no"}:
+        return False
+    return None
+
+
+def deployment_datetime(name: str) -> datetime | None:
+    value = deployment_text(name)
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+@router.get("/ops/deployment", tags=["ops"], responses=UNAUTHORIZED)
+async def deployment_status(request: Request, _admin: CurrentAdmin) -> DeploymentStatus:
+    """Deploy-time source revision plus the live database migration revision."""
+    async with request.app.state.engine.connect() as connection:
+        migration_revision = await connection.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
+    return DeploymentStatus(
+        revision=deployment_text("QT_DEPLOY_REVISION"),
+        branch=deployment_text("QT_DEPLOY_BRANCH"),
+        dirty=deployment_bool("QT_DEPLOY_DIRTY"),
+        deployed_at=deployment_datetime("QT_DEPLOYED_AT"),
+        migration_revision=migration_revision,
+    )
 
 
 @router.get("/events", tags=["ops"], responses={**UNAUTHORIZED, 200: {
