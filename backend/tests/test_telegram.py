@@ -538,6 +538,10 @@ def test_ops_alert_line_separates_telemetry_from_data_loss():
     assert stale == "CẢNH BÁO vận hành NGHIÊM TRỌNG (mất dữ liệu, tái phát lần 2): nến 15m cũ: BTCUSDT, ETHUSDT"
     assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
                                    {"heartbeat_age_seconds": 200}) == "ĐÃ HỒI PHỤC vận hành: worker mất heartbeat (200 s)"
+    opened = datetime(2026, 12, 22, 9, 1, tzinfo=timezone.utc)
+    assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
+                                   {"heartbeat_age_seconds": 200}, 0, opened) == (
+        "ĐÃ HỒI PHỤC vận hành (mở từ 2026-12-22 09:01 UTC): worker mất heartbeat (200 s)")
 
 
 def test_tick_forwards_each_ops_alert_change_once(sent):
@@ -574,7 +578,7 @@ def test_tick_forwards_each_ops_alert_change_once(sent):
     run(scenario)
     assert len(messages) == 1
     assert "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): telegram.test.opened" in messages[0]
-    assert "ĐÃ HỒI PHỤC vận hành: telegram.test.resolved" in messages[0]
+    assert "ĐÃ HỒI PHỤC vận hành (mở từ " in messages[0] and "): telegram.test.resolved" in messages[0]
     assert "telegram.test.old" not in messages[0] and "telegram.test.settling" not in messages[0]
 
 
@@ -595,8 +599,9 @@ def test_ops_alert_lines_survive_a_trading_backlog():
                 return Rows([("bot", "BTCUSDT", "paper", "BUY", None)] * 40)
             if self.calls == 2:
                 return Rows([])
-            return Rows([("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0)])
+            return Rows([("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0, None)])
 
-    lines = asyncio.run(telegram.alerts(Connection(), None, None))
+    now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    lines = asyncio.run(telegram.alerts(Connection(), now - timedelta(minutes=1), now))
     assert lines[0] == "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): worker mất heartbeat (400 s)"
     assert lines[-1] == "… và 11 sự kiện khác"
