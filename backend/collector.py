@@ -391,7 +391,9 @@ class Collector:
             await self.redis.hincrby(self.stats, "reconnects", 1)
             stable = uptime >= self.config.reconnect_stable_seconds
             sleep_delay = 1.0 if stable else delay
-            if not stable:
+            if stable:
+                delay = 1.0
+            else:
                 delay = min(delay * 2, 60.0)
             logger.warning(
                 "Market stream disconnected error=%s detail=%s uptime=%.3f next_backoff=%.3f",

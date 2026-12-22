@@ -335,6 +335,25 @@ async def exercise_reconnect_backoff(engine, redis):
         stable.stats = service.stats
         await stable.run(max_sessions=3)
         assert sleeps == [1.0, 1.0]
+
+        sleeps.clear()
+        mixed = None
+        calls = 0
+
+        def sometimes_stable(_url):
+            nonlocal calls
+            calls += 1
+            mixed.config.reconnect_stable_seconds = 0 if calls == 3 else 60
+            raise ConnectionError("boom")
+
+        mixed = collector.Collector(
+            engine, None, redis,
+            collector.Config(symbols=("BTCUSDT",), timeframes=("15m",), reconnect_stable_seconds=60),
+            connect=sometimes_stable, sleep=remember,
+        )
+        mixed.stats = service.stats
+        await mixed.run(max_sessions=6)
+        assert sleeps == [1.0, 2.0, 1.0, 1.0, 2.0]
     finally:
         collector.random.uniform = original
         await redis.delete(service.stats)
