@@ -1420,3 +1420,10 @@ No bot, holdout or production change.
 ## 2026-12-22 — Q10-A long/short perpetual simulator
 
 - Lam approved Q10-A ("làm tất cả 4 quyết định"). Precondition 2 of the proposal: `backend/long_short.py` (`Market`, `Book`, `targets`, `simulate`, `walk_forward`, `composite_scores`, `capacity`) and `backend/tests/test_long_short.py` (short P&L, per-leg funding, missing funding, rebalance to neutral, no look-ahead, fee/slippage, liquidation, min symbols, walk-forward per-fold costs, composite direction). No snapshot, registration or measurement yet; N=110, H1 locked.
+
+## 2026-12-22 — Q10-A registration and measurement
+
+- Merged PR #112 (Telegram ops alerts) and PR #113 (simulator) under Lam's "làm tất cả 4 quyết định".
+- Built the UM perp snapshot (`perp-snapshot.json`, sha `51225f4c…`, 30 symbols, no missing day), committed the registration and N=111-113 reservations before measuring.
+- First `measure` crashed in the gate check (string DSR) before any figure was written or printed; recorded `aborted`, fixed `gate_checks`/`_plain` with tests, pinned the script change in `q10a-amendment-1.json`, re-ran the identical config.
+- Result **fail**: OOS Sharpe 0.339 < R2b-60 0.496, DSR 0.066 < 0.6, 7/12 profitable folds, MDD 42.5%, 12 liquidations. Ledger N=113, H1 locked, no production change (GCP shell access still missing).
