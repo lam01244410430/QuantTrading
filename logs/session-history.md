@@ -1416,3 +1416,7 @@ No bot, holdout or production change.
 ## 2026-12-22 — Ops alerts forwarded to Telegram
 
 - Lam approved Telegram forwarding of ops alerts. Migration `0039_ops_alert_changed_at` (backfill `COALESCE(resolved_at, last_seen_at)`), `ops_health.record` sets `changed_at` on each transition, `telegram.alerts()` reads changes in the cursor window. Tests: formatting (telemetry vs data loss, reopen count, recovery), tick delivers each change once and skips changes outside the window or still settling; `changed_at` unchanged by a refresh. No new secret; production not yet deployed (no shell access to the GCP host).
+
+## 2026-12-22 — Q10-A long/short perpetual simulator
+
+- Lam approved Q10-A ("làm tất cả 4 quyết định"). Precondition 2 of the proposal: `backend/long_short.py` (`Market`, `Book`, `targets`, `simulate`, `walk_forward`, `composite_scores`, `capacity`) and `backend/tests/test_long_short.py` (short P&L, per-leg funding, missing funding, rebalance to neutral, no look-ahead, fee/slippage, liquidation, min symbols, walk-forward per-fold costs, composite direction). No snapshot, registration or measurement yet; N=110, H1 locked.
