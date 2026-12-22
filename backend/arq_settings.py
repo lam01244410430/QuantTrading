@@ -4,7 +4,7 @@ from os import environ
 
 from arq import cron, func
 
-from . import knowledge, ops_health, runs, telegram, training, training_news, worker
+from . import knowledge, ops_health, runs, telegram, training, training_news, worker, worker_healthcheck
 
 
 def worker_cron_jobs(*, disabled: bool = False):
@@ -39,7 +39,7 @@ class WorkerSettings:
     max_jobs = 4
     keep_result = runs.QUEUE_TTL
     health_check_interval = 5
-    health_check_key = worker.DOCKER_HEALTH_KEY
+    health_check_key = worker_healthcheck.DOCKER_HEALTH_KEY
     timezone = datetime_timezone.utc
     job_serializer = runs.serialize_job
     job_deserializer = json.loads
