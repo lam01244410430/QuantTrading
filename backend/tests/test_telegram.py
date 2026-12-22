@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, telegram, trading
 from backend.database import (
-    admins, audit_log, backtests, create_engine, live_equity_snapshots, paper_bot_events, paper_bots,
+    admins, audit_log, backtests, create_engine, live_equity_snapshots, ops_alerts, paper_bot_events, paper_bots,
     paper_equity_snapshots, telegram_state,
 )
 from backend.schemas import BotMonitor
@@ -524,3 +524,121 @@ def test_send_posts_to_the_chat_and_hides_the_token_on_failure(monkeypatch, capl
     assert b'"chat_id":"42"' in seen[0][1].replace(b" ", b"") and seen[0][1].count(b"z") == telegram.MESSAGE_LIMIT
     assert "secret-token" not in caplog.text
     assert telegram.REPORT_AFTER == time(0, 5)
+
+
+def test_ops_alert_line_separates_telemetry_from_data_loss():
+    telemetry = telegram.ops_alert_line(
+        "collector.heartbeat", "open", "telemetry", "warning",
+        {"heartbeat_age_seconds": None, "candles_fresh": True}, 0,
+    )
+    assert telemetry == "CẢNH BÁO vận hành cảnh báo (telemetry): collector mất heartbeat (None s), nến vẫn mới (REST)"
+    stale = telegram.ops_alert_line(
+        "candles.stale.15m", "open", "data", "critical", {"timeframe": "15m", "symbols": ["BTCUSDT", "ETHUSDT"]}, 2,
+    )
+    assert stale == "CẢNH BÁO vận hành NGHIÊM TRỌNG (mất dữ liệu, tái phát lần 2): nến 15m cũ: BTCUSDT, ETHUSDT"
+    assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
+                                   {"heartbeat_age_seconds": 200}) == "ĐÃ HỒI PHỤC vận hành: worker mất heartbeat (200 s)"
+    opened = datetime(2026, 12, 22, 9, 1, tzinfo=timezone.utc)
+    assert telegram.ops_alert_line("worker.heartbeat", "resolved", "process", "critical",
+                                   {"heartbeat_age_seconds": 200}, 0, opened) == (
+        "ĐÃ HỒI PHỤC vận hành (mở từ 2026-12-22 09:01 UTC): worker mất heartbeat (200 s)")
+
+
+def test_tick_forwards_each_ops_alert_change_once(sent):
+    messages, _ = sent
+
+    async def scenario(engine):
+        async with engine.begin() as connection:
+            db_now = await connection.scalar(select(func.now()))
+            await connection.execute(delete(ops_alerts).where(ops_alerts.c.key.like("telegram.test.%")))
+            rows = {
+                "old": db_now - timedelta(minutes=11),
+                "opened": db_now - timedelta(minutes=7),
+                "resolved": db_now - timedelta(minutes=6),
+                "settling": db_now - timedelta(minutes=1),
+            }
+            await connection.execute(insert(ops_alerts), [{
+                "key": f"telegram.test.{name}", "kind": "process", "severity": "critical",
+                "status": "resolved" if name == "resolved" else "open", "detail": {},
+                "opened_at": at, "last_seen_at": at, "changed_at": at,
+                "resolved_at": at if name == "resolved" else None,
+            } for name, at in rows.items()])
+            await connection.execute(delete(telegram_state))
+            await connection.execute(insert(telegram_state).values(
+                id=1, cursor=db_now - timedelta(minutes=10),
+                report_day=db_now.astimezone(timezone.utc).date() + timedelta(days=1),
+            ))
+        try:
+            await telegram.tick({"engine": engine})
+            await telegram.tick({"engine": engine})
+        finally:
+            async with engine.begin() as connection:
+                await connection.execute(delete(ops_alerts).where(ops_alerts.c.key.like("telegram.test.%")))
+
+    run(scenario)
+    assert len(messages) == 1
+    assert "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): telegram.test.opened" in messages[0]
+    assert "ĐÃ HỒI PHỤC vận hành (mở từ " in messages[0] and "): telegram.test.resolved" in messages[0]
+    assert "telegram.test.old" not in messages[0] and "telegram.test.settling" not in messages[0]
+
+
+from collections import namedtuple  # noqa: E402
+
+_Change = namedtuple("_Change", "key status kind severity detail reopen_count opened_at")
+
+
+class _Rows:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
+class _Batch:
+    """Stub connection answering the bot-event, halt and ops-alert queries of `alerts` in order."""
+
+    def __init__(self, events, halts, changes):
+        self.answers = [events, halts, changes]
+
+    async def execute(self, _statement):
+        return _Rows(self.answers.pop(0))
+
+
+def _window():
+    now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    return now - timedelta(minutes=1), now
+
+
+def test_ops_alert_lines_survive_a_trading_backlog():
+    batch = _Batch(
+        [("bot", "BTCUSDT", "paper", "BUY", None)] * 40,
+        [("admin", "controls.global_halt", {"reason": "test"})],
+        [_Change("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0, None)],
+    )
+    lines = asyncio.run(telegram.alerts(batch, *_window()))
+    assert lines[0].startswith(telegram.SYSTEM_HALT_ACTIONS["controls.global_halt"])
+    assert lines[1] == "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): worker mất heartbeat (400 s)"
+    assert len(lines) == telegram.MAX_ALERT_LINES + 1
+    assert lines[-1] == f"… và {42 - telegram.MAX_ALERT_LINES} sự kiện khác"
+
+
+def test_alerts_drop_whole_lines_with_a_count_instead_of_clipping():
+    opened = datetime(2026, 12, 22, 8, tzinfo=timezone.utc)
+    changes = [_Change(f"bot.decision_overdue.{index}", "resolved", "decisions", "warning", {}, 0, opened)
+               for index in range(10)]
+    batch = _Batch([("bot", "BTCUSDT", "paper", "BUY", "x" * 300)] * 20, [], changes)
+    lines = asyncio.run(telegram.alerts(batch, *_window()))
+    assert len("\n".join(lines)) <= telegram.MESSAGE_LIMIT
+    assert all(line.startswith("ĐÃ HỒI PHỤC") for line in lines[:10])
+    dropped = int(lines[-1].split()[2])
+    assert len(lines) - 1 + dropped == 30
+
+
+def test_a_worker_outage_outranks_a_flood_of_overdue_decisions():
+    overdue = [_Change(f"bot.decision_overdue.{index}", "open", "decisions", "warning", {}, 0, None)
+               for index in range(40)]
+    worker = _Change("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0, None)
+    lines = asyncio.run(telegram.alerts(_Batch([], [], [*overdue, worker]), *_window()))
+    assert lines[0] == "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): worker mất heartbeat (400 s)"
+    assert lines[-1] == f"… và {41 - telegram.MAX_ALERT_LINES} sự kiện khác"
