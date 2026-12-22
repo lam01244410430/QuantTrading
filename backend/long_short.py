@@ -115,8 +115,24 @@ def simulate(
     marks = np.where(np.isfinite(market.closes[start]), market.closes[start], np.nan)
     result = Simulation([], [])
     pending: np.ndarray | None = None
+
+    def liquidate(index: int, prices: np.ndarray) -> None:
+        """A short whose price reached twice its entry loses its isolated margin."""
+        nonlocal cash
+        for position in np.flatnonzero((quantity < 0) & np.isfinite(prices)):
+            limit = entry[position] * LIQUIDATION_MULTIPLE
+            if prices[position] >= limit:
+                cash -= -quantity[position] * limit * (1 + book.fee_rate)
+                if detailed:
+                    result.liquidations.append({
+                        "time": market.times[index], "symbol": market.symbols[position], "price": limit,
+                    })
+                quantity[position] = 0.0
+
     for index in range(start, end):
         opens, highs, closes = market.opens[index], market.highs[index], market.closes[index]
+        # After a missing bar the open can already be past a short's limit: liquidate before trading.
+        liquidate(index, opens)
         if pending is not None:
             open_marks = np.where(np.isfinite(opens), opens, marks)
             equity = _equity(cash, quantity, open_marks)
@@ -147,16 +163,7 @@ def simulate(
             if detailed:
                 result.rebalances.append({"time": market.times[index], "equity": equity, "weights": pending})
             pending = None
-        shorts = np.flatnonzero((quantity < 0) & np.isfinite(highs))
-        for position in shorts:
-            limit = entry[position] * LIQUIDATION_MULTIPLE
-            if highs[position] >= limit:
-                cash -= -quantity[position] * limit * (1 + book.fee_rate)
-                if detailed:
-                    result.liquidations.append({
-                        "time": market.times[index], "symbol": market.symbols[position], "price": limit,
-                    })
-                quantity[position] = 0.0
+        liquidate(index, highs)
         marks = np.where(np.isfinite(closes), closes, marks)
         rates = market.funding[index]
         held = np.flatnonzero(quantity != 0)

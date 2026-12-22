@@ -129,3 +129,12 @@ def test_composite_scores_rank_low_volatility_high():
     from backend.schemas import CompositeComponent
     scores = long_short.composite_scores(series, [CompositeComponent(feature="volatility", period=20, direction="low")])
     assert scores["CALMUSDT"][-1] > scores["MIDUSDT"][-1] > scores["WILDUSDT"][-1]
+
+
+def test_short_past_its_limit_after_a_missing_bar_is_liquidated_before_the_rebalance():
+    nan = math.nan
+    closes = [[100, 100], [100, 100], [nan, nan], [100, 300]]
+    sim = long_short.simulate(market(closes), FREE, start=0, end=4, rebalance_at=lambda index: index in (0, 2))
+    assert sim.liquidations == [{"time": 3, "symbol": "S1USDT", "price": 200}]
+    # The short is gone before the rebalance, so it is re-opened (SELL), never covered (BUY) at 300.
+    assert [fill["side"] for fill in sim.fills if fill["time"] == 3 and fill["symbol"] == "S1USDT"] == ["SELL"]
