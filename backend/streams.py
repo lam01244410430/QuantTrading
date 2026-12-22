@@ -65,8 +65,11 @@ async def _publish_batch(engine, redis, source, group, limit, published_filter, 
     if limit < 1:
         raise ValueError("limit must be at least 1")
     stream = paper.stream_for(*source)
-    if max_entries is not None and await redis.xlen(stream) >= max_entries:
-        return 0
+    if max_entries is not None:
+        capacity = max_entries - await redis.xlen(stream)
+        if capacity <= 0:
+            return 0
+        limit = min(limit, capacity)
     async with engine.begin() as connection:
         events = (await connection.execute(select(candle_outbox).where(
             of_source(candle_outbox, source), published_filter, *_unprocessed(group),
