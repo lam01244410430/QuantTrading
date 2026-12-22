@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from . import monitor
 from .database import (
-    audit_log, live_equity_snapshots, paper_bot_events, paper_bots, paper_equity_snapshots, paper_trade_orders,
+    audit_log, live_equity_snapshots, ops_alerts, paper_bot_events, paper_bots, paper_equity_snapshots, paper_trade_orders,
     telegram_state,
 )
 
@@ -67,6 +67,38 @@ async def send(client: httpx.AsyncClient, text: str) -> bool:
     return True
 
 
+OPS_SEVERITY = {"critical": "NGHIÊM TRỌNG", "warning": "cảnh báo"}
+OPS_KIND = {"telemetry": "telemetry", "data": "mất dữ liệu", "process": "tiến trình", "decisions": "quyết định bot"}
+
+
+def ops_alert_line(
+    key: str, status: str, kind: str, severity: str, detail: dict, reopen_count: int = 0, opened_at=None,
+) -> str:
+    """One ops alert state change (ADR 041); telemetry-only is labelled so it is not read as data loss.
+
+    An incident can open and recover inside one settle window, so a recovery names its opening time.
+    """
+    detail = detail or {}
+    if key == "collector.heartbeat":
+        what = f"collector mất heartbeat ({detail.get('heartbeat_age_seconds')} s)"
+        if detail.get("candles_fresh"):
+            what += ", nến vẫn mới (REST)"
+    elif key == "worker.heartbeat":
+        what = f"worker mất heartbeat ({detail.get('heartbeat_age_seconds')} s)"
+    elif key.startswith("candles.stale."):
+        what = f"nến {detail.get('timeframe')} cũ: {', '.join(detail.get('symbols') or [])}"
+    elif key.startswith("bot.decision_overdue."):
+        what = (f"bot {detail.get('bot')} ({detail.get('symbol')} {detail.get('interval')}) chưa quyết định, "
+                f"nến đã xử lý cuối {detail.get('last_decision_open')}")
+    else:
+        what = key
+    if status == "resolved":
+        since = f" (mở từ {opened_at.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC)" if opened_at else ""
+        return f"ĐÃ HỒI PHỤC vận hành{since}: {what}"
+    again = f", tái phát lần {reopen_count}" if reopen_count else ""
+    return f"CẢNH BÁO vận hành {OPS_SEVERITY.get(severity, severity)} ({OPS_KIND.get(kind, kind)}{again}): {what}"
+
+
 def _money(value) -> str:
     return f"{Decimal(value):,.2f}"
 
@@ -79,7 +111,7 @@ def _change(start, end) -> str:
 
 
 async def alerts(connection, after: datetime, until: datetime) -> list[str]:
-    """Bot orders and refusals, and trading halts, committed in (after, until]."""
+    """Bot orders and refusals, trading halts and ops alert changes, committed in (after, until]."""
     lines = []
     events = await connection.execute(
         select(
@@ -89,8 +121,9 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         .where(paper_bot_events.c.created_at > after, paper_bot_events.c.created_at <= until)
         .order_by(paper_bot_events.c.created_at)
     )
+    trading = []
     for name, symbol, venue, action, detail in events:
-        lines.append(f"Bot {name} ({symbol}, {venue}): {ACTIONS[action]}" + (f" — {detail}" if detail else ""))
+        trading.append(f"Bot {name} ({symbol}, {venue}): {ACTIONS[action]}" + (f" — {detail}" if detail else ""))
     halt_actions = (*USER_HALT_ACTIONS, *SYSTEM_HALT_ACTIONS)
     halts = await connection.execute(
         select(audit_log.c.username, audit_log.c.action, audit_log.c.detail)
@@ -108,9 +141,28 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         else:
             line = SYSTEM_HALT_ACTIONS[action]
         lines.append(line + (f" — {reason}" if reason else ""))
-    if len(lines) > MAX_ALERT_LINES:
-        lines = lines[:MAX_ALERT_LINES] + [f"… và {len(lines) - MAX_ALERT_LINES} sự kiện khác"]
-    return lines
+    changes = await connection.execute(
+        select(ops_alerts.c.key, ops_alerts.c.status, ops_alerts.c.kind, ops_alerts.c.severity,
+               ops_alerts.c.detail, ops_alerts.c.reopen_count, ops_alerts.c.opened_at)
+        .where(ops_alerts.c.changed_at > after, ops_alerts.c.changed_at <= until)
+        .order_by(ops_alerts.c.changed_at, ops_alerts.c.key)
+    )
+    # Halts, then ops changes, then bot events: the caps below cut the bot-event backlog first.
+    # Process, data and telemetry changes outrank per-bot overdue decisions, critical before warning.
+    ranked = sorted(changes, key=lambda row: (row.kind == "decisions", row.severity != "critical"))
+    lines.extend(ops_alert_line(*row) for row in ranked)
+    lines.extend(trading)
+    total = len(lines)
+
+    def message(kept: list[str]) -> list[str]:
+        return kept + [f"… và {total - len(kept)} sự kiện khác"] if len(kept) < total else kept
+
+    # Lines are dropped here, with a count, never clipped mid-text by `send`.
+    kept = lines[:MAX_ALERT_LINES]
+    while kept and len("\n".join(message(kept))) > MESSAGE_LIMIT:
+        kept.pop()
+    kept = message(kept)
+    return kept
 
 
 async def monitor_lines(connection) -> tuple[list[str], list[str]]:
