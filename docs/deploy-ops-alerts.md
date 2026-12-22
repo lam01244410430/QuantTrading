@@ -56,7 +56,7 @@ Lưu ý `deploy-aws.sh` **mặc định bật** `COMPOSE_PROFILES=stream`; muố
 
 1. `docker compose <files> --env-file /etc/quanttrading/prod.env ps`: mọi service `healthy`, chỉ
    cổng 80/443 publish.
-2. Migration: `alembic current` = `0037_ops_alerts` (hoặc `0038_paper_bot_capital` nếu có PR #109).
+2. Migration: `alembic current` = `0039_ops_alert_changed_at` (gồm `0037_ops_alerts` và `0038_paper_bot_capital`).
 3. `GET /healthz` trả 200.
 4. `GET /api/v1/ops/stream-health` khi **không** bật stream: `collector.connected=false`,
    `collector.heartbeat_age_seconds=null`, series báo `stale`. Đây là trạng thái đúng.
@@ -82,8 +82,8 @@ sudo COMPOSE_PROFILES=stream docker compose <files> --env-file /etc/quanttrading
 Kiểm tra trong 5 phút:
 
 - `GET /api/v1/ops/stream-health`: `collector.connected=true`, `heartbeat_age_seconds` < 60,
-  `redis.entries` > 0, `redis.groups` có `collector.deliver`, `streams.consume_monitor`, `paper.consume`;
-  series về `live`, `dead_letters=0`.
+  `redis.entries` > 0, `redis.groups` có group `candle-monitor` (và `paper-bots` chỉ khi
+  `QT_BOTS_SOURCE=stream`); series về `live`, `dead_letters=0`.
 - `GET /api/v1/ops/alerts`: `collector.heartbeat` chuyển `resolved` sau lượt quét kế tiếp.
 - `docker logs quanttrading-collector-1` không lặp lỗi kết nối.
 
