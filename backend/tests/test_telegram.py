@@ -576,3 +576,27 @@ def test_tick_forwards_each_ops_alert_change_once(sent):
     assert "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): telegram.test.opened" in messages[0]
     assert "ĐÃ HỒI PHỤC vận hành: telegram.test.resolved" in messages[0]
     assert "telegram.test.old" not in messages[0] and "telegram.test.settling" not in messages[0]
+
+
+def test_ops_alert_lines_survive_a_trading_backlog():
+    class Rows:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def __iter__(self):
+            return iter(self.rows)
+
+    class Connection:
+        calls = 0
+
+        async def execute(self, _statement):
+            self.calls += 1
+            if self.calls == 1:
+                return Rows([("bot", "BTCUSDT", "paper", "BUY", None)] * 40)
+            if self.calls == 2:
+                return Rows([])
+            return Rows([("worker.heartbeat", "open", "process", "critical", {"heartbeat_age_seconds": 400}, 0)])
+
+    lines = asyncio.run(telegram.alerts(Connection(), None, None))
+    assert lines[0] == "CẢNH BÁO vận hành NGHIÊM TRỌNG (tiến trình): worker mất heartbeat (400 s)"
+    assert lines[-1] == "… và 11 sự kiện khác"

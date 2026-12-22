@@ -140,7 +140,8 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         .where(ops_alerts.c.changed_at > after, ops_alerts.c.changed_at <= until)
         .order_by(ops_alerts.c.changed_at, ops_alerts.c.key)
     )
-    lines.extend(ops_alert_line(*row) for row in changes)
+    # Ops changes go first: the line cap below must cut the trading backlog, never an ops alert.
+    lines[:0] = [ops_alert_line(*row) for row in changes]
     if len(lines) > MAX_ALERT_LINES:
         lines = lines[:MAX_ALERT_LINES] + [f"… và {len(lines) - MAX_ALERT_LINES} sự kiện khác"]
     return lines
