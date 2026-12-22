@@ -1420,4 +1420,3 @@ No bot, holdout or production change.
 ## 2026-12-22 — Q10-A long/short perpetual simulator
 
 - Lam approved Q10-A ("làm tất cả 4 quyết định"). Precondition 2 of the proposal: `backend/long_short.py` (`Market`, `Book`, `targets`, `simulate`, `walk_forward`, `composite_scores`, `capacity`) and `backend/tests/test_long_short.py` (short P&L, per-leg funding, missing funding, rebalance to neutral, no look-ahead, fee/slippage, liquidation, min symbols, walk-forward per-fold costs, composite direction). No snapshot, registration or measurement yet; N=110, H1 locked.
-||||||| ed22a08

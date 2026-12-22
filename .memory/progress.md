@@ -331,5 +331,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Per-bot paper capital accounting (ADR 042, migration `0038`): `capital_usdt` per bot, read-only capital report with overspend/journal-gap/unmarked diagnostics and unattributed account P&L; no order or state change.
 - [x] Ops alert state changes forwarded to Telegram (migration `0039`, `ops_alerts.changed_at`), existing secrets only.
 - [x] Q10-A long/short perpetual simulator (`backend/long_short.py`) with tests; no data, no run.
-||||||| ed22a08
 - [ ] Q10-A long/short perps proposal (`research/q10-2026-12/`), awaiting approval; N=110 unchanged.
