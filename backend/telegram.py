@@ -71,8 +71,13 @@ OPS_SEVERITY = {"critical": "NGHIÊM TRỌNG", "warning": "cảnh báo"}
 OPS_KIND = {"telemetry": "telemetry", "data": "mất dữ liệu", "process": "tiến trình", "decisions": "quyết định bot"}
 
 
-def ops_alert_line(key: str, status: str, kind: str, severity: str, detail: dict, reopen_count: int = 0) -> str:
-    """One ops alert state change (ADR 041); telemetry-only is labelled so it is not read as data loss."""
+def ops_alert_line(
+    key: str, status: str, kind: str, severity: str, detail: dict, reopen_count: int = 0, opened_at=None,
+) -> str:
+    """One ops alert state change (ADR 041); telemetry-only is labelled so it is not read as data loss.
+
+    An incident can open and recover inside one settle window, so a recovery names its opening time.
+    """
     detail = detail or {}
     if key == "collector.heartbeat":
         what = f"collector mất heartbeat ({detail.get('heartbeat_age_seconds')} s)"
@@ -88,7 +93,8 @@ def ops_alert_line(key: str, status: str, kind: str, severity: str, detail: dict
     else:
         what = key
     if status == "resolved":
-        return f"ĐÃ HỒI PHỤC vận hành: {what}"
+        since = f" (mở từ {opened_at.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC)" if opened_at else ""
+        return f"ĐÃ HỒI PHỤC vận hành{since}: {what}"
     again = f", tái phát lần {reopen_count}" if reopen_count else ""
     return f"CẢNH BÁO vận hành {OPS_SEVERITY.get(severity, severity)} ({OPS_KIND.get(kind, kind)}{again}): {what}"
 
@@ -136,7 +142,7 @@ async def alerts(connection, after: datetime, until: datetime) -> list[str]:
         lines.append(line + (f" — {reason}" if reason else ""))
     changes = await connection.execute(
         select(ops_alerts.c.key, ops_alerts.c.status, ops_alerts.c.kind, ops_alerts.c.severity,
-               ops_alerts.c.detail, ops_alerts.c.reopen_count)
+               ops_alerts.c.detail, ops_alerts.c.reopen_count, ops_alerts.c.opened_at)
         .where(ops_alerts.c.changed_at > after, ops_alerts.c.changed_at <= until)
         .order_by(ops_alerts.c.changed_at, ops_alerts.c.key)
     )
