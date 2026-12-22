@@ -25,6 +25,7 @@ from .synthetic import FIXTURE, closed_series, source_bytes
 from .strategies import CONSENSUS_WARMUP
 from .walk_forward import walk_forward
 from .rotation import simulate_rotation, walk_forward_rotation
+from .worker_healthcheck import docker_health
 
 logger = logging.getLogger(__name__)
 
@@ -419,9 +420,11 @@ async def startup(ctx) -> None:
     await reconcile(ctx)
     from . import user_stream
     ctx["user_stream"] = asyncio.create_task(user_stream.run(ctx["engine"]))
+    ctx["docker_health"] = asyncio.create_task(docker_health(ctx["redis"]))
 
 
 async def shutdown(ctx) -> None:
     ctx["user_stream"].cancel()
-    await asyncio.gather(ctx["user_stream"], return_exceptions=True)
+    ctx["docker_health"].cancel()
+    await asyncio.gather(ctx["user_stream"], ctx["docker_health"], return_exceptions=True)
     await ctx["engine"].dispose()

@@ -1455,3 +1455,9 @@ No bot, holdout or production change.
 - Independent live-safety review found the worker validated `QT_EXCHANGE_MODE` at startup but the API lifespan did not, despite deploy/API documentation saying unacknowledged live mode is refused at startup. The API now fails closed before service initialization when `QT_EXCHANGE_MODE=live` lacks exact `QT_LIVE_TRADING=real-money`.
 - The live roadmap incorrectly named `QT_LIVE_TRADING_ENABLED=1`; it now documents the actual exact acknowledgement `QT_LIVE_TRADING=real-money`. No credential, order, bot-source, deployment or live-trading behavior was enabled.
 - Regression coverage enters the API lifespan with unacknowledged live mode and asserts the exact startup refusal. No production mutation.
+
+## 2026-12-23 — Worker container health check
+
+- Peter verified on GCP that the worker container was `unhealthy` while API/web/database were healthy. Review found two healthcheck weaknesses: `python -m arq --check backend.arq_settings.WorkerSettings` imports the full trading/backtest worker settings merely to read Redis (about 1.5 seconds even on a warm local VM against the 3-second Docker timeout), and ARQ's built-in sentinel is written inside the main polling loop with only a one-second expiry margin.
+- The worker now runs an independent heartbeat task after startup initialization, writing `qt:worker:arq-health` every five seconds with a 15-second TTL. Compose uses the lightweight `python -m backend.worker_healthcheck` command, which reads that key through `QT_REDIS_URL` without importing trading/backtest dependencies. Redis failure still lets the key expire; missed cron/worker progress remains an ops-alert concern rather than container liveness.
+- Regression coverage asserts the heartbeat write happens before the first sleep and that a running Compose worker exposes the sentinel. No production, trading, deployment or collector change.
