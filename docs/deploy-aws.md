@@ -274,8 +274,12 @@ marker instead of uploading truncated SQL as if it were restorable evidence.
 TimescaleDB logical restores require an **empty database on the same
 TimescaleDB extension version** (`timescale/timescaledb:2.19.3-pg16`) and must
 bracket the `psql` load with `timescaledb_pre_restore()` and
-`timescaledb_post_restore()`. Always drill into a fresh database or volume,
-never over the live production database:
+`timescaledb_post_restore()`. Backend CI rehearses this procedure in a uniquely
+named scratch database with a sentinel hypertable row, migration revision,
+hypertable catalog and post-restore checks. That rehearsal validates the logical
+dump format and procedure; it is not proof that a particular production S3 object
+or replacement host has been restored. Always drill into a fresh database or
+volume, never over the live production database:
 
 ```sh
 # 1. Download the encrypted backup from S3
