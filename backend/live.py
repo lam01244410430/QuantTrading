@@ -717,37 +717,44 @@ async def place_order(
     return _order_model(order)
 
 
-async def _cancel_at_exchange(engine, adapter, order) -> bool:
-    """Cancel one mirrored order; True when the exchange confirmed its final state."""
+async def _cancel_at_exchange(engine, adapter, order) -> str:
+    """Cancel one mirrored order; report a real cancel, prior settlement or an unknown outcome."""
     async with engine.connect() as connection:
         # The adapter addresses another account than the one this order rests in.
         if (await _controls(connection))["sandbox"] != exchange.sandbox():
-            return False
+            return "unavailable"
+    effective = False
     try:
         try:
             remote = await adapter.cancel_order(order["symbol"], order["client_order_id"])
+            effective = remote is not None and remote.get("status") == "CANCELED"
         except ExchangeError as error:
             if error.code != exchange.UNKNOWN_ORDER:
                 raise
             remote = await adapter.get_order(order["symbol"], order["client_order_id"])
     except (ExchangeError, ExchangeUnavailable):
-        return False
+        return "unavailable"
+    if remote is None and order["status"] == "pending_submit" and _now() - order["created_at"] < SUBMIT_GRACE:
+        return "unavailable"
     async with engine.begin() as connection:
         if remote is None:
-            if order["status"] == "pending_submit" and _now() - order["created_at"] < SUBMIT_GRACE:
-                return False
             await connection.execute(update(live_orders).where(live_orders.c.id == order["id"]).values(
                 status="rejected", reject_reason="not_submitted", updated_at=_now(),
             ))
         else:
             await _apply_exchange_order(connection, order["id"], remote)
-        await _audit(connection, order["username"], "order.cancel", client_order_id=order["client_order_id"])
+        if effective:
+            await _audit(connection, order["username"], "order.cancel", client_order_id=order["client_order_id"])
     if remote is not None and Decimal(remote["executedQty"]) > 0:
         try:
             await _sync_fills(engine, adapter, await _order(engine, order["id"]))
         except (ExchangeError, ExchangeUnavailable):
             logger.warning("Fill sync deferred to reconciliation")
-    return True
+    if effective:
+        return "cancelled"
+    if remote is not None and EXCHANGE_STATUS.get(remote.get("status"), "unknown") in (*ACTIVE, "unknown"):
+        return "unavailable"
+    return "settled"
 
 
 async def cancel_order(engine, adapter, username: str, order_id: UUID) -> LiveOrder:
@@ -763,7 +770,7 @@ async def cancel_order(engine, adapter, username: str, order_id: UUID) -> LiveOr
     async with engine.connect() as connection:
         if (await _controls(connection))["sandbox"] != exchange.sandbox():
             raise HTTPException(409, detail="sandbox_switch_pending")
-    if not await _cancel_at_exchange(engine, adapter, order):
+    if await _cancel_at_exchange(engine, adapter, order) == "unavailable":
         raise HTTPException(503, detail="exchange_unavailable")
     return _order_model(await _order(engine, order_id))
 
@@ -832,12 +839,16 @@ async def _cancel_all(engine, source, username: str | None) -> tuple[int, int]:
         if username is not None:
             query = query.where(live_orders.c.username == username)
         orders = (await connection.execute(query.order_by(live_orders.c.created_at))).mappings().all()
-    cancelled = 0
+    cancelled = failed = 0
     for order in orders:
         adapter = await _for_user(source, order["username"])
-        if adapter is not None:
-            cancelled += await _cancel_at_exchange(engine, adapter, order)
-    return cancelled, len(orders) - cancelled
+        if adapter is None:
+            failed += 1
+            continue
+        outcome = await _cancel_at_exchange(engine, adapter, order)
+        cancelled += outcome == "cancelled"
+        failed += outcome == "unavailable"
+    return cancelled, failed
 
 
 async def _set_user_halt(connection, username: str, reason: str) -> None:
