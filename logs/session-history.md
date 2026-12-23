@@ -1948,3 +1948,23 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 Compose `backend/tests/test_credentials.py` passed 19 tests; full Compose `backend/tests/test_live.py`
 passed 88 tests, including the effective-live-risk audit regression and the new non-secret credential
 audit regression. Documentation, ADR 039 and repository memory were updated in the same local change.
+
+## 2026-12-23 — Devin
+
+Implemented paper global-halt race serialization on `devin/1798040239-paper-global-halt-race`.
+Paper order placement checked `trading_controls.global_halt` without locking the singleton control
+row, and paper LIMIT/STOP_LIMIT matching used the same unlocked read before filling resting orders.
+A global halt transaction could commit after either check but before the paper transaction committed,
+so a new order or fill could slip in after the kill switch. Both paths now read the gate with a row
+lock, which serializes them either before or after the halt commit; placement takes that control
+lock before balance/order locks, matching the matcher and avoiding a lock-order cycle between them.
+Live trading, production deployment, collector and bot-source behavior are unchanged.
+
+Verification: Ruff passed for the changed backend/test files; root offline pytest passed 163 tests.
+Both controlled race regressions were exercised against a fresh scratch PostgreSQL database created
+from the backend SQLAlchemy metadata: placement and matching waited for the uncommitted halt, then
+failed/refused work after its commit (`409 global_halt` for placement, zero matches and an unchanged
+open order for matching). A negative control with the lock removed still completed placement with an
+open order before the halt commit. The full Compose backend suite could not run locally because the
+QuantTrading TimescaleDB/Compose stack is not running on this VM; GitHub CI remains the full-suite
+gate. API contract documentation and repository memory were updated in the same change.

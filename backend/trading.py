@@ -566,6 +566,12 @@ async def _place_order(
     quantity = _quantize(Decimal(body.quantity))
     limit_price = _quantize(Decimal(body.limit_price)) if body.limit_price is not None else None
     stop_price = _quantize(Decimal(body.stop_price)) if body.stop_price is not None else None
+    # Take the kill-switch row before balance/order locks, the same order used by
+    # matching, so concurrent transactions cannot wait on each other in a cycle.
+    if await connection.scalar(
+        select(trading_controls.c.global_halt).where(trading_controls.c.id == 1).with_for_update()
+    ):
+        raise HTTPException(409, detail="global_halt")
     await _ensure_balances(connection, username, {base})
     balances = await _lock_balances(connection, username)
     await _ensure_risk_settings(connection, username)
@@ -576,8 +582,6 @@ async def _place_order(
     )).mappings().one()
     if settings["halted"]:
         raise HTTPException(409, detail="risk_halted")
-    if await connection.scalar(select(trading_controls.c.global_halt).where(trading_controls.c.id == 1)):
-        raise HTTPException(409, detail="global_halt")
     fill_price = None
     fills: list[Fill] = []
     if body.type == "MARKET":
@@ -943,8 +947,10 @@ async def _match_limit_orders(engine, books: Books) -> int:
     matched = 0
     price_cache = {}
     async with engine.begin() as connection:
+        # Same serialization for fills: a halt committed first must not race into
+        # this pass merely because its UPDATE was still in flight when the pass began.
         if await connection.scalar(
-            select(trading_controls.c.global_halt).where(trading_controls.c.id == 1)
+            select(trading_controls.c.global_halt).where(trading_controls.c.id == 1).with_for_update()
         ):
             return 0
         result = await connection.execute(
