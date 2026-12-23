@@ -107,3 +107,12 @@ execution only; it does not authorize mainnet rotation or open holdout data.
   confusing it with compounding research equity performance.
 - Composite factor rotation remains outside this runtime layer and requires its
   own frozen component-weight admission design before it can be attached.
+
+## Amendment (2026-12-23): freshness of risk close history
+
+The risk overlay accepts a close-return matrix only when every configured
+symbol has the required contiguous trailing window ending at the required bar.
+At a rebalance or mid-period risk check that bar is the decision candle;
+immediately before a BUY it is the newest candle that should be closed at the
+execution time. Uniformly old but internally aligned history is therefore
+`missing_close_history` and reduce-only, not a valid risk snapshot.

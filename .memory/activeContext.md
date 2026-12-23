@@ -936,3 +936,10 @@ healthy shared account no longer makes the mirror look fresh while a user's own 
 fill-sync/order-state failure or a stored key cannot be decrypted. Per-account failure counters
 still reset independently after that account succeeds. Code-only; no production or trading-mode
 change.
+
+Rotation risk close-history freshness (2026-12-23): the runtime risk overlay now requires the
+full contiguous close-return window of every configured symbol to end at the exact required
+bar. Rebalance and mid-period checks use the decision candle; pre-submit BUY checks compute the
+newest candle that should already be closed at execution time. Uniformly old but internally
+aligned history is now `missing_close_history` and reduce-only rather than a valid snapshot.
+The runtime monitor shadow passes the same timestamp so parity replays runtime behavior.
