@@ -326,13 +326,13 @@ async def update_risk_settings(
         }
         before_values = {field: Decimal(before[field]) for field in values}
         changed = [field for field, after in values.items() if after != before_values[field]]
-        await connection.execute(
-            update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
-                **values,
-                updated_at=now,
-            )
-        )
         if changed:
+            await connection.execute(
+                update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
+                    **values,
+                    updated_at=now,
+                )
+            )
             await connection.execute(insert(audit_log).values(
                 username=username,
                 action="paper.risk.update",

@@ -1900,3 +1900,16 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 focused Compose regressions passed 2 tests, and full Compose `test_trading.py` plus
 `test_rotation_bots.py` passed 127 tests. Documentation, ADR 039 and repository memory were updated
 in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented paper risk-update no-op precision on `devin/1798035394-paper-risk-update-noop`.
+Resubmitting unchanged paper risk limits already avoided a `paper.risk.update` intervention, but it
+still rewrote the settings row `updated_at`, falsely implying a control mutation. Unchanged
+submissions now leave the locked row untouched; effective updates still mutate and audit only the
+changed fields. Runtime risk gates, production deployment, collector, live-trading and bot-source
+behavior are unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+focused Compose regression passed, and full Compose `backend/tests/test_trading.py` passed 90
+tests. Documentation, ADR 039 and repository memory were updated in the same change.
