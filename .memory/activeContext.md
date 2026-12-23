@@ -922,3 +922,10 @@ rather than understating position, total-exposure or daily-loss checks, and the 
 valuation is not written as the day baseline. Sells still stop after the balance check so Spot
 inventory can be reduced during incomplete market data. This is a code-only guardrail change;
 it does not enable testnet/live orders.
+
+Reconciliation fill-sync failure accounting (2026-12-23): if reading trades during fill sync
+fails, that failure now remains an adapter failure for the whole reconciliation pass. The final
+unknown-order bookkeeping no longer resets the consecutive-failure counter merely because the
+earlier open-order read succeeded, and `reconciled_at` is not updated for an incomplete pass.
+This lets repeated fill-read failures reach the automatic exchange halt. Code-only; no trading
+mode or production change.
