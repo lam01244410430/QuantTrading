@@ -943,3 +943,11 @@ bar. Rebalance and mid-period checks use the decision candle; pre-submit BUY che
 newest candle that should already be closed at execution time. Uniformly old but internally
 aligned history is now `missing_close_history` and reduce-only rather than a valid snapshot.
 The runtime monitor shadow passes the same timestamp so parity replays runtime behavior.
+
+Bot intervention audit trail (2026-12-23): successful paper-bot create, start, stop,
+research relink and delete mutations now append owner-scoped `paper.bot.*` audit rows in the
+same transaction. Rows carry actor, timestamp, action-derived operator reason, before/after
+status, research links and runtime-configuration fingerprints using the ADR 039 canonical
+payload keys. The fingerprint preserves the API decimal representation rather than normalizing
+trailing zeros. These rows support forward-validation evidence splitting/invalidation; they do
+not authorize mutating registered bots. Code-only; no production mutation.

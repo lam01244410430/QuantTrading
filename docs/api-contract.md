@@ -103,10 +103,10 @@ numeric statistics are four-decimal strings or null. Worker timeout and queue
 expiry errors are `job_timeout` and `job_expired`.
 
 | Coin backtest request `slippage_bps` | Optional decimal string from 0 through 1000 with at most 2 decimal places; omitted requests default to 0. SYNTH requires zero slippage and the dashboard omits this field. The dashboard defaults Binance symbols to 5 bps. |
-| `POST /paper/bots/{id}/start` request `research_run_id` | Optional UUID to relink the bot to a succeeded walk-forward run matching its symbol, interval, strategy, sizing and last-window parameters. Exchange/live starts still require an approved fresh run; paper starts only check that a supplied run matches. |
+| `POST /paper/bots/{id}/start` request `research_run_id` | Optional UUID to relink the bot to a succeeded walk-forward run matching its symbol, interval, strategy, sizing and last-window parameters. Exchange/live starts still require an approved fresh run; paper starts only check that a supplied run matches. Successful create/start/stop/relink/delete mutations write owner-scoped `paper.bot.*` audit interventions carrying before/after status, research links, runtime-config fingerprints and `split_or_invalidate_per_ADR039` evidence guidance. |
 
 | Coin backtest request `slippage_bps` | Optional decimal string from 0 through 1000 with at most 2 decimal places; omitted requests default to 0. SYNTH rejects this field. The dashboard defaults Binance symbols to 5 bps. |
-| `POST /paper/bots/{id}/start` request `research_run_id` | Optional UUID to relink the bot to a succeeded walk-forward run matching its symbol, interval, strategy, sizing and last-window parameters. Exchange/live starts still require an approved fresh run; paper starts only check that a supplied run matches. |
+| `POST /paper/bots/{id}/start` request `research_run_id` | Optional UUID to relink the bot to a succeeded walk-forward run matching its symbol, interval, strategy, sizing and last-window parameters. Exchange/live starts still require an approved fresh run; paper starts only check that a supplied run matches. Successful create/start/stop/relink/delete mutations write owner-scoped `paper.bot.*` audit interventions carrying before/after status, research links, runtime-config fingerprints and `split_or_invalidate_per_ADR039` evidence guidance. |
 
 Run status is `queued`, `running`, `succeeded` or `failed`. Poll detail
 until terminal. A succeeded run contains `result.summary`,

@@ -13,7 +13,11 @@ from sqlalchemy.dialects.postgresql import insert
 
 from . import exchange, live, market, portfolio_risk, trading
 from .composite import composite_signal
-from .database import backtests, candles, funding_rates, live_orders, market_series_state, paper_balances, paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_rotation_decisions, paper_trade_orders
+from .database import (
+    audit_log, backtests, candles, funding_rates, live_orders, market_series_state, paper_balances,
+    paper_bot_events, paper_bot_intents, paper_bots, paper_risk_settings, paper_rotation_decisions,
+    paper_trade_orders,
+)
 from .funding import attach_funding
 from .manifest import verify_manifest
 from .research_data import canonical_json_bytes
@@ -44,6 +48,56 @@ HEDGE_DETAILS = (HEDGE_OPEN_DETAIL, HEDGE_CLOSE_DETAIL)
 ROTATION_RUNTIME_POLICY_VERSION = "rotation-runtime-delta-v2"
 ROTATION_RISK_DETAIL = "rotation_risk"
 logger = logging.getLogger(__name__)
+
+
+def _audit_json(value):
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return {str(key): _audit_json(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_audit_json(item) for item in value]
+    return value
+
+
+def _bot_config_fingerprint(bot) -> str:
+    payload = {
+        key: bot.get(key)
+        for key in ("strategy", "symbol", "interval", "params", "rotation_spec", "venue")
+    }
+    notional = bot["order_notional_usdt"]
+    payload["order_notional_usdt"] = format(notional, "f") if isinstance(notional, Decimal) else str(notional)
+    return sha256(canonical_json_bytes(_audit_json(payload))).hexdigest()
+
+
+async def _audit_bot_intervention(connection, username, action: str, before, after, **extra) -> None:
+    before = dict(before or {})
+    after = dict(after or {})
+    await connection.execute(insert(audit_log).values(
+        username=username,
+        action=action,
+        detail={
+            "bot_id": str(before.get("id") or after.get("id")),
+            "name": before.get("name") or after.get("name"),
+            "symbol": before.get("symbol") or after.get("symbol"),
+            "interval": before.get("interval") or after.get("interval"),
+            "strategy": before.get("strategy") or after.get("strategy"),
+            "venue": before.get("venue") or after.get("venue"),
+            "before_status": before.get("status"),
+            "after_status": after.get("status"),
+            "research_run_id_before": str(before["research_run_id"]) if before.get("research_run_id") else None,
+            "research_run_id_after": str(after["research_run_id"]) if after.get("research_run_id") else None,
+            "before_config_sha256": _bot_config_fingerprint(before) if before else None,
+            "after_config_sha256": _bot_config_fingerprint(after) if after else None,
+            "evidence_window": "split_or_invalidate_per_ADR039",
+            "reason": f"operator requested {action.rsplit('.', 1)[-1]}",
+            **extra,
+        },
+    ))
 
 
 def _floor8(value: Decimal) -> Decimal:
@@ -1749,15 +1803,21 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
                 "budget_semantics": "order_notional_total_budget",
                 "evidence_class": "operational_observation",
             }
+        bot_id = uuid4()
         result = await connection.execute(insert(paper_bots).values(
-            id=uuid4(), username=username, **values, status="running",
+            id=bot_id, username=username, **values, status="running",
             position_qty=Decimal("0"), capital_usdt=values["order_notional_usdt"],
             last_candle_open_ts=await _baseline_open(
                 connection, body.symbol, body.interval, now,
             ),
             created_at=now, updated_at=now,
         ).returning(paper_bots.c.id))
-        return (await _bot_models(connection, username, bot_id=result.scalar_one()))[0]
+        created_id = result.scalar_one()
+        await _audit_bot_intervention(
+            connection, username, "paper.bot.create", None,
+            {**values, "id": created_id, "status": "running"},
+        )
+        return (await _bot_models(connection, username, bot_id=created_id))[0]
 
 
 async def set_bot_status(engine, username, bot_id, status, redis=None, password=None, research_run_id=None):
@@ -1805,6 +1865,8 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             )
             if halted:
                 raise HTTPException(409, detail="risk_halted")
+        status_changed = bot["status"] != status
+        research_changed = research_link is not None and research_link != bot["research_run_id"]
         values = {"status": status, "updated_at": now}
         if research_link is not None:
             values["research_run_id"] = research_link
@@ -1835,6 +1897,12 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             # An intent whose exchange order is already out stays pending until its outcome is booked.
             paper_bot_intents.c.id.not_in(select(live_orders.c.id).where(live_orders.c.bot_id == bot_id)),
         ).values(status="cancelled", detail="bot_stopped", executed_at=now))
+        after = {**bot, **values}
+        if status_changed:
+            action = "paper.bot.start" if status == "running" else "paper.bot.stop"
+            await _audit_bot_intervention(connection, username, action, bot, after)
+        if research_changed:
+            await _audit_bot_intervention(connection, username, "paper.bot.relink", bot, after)
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
 
 
@@ -1872,6 +1940,7 @@ async def remove_bot(engine, username, bot_id, adapter=None):
             # Its position counts toward the real-money ceiling until the bot sells it,
             # or until the account no longer holds the coin (sold by hand).
             raise HTTPException(409, detail="bot_position_open")
+        await _audit_bot_intervention(connection, username, "paper.bot.delete", bot, None)
         await connection.execute(delete(paper_bots).where(paper_bots.c.id == bot_id))
 
 

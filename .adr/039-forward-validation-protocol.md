@@ -50,3 +50,13 @@ The protocol:
   vocabulary rather than quoting a single PnL number.
 - Meeting the minimums creates supporting operational evidence only; it does
   not open holdout, approve research, or permit live/testnet scaling.
+
+## Amendment (2026-12-23): bot mutation intervention audit
+
+Successful bot create, start, stop, research relink and delete mutations append owner-scoped
+`paper.bot.*` rows to the immutable audit log in the same database transaction. Each row carries
+before/after status and research-run links plus before/after runtime-configuration fingerprints
+using the canonical payload shape registered in §2. `created_at` is the intervention timestamp;
+the action-derived reason explicitly marks the mutation as operator-requested. Forward-validation
+reports must use these rows to split or invalidate evidence windows under this protocol. Rows are
+intervention evidence, not permission to mutate registered bots for the sake of producing evidence.

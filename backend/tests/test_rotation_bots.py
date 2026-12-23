@@ -19,7 +19,7 @@ from backend import bots, market, trading
 from backend.manifest import build_manifest
 from backend.research_data import canonical_json_bytes
 from backend.database import (
-    admins, backtests, candles, paper_balances, paper_bot_intents, paper_bots, paper_risk_settings,
+    admins, audit_log, backtests, candles, paper_balances, paper_bot_intents, paper_bots, paper_risk_settings,
     paper_rotation_decisions, paper_trade_orders,
 )
 from backend.main import app, session
@@ -56,6 +56,18 @@ def test_rotation_bot_accepts_r2b_request():
     created = BOT_REQUEST.validate_python(_body(venue="exchange"))
     assert isinstance(created, RotationBotCreate)
     assert created.rotation.model_dump(mode="json") == ROTATION
+
+
+def test_bot_config_fingerprint_preserves_api_decimal_representation():
+    row = {
+        "strategy": "rotation", "symbol": "BTCUSDT", "interval": "1d", "params": FROZEN_PARAMS,
+        "rotation_spec": ROTATION, "order_notional_usdt": Decimal("100.00"), "venue": "paper",
+    }
+    expected = {
+        "strategy": "rotation", "symbol": "BTCUSDT", "interval": "1d", "params": FROZEN_PARAMS,
+        "rotation_spec": ROTATION, "order_notional_usdt": "100.00", "venue": "paper",
+    }
+    assert bots._bot_config_fingerprint(row) == sha256(canonical_json_bytes(expected)).hexdigest()
 
 
 @pytest.mark.parametrize(("changes", "message"), [
@@ -196,6 +208,29 @@ def test_exchange_rotation_freezes_params_and_applies_research_gate(replay_datab
         relinked = await bots.set_bot_status(engine, USER, created.id, "running", research_run_id=replacement)
         assert relinked.research.run_id == replacement
         assert relinked.params == new_params
+        await bots.set_bot_status(engine, USER, created.id, "stopped")
+        await bots.remove_bot(engine, USER, created.id)
+        async with engine.connect() as connection:
+            audits = (await connection.execute(select(
+                audit_log.c.action, audit_log.c.detail,
+            ).where(
+                audit_log.c.username == USER,
+                audit_log.c.action.in_((
+                    "paper.bot.create", "paper.bot.start", "paper.bot.stop", "paper.bot.relink", "paper.bot.delete",
+                )),
+                audit_log.c.detail["bot_id"].astext == str(created.id),
+            ).order_by(audit_log.c.id))).mappings().all()
+        assert [row["action"] for row in audits] == [
+            "paper.bot.create", "paper.bot.stop", "paper.bot.start", "paper.bot.relink",
+            "paper.bot.stop", "paper.bot.delete",
+        ]
+        relink_audit = audits[3]["detail"]
+        assert relink_audit["research_run_id_before"] == str(passing)
+        assert relink_audit["research_run_id_after"] == str(replacement)
+        assert relink_audit["before_config_sha256"] != relink_audit["after_config_sha256"]
+        assert relink_audit["evidence_window"] == "split_or_invalidate_per_ADR039"
+        assert relink_audit["reason"] == "operator requested relink"
+        assert audits[-1]["detail"]["after_config_sha256"] is None
 
     _with_database(replay_database, scenario)
 
