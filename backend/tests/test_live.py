@@ -18,8 +18,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, bots, exchange, live, main as api_main, market as market_data, trading, user_stream
 from backend.database import (
-    admins, audit_log, backtests, candles, live_equity_snapshots, live_fills, live_orders, live_risk_settings,
-    paper_balances, paper_bot_intents, paper_bots, paper_trade_orders, trading_controls,
+    admins, audit_log, backtests, candles, exchange_credentials, live_equity_snapshots, live_fills, live_orders,
+    live_risk_settings, paper_balances, paper_bot_intents, paper_bots, paper_trade_orders, trading_controls,
 )
 from backend.schemas import (
     ConsensusBotCreate, LiveOrderRequest, LiveRiskSettingsUpdate, PaperBotCreate, PaperOrderRequest,
@@ -1114,6 +1114,46 @@ def test_live_and_global_resume_require_password_confirmation(env):
         (403, "password_confirmation_required"), False,
         (403, "password_confirmation_required"), False,
     )
+
+
+def test_repeated_user_resume_is_not_a_new_intervention(env):
+    async def scenario(engine, _adapter):
+        clean = await live.resume_user(engine, Redis(), USER, settings().password)
+        async with engine.begin() as connection:
+            await live._set_user_halt(connection, USER, "test")
+        resumed = await live.resume_user(engine, Redis(), USER, settings().password)
+        repeated = await live.resume_user(engine, Redis(), USER, settings().password)
+        async with engine.connect() as connection:
+            audits = (await connection.execute(select(audit_log.c.id).where(
+                audit_log.c.username == USER,
+                audit_log.c.action == "risk.resume",
+            ))).scalars().all()
+        return clean.halted, resumed.halted, repeated.halted, len(audits)
+
+    assert env.run(scenario) == (False, False, False, 1)
+
+
+def test_user_resume_clears_credential_failures_without_a_halt(env):
+    async def scenario(engine, _adapter):
+        async with engine.begin() as connection:
+            await live._settings(connection, USER)
+            await connection.execute(insert(exchange_credentials).values(
+                username=USER, sandbox=exchange.sandbox(), api_key=b"key", api_secret=b"secret",
+                key_hint="hint", failures=2,
+            ))
+        resumed = await live.resume_user(engine, Redis(), USER, settings().password)
+        repeated = await live.resume_user(engine, Redis(), USER, settings().password)
+        async with engine.connect() as connection:
+            failures = await connection.scalar(select(exchange_credentials.c.failures).where(
+                exchange_credentials.c.username == USER,
+            ))
+            audits = (await connection.execute(select(audit_log.c.id).where(
+                audit_log.c.username == USER,
+                audit_log.c.action == "risk.resume",
+            ))).scalars().all()
+        return resumed.halted, repeated.halted, failures, len(audits)
+
+    assert env.run(scenario) == (False, False, 0, 1)
 
 
 def test_repeated_global_resume_is_not_a_new_intervention(env):
