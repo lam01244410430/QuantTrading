@@ -9,7 +9,7 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import collector, events, market, ops_health, paper, runs, streams
-from backend.database import admins, market_series_state, ops_alerts, paper_bots
+from backend.database import admins, candle_dead_letters, market_series_state, ops_alerts, paper_bots
 
 compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
 NOW = datetime(2026, 12, 21, 8, 6, 58, tzinfo=timezone.utc)
@@ -339,10 +339,38 @@ def test_stream_lag_and_outbox_backlog_alert_before_bots_depend_on_stream():
     assert ops_health.evaluate(production_state(collector_heartbeat=alive, stream=quiet), NOW) == []
 
 
+def test_dead_letter_alerts_follow_the_active_decision_group():
+    alive = NOW - timedelta(seconds=10)
+    stream = {
+        "entries": 10, "consumer_group": streams.MONITOR_GROUP, "consumer_lag": 0, "consumer_pending": 0,
+        "outbox_unpublished": 0, "monitor_dead_letters": 1, "bots_dead_letters": 2,
+    }
+    checks = ops_health.evaluate(production_state(collector_heartbeat=alive, stream=stream), NOW)
+    assert keys(checks) == {f"stream.dead_letters.{streams.MONITOR_GROUP}": ("telemetry", "warning")}
+    assert checks[0]["detail"]["dead_letter_count"] == 1
+
+    stream = {**stream, "consumer_group": streams.BOTS_GROUP}
+    checks = ops_health.evaluate(production_state(
+        collector_heartbeat=alive, stream=stream, bots_stream=True), NOW)
+    assert keys(checks) == {
+        f"stream.dead_letters.{streams.MONITOR_GROUP}": ("telemetry", "warning"),
+        f"stream.dead_letters.{streams.BOTS_GROUP}": ("process", "critical"),
+    }
+    assert {check["detail"]["dead_letter_count"] for check in checks} == {1, 2}
+
+
 async def exercise_stream_observation(engine, redis):
     stream = paper.stream_for(*streams.SOURCE)
+    dead_ids = [f"ops-dead-{uuid4()}", f"ops-dead-{uuid4()}"]
     await redis.delete(stream)
     try:
+        async with engine.begin() as connection:
+            await connection.execute(insert(candle_dead_letters), [
+                {"stream": stream, "consumer_group": streams.MONITOR_GROUP, "message_id": dead_ids[0],
+                 "event_id": None, "error_code": "test", "deliveries": 3},
+                {"stream": stream, "consumer_group": streams.BOTS_GROUP, "message_id": dead_ids[1],
+                 "event_id": None, "error_code": "test", "deliveries": 3},
+            ])
         await redis.xgroup_create(stream, streams.MONITOR_GROUP, id="0-0", mkstream=True)
         pipeline = redis.pipeline(transaction=False)
         for index in range(501):
@@ -355,8 +383,12 @@ async def exercise_stream_observation(engine, redis):
         assert observed["stream"]["consumer_group"] == streams.MONITOR_GROUP
         assert observed["stream"]["consumer_lag"] == 501
         assert observed["stream"]["bots_consumer_lag"] == 501  # a missing group has never consumed the entries
+        assert observed["stream"]["monitor_dead_letters"] == 1
+        assert observed["stream"]["bots_dead_letters"] == 1
         checks = ops_health.evaluate(observed, datetime.now(timezone.utc))
         assert "stream.consumer_lag" in keys(checks)
+        assert keys(checks)[f"stream.dead_letters.{streams.MONITOR_GROUP}"] == ("telemetry", "warning")
+        assert f"stream.dead_letters.{streams.BOTS_GROUP}" not in keys(checks)
 
         # Redis reports lag=NULL when the group cursor cannot be compared with the stream.
         # That unknown state must remain visible instead of being read as zero backlog.
@@ -378,7 +410,10 @@ async def exercise_stream_observation(engine, redis):
             assert observed["stream"]["consumer_group"] == streams.BOTS_GROUP
             assert observed["stream"]["consumer_lag"] == 0
             assert observed["stream"]["monitor_consumer_lag"] == 501
-            assert "stream.consumer_lag" not in keys(ops_health.evaluate(observed, datetime.now(timezone.utc)))
+            check_keys = keys(ops_health.evaluate(observed, datetime.now(timezone.utc)))
+            assert "stream.consumer_lag" not in check_keys
+            assert check_keys[f"stream.dead_letters.{streams.MONITOR_GROUP}"] == ("telemetry", "warning")
+            assert check_keys[f"stream.dead_letters.{streams.BOTS_GROUP}"] == ("process", "critical")
             await redis.xgroup_destroy(stream, streams.BOTS_GROUP)
             observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
             assert observed["stream"]["consumer_lag"] == 501
@@ -397,6 +432,9 @@ async def exercise_stream_observation(engine, redis):
             environ.pop("QT_BACKUP_S3_BUCKET", None)
             await redis.delete(ops_health.BACKUP_HEARTBEAT_KEY)
     finally:
+        async with engine.begin() as connection:
+            await connection.execute(delete(candle_dead_letters).where(
+                candle_dead_letters.c.message_id.in_(dead_ids)))
         await redis.delete(stream)
 
 

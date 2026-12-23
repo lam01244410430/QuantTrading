@@ -58,6 +58,11 @@ export function describe(t: Translate, check: OpsCheck) {
       count: Number(d.outbox_unpublished ?? 0), age: formatAge(t, d.oldest_unpublished_age_seconds),
     });
   }
+  if (check.key.startsWith("stream.dead_letters.")) {
+    return t("ops.streamDeadLetters", {
+      group: String(d.dead_letter_group ?? "unknown"), count: Number(d.dead_letter_count ?? 0),
+    });
+  }
   if (check.key.startsWith("bot.decision_overdue.")) {
     const bot = { bot: String(d.bot), symbol: String(d.symbol), interval: String(d.interval) };
     return d.series_gap ? t("ops.decisionsGap", bot) : t("ops.decisions", { ...bot, newest: shortTime(d.newest_open) });

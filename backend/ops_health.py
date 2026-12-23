@@ -14,7 +14,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from . import market, paper, streams
-from .database import candle_outbox, candles, market_series_state, ops_alerts, paper_bots
+from .database import candle_dead_letters, candle_outbox, candles, market_series_state, ops_alerts, paper_bots
 from .streams import GRACE, SOURCE, STEPS, behind, of_source, stats_key
 
 WORKER_HEARTBEAT_KEY = "qt:worker:heartbeat"
@@ -89,6 +89,12 @@ async def observe(engine, redis, now):
             func.count(), func.min(candle_outbox.c.created_at),
         ).where(of_source(candle_outbox, SOURCE), candle_outbox.c.published_at.is_(None)))).one()
     stream = paper.stream_for(*SOURCE)
+    async with engine.connect() as connection:
+        dead_letters = {
+            row["consumer_group"]: int(row["dead_count"]) for row in (await connection.execute(select(
+                candle_dead_letters.c.consumer_group, func.count().label("dead_count"),
+            ).where(candle_dead_letters.c.stream == stream).group_by(candle_dead_letters.c.consumer_group))).mappings()
+        }
     entries = await redis.xlen(stream)
     groups = {
         paper.redis_text(info["name"]): info
@@ -118,6 +124,8 @@ async def observe(engine, redis, now):
         "bots_consumer_lag_unknown": bots_metrics["lag_unknown"],
         "outbox_unpublished": int(unpublished),
         "oldest_unpublished": oldest_unpublished,
+        "monitor_dead_letters": dead_letters.get(streams.MONITOR_GROUP, 0),
+        "bots_dead_letters": dead_letters.get(streams.BOTS_GROUP, 0),
         "reconnects": int(paper.redis_text(reconnects) or 0) if reconnects else 0,
     }
     return {
@@ -173,9 +181,25 @@ def evaluate(observed, now):
         "bots_consumer_pending": stream.get("bots_consumer_pending", 0),
         "bots_consumer_lag_unknown": stream.get("bots_consumer_lag_unknown", False),
         "outbox_unpublished": stream.get("outbox_unpublished", 0),
+        "monitor_dead_letters": stream.get("monitor_dead_letters", 0),
+        "bots_dead_letters": stream.get("bots_dead_letters", 0),
         "reconnects": stream.get("reconnects", 0),
         "backfilling_series": sum(status == "backfilling" for status in observed["series"].values()),
     }
+    active_groups = (streams.MONITOR_GROUP, streams.BOTS_GROUP) if observed.get("bots_stream") else (streams.MONITOR_GROUP,)
+    for group in active_groups:
+        count = stream.get("bots_dead_letters" if group == streams.BOTS_GROUP else "monitor_dead_letters", 0)
+        if count:
+            decision = group == streams.BOTS_GROUP and observed.get("bots_stream")
+            checks.append({"key": f"stream.dead_letters.{group}",
+                           "kind": "process" if decision else "telemetry",
+                           "severity": "critical" if decision else "warning",
+                           "detail": {
+                               **stream_detail,
+                               "dead_letter_group": group,
+                               "dead_letter_count": count,
+                               "decision_critical": bool(decision),
+                           }})
     if (stream.get("consumer_lag", 0) > STREAM_CONSUMER_LAG_ALERT
             or stream.get("consumer_pending", 0) > STREAM_PENDING_ALERT):
         checks.append({"key": "stream.consumer_lag", "kind": stream_kind, "severity": stream_severity, "detail": {

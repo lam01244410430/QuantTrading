@@ -902,3 +902,9 @@ Stream retention group safety (2026-12-23): trimming now receives the collector'
 consumer groups and stops entirely while any expected group is missing. Because groups are
 recreated at `0-0`, entries trimmed before such a group exists would be manufactured Redis
 loss. This is code-only and does not enable the collector or stream bot source.
+
+Stream dead-letter alerting (2026-12-23): ops health now counts dead letters per active
+consumer group. Monitor dead letters remain telemetry warnings; `paper-bots` dead letters are
+process-critical when bots consume the stream because those events were permanently skipped.
+The alert stays open while the dead-letter rows remain, so remediation is explicit rather than
+silent. This is code-only and does not enable the collector or stream bot source.

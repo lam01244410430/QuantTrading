@@ -130,6 +130,9 @@ and publishes closed-candle events through the existing outbox/Streams path.
   candle close → persisted, persisted → published (relay lag),
   published → processed (consumer lag).
 - Live Redis view: `XINFO GROUPS` `lag` and `pending`, oldest pending age.
+- Dead letters per active consumer group are ops alerts: monitor dead letters are
+  telemetry warnings; `paper-bots` dead letters are process-critical when bots
+  consume the stream because those events were permanently skipped.
 - Gap counters: series in `gap`, bars repaired by backfill, reconnects.
 - Exposed as authenticated `GET /api/v1/ops/stream-health` (BFF route plus a
   small status panel) and a structured log line per minute. Thresholds are set

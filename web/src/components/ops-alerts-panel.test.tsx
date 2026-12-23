@@ -48,6 +48,10 @@ suite("ops alerts panel", () => {
       key: "stream.outbox_backlog", kind: "telemetry", severity: "warning",
       detail: { outbox_unpublished: 101, oldest_unpublished_age_seconds: 400 },
     })).toBe("Candle outbox has 101 unpublished rows; oldest is 7m old.");
+    expect(describe(t, {
+      key: "stream.dead_letters.paper-bots", kind: "process", severity: "critical",
+      detail: { dead_letter_group: "paper-bots", dead_letter_count: 2 },
+    })).toBe("Stream consumer paper-bots has 2 dead-lettered events that were permanently skipped.");
     expect(describe(t, { key: "future.check", kind: "process", severity: "critical", detail: {} }))
       .toBe("Operations check future.check is failing.");
   });
