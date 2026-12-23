@@ -2,6 +2,18 @@
 
 ## 2026-12-23 — Devin
 
+Implemented paper resume no-op precision on `devin/1798030734-paper-resume-noop`. Repeating
+`POST /api/v1/paper/risk/resume` while not halted previously rewrote the risk-settings row
+timestamp even though no intervention was recorded. Repeated resumes now leave the locked row
+untouched; effective resumes still clear the halt and write one `paper.resume` audit row. Runtime
+order behavior, production deployment, collector, live-trading and bot-source behavior are unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+focused Compose regressions passed 2 tests, and the full Compose `backend/tests/test_trading.py`
+suite passed 87 tests. The API contract and repository memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
 Implemented live user-resume audit precision on `devin/1798029850-live-user-resume-noop`. Repeating
 `POST /api/v1/live/risk/resume` while neither user halt nor stored-key adapter-failure state
 remains is now a no-op rather than a fabricated `risk.resume` intervention. Effective resumes

@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Paper resume no-op precision.** Follow-up audit review found repeating `POST /api/v1/paper/risk/resume` while not halted still rewrote the risk-settings row timestamp even though no audit intervention was recorded. Repeated resumes now leave the locked row untouched; effective resumes still clear the halt and audit once. Production, collector, live-trading and bot-source behavior are unchanged.
+
 **2026-12-23 — Live user-resume audit precision.** Following the paper/global resume hardening, repeating `POST /api/v1/live/risk/resume` while neither user halt nor stored-key adapter-failure state remains no longer fabricates a `risk.resume` intervention. Effective resumes still clear the user halt and failure count in one locked transaction and audit once. Password confirmation, open-break blocking, production, collector, live-trading and bot-source behavior are unchanged.
 
 **2026-12-23 — Stale-mark regression test isolation.** Follow-up review of the repeated-halt validation found the shared Compose database could already contain a real DOGEUSDT candle at the exact stale minute, so the risk-equity regression failed before its own fixture setup. The test now uses the test-only QTSTALEUSDT series and removes that series before and after the scenario, making repeated runs on a reused database idempotent without touching production-like symbols. Runtime behavior, production deployment, collector, bot-source and trading mode are unchanged.
