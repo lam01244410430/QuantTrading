@@ -133,6 +133,16 @@ def test_verify_password_rejects_malformed_stored_hash(encoded):
     assert not auth.verify_password("test-only local credential", encoded)
 
 
+def test_verify_password_rejects_whitespace_hex_before_scrypt(monkeypatch):
+    encoded = ("00" * 14 + "    ") + ":" + ("11" * 30 + "    ")
+
+    def forbidden_digest(password, salt):
+        raise AssertionError("malformed stored hash reached scrypt")
+
+    monkeypatch.setattr(auth, "_digest", forbidden_digest)
+    assert not auth.verify_password("test-only local credential", encoded)
+
+
 @pytest.mark.parametrize("jti", [None, 1, [], {}])
 def test_authenticate_rejects_nonstring_jti_without_server_error(monkeypatch, jti):
     monkeypatch.setenv("QT_ADMIN_USERNAME", "unit-admin")

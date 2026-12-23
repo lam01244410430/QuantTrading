@@ -1,5 +1,7 @@
 # Progress
 
+- Login stored-hash validation now rejects whitespace-padded hex before scrypt: Python `bytes.fromhex` whitespace tolerance cannot turn a malformed persisted value into password-verification work, while canonical hashes remain valid.
+
 - Login stored-hash verification is fail-closed for malformed persistence: non-string, wrongly shaped, non-hex or extra-field `password_hash` values now count as invalid credentials instead of escaping as a server error, while canonical salted scrypt hashes keep the same semantics.
 
 - Paper risk valuation is fail-closed on incomplete market data: increase-exposure paper orders and BUY limit matches require fresh positive marks for every positive holding, while missing marks neither understate exposure nor create a wrong daily-equity baseline.
