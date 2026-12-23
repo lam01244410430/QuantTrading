@@ -59,11 +59,13 @@ before/after status, candle baseline and research-run links plus before/after ru
 fingerprints using the canonical payload shape registered in §2. A start request against an already
 running bot is a restart because it re-baselines the bot and cancels pending intents; it therefore
 writes `paper.bot.start` even when status and configuration fingerprint are unchanged, while a
-relink-induced re-baseline is represented by the relink row. `created_at` is the intervention
-timestamp; the action-derived reason explicitly marks the mutation as operator-requested.
-Forward-validation reports must use these rows to split or invalidate evidence windows under this
-protocol. Rows are intervention evidence, not permission to mutate registered bots for the sake of
-producing evidence.
+relink-induced re-baseline is represented by the relink row. A stop request against an already
+stopped bot is a no-op unless it actually cancels residual pending intents or settles an open
+hedge; only such effective repetitions write another `paper.bot.stop` row, with cancellation and
+settlement detail. `created_at` is the intervention timestamp; the action-derived reason
+explicitly marks the mutation as operator-requested. Forward-validation reports must use these
+rows to split or invalidate evidence windows under this protocol. Rows are intervention evidence,
+not permission to mutate registered bots for the sake of producing evidence.
 
 ## Amendment (2026-12-23): paper halt/resume intervention audit
 

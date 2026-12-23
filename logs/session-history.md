@@ -2,6 +2,21 @@
 
 ## 2026-12-23 — Devin
 
+Implemented repeated bot-stop no-op precision on `devin/1798031718-repeat-stop-noop`. Repeating
+`POST /paper/bots/{id}/stop` while already stopped previously rewrote the bot row timestamp even
+when it neither cancelled residual pending intents nor settled an open hedge, and the audit trail
+did not distinguish those real residual effects. Repeated stops now leave the bot row untouched
+when ineffective; effective repetitions write `paper.bot.stop` with cancellation/settlement detail.
+Runtime order behavior, production deployment, collector, live-trading and bot-source behavior are
+unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests;
+focused Compose regressions passed 3 tests, and the full Compose `test_trading.py` plus
+`test_rotation_bots.py` run passed 126 tests. ADR 039, the API contract and repository memory were
+updated in the same change.
+
+## 2026-12-23 — Devin
+
 Implemented paper resume no-op precision on `devin/1798030734-paper-resume-noop`. Repeating
 `POST /api/v1/paper/risk/resume` while not halted previously rewrote the risk-settings row
 timestamp even though no intervention was recorded. Repeated resumes now leave the locked row
