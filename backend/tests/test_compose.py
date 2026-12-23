@@ -536,6 +536,29 @@ def test_ops_audit_log_requires_auth_filters_and_redacts(client, headers):
         database(remove_rows)
 
 
+def test_audit_detail_redaction_normalizes_separator_and_key_aliases():
+    from backend.main import redact_audit_detail
+
+    detail = {
+        "api.key": "not-a-real-key",
+        "access-key": "not-a-real-key",
+        "PRIVATE_KEY": "not-a-real-key",
+        "session cookie": "not-a-real-cookie",
+        "nested": {"clientCredential": "not-a-real-credential"},
+        "key_hint": "1234",
+        "reason": "visible",
+    }
+
+    redacted = redact_audit_detail(detail)
+    assert redacted["api.key"] == "[redacted]"
+    assert redacted["access-key"] == "[redacted]"
+    assert redacted["PRIVATE_KEY"] == "[redacted]"
+    assert redacted["session cookie"] == "[redacted]"
+    assert redacted["nested"]["clientCredential"] == "[redacted]"
+    assert redacted["key_hint"] == "1234"
+    assert redacted["reason"] == "visible"
+
+
 def test_deployment_environment_parsing(monkeypatch):
     from backend import main
 

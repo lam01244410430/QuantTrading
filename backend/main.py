@@ -882,14 +882,17 @@ async def deployment_status(request: Request, _admin: CurrentAdmin) -> Deploymen
     )
 
 
-SENSITIVE_AUDIT_KEY_PARTS = ("password", "secret", "token", "apikey")
+SENSITIVE_AUDIT_KEY_PARTS = (
+    "password", "passphrase", "secret", "token", "apikey", "accesskey",
+    "privatekey", "session", "cookie", "credential",
+)
 
 
 def redact_audit_detail(value):
     if isinstance(value, dict):
         redacted = {}
         for key, item in value.items():
-            normalized = str(key).lower().replace("-", "").replace("_", "")
+            normalized = "".join(character for character in str(key).lower() if character.isalnum())
             if any(part in normalized for part in SENSITIVE_AUDIT_KEY_PARTS):
                 redacted[key] = "[redacted]"
             else:
