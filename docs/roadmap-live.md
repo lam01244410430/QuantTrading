@@ -106,7 +106,9 @@ and publishes closed-candle events through the existing outbox/Streams path.
 - Redis 7.4 trimming does not respect pending entries, so the relay trims
   with `XTRIM <stream> MINID ~ <id>`, where the ID is the minimum of: the
   oldest pending ID of every group, every group's last-delivered ID, and
-  `now - QT_STREAM_RETENTION_HOURS` (default 72). A hard cap
+  `now - QT_STREAM_RETENTION_HOURS` (default 72). Trimming stops entirely while
+  an active expected consumer group is missing, because that group would be
+  recreated at `0-0` and still needs every existing entry. A hard cap
   `QT_STREAM_MAX_ENTRIES` (default 100,000) raises an alert and pauses relay;
   it never trims unprocessed work.
 - PostgreSQL stays authoritative: the slow recovery sweep runs after

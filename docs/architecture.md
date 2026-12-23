@@ -128,8 +128,9 @@ next; Phase 4 needs separate owner approval.
   gaps over REST on startup/reconnect and marks unrepairable series as `gap`.
   It reuses `save_candle`, `candle_outbox`, Redis Streams consumer groups and
   `MAX_DELIVERIES = 3` dead letters, routes exchange events to
-  `qt:candles:binance:spot`, trims streams only below every group's pending
-  work, and reports relay/consumer lag p50/p95/p99.
+  `qt:candles:binance:spot`, trims streams only below every active group's pending
+  or unread work (and not at all while an expected group is missing), and reports
+  relay/consumer lag p50/p95/p99.
 - **Fourth PR (Phase 2, implemented): realistic matching and parity.** A shared stdlib
   execution model (`quanttrading/execution.py`) adds maker/taker fees,
   slippage and order-book walking with partial fills for paper orders,
