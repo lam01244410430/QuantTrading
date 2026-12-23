@@ -62,7 +62,9 @@ writes `paper.bot.start` even when status and configuration fingerprint are unch
 relink-induced re-baseline is represented by the relink row. A stop request against an already
 stopped bot is a no-op unless it actually cancels residual pending intents or settles an open
 hedge; only such effective repetitions write another `paper.bot.stop` row, with cancellation and
-settlement detail. `created_at` is the intervention timestamp; the action-derived reason
+settlement detail. Pending intents cancelled by lifecycle control are marked `bot_stopped` for
+stop and `bot_restarted` for start/restart/relink so downstream evidence does not misattribute a
+restart to a stop. `created_at` is the intervention timestamp; the action-derived reason
 explicitly marks the mutation as operator-requested. Forward-validation reports must use these
 rows to split or invalidate evidence windows under this protocol. Rows are intervention evidence,
 not permission to mutate registered bots for the sake of producing evidence.
