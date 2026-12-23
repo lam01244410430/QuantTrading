@@ -1961,7 +1961,10 @@ lock before balance/order locks, matching the matcher and avoiding a lock-order 
 Live trading, production deployment, collector and bot-source behavior are unchanged.
 
 Verification: Ruff passed for the changed backend/test files; root offline pytest passed 163 tests.
-Both controlled race regressions were exercised against a fresh scratch PostgreSQL database created
+The controlled-race helpers, including the earlier resume/open-break regressions hardened in this
+change, now detect ungranted transactionid locks instead of matching statement text in
+`pg_stat_activity`; the statement text can lag or omit the statement actually waiting. Both controlled
+paper race regressions were exercised against a fresh scratch PostgreSQL database created
 from the backend SQLAlchemy metadata: placement and matching waited for the uncommitted halt, then
 failed/refused work after its commit (`409 global_halt` for placement, zero matches and an unchanged
 open order for matching). A negative control with the lock removed still completed placement with an

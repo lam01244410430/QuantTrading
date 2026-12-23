@@ -88,18 +88,17 @@ def set_global_halt(value: bool):
     database(set_value)
 
 
-async def _wait_for_lock(connection, fragment: str, done) -> bool:
+async def _wait_for_transaction_lock(connection, xid: int, done) -> bool:
     for _ in range(1000):
         if done():
             return False
         waiting = await connection.scalar(text(
-            "SELECT 1 FROM pg_stat_activity "
-            "WHERE datname = current_database() "
-            "AND wait_event_type = 'Lock' "
-            "AND pid <> pg_backend_pid() "
-            "AND query ILIKE :fragment "
+            "SELECT 1 FROM pg_locks "
+            "WHERE locktype = 'transactionid' "
+            "AND transactionid::text = :xid "
+            "AND NOT granted "
             "LIMIT 1"
-        ), {"fragment": f"%{fragment}%"})
+        ), {"xid": str(xid)})
         if waiting:
             return True
         await asyncio.sleep(0.01)
@@ -110,6 +109,7 @@ async def _race_global_halt(engine, operation):
     """Run `operation` while an uncommitted global halt owns the control row."""
     locked = asyncio.Event()
     allow_commit = asyncio.Event()
+    halt_xids = []
 
     async def halt():
         async with engine.connect() as connection:
@@ -117,6 +117,7 @@ async def _race_global_halt(engine, operation):
             await connection.execute(
                 update(trading_controls).where(trading_controls.c.id == 1).values(global_halt=True)
             )
+            halt_xids.append(await connection.scalar(text("SELECT txid_current()")))
             locked.set()
             await allow_commit.wait()
             await transaction.commit()
@@ -126,8 +127,8 @@ async def _race_global_halt(engine, operation):
     operation_task = asyncio.create_task(operation())
     try:
         async with engine.connect() as monitor:
-            lock_seen = await _wait_for_lock(
-                monitor, "FROM trading_controls", operation_task.done
+            lock_seen = await _wait_for_transaction_lock(
+                monitor, halt_xids[0], operation_task.done
             )
     finally:
         allow_commit.set()
