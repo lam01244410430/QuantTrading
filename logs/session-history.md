@@ -2,6 +2,21 @@
 
 ## 2026-12-23 — Devin
 
+Implemented stale-mark regression test isolation on
+`devin/1798027712-stale-mark-test-isolation`. The risk-equity test previously inserted a stale DOGEUSDT one-minute candle into the shared Compose database. A reused
+database could already contain that real series at the same minute, so the insert collided before
+the test's cleanup could run. The regression now uses test-only QTSTALEUSDT data and removes that
+series before and after the scenario, making repeated local runs idempotent without touching
+production-like symbols. Runtime order behavior, production deployment, collector, live-trading
+and bot-source behavior are unchanged.
+
+Verification: Ruff passed for `backend/tests/test_trading.py`; root offline pytest passed 163 tests.
+The Compose-backed regression was not run locally because the QuantTrading Compose stack is not
+running on this VM; GitHub CI remains the full-suite gate. Repository memory was updated in the
+same change.
+
+## 2026-12-23 — Devin
+
 Implemented fail-closed stored password-hash verification on
 `devin/1798025783-auth-hash-failclosed`. Independent auth review found malformed persisted
 `password_hash` values could make login raise a server error while splitting or hex-decoding the
