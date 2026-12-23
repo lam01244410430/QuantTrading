@@ -1720,6 +1720,21 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 the focused Compose regression passed 1 test. A full Compose `backend/tests/test_trading.py` run
 passed 85 of 86 tests; `test_risk_equity_flags_a_stale_holding_mark` collided with a pre-existing
 DOGEUSDT candle row in the reused local Compose database before its fixture cleanup could run.
-That failure is local state contamination rather than a regression in this change, and GitHub CI
-remains the clean full-suite gate. Documentation, ADR 039 and repository memory were updated in
-the same change.
+That failure is explained by reused local state and does not exercise the changed halt path;
+GitHub CI remains the clean full-suite gate. Documentation, ADR 039 and repository memory were
+updated in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented bot restart intervention audit on `devin/1798024763-bot-restart-intervention-audit`.
+Starting an already running bot already re-baselined the decision cursor and cancelled pending
+intents, but because neither status nor research link changed it wrote no ADR 039 intervention
+row. That restart now writes `paper.bot.start`; bot intervention rows include before/after candle
+baselines, create audit rows use the exact inserted baseline, and relink-induced re-baselines remain
+represented by the relink row. Runtime order behavior, production deployment, collector,
+live-trading and bot-source behavior are unchanged.
+
+Verification: Ruff passed for the repository; root offline pytest passed 163 tests; the focused
+Compose regression passed. A full-backend Compose run reached 1060 passed and 1 skipped; three ops
+Compose tests hit the shared login rate limit in that run and then passed when rerun together.
+Documentation, ADR 039 and repository memory were updated in the same change.
