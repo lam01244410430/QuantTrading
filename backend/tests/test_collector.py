@@ -234,7 +234,10 @@ def test_trim_keeps_pending_and_undelivered_entries():
             await redis.xgroup_create(stream, "group", id="0-0")
             await redis.xreadgroup("group", "one", {stream: ">"}, count=2)
             await redis.xack(stream, "group", "1-0")
-            assert await streams.trim_stream(redis, stream, 0) == 1
+            # A missing active group would be recreated at 0-0, so every entry is still unread for it.
+            assert await streams.trim_stream(redis, stream, 0, expected_groups=("group", "missing")) == 0
+            assert len(await redis.xrange(stream)) == 3
+            assert await streams.trim_stream(redis, stream, 0, expected_groups=("group",)) == 1
             assert [entry[0] for entry in await redis.xrange(stream)] == [b"2-0", b"3-0"]
             await redis.xack(stream, "group", "2-0")
             assert await streams.trim_stream(redis, stream, 0) == 0

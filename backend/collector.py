@@ -417,7 +417,8 @@ class Collector:
                 if self.last_message:
                     await self.redis.hset(self.stats, mapping={"last_message_ms": int(self.last_message * 1000)})
                 if tick % 6 == 0:
-                    await streams.trim_stream(self.redis, stream, self.config.retention_hours * 3600)
+                    await streams.trim_stream(
+                        self.redis, stream, self.config.retention_hours * 3600, expected_groups=self.groups)
                     await streams.prune_outbox(
                         self.engine, self.config.outbox_retention_days, groups=self.groups)
                     health = await streams.stream_health(

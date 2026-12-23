@@ -280,10 +280,17 @@ async def group_info(redis, stream):
         return []
 
 
-async def trim_stream(redis, stream, retention_seconds, *, now_ms=None):
-    """Drop entries older than the retention window, never one a group has pending or not yet read."""
+async def trim_stream(redis, stream, retention_seconds, *, expected_groups=(), now_ms=None):
+    """Drop old entries, never one an active group has pending or has not yet read.
+
+    A missing active group is recreated at 0-0, so every existing entry is still unread
+    for it. Trimming then would manufacture Redis loss; stop trimming until it exists.
+    """
     groups = await group_info(redis, stream)
     if not groups:
+        return 0
+    present = {paper.redis_text(group["name"]) for group in groups}
+    if any(group not in present for group in expected_groups):
         return 0
     if now_ms is None:
         now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
