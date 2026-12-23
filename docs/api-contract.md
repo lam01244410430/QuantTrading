@@ -191,10 +191,11 @@ orders return `422` with `{"detail":"min_notional"}` and do not change balances.
 
 Paper risk defaults are 5000 USDT maximum BUY notional, 50% maximum position,
 500 USDT daily loss and 25% maximum aggregate open hedge margin. The first snapshot per UTC day records day-start
-equity. BUY checks run in order: `risk_halted`, `risk_order_notional`,
-`risk_daily_loss`, then `risk_position_limit`. SELL skips BUY-only limits;
-halt blocks both sides. The worker snapshots after matching in its own
-transaction.
+equity. Increase-exposure risk valuation requires every positive non-USDT holding to have a positive 1m close no
+older than five minutes. Before a BUY, a missing or stale mark returns `503` with `price_unavailable` and does not
+write an incomplete day-start baseline; during matching, it pauses BUY fills for that account. BUY checks otherwise
+run in order: `risk_halted`, `risk_order_notional`, `risk_daily_loss`, then `risk_position_limit`. SELL skips
+BUY-only limits; halt blocks both sides. The worker snapshots after matching in its own transaction.
 
 LIMIT/STOP_LIMIT BUY reserves `quantity × limit_price × (1 + fee_rate)` USDT;
 SELL reserves the base quantity. The worker syncs first, then matches open
