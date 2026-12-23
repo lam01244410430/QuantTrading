@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Stored password-hash fail-closed verification.** Independent auth review found malformed persisted `password_hash` values could make login raise a server error while splitting or hex-decoding the stored field. Verification now treats non-string, wrongly shaped, non-hex or extra-field hashes as invalid credentials before scrypt work; canonical hashes and valid login semantics are unchanged. No schema, production, collector, live-trading or bot-source change.
+
 **2026-12-23 — Paper risk valuation fail-closed on incomplete marks.** Manual and bot paper BUY risk valuation now requires every positive holding to have a positive 1m close no older than five minutes. Missing or stale marks refuse new BUY orders with `price_unavailable` and pause BUY limit matching without writing an incomplete daily-equity baseline; SELLs can still reduce inventory. Read-only account/risk status formatting, production, collector, bot-source and trading mode are unchanged.
 
 **2026-12-23 — Session JWT type validation.** Independent auth review found a syntactically valid token with a non-string `jti` could escape authentication as a server error while constructing the session UUID. Authentication now rejects non-string `jti` values before UUID parsing; valid sessions, expiry, revocation, production, collector, bot-source and trading behavior are unchanged.
