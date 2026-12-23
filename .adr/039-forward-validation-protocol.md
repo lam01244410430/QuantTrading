@@ -111,3 +111,13 @@ revision, branch, dirty flag, deploy timestamp, live migration revision, observa
 evidence-window split-or-invalidate guidance. Restarting the same provenance/migration combination
 is a no-op; missing or unparsable provenance remains visible as null in the read-only deployment
 endpoint but does not fabricate an intervention row.
+
+## Amendment (2026-12-23): exchange credential and live-risk intervention detail
+
+Successful exchange credential updates and deletes append `credentials.update` / `credentials.delete`
+audit rows with non-secret before/after configured state, sandbox and key hint, whether the exchange
+account changed, adapter-binding invalidation, an action-derived operator reason and evidence-window
+split-or-invalidate guidance. The secret key material itself is never written. Effective live risk
+limit or enablement changes keep the existing `risk.update` row and now carry the same evidence-window
+guidance; unchanged resubmissions remain no-ops. These rows complete the intervention ledger only and
+do not authorize credential, trading-mode, collector or bot-source changes.

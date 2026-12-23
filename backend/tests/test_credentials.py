@@ -151,6 +151,60 @@ def test_stored_key_is_encrypted_write_only_and_routes_only_its_owner(env, caplo
     env.run(scenario)
 
 
+def test_credential_mutation_audits_have_nonsecret_before_after_state(env):
+    async def scenario(engine, client, accounts):
+        await live.set_credentials(engine, Redis(), client, USER, body())
+        await live.set_credentials(
+            engine, Redis(), client, USER, body(api_key=THIRD_KEY, api_secret=THIRD_SECRET),
+        )
+        await live.delete_credentials(engine, USER)
+        async with engine.connect() as connection:
+            return [tuple(row) for row in (await connection.execute(
+                select(audit_log.c.action, audit_log.c.detail).where(
+                    audit_log.c.username == USER,
+                    audit_log.c.action.in_(("credentials.update", "credentials.delete")),
+                ).order_by(audit_log.c.id)
+            )).all()]
+
+    rows = env.run(scenario)
+    assert rows == [
+        (
+            "credentials.update",
+            {
+                "operator_reason": "operator exchange credential update",
+                "before": {"configured": False, "sandbox": None, "key_hint": None},
+                "after": {"configured": True, "sandbox": "testnet", "key_hint": "abcd"},
+                "account_changed": True,
+                "adapter_binding_invalidated": True,
+                "evidence_window": "split_or_invalidate_per_ADR039",
+            },
+        ),
+        (
+            "credentials.update",
+            {
+                "operator_reason": "operator exchange credential update",
+                "before": {"configured": True, "sandbox": "testnet", "key_hint": "abcd"},
+                "after": {"configured": True, "sandbox": "testnet", "key_hint": "89ab"},
+                "account_changed": True,
+                "adapter_binding_invalidated": True,
+                "evidence_window": "split_or_invalidate_per_ADR039",
+            },
+        ),
+        (
+            "credentials.delete",
+            {
+                "operator_reason": "operator exchange credential delete",
+                "before": {"configured": True, "sandbox": "testnet", "key_hint": "89ab"},
+                "after": {"configured": False, "sandbox": None, "key_hint": None},
+                "adapter_binding_invalidated": True,
+                "evidence_window": "split_or_invalidate_per_ADR039",
+            },
+        ),
+    ]
+    assert OWN_KEY not in str(rows) and OWN_SECRET not in str(rows)
+    assert THIRD_KEY not in str(rows) and THIRD_SECRET not in str(rows)
+
+
 def test_storing_needs_the_password_a_working_key_and_a_master_key(env, monkeypatch):
     async def scenario(engine, client, accounts):
         with pytest.raises(HTTPException) as error:

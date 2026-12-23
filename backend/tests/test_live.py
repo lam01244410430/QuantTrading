@@ -263,11 +263,13 @@ def test_live_risk_update_audits_only_effective_changes(live_env):
             "operator_reason": "operator live risk settings update",
             "before": {"live_enabled": False},
             "after": {"live_enabled": True},
+            "evidence_window": "split_or_invalidate_per_ADR039",
         },
         {
             "operator_reason": "operator live risk settings update",
             "before": {"max_order_notional_usdt": "50.00000000"},
             "after": {"max_order_notional_usdt": "40.00000000"},
+            "evidence_window": "split_or_invalidate_per_ADR039",
         },
     ]
 

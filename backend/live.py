@@ -233,18 +233,33 @@ async def set_credentials(engine, redis, client, username: str, body: LiveCreden
     async with engine.begin() as connection:
         await _settings(connection, username, lock=True)
         current = (await connection.execute(
-            select(exchange_credentials.c.sandbox, exchange_credentials.c.account_id)
+            select(exchange_credentials.c.sandbox, exchange_credentials.c.account_id, exchange_credentials.c.key_hint)
             .where(exchange_credentials.c.username == username)
-        )).first()
+        )).mappings().first()
         # Another key for the account already in use moves nothing, so it is accepted with orders open:
         # it is how a revoked or unreadable key is replaced.
-        if current is None or account_id is None or tuple(current) != (sandbox, account_id):
+        account_changed = current is None or account_id is None or (
+            current["sandbox"], current["account_id"],
+        ) != (sandbox, account_id)
+        if account_changed:
             await _switch_account(connection, username)
         await connection.execute(
             pg_insert(exchange_credentials).values(username=username, **values)
             .on_conflict_do_update(index_elements=["username"], set_=values)
         )
-        await _audit(connection, username, "credentials.update", sandbox=sandbox, key_hint=api_key[-4:])
+        await _audit(
+            connection, username, "credentials.update",
+            operator_reason="operator exchange credential update",
+            before={
+                "configured": current is not None,
+                "sandbox": current["sandbox"] if current is not None else None,
+                "key_hint": current["key_hint"] if current is not None else None,
+            },
+            after={"configured": True, "sandbox": sandbox, "key_hint": api_key[-4:]},
+            account_changed=account_changed,
+            adapter_binding_invalidated=True,
+            evidence_window="split_or_invalidate_per_ADR039",
+        )
     return await get_status(engine, username)
 
 
@@ -253,11 +268,26 @@ async def delete_credentials(engine, username: str) -> LiveStatus:
     async with engine.begin() as connection:
         await _settings(connection, username, lock=True)
         await _switch_account(connection, username)
+        current = (await connection.execute(
+            select(exchange_credentials.c.sandbox, exchange_credentials.c.key_hint)
+            .where(exchange_credentials.c.username == username)
+        )).mappings().first()
         removed = await connection.execute(
             delete(exchange_credentials).where(exchange_credentials.c.username == username)
         )
         if removed.rowcount:
-            await _audit(connection, username, "credentials.delete")
+            await _audit(
+                connection, username, "credentials.delete",
+                operator_reason="operator exchange credential delete",
+                before={
+                    "configured": True,
+                    "sandbox": current["sandbox"] if current is not None else None,
+                    "key_hint": current["key_hint"] if current is not None else None,
+                },
+                after={"configured": False, "sandbox": None, "key_hint": None},
+                adapter_binding_invalidated=True,
+                evidence_window="split_or_invalidate_per_ADR039",
+            )
     return await get_status(engine, username)
 
 
@@ -314,6 +344,7 @@ async def update_risk(engine, redis, username: str, body: LiveRiskSettingsUpdate
                 operator_reason="operator live risk settings update",
                 before=before,
                 after=after,
+                evidence_window="split_or_invalidate_per_ADR039",
             )
         return _risk_model(await _settings(connection, username))
 

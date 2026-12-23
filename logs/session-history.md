@@ -1932,3 +1932,19 @@ minimal live tables, and both user/global races blocked with `409 open_reconcili
 while preserving the halt. The full Compose backend suite could not run locally because the
 QuantTrading TimescaleDB/Compose stack is not running on this VM; GitHub CI remains the
 full-suite gate. Repository memory was updated in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented exchange credential and live-risk intervention-audit detail on local branch
+`devin/1798036863-live-intervention-audit`; it was validated locally but intentionally not pushed or
+opened as a PR because Lam ended the shift before PR creation. Credential update/delete rows now carry
+non-secret before/after configured state, sandbox, key hint, account-change and adapter-invalidation
+detail plus ADR 039 evidence-window guidance. Effective live-risk updates now carry the same
+evidence-window guidance. Runtime credential checks, order behavior, production deployment, collector,
+live-trading and bot-source behavior are unchanged; no production deploy, live trading, collector or
+bot-source transition was performed.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; full
+Compose `backend/tests/test_credentials.py` passed 19 tests; full Compose `backend/tests/test_live.py`
+passed 88 tests, including the effective-live-risk audit regression and the new non-secret credential
+audit regression. Documentation, ADR 039 and repository memory were updated in the same local change.
