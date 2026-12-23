@@ -1948,7 +1948,6 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 Compose `backend/tests/test_credentials.py` passed 19 tests; full Compose `backend/tests/test_live.py`
 passed 88 tests, including the effective-live-risk audit regression and the new non-secret credential
 audit regression. Documentation, ADR 039 and repository memory were updated in the same local change.
-
 ## 2026-12-23 — Devin
 
 Implemented paper global-halt race serialization on `devin/1798040239-paper-global-halt-race`.
@@ -1971,3 +1970,21 @@ open order for matching). A negative control with the lock removed still complet
 open order before the halt commit. The full Compose backend suite could not run locally because the
 QuantTrading TimescaleDB/Compose stack is not running on this VM; GitHub CI remains the full-suite
 gate. API contract documentation and repository memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
+Made the live resume/reconciliation-break lock-order regression tests deterministic on branch
+`devin/1798041830-deterministic-resume-tests`. After the transactionid-based hardening, the tests
+still detected the resumer's blocked lock by polling `pg_locks` for an ungranted transactionid wait
+inside a fixed window; under CI load the wait was not always observed in time, so the tests flaked
+red on unrelated pull requests and on the main push build, and the xid comparison depended on
+transaction-epoch representation. The tests now wrap `_controls` and signal when the resumer
+attempts the controls row lock after the break transaction already holds it (the break's own lock
+acquisitions are excluded because they complete before the test arms the hook with no await point in
+between), then allow the commit. Ordering is enforced by construction rather than observed within a
+timing window. Runtime order placement, production deployment, collector, live-trading and
+bot-source behavior are unchanged; the change is test-only.
+
+Verification: Ruff passed for the changed test file; the module parses cleanly. The full Compose
+backend suite could not run locally because the QuantTrading TimescaleDB/Compose stack is not running
+on this VM; GitHub CI remains the full-suite gate. Repository memory was updated in the same change.

@@ -13,7 +13,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, bots, exchange, live, main as api_main, market as market_data, trading, user_stream
@@ -1370,19 +1370,25 @@ def test_reconciliation_breaks_halt_trading_until_resolved(env):
     assert after.reconciled_at is not None
 
 
-async def _wait_for_transaction_lock(connection, xid: int) -> bool:
-    for _ in range(1000):
-        waiting = await connection.scalar(text(
-            "SELECT 1 FROM pg_locks "
-            "WHERE locktype = 'transactionid' "
-            "AND transactionid::text = :xid "
-            "AND NOT granted "
-            "LIMIT 1"
-        ), {"xid": str(xid)})
-        if waiting:
-            return True
-        await asyncio.sleep(0.01)
-    return False
+def _observe_post_break_lock_attempts(monkeypatch, locked: asyncio.Event) -> asyncio.Event:
+    """Signal once the resumer attempts the controls row lock.
+
+    The break transaction takes its row locks before ``locked`` is set, so a
+    ``_controls(lock=True)`` call after that can only come from the resumer.
+    Hooking the lock acquisition is deterministic where polling ``pg_locks``
+    was not: under CI load the wait was not always observed within the polling
+    window, which flaked these tests red on unrelated pull requests.
+    """
+    real_controls = live._controls
+    attempted = asyncio.Event()
+
+    async def observing_controls(connection, *, lock: bool = False):
+        if lock and locked.is_set():
+            attempted.set()
+        return await real_controls(connection, lock=lock)
+
+    monkeypatch.setattr(live, "_controls", observing_controls)
+    return attempted
 
 
 def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypatch):
@@ -1393,7 +1399,7 @@ def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypa
         monkeypatch.setattr(live, "_confirm_password", confirmed)
         locked = asyncio.Event()
         allow_commit = asyncio.Event()
-        breaking_xids = []
+        lock_attempted = _observe_post_break_lock_attempts(monkeypatch, locked)
 
         async with engine.begin() as connection:
             await connection.execute(update(trading_controls).values(
@@ -1405,15 +1411,13 @@ def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypa
                 assert await live._record_break(
                     connection, None, "missing_exchange_order", f"race-{uuid4()}",
                 )
-                breaking_xids.append(await connection.scalar(text("SELECT txid_current()")))
                 locked.set()
                 await allow_commit.wait()
 
         breaking_task = asyncio.create_task(breaking())
         await asyncio.wait_for(locked.wait(), 5)
         resume_task = asyncio.create_task(detail(live.resume_global(engine, Redis(), USER, settings().password)))
-        async with engine.connect() as connection:
-            assert await _wait_for_transaction_lock(connection, breaking_xids[0])
+        await asyncio.wait_for(lock_attempted.wait(), 10)
         allow_commit.set()
         blocked = await asyncio.wait_for(resume_task, 5)
         await asyncio.wait_for(breaking_task, 5)
@@ -1436,22 +1440,20 @@ def test_user_resume_rechecks_breaks_after_winning_the_halt_locks(env, monkeypat
             ).values(halted=True))
         locked = asyncio.Event()
         allow_commit = asyncio.Event()
-        breaking_xids = []
+        lock_attempted = _observe_post_break_lock_attempts(monkeypatch, locked)
 
         async def breaking():
             async with engine.begin() as connection:
                 assert await live._record_break(
                     connection, USER, "missing_exchange_order", f"race-{uuid4()}",
                 )
-                breaking_xids.append(await connection.scalar(text("SELECT txid_current()")))
                 locked.set()
                 await allow_commit.wait()
 
         breaking_task = asyncio.create_task(breaking())
         await asyncio.wait_for(locked.wait(), 5)
         resume_task = asyncio.create_task(detail(live.resume_user(engine, Redis(), USER, settings().password)))
-        async with engine.connect() as connection:
-            assert await _wait_for_transaction_lock(connection, breaking_xids[0])
+        await asyncio.wait_for(lock_attempted.wait(), 10)
         allow_commit.set()
         blocked = await asyncio.wait_for(resume_task, 5)
         await asyncio.wait_for(breaking_task, 5)
