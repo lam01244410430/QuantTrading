@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Global trading-resume audit precision.** Repeating `POST /ops/trading-resume` while neither global nor shared-key exchange halt state nor adapter-failure state remains is now a no-op rather than a fabricated `controls.global_resume` intervention. Effective resumes still clear all three states and audit once under the locked control row. Production, collector, live-trading and bot-source behavior are unchanged.
+
 **2026-12-23 — Stored password-hash fail-closed verification.** Independent auth review found malformed persisted `password_hash` values could make login raise a server error while splitting or hex-decoding the stored field. Verification now treats non-string, wrongly shaped, non-hex or extra-field hashes as invalid credentials before scrypt work; canonical hashes and valid login semantics are unchanged. No schema, production, collector, live-trading or bot-source change.
 
 **2026-12-23 — Bot restart intervention audit.** Starting an already running bot is a runtime restart because it re-baselines the decision cursor and cancels pending intents. That transition now writes `paper.bot.start` even when status and configuration fingerprint are unchanged, and bot audit rows carry before/after candle baselines; relink-induced re-baselines remain represented by the relink intervention. Runtime behavior, production deployment, collector, bot-source and trading mode are otherwise unchanged.
