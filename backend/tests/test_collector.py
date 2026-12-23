@@ -416,14 +416,32 @@ async def exercise_stale_republish(engine, redis):
             assert await save_candle(connection, backlog_bar(source, 0, base)) == 1
         assert await streams.relay_pending(engine, redis, source) == 1
         [(message_id, _)] = await redis.xrange(stream)
-        assert await redis.xdel(stream, message_id) == 1
-        # Consumer lag alone never republishes: Redis pending entries already provide retry.
-        assert await streams.relay_pending(engine, redis, source) == 0
+        [stored] = await rows(engine, select(candle_outbox.c.stream_message_id).where(
+            candle_outbox.c.market == source[1]))
+        assert stored[0] == paper.redis_text(message_id)
+        await paper.ensure_group(redis, stream, streams.MONITOR_GROUP)
         async with engine.begin() as connection:
             await connection.execute(update(candle_outbox).where(
                 candle_outbox.c.market == source[1],
             ).values(published_at=datetime.now(timezone.utc) - timedelta(seconds=901)))
+        # An existing entry ahead of the group cursor is merely slow work, not Redis loss.
+        assert await streams.republish_stale(engine, redis, source, ack_timeout=900) == 0
+        assert await redis.xlen(stream) == 1
+        assert await redis.xdel(stream, message_id) == 1
+        # Consumer lag alone never republishes: Redis pending entries already provide retry.
+        assert await streams.relay_pending(engine, redis, source) == 0
         assert await streams.republish_stale(engine, redis, source, ack_timeout=900) == 1
+        assert await redis.xlen(stream) == 1
+        [(republished_id, _)] = await redis.xrange(stream)
+        assert republished_id != message_id
+        [stored] = await rows(engine, select(candle_outbox.c.stream_message_id).where(
+            candle_outbox.c.market == source[1]))
+        assert stored[0] == paper.redis_text(republished_id)
+        async with engine.begin() as connection:
+            await connection.execute(update(candle_outbox).where(
+                candle_outbox.c.market == source[1],
+            ).values(published_at=datetime.now(timezone.utc) - timedelta(seconds=901)))
+        assert await streams.republish_stale(engine, redis, source, ack_timeout=900) == 0
         assert await redis.xlen(stream) == 1
         assert await streams.consume_monitor(engine, redis, "monitor", source) == 1
 
@@ -446,6 +464,56 @@ async def exercise_stale_republish(engine, redis):
 @compose
 def test_stale_republish_is_separate_from_hot_first_publish(replay_database):
     asyncio.run(with_services(replay_database, exercise_stale_republish))
+
+
+async def exercise_multi_group_recovery(engine, redis):
+    source = ("binance", f"test-{uuid4().hex[:12]}")
+    stream = paper.stream_for(*source)
+    base = datetime.now(timezone.utc) - timedelta(hours=2)
+    groups = (streams.MONITOR_GROUP, streams.BOTS_GROUP)
+
+    async def age_outbox():
+        async with engine.begin() as connection:
+            await connection.execute(update(candle_outbox).where(
+                candle_outbox.c.market == source[1],
+            ).values(published_at=datetime.now(timezone.utc) - timedelta(seconds=901)))
+
+    try:
+        async with engine.begin() as connection:
+            assert await save_candle(connection, backlog_bar(source, 0, base)) == 1
+        assert await streams.relay_pending(engine, redis, source) == 1
+        [(message_id, _)] = await redis.xrange(stream)
+        assert await streams.consume_monitor(engine, redis, "monitor", source) == 1
+        await age_outbox()
+        # The monitor is done, but the untouched bots group can still read the existing entry.
+        assert await streams.republish_stale(engine, redis, source, groups=groups, ack_timeout=900) == 0
+
+        assert await redis.xdel(stream, message_id) == 1
+        # Selecting only the completed monitor group would hide the bots group's loss.
+        assert await streams.republish_stale(
+            engine, redis, source, groups=(streams.MONITOR_GROUP,), ack_timeout=900) == 0
+        assert await streams.republish_stale(engine, redis, source, groups=groups, ack_timeout=900) == 1
+        [(republished_id, _)] = await redis.xrange(stream)
+        assert republished_id != message_id
+
+        # A pending delivery is slow work with Redis retry evidence, so it must not duplicate.
+        await paper.ensure_group(redis, stream, streams.BOTS_GROUP)
+        assert await redis.xreadgroup(streams.BOTS_GROUP, "bots", {stream: ">"}, count=1)
+        await age_outbox()
+        assert await streams.republish_stale(engine, redis, source, groups=groups, ack_timeout=900) == 0
+        assert await redis.xlen(stream) == 1
+        # Once the group cursor passed the entry and no pending delivery remains, recovery is required.
+        assert await redis.xack(stream, streams.BOTS_GROUP, republished_id) == 1
+        await age_outbox()
+        assert await streams.republish_stale(engine, redis, source, groups=groups, ack_timeout=900) == 1
+        assert await redis.xlen(stream) == 2
+    finally:
+        await redis.delete(stream)
+
+
+@compose
+def test_republish_recovers_loss_for_any_active_consumer_group(replay_database):
+    asyncio.run(with_services(replay_database, exercise_multi_group_recovery))
 
 
 @compose

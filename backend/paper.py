@@ -99,10 +99,10 @@ async def relay_next(engine, redis, stream=None, *, source=SOURCE, group=GROUP,
         event = cursor.mappings().one_or_none()
         if event is None:
             return False
-        await redis.xadd(stream, event_fields(event))
+        message_id = await redis.xadd(stream, event_fields(event))
         await connection.execute(update(candle_outbox).where(
             candle_outbox.c.id == event["id"],
-        ).values(published_at=func.now()))
+        ).values(published_at=func.now(), stream_message_id=redis_text(message_id)))
     return True
 
 

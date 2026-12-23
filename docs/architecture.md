@@ -89,8 +89,11 @@ identity. A relay publishes new unpublished candle-closed events to Redis
 **Streams** in open-time batches, not Pub/Sub. A crash between publish and
 marking the outbox sent can deliver duplicates, so consumers persist
 deduplication alongside their side effects, then acknowledge. Consumer-group
-pending entries provide retry; already-published rows are republished only by a
-slow recovery sweep for Redis loss, so consumer lag does not amplify the stream.
+pending entries provide retry; exchange relays record the latest Redis Stream
+message id on the outbox row, so the slow recovery sweep can republish only
+when that entry is missing or a group cursor passed it without a pending
+delivery. Consumer lag alone does not amplify the stream. Legacy rows without
+an id require positive loss evidence (empty stream or unknown group lag).
 Relay pauses at the configured stream-entry ceiling; PostgreSQL retains the
 unpublished backlog safely. Use consumer groups, pending-message recovery,
 and, before a persistent external feed, configure safe stream retention

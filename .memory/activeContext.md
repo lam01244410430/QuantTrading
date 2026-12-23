@@ -889,3 +889,11 @@ by restoring it into a uniquely named scratch TimescaleDB database with
 `timescaledb_pre_restore()`/`post_restore()`, a sentinel hypertable row, migration revision
 and catalog checks. This proves the logical format/procedure in CI only; it is not evidence
 that a production S3 object or replacement host has been restored.
+
+Exact stream recovery evidence (2026-12-23): migration `0041` adds nullable
+`candle_outbox.stream_message_id`. Exchange and synthetic relays store the Redis Stream id of
+the latest publication; the slow sweep now republishes only when that entry is missing or the
+active consumer-group cursor passed it without a pending delivery. Slow unread/pending work no
+longer duplicates merely because it is old. Rows published before migration have NULL ids and
+use only empty-stream/unknown-lag evidence; partial loss of those legacy rows can still require
+operator recovery. This is code-only and does not enable the collector or stream bot source.

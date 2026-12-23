@@ -109,9 +109,12 @@ and publishes closed-candle events through the existing outbox/Streams path.
   `now - QT_STREAM_RETENTION_HOURS` (default 72). A hard cap
   `QT_STREAM_MAX_ENTRIES` (default 100,000) raises an alert and pauses relay;
   it never trims unprocessed work.
-- PostgreSQL stays authoritative: a trimmed but unprocessed event is
-  republished by the slow recovery sweep after `QT_STREAM_REPUBLISH_SECONDS`
-  (default 900), not by ordinary consumer lag.
+- PostgreSQL stays authoritative: the slow recovery sweep runs after
+  `QT_STREAM_REPUBLISH_SECONDS` (default 900), but republishes only when the
+  recorded `candle_outbox.stream_message_id` is missing or a consumer-group
+  cursor passed it without a pending delivery. Ordinary consumer lag is not
+  recovery evidence. Pre-migration rows without an id use the conservative
+  empty-stream/unknown-lag fallback.
 - Outbox rows processed by every group and older than
   `QT_OUTBOX_RETENTION_DAYS` (default 30) are pruned for exchange sources only;
   synthetic rows are referenced by `paper_orders` and are kept.

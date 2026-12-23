@@ -25,7 +25,7 @@ deploy phải xác nhận host GCP dùng cùng `prod.env` và cùng bộ file Co
 1. Lam đã duyệt deploy, và đã quyết riêng: có bật stream (mục 4) không, có nối Telegram (mục 5) không.
 2. Ghi commit đang chạy: `git -C /opt/quanttrading rev-parse HEAD`.
 3. Sao lưu DB: `sudo ./deploy/backup-postgres.sh` và xác nhận file backup mới.
-4. Kiểm tra migration hiện tại, kỳ vọng `0040_stream_unpublished_index` khi deploy main hiện tại:
+4. Kiểm tra migration hiện tại, kỳ vọng `0041_candle_outbox_stream_id` khi deploy main hiện tại:
    `docker compose <files> --env-file /etc/quanttrading/prod.env run --rm migrate python -m alembic -c backend/alembic.ini current`
 5. Chụp trạng thái chỉ đọc để so sau deploy (qua API đã đăng nhập):
    `GET /api/v1/paper/bots` (status, `last_candle_open_ts`, position, hedge trong state),
@@ -59,7 +59,7 @@ làm sai lệch commit thật; nếu deploy tay mà quên `source ./deploy/expor
 
 1. `docker compose <files> --env-file /etc/quanttrading/prod.env ps`: mọi service `healthy`, chỉ
    cổng 80/443 publish.
-2. Migration: `alembic current` = `0040_stream_unpublished_index` (gồm `0037_ops_alerts`, `0038_paper_bot_capital`, `0039_ops_alert_changed_at`).
+2. Migration: `alembic current` = `0041_candle_outbox_stream_id` (gồm `0037_ops_alerts`, `0038_paper_bot_capital`, `0039_ops_alert_changed_at`, `0040_stream_unpublished_index`).
 3. `GET /api/v1/ops/deployment`: `revision` đúng commit đã duyệt, `dirty=false`, `deployed_at` là thời điểm deploy này và `migration_revision` trùng migration hiện tại. Nếu `revision=null`, script deploy không export được provenance và phải xem lại bước deploy trước khi tin kết quả kiểm chứng.
 4. `GET /api/v1/ops/audit-log?limit=5` trả newest-first audit rows; dùng `action`/`before_id` khi cần đối chiếu intervention hoặc control đã ghi. Không được xuất hiện password/secret/token/api_key dạng plaintext trong `detail`.
 5. `GET /healthz` trả 200.

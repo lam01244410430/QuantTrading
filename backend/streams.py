@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from math import ceil
 
 from redis.exceptions import ResponseError
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import and_, bindparam, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from . import paper
@@ -48,7 +48,7 @@ async def monitor(connection, event_id, current, signal):
     """The candle-monitor group only records that a closed candle arrived."""
 
 
-def _unprocessed(group):
+def _group_flags(group):
     done = select(processed_candle_events.c.event_id).where(
         processed_candle_events.c.event_id == candle_outbox.c.id,
         processed_candle_events.c.consumer_group == group,
@@ -57,53 +57,134 @@ def _unprocessed(group):
         candle_dead_letters.c.event_id == candle_outbox.c.id,
         candle_dead_letters.c.consumer_group == group,
     ).exists()
-    return ~done, ~quarantined
+    return done, quarantined
 
 
-async def _publish_batch(engine, redis, source, group, limit, published_filter, max_entries=None):
+def _unprocessed(group):
+    done, quarantined = _group_flags(group)
+    return and_(~done, ~quarantined)
+
+
+def _unprocessed_any(groups):
+    return or_(*(_unprocessed(group) for group in groups))
+
+
+async def _message_exists(redis, stream, message_id):
+    return bool(await redis.xrange(stream, message_id, message_id, count=1))
+
+
+async def _message_pending(redis, stream, group, message_id):
+    try:
+        return bool(await redis.xpending_range(stream, group, message_id, message_id, 1))
+    except ResponseError as exc:
+        if "NOGROUP" in str(exc):
+            return False
+        raise
+
+
+async def _exact_group_loss(redis, stream, info, group, message_id):
+    """True when an exact stream publication cannot still reach this group through retry."""
+    if not await _message_exists(redis, stream, message_id):
+        return True
+    if info is None:
+        # Groups are recreated at 0-0, so an existing entry is still deliverable.
+        return False
+    if stream_id(message_id) > stream_id(info["last-delivered-id"]):
+        return False
+    return not await _message_pending(redis, stream, group, message_id)
+
+
+async def _event_needs_republish(redis, stream, event, groups, group_states, entries):
+    message_id = event.get("stream_message_id")
+    for index, group in enumerate(groups):
+        if event[f"done_{index}"] or event[f"quarantined_{index}"]:
+            continue
+        info = group_states.get(group)
+        if message_id:
+            if await _exact_group_loss(redis, stream, info, group, message_id):
+                return True
+        elif entries == 0 or (info is not None and info.get("lag") is None):
+            # Rows published before stream ids were recorded cannot be checked exactly.
+            # Republish them only on positive loss evidence, not merely because consumers are slow.
+            return True
+    return False
+
+
+async def _events_needing_republish(redis, stream, events, groups):
+    if not events:
+        return []
+    entries = await redis.xlen(stream)
+    group_states = {
+        paper.redis_text(info["name"]): info
+        for info in await group_info(redis, stream)
+    }
+    return [
+        event for event in events
+        if await _event_needs_republish(redis, stream, event, groups, group_states, entries)
+    ]
+
+
+async def _publish_batch(engine, redis, source, groups, limit, published_filter, max_entries=None,
+                         exact_recovery=False):
     """Publish one batch of outbox rows in open_ts order, marking them in one transaction."""
     if limit < 1:
         raise ValueError("limit must be at least 1")
+    if not groups:
+        raise ValueError("groups must not be empty")
     stream = paper.stream_for(*source)
     if max_entries is not None:
         capacity = max_entries - await redis.xlen(stream)
         if capacity <= 0:
             return 0
         limit = min(limit, capacity)
+    status_columns = []
+    if exact_recovery:
+        for index, group in enumerate(groups):
+            done, quarantined = _group_flags(group)
+            status_columns.extend((done.label(f"done_{index}"), quarantined.label(f"quarantined_{index}")))
     async with engine.begin() as connection:
-        events = (await connection.execute(select(candle_outbox).where(
-            of_source(candle_outbox, source), published_filter, *_unprocessed(group),
+        events = (await connection.execute(select(candle_outbox, *status_columns).where(
+            of_source(candle_outbox, source), published_filter, _unprocessed_any(groups),
         ).order_by(candle_outbox.c.open_ts, candle_outbox.c.id).limit(limit)
         .with_for_update(skip_locked=True))).mappings().all()
+        if exact_recovery:
+            events = await _events_needing_republish(redis, stream, events, groups)
         if not events:
             return 0
         pipeline = redis.pipeline(transaction=False)
         for event in events:
             pipeline.xadd(stream, paper.event_fields(event))
-        await pipeline.execute()
-        await connection.execute(update(candle_outbox).where(
-            candle_outbox.c.id.in_([event["id"] for event in events]),
-        ).values(published_at=func.now()))
+        message_ids = await pipeline.execute()
+        published_at = datetime.now(timezone.utc)
+        mark_published = update(candle_outbox).where(candle_outbox.c.id == bindparam("row_id")).values(
+            published_at=published_at, stream_message_id=bindparam("message_id"))
+        await connection.execute(mark_published, [
+            {"row_id": event["id"], "message_id": paper.redis_text(message_id)}
+            for event, message_id in zip(events, message_ids)
+        ])
     return len(events)
 
 
 async def relay_pending(engine, redis, source=SOURCE, group=MONITOR_GROUP, limit=500, max_entries=None):
     """Publish new outbox rows as a batch; stale published rows belong to the recovery sweep."""
     return await _publish_batch(
-        engine, redis, source, group, limit, candle_outbox.c.published_at.is_(None), max_entries,
+        engine, redis, source, (group,), limit, candle_outbox.c.published_at.is_(None), max_entries,
     )
 
 
-async def republish_stale(engine, redis, source=SOURCE, group=MONITOR_GROUP, limit=100,
+async def republish_stale(engine, redis, source=SOURCE, groups=(MONITOR_GROUP,), limit=100,
                           ack_timeout=paper.RELAY_ACK_TIMEOUT, as_of=None, max_entries=None):
-    """Republish a bounded batch of old published rows for Redis-loss recovery.
+    """Republish old rows only when exact stream/group evidence says delivery was lost.
 
-    This is deliberately outside the hot relay loop: Redis consumer groups already retry
-    pending entries, so republishing merely because processing is slow only amplifies a backlog.
+    Redis consumer groups already retry pending entries, so a slow backlog must not be
+    republished. Exact stream ids let recovery distinguish that state from a missing entry
+    or a group cursor that passed the entry without a pending delivery. Rows published before
+    stream ids existed fall back to positive loss evidence (an empty stream or unknown lag).
     """
     cutoff = (as_of or datetime.now(timezone.utc)) - timedelta(seconds=ack_timeout)
     return await _publish_batch(
-        engine, redis, source, group, limit, candle_outbox.c.published_at <= cutoff, max_entries,
+        engine, redis, source, groups, limit, candle_outbox.c.published_at <= cutoff, max_entries,
+        exact_recovery=True,
     )
 
 
