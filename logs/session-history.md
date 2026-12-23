@@ -1948,3 +1948,20 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 Compose `backend/tests/test_credentials.py` passed 19 tests; full Compose `backend/tests/test_live.py`
 passed 88 tests, including the effective-live-risk audit regression and the new non-secret credential
 audit regression. Documentation, ADR 039 and repository memory were updated in the same local change.
+## 2026-12-23 — Devin
+
+Made the live resume/reconciliation-break lock-order regression tests deterministic on branch
+`devin/…-deterministic-resume-tests`. The tests introduced with the resume serialization polled
+`pg_stat_activity` for the resumer's blocked `FROM trading_controls` query before allowing the break
+transaction to commit. Under CI load that wait was not always observed within the polling window,
+and in one run the final outcome assert raced as well, so the tests flaked red on unrelated pull
+requests (paper order locking) and on the main push build. The tests now wrap `_controls` and signal
+when the resumer attempts the controls row lock after the break transaction already holds it (the
+break's own lock acquisitions are excluded because they happen before the test arms the hook), then
+allow the commit. Ordering is enforced by construction rather than timing. Runtime order placement,
+production deployment, collector, live-trading and bot-source behavior are unchanged; the change is
+test-only.
+
+Verification: Ruff passed for the changed test file; the module parses cleanly. The full Compose
+backend suite could not run locally because the QuantTrading TimescaleDB/Compose stack is not running
+on this VM; GitHub CI remains the full-suite gate. Repository memory was updated in the same change.
