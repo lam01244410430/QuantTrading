@@ -545,6 +545,8 @@ def test_audit_detail_redaction_normalizes_separator_and_key_aliases():
         "PRIVATE_KEY": "not-a-real-key",
         "session cookie": "not-a-real-cookie",
         "nested": {"clientCredential": "not-a-real-credential"},
+        "\u043fassword": "not-a-real-password",
+        "\uff50assword": "not-a-real-password",
         "key_hint": "1234",
         "reason": "visible",
     }
@@ -555,6 +557,8 @@ def test_audit_detail_redaction_normalizes_separator_and_key_aliases():
     assert redacted["PRIVATE_KEY"] == "[redacted]"
     assert redacted["session cookie"] == "[redacted]"
     assert redacted["nested"]["clientCredential"] == "[redacted]"
+    assert redacted["\u043fassword"] == "[redacted]"
+    assert redacted["\uff50assword"] == "[redacted]"
     assert redacted["key_hint"] == "1234"
     assert redacted["reason"] == "visible"
 

@@ -1,4 +1,5 @@
 import json
+import unicodedata
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
@@ -892,8 +893,12 @@ def redact_audit_detail(value):
     if isinstance(value, dict):
         redacted = {}
         for key, item in value.items():
-            normalized = "".join(character for character in str(key).lower() if character.isalnum())
-            if any(part in normalized for part in SENSITIVE_AUDIT_KEY_PARTS):
+            normalized_key = unicodedata.normalize("NFKC", str(key)).casefold()
+            normalized = "".join(
+                character for character in normalized_key if character.isalnum())
+            if not normalized_key.isascii() or any(
+                part in normalized for part in SENSITIVE_AUDIT_KEY_PARTS
+            ):
                 redacted[key] = "[redacted]"
             else:
                 redacted[key] = redact_audit_detail(item)
@@ -911,7 +916,7 @@ async def ops_audit_log(
     before_id: Annotated[int | None, Query(ge=1)] = None,
     action: Annotated[str | None, Query(pattern=r"^[a-z0-9_.-]{1,48}$")] = None,
 ) -> AuditLogList:
-    """Newest audit rows, with defensive redaction of any accidentally sensitive detail fields."""
+    """Newest audit rows, redacting sensitive-looking or non-ASCII detail keys defensively."""
     query = (
         select(audit_log.c.id, audit_log.c.username, audit_log.c.action, audit_log.c.detail, audit_log.c.created_at)
         .order_by(audit_log.c.id.desc())

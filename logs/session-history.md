@@ -1602,6 +1602,12 @@ No bot, holdout or production change.
 - Effective changes to any paper risk limit now append one `paper.risk.update` row in the same transaction, with only changed before/after decimal fields, operator reason and evidence-window split guidance. Re-submitting unchanged values creates no intervention row.
 - Regression coverage proves hedge-cap and non-cap audit payloads plus the unchanged-update no-op. ADR 039, API documentation and repository memory were amended. No schema, production deployment, collector start, bot-source or trading-mode change.
 
+## 2026-12-23 — Audit redaction Unicode hardening
+
+- Independent security review found that separator-insensitive audit redaction still trusted Unicode key spellings. A key such as Cyrillic-homoglyph `пassword` would not match `password`, while fullwidth compatibility spellings needed canonical normalization before matching.
+- Detail keys now normalize through NFKC plus casefolding before punctuation-insensitive matching, and any key that remains non-ASCII is redacted as structurally uninspectable. The ops audit endpoint description, API contract and OpenAPI snapshot document the fail-closed behavior; normal audit writes and read pagination/filter semantics are unchanged.
+- Validation: targeted redaction regression passed, OpenAPI snapshot comparison passed, root offline pytest passed (`163 passed`), and Ruff passed. Full Compose backend/e2e suites were not run locally; CI covers them. No schema, production deployment, collector start, bot-source or trading behavior change.
+
 ## 2026-12-23 — Devin
 
 Implemented manual paper-order intervention auditing under ADR 039 on
