@@ -1511,3 +1511,9 @@ No bot, holdout or production change.
 - Independent collector review found that ops health escalated stream backlog severity when `QT_BOTS_SOURCE=stream`, but still measured only the side-effect-free `candle-monitor` group. A lagging `paper-bots` group could therefore leave stream-dependent bots without decisions while the decisive alert stayed absent.
 - Stream observation now measures both consumer groups, treats a missing group as never having consumed existing entries, chooses `paper-bots` as the alert-driving group when bots use stream mode, and includes per-group lag/pending detail. Dashboard and Telegram stream-lag text names the consumer group.
 - Compose regression coverage creates divergent group progress and proves monitor backlog does not trigger the decision-critical alert once `paper-bots` is caught up, while destroying the bots group makes the full backlog visible again. No production, collector start, bot-source or trading behavior change.
+
+## 2026-12-23 — Ops alert escalation visibility
+
+- Independent ops review found that `ops_alerts.changed_at` moved only when an alert opened, reopened or resolved. If a collector heartbeat began as telemetry/warning and candles then went stale, the same open row became data/critical through a silent refresh, so Telegram and SSE consumers had no state-change signal for the escalation.
+- Alert recording now treats a kind/severity change on an open row as a material change: it updates `changed_at` and logs a `changed` transition while preserving the original `opened_at` and reopen count. Detail-only refreshes still only update `last_seen_at` and remain non-transitions.
+- Compose lifecycle regression coverage proves escalation is emitted once, repeated identical failures do not repeat it, and the existing resolve/reopen behavior is unchanged. No schema, production, collector, bot-source or trading behavior change.
