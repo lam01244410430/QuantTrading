@@ -914,3 +914,11 @@ dead-letter rows with consumer group, Redis message id, nullable candle event id
 delivery count and recording time. The dashboard renders those rows under the aggregate count,
 so an operator can inspect the evidence before deciding how to remediate a permanent skip.
 This is read-only and does not requeue, delete or alter dead letters.
+
+Fresh pre-trade exposure marks (2026-12-23): exchange-order risk valuation now ignores zero
+balances and requires every positive tracked holding and open market-buy remnant to have a positive 1m close
+no older than five minutes before a buy. A missing or stale mark refuses the buy with `price_unavailable`
+rather than understating position, total-exposure or daily-loss checks, and the incomplete
+valuation is not written as the day baseline. Sells still stop after the balance check so Spot
+inventory can be reduced during incomplete market data. This is a code-only guardrail change;
+it does not enable testnet/live orders.

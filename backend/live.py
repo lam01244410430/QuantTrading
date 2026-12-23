@@ -288,24 +288,32 @@ async def update_risk(engine, redis, username: str, body: LiveRiskSettingsUpdate
         return _risk_model(await _settings(connection, username))
 
 
-async def _prices(connection, assets) -> dict[str, Decimal]:
+async def _prices(connection, assets, *, now: datetime | None = None) -> dict[str, Decimal]:
     prices = {}
+    freshest = now - BASELINE_PRICE_MAX_AGE if now is not None else None
     for asset in assets:
         row = await trading._latest_candle(connection, asset + QUOTE_ASSET)
-        if row is not None and row.close > 0:
+        if row is not None and row.close > 0 and (freshest is None or row.open_ts >= freshest):
             prices[asset] = Decimal(row.close)
     return prices
 
 
-async def _holdings(connection, balances) -> tuple[dict[str, Decimal], Decimal]:
-    """USDT value per tracked symbol and total equity for the tracked assets."""
+async def _holdings(connection, balances, *, now: datetime | None = None) -> tuple[
+    dict[str, Decimal], Decimal, tuple[str, ...]
+]:
+    """USDT value per tracked symbol, total equity and positive holdings without a usable mark."""
     tracked = {base_asset(symbol) for symbol in SYMBOLS}
-    held = {asset: row["free"] + row["locked"] for asset, row in balances.items() if asset in tracked}
-    prices = await _prices(connection, held)
+    held = {
+        asset: amount for asset, row in balances.items()
+        if asset in tracked and (amount := row["free"] + row["locked"]) > 0
+    }
+    prices = await _prices(connection, held, now=now)
     with localcontext(ACCOUNTING):
         values = {asset + QUOTE_ASSET: held[asset] * prices[asset] for asset in held if asset in prices}
         quote = balances.get(QUOTE_ASSET, {"free": Decimal("0"), "locked": Decimal("0")})
-        return values, quote["free"] + quote["locked"] + sum(values.values(), Decimal("0"))
+        equity = quote["free"] + quote["locked"] + sum(values.values(), Decimal("0"))
+    missing = tuple(sorted(asset for asset in held if asset not in prices))
+    return values, equity, missing
 
 
 async def _day_start_equity(connection, username: str, equity: Decimal, now: datetime) -> Decimal:
@@ -327,7 +335,8 @@ def pretrade_violation(
     quantity: Decimal,
     reference_price: Decimal, free_base: Decimal, free_quote: Decimal, holdings: dict[str, Decimal],
     open_buys: dict[str, Decimal], open_orders: int, day_start_equity: Decimal, equity: Decimal,
-    series_status: str | None, own_account: bool = False, reduce_only: bool = False,
+    missing_price_assets: tuple[str, ...] = (), series_status: str | None = None,
+    own_account: bool = False, reduce_only: bool = False,
 ) -> str | None:
     """The one gate every exchange order passes before it is recorded or sent."""
     if controls["global_halt"]:
@@ -358,6 +367,11 @@ def pretrade_violation(
             return "risk_order_notional"
         if side == "SELL":
             return "insufficient_balance" if free_base < quantity else None
+        # Buys increase exposure, so every positive tracked holding must have a fresh mark before
+        # position, total-exposure and daily-loss limits can be trusted. Sells return above because
+        # reducing spot inventory must remain possible during incomplete market data.
+        if missing_price_assets:
+            return "price_unavailable"
         if free_quote < notional:
             return "insufficient_balance"
         if day_start_equity - equity >= Decimal(settings["daily_loss_limit_usdt"]):
@@ -530,7 +544,7 @@ async def place_order(
         settings = await _settings(connection, username, lock=True)
         controls = await _controls(connection)
         reference = await trading._required_price(connection, body.symbol, now)
-        holdings, equity = await _holdings(connection, balances)
+        holdings, equity, missing_prices = await _holdings(connection, balances, now=now)
         rows = (await connection.execute(
             select(live_orders).where(
                 live_orders.c.username == username,
@@ -551,9 +565,13 @@ async def place_order(
                 position = bot["state"].get("positions", {}).get(body.symbol, "0")
             reduce_only = quantity <= Decimal(position)
         active = [row for row in rows if row["status"] in ACTIVE]
-        marks = await _prices(connection, {
+        mark_assets = {
             base_asset(row["symbol"]) for row in rows if row["side"] == "BUY" and row["limit_price"] is None
-        })
+        }
+        marks = await _prices(connection, mark_assets, now=now)
+        missing_prices = tuple(sorted(set(missing_prices).union(
+            asset for asset in mark_assets if asset not in marks
+        )))
         open_buys: dict[str, Decimal] = {}
         with localcontext(ACCOUNTING):
             # A MARKET order is sent as LIMIT IOC at the edge of the price band, so its cost is bounded.
@@ -592,7 +610,10 @@ async def place_order(
             free_base=balances.get(base, zero)["free"], free_quote=balances.get(QUOTE_ASSET, zero)["free"],
             holdings=holdings, open_buys=open_buys, open_orders=len(active),
             reduce_only=reduce_only,
-            day_start_equity=await _day_start_equity(connection, username, equity, now), equity=equity,
+            day_start_equity=(
+                equity if missing_prices else await _day_start_equity(connection, username, equity, now)
+            ),
+            equity=equity, missing_price_assets=missing_prices,
             series_status=await connection.scalar(select(market_series_state.c.status).where(
                 market_series_state.c.exchange == EXCHANGE, market_series_state.c.market == MARKET,
                 market_series_state.c.symbol == body.symbol, market_series_state.c.timeframe == "1m",
@@ -615,10 +636,13 @@ async def place_order(
                     raise HTTPException(503, detail="exchange_unavailable")
                 duplicate_order = _existing_order_result(existing, username, body)
         if duplicate_order is None:
+            audit_detail = body.model_dump(exclude={"client_request_id"})
+            if violation == "price_unavailable":
+                audit_detail["missing_price_assets"] = list(missing_prices)
             await _audit(
                 connection, username, "order.submit" if violation is None else "order.blocked",
                 client_order_id=client_order_id, reason=violation,
-                **body.model_dump(exclude={"client_request_id"}),
+                **audit_detail,
             )
     if duplicate_order is not None:
         return duplicate_order
@@ -763,7 +787,7 @@ async def get_account(engine, adapter) -> LiveAccount:
     except (ExchangeError, ExchangeUnavailable):
         raise HTTPException(503, detail="exchange_unavailable") from None
     async with engine.connect() as connection:
-        _, equity = await _holdings(connection, balances)
+        _, equity, _missing = await _holdings(connection, balances)
     return LiveAccount(
         mode=exchange.mode(), equity_usdt=_text(equity),
         balances=[
@@ -912,7 +936,7 @@ async def _snapshot_equity(engine, adapter, mine) -> None:
                 candle = await trading._latest_candle(connection, asset + QUOTE_ASSET)
                 if candle is None or _now() - candle.open_ts > BASELINE_PRICE_MAX_AGE:
                     return
-        _, equity = await _holdings(connection, balances)
+        _, equity, _missing = await _holdings(connection, balances)
         users = (await connection.execute(
             select(live_risk_settings.c.username).where(
                 live_risk_settings.c.live_enabled, mine(live_risk_settings.c.username),

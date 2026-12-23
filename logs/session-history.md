@@ -1559,3 +1559,9 @@ No bot, holdout or production change.
 - Follow-up remediation review found that stream health and the new dead-letter alert exposed only aggregate counts. An operator still could not tell which consumer group, Redis message, candle event or error had been permanently skipped without querying the database directly.
 - Stream health now returns the newest 20 dead-letter rows with group, message id, nullable event id, error code, delivery count and recording time; the dashboard renders them beneath the aggregate count. The endpoint remains read-only and offers no requeue/delete action.
 - Regression coverage proves poison-event detail appears through `stream_health`, the panel formats the row for operators, the OpenAPI contract is regenerated, and translations exist in all three locales. No schema, production, collector start, bot-source or trading behavior change.
+
+## 2026-12-23 — Fresh pre-trade exposure marks
+
+- Independent live-gate review found that `_holdings` valued tracked assets with any latest positive close, however old, and silently treated assets without a candle as zero. A buy could therefore pass position, total-exposure and daily-loss checks with understated risk; worse, an order-path baseline could persist that incomplete valuation for the rest of the UTC day.
+- Positive tracked holdings and open market-buy remnants now require a positive 1m close no older than five minutes before a buy. Missing/stale marks return `price_unavailable`, incomplete valuations do not write `live_equity_snapshots`, zero balances need no mark, and sells still stop after the balance check so reducing Spot inventory remains possible.
+- Compose regression coverage proves a stale ETH mark blocks a BTC buy without reaching the exchange or writing a baseline, while a BTC sell still executes. ADR 012 and repository memory were amended. No endpoint schema, production deployment, exchange-mode enablement, collector start or bot-source change.

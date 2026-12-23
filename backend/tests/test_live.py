@@ -985,6 +985,60 @@ def test_risk_limits_block_before_submission(env):
     assert env.fake.posts == 2
 
 
+def test_buy_fails_closed_when_a_positive_holding_has_a_stale_mark(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        env.fake.balances["BTC"] = ["1", "0"]
+        env.fake.balances["ETH"] = ["1", "0"]
+
+        async def marks(_connection, symbol):
+            age = timedelta(hours=1) if symbol in {"ETHUSDT", "BNBUSDT"} else timedelta(0)
+            return SimpleNamespace(close=Decimal("100"), open_ts=datetime.now(timezone.utc) - age)
+
+        monkeypatch.setattr(trading, "_latest_candle", marks)
+        _, zero_equity, zero_missing = await live._holdings(None, {
+            "USDT": {"free": Decimal("1000"), "locked": Decimal("0")},
+            "BNB": {"free": Decimal("0"), "locked": Decimal("0")},
+        }, now=datetime.now(timezone.utc))
+        blocked = await detail(live.place_order(engine, adapter, USER, market()))
+        sale = await live.place_order(engine, adapter, USER, market("0.1", side="SELL"))
+        async with engine.connect() as connection:
+            baselines = await connection.scalar(select(func.count()).select_from(live_equity_snapshots))
+            audit_detail = await connection.scalar(select(audit_log.c.detail).where(
+                audit_log.c.action == "order.blocked", audit_log.c.detail["reason"].astext == "price_unavailable",
+            ))
+        return blocked, sale.status, baselines, zero_equity, zero_missing, audit_detail["missing_price_assets"]
+
+    assert env.run(scenario) == ((409, "price_unavailable"), "filled", 0, Decimal("1000"), (), ["ETH"])
+    assert env.fake.posts == 1
+
+
+def test_buy_fails_closed_when_an_open_market_buy_has_a_stale_mark(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+
+        async def marks(_connection, symbol):
+            age = timedelta(hours=1) if symbol == "ETHUSDT" else timedelta(0)
+            return SimpleNamespace(close=Decimal("100"), open_ts=datetime.now(timezone.utc) - age)
+
+        monkeypatch.setattr(trading, "_latest_candle", marks)
+        order_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(insert(live_orders).values(
+                id=order_id, username=USER, mode="testnet", client_order_id="qt-" + order_id.hex,
+                symbol="ETHUSDT", side="BUY", type="MARKET", quantity=Decimal("0.1"), status="new",
+            ))
+        blocked = await detail(live.place_order(engine, adapter, USER, market()))
+        async with engine.connect() as connection:
+            audit_detail = await connection.scalar(select(audit_log.c.detail).where(
+                audit_log.c.action == "order.blocked", audit_log.c.detail["reason"].astext == "price_unavailable",
+            ))
+        return blocked, audit_detail["missing_price_assets"]
+
+    assert env.run(scenario) == ((409, "price_unavailable"), ["ETH"])
+    assert env.fake.posts == 0
+
+
 def test_daily_loss_limit_blocks_new_buys(env):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())
