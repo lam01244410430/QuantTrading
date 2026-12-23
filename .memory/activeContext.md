@@ -3,6 +3,9 @@
 **2026-12-23 — Audit redaction Unicode hardening.** Independent security review found audit detail keys written with Unicode homoglyphs or compatibility spellings could bypass the defensive sensitive-key matcher. Key matching now uses NFKC plus casefolding and redacts any still-non-ASCII key as structurally uninspectable, so Cyrillic homoglyphs cannot expose accidental secrets while `key_hint` remains visible. Read-only endpoint semantics, normal audit writes, production, collector, bot-source and trading behavior are unchanged.
 
 
+**2026-12-23 — Manual paper-order intervention audit.** Independent ADR 039 review found the protocol required audit/intervention records for manual orders, but successful manual paper-order creation and operator cancellation left only ordinary order rows. Creation now appends transaction-local `paper.order.create` rows and operator cancellation appends `paper.order.cancel`, including when the target is bot-generated; rejected orders write no intervention. Bot-created orders still do not write creation rows because their intents/events are the bot evidence, while halt-caused cancellations remain represented by the halt intervention. No schema, endpoint breaking change, production deployment, collector start, bot-source or trading-mode change.
+
+
 **2026-12-23 — Redis unknown stream-lag hardening.** Independent ops review found Redis `XINFO GROUPS` can report `lag=NULL` when a consumer-group cursor cannot be compared with the stream (for example after an operator `XGROUP SETID` mistake). The previous `lag or 0` normalization silently converted that unknown backlog state to zero. Stream observation now treats unknown lag conservatively as all existing entries potentially undelivered and exposes per-group `lag_unknown` detail. No production, collector start, bot-source or trading behavior change.
 
 

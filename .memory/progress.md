@@ -3,6 +3,9 @@
 - Audit-detail redaction is hardened against Unicode key evasion: compatibility-normalized sensitive keys are still redacted, and keys that remain non-ASCII fail closed as uninspectable rather than being exposed verbatim. The read-only ops audit contract documents the fail-closed behavior.
 
 
+- Manual paper-order interventions are becoming explicitly auditable under ADR 039: successful manual creation writes `paper.order.create`, while operator cancellation writes `paper.order.cancel` with order/bot-target identity and before/after status. Rejected orders do not fabricate interventions, and bot-created order creation remains attributable through bot intents/events rather than duplicated as a manual intervention.
+
+
 - Audit-detail redaction is being hardened against realistic key spellings: punctuation-insensitive normalization closes separator bypasses such as `api.key`, and the defensive matcher covers passphrases, access/private keys, sessions, cookies and credentials while intentionally non-secret key hints remain visible.
 
 

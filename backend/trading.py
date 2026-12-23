@@ -380,6 +380,24 @@ def _order_model(row) -> PaperTradeOrder:
     return PaperTradeOrder.model_validate(data)
 
 
+def _order_intervention_detail(order, operator_reason: str) -> dict:
+    detail = {
+        "order_id": str(order["id"]),
+        "bot_id": str(order["bot_id"]) if order["bot_id"] is not None else None,
+        "target_bot_order": order["bot_id"] is not None,
+        "symbol": order["symbol"],
+        "side": order["side"],
+        "type": order["type"],
+        "quantity": _text(Decimal(order["quantity"])),
+        "operator_reason": operator_reason,
+        "evidence_window": "split_or_invalidate_per_ADR039",
+    }
+    for field in ("limit_price", "stop_price"):
+        if order[field] is not None:
+            detail[field] = _text(Decimal(order[field]))
+    return detail
+
+
 async def _move(connection, username: str, balances, asset: str, free: Decimal, locked: Decimal) -> None:
     balance = balances[asset]
     balance["free"] = Decimal(balance["free"]) + free
@@ -651,6 +669,16 @@ async def _place_order(
     order = result.mappings().one()
     if fills:
         order = await _apply_fills(connection, order, fills, balances, now) or order
+    if bot_id is None:
+        detail = _order_intervention_detail(order, "operator submitted manual paper order")
+        detail["before_status"] = None
+        detail["after_status"] = order["status"]
+        detail["filled_quantity"] = _text(Decimal(order["filled_quantity"]))
+        await connection.execute(insert(audit_log).values(
+            username=username,
+            action="paper.order.create",
+            detail=detail,
+        ))
     return order
 
 
@@ -753,6 +781,14 @@ async def cancel_order(engine, username: str, order_id: UUID) -> PaperTradeOrder
             .returning(*paper_trade_orders.c)
         )
         cancelled = result.mappings().one()
+        detail = _order_intervention_detail(order, "operator cancelled paper order")
+        detail["before_status"] = order["status"]
+        detail["after_status"] = "cancelled"
+        await connection.execute(insert(audit_log).values(
+            username=username,
+            action="paper.order.cancel",
+            detail=detail,
+        ))
     return _order_model(cancelled)
 
 

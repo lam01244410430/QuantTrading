@@ -1604,6 +1604,23 @@ No bot, holdout or production change.
 
 ## 2026-12-23 — Audit redaction Unicode hardening
 
-- Independent security review found that separator-insensitive audit redaction still trusted Unicode key spellings. A key such as Cyrillic-homoglyph `assword` would not match `password`, while fullwidth compatibility spellings needed canonical normalization before matching.
+- Independent security review found that separator-insensitive audit redaction still trusted Unicode key spellings. A key such as Cyrillic-homoglyph `пassword` would not match `password`, while fullwidth compatibility spellings needed canonical normalization before matching.
 - Detail keys now normalize through NFKC plus casefolding before punctuation-insensitive matching, and any key that remains non-ASCII is redacted as structurally uninspectable. The ops audit endpoint description, API contract and OpenAPI snapshot document the fail-closed behavior; normal audit writes and read pagination/filter semantics are unchanged.
 - Validation: targeted redaction regression passed, OpenAPI snapshot comparison passed, root offline pytest passed (`163 passed`), and Ruff passed. Full Compose backend/e2e suites were not run locally; CI covers them. No schema, production deployment, collector start, bot-source or trading behavior change.
+
+## 2026-12-23 — Devin
+
+Implemented manual paper-order intervention auditing under ADR 039 on
+`devin/1798017263-manual-paper-order-audit`. Successful manual order creation now writes one
+transaction-local `paper.order.create` row, while operator cancellation writes `paper.order.cancel`
+including when the target order was bot-generated. Details carry order/bot identity, order shape,
+operator reason, before/after status and evidence-window split-or-invalidate guidance. Rejected
+orders do not fabricate interventions; bot-created order creation remains represented by bot
+intents/events, and halt cancellations remain represented by the halt intervention. Updated ADR 039,
+API contracts and memory in the same change. No schema migration, production deployment, collector,
+live-trading or bot-source change.
+
+Verification: Ruff passed for the changed backend files; root pytest passed 163 tests; Compose
+`backend/tests/test_trading.py` passed 83 tests in 128.50s with one existing FastAPI telemetry
+deprecation warning. Full-backend Compose suite and GitHub CI were not yet run locally before PR
+creation.
