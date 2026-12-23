@@ -1886,3 +1886,17 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 three targeted Compose regressions passed, and the full Compose `backend/tests/test_live.py` suite
 passed 86 tests before rebasing the same patch onto current main. Documentation and repository memory
 were updated in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented paper-halt bot-stop audit detail on `devin/1798034221-halt-bot-audit-detail`.
+Paper risk halt already stops running bots, but the intervention row did not identify them and an
+already-halted repeat that stopped a residual running bot could avoid audit entirely. `paper.halt`
+rows now carry the count and ids of stopped bots; repeated halts remain audit evidence when they
+stop such a bot and no-ops when they have no residual effect. Runtime order behavior, production
+deployment, collector, live-trading and bot-source behavior are unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+focused Compose regressions passed 2 tests, and full Compose `test_trading.py` plus
+`test_rotation_bots.py` passed 127 tests. Documentation, ADR 039 and repository memory were updated
+in the same change.
