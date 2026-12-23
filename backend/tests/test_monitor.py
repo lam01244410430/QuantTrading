@@ -471,7 +471,7 @@ def test_rotation_shadow_uses_exchange_filled_quantity(monkeypatch):
     def selection(*_args, **_kwargs):
         return {}, set(spec.symbols), None
 
-    def overlay(_spec, _params, _series, positions, weights, _budget, _interval):
+    def overlay(_spec, _params, _series, positions, weights, _budget, _interval, required_latest=None):
         captured.update(positions)
         return weights, None
 

@@ -421,17 +421,17 @@ async def _hedge_open_tick(connection, bot, spec, bars, latest, interval, now, r
     return created is not None
 
 
-def _rotation_returns_matrix(bars, symbols, interval, count):
-    """Synchronized trailing close returns, or None when any leg is stale/gapped."""
-    latest = None
+def _latest_closed_open(now: datetime, interval: timedelta) -> datetime:
+    seconds = int(interval.total_seconds())
+    return datetime.fromtimestamp((int(now.timestamp()) // seconds - 1) * seconds, tz=timezone.utc)
+
+
+def _rotation_returns_matrix(bars, symbols, interval, count, required_latest):
+    """Synchronized trailing close returns through the required bar, or None when stale/gapped."""
     columns = []
     for symbol in symbols:
         tail = _tail(bars.get(symbol, []), interval)
-        if len(tail) < count + 1:
-            return None
-        if latest is None:
-            latest = tail[-1]["open_ts"]
-        elif tail[-1]["open_ts"] != latest:
+        if len(tail) < count + 1 or tail[-1]["open_ts"] != required_latest:
             return None
         columns.append([Decimal(row["close"]) for row in tail[-count - 1:]])
     rows = []
@@ -460,7 +460,7 @@ def _rotation_current_weights(positions, bars, symbols, total_budget):
     return weights, missing
 
 
-def _rotation_risk_overlay(spec, params, bars, positions, weights, total_budget, interval):
+def _rotation_risk_overlay(spec, params, bars, positions, weights, total_budget, interval, required_latest):
     """Apply the shared VaR/CVaR gate to target weights for runtime rotation.
 
     Runtime budget semantics use `order_notional_usdt` as the capital base. An
@@ -472,7 +472,7 @@ def _rotation_risk_overlay(spec, params, bars, positions, weights, total_budget,
     symbols = list(spec.symbols)
     current, missing = _rotation_current_weights(positions, bars, symbols, total_budget)
     target = {symbol: float(weights.get(symbol, 0.0)) for symbol in symbols}
-    returns = _rotation_returns_matrix(bars, symbols, interval, portfolio_risk.LOOKBACK)
+    returns = _rotation_returns_matrix(bars, symbols, interval, portfolio_risk.LOOKBACK, required_latest)
     if returns is None or missing:
         decision = {
             "scale": 1.0, "allow_increase": False, "binding": [],
@@ -572,6 +572,7 @@ async def _rotation_pre_submit_risk_block(connection, bot, intent, position, sym
             )
     adjusted, diagnostics = _rotation_risk_overlay(
         spec, bot["params"], bars, positions, target, total_budget, interval,
+        required_latest=_latest_closed_open(now, interval),
     )
     if diagnostics is None:
         return None
@@ -620,6 +621,7 @@ async def _decide_rotation(connection, bot, rows, interval, now):
         )
         adjusted_weights, risk_diagnostics = _rotation_risk_overlay(
             spec, bot["params"], bars, positions, risk_weights, total_budget, interval,
+            required_latest=latest,
         )
         if not risk_diagnostics or not risk_diagnostics["reduce_only"]:
             return hedge_created
@@ -693,6 +695,7 @@ async def _decide_rotation(connection, bot, rows, interval, now):
 
     adjusted_weights, risk_diagnostics = _rotation_risk_overlay(
         spec, bot["params"], bars, positions, weights, total_budget, interval,
+        required_latest=latest,
     )
     target_notional = {
         symbol: total_budget * Decimal(str(weight))

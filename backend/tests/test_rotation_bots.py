@@ -558,7 +558,7 @@ def test_rotation_risk_overlay_missing_history_is_reduce_only():
     adjusted, diagnostics = bots._rotation_risk_overlay(
         spec, {"risk_aversion": 5, "cvar_limit_pct": 3}, bars,
         {"BTCUSDT": Decimal("0.4")}, {"BTCUSDT": Decimal("0.5"), "ETHUSDT": Decimal("0.2")},
-        Decimal("100"), DAY,
+        Decimal("100"), DAY, required_latest=START + DAY * 49,
     )
     assert diagnostics["valid"] is False
     assert diagnostics["reduce_only"] is True
@@ -580,8 +580,11 @@ def test_rotation_risk_inputs_flag_missing_marks_and_stale_history():
     eth_rows = [first, _trending_bar("ETHUSDT", 0)]
     assert bots._rotation_returns_matrix(
         {"BTCUSDT": rows, "ETHUSDT": eth_rows},
-        ["BTCUSDT", "ETHUSDT"], DAY, 1,
+        ["BTCUSDT", "ETHUSDT"], DAY, 1, START + DAY,
     ) is None
+    aligned = {"BTCUSDT": rows, "ETHUSDT": rows}
+    assert bots._rotation_returns_matrix(aligned, ["BTCUSDT", "ETHUSDT"], DAY, 1, START + DAY) is not None
+    assert bots._rotation_returns_matrix(aligned, ["BTCUSDT", "ETHUSDT"], DAY, 1, START + DAY * 2) is None
 
 
 def test_rotation_selection_mean_variance_uses_allocator_and_policy_caps():
@@ -644,7 +647,7 @@ def test_pre_submit_risk_projects_other_pending_buy_targets(monkeypatch):
 
         captured = {}
 
-        def overlay(_spec, _params, _bars, _positions, target, _budget, _interval):
+        def overlay(_spec, _params, _bars, _positions, target, _budget, _interval, required_latest=None):
             captured.update(target)
             return target, {
                 "valid": True, "reduce_only": False, "reason": None,
@@ -665,6 +668,49 @@ def test_pre_submit_risk_projects_other_pending_buy_targets(monkeypatch):
         ) is None
         assert captured["BTCUSDT"] == pytest.approx(0.5)
         assert captured["BNBUSDT"] == pytest.approx(0.2)
+
+    asyncio.run(scenario())
+
+
+def test_pre_submit_risk_rejects_stale_close_history(monkeypatch):
+    async def scenario():
+        spec = RotationRequest.model_validate({
+            **ROTATION,
+            "allocation": "mean_variance",
+            "risk_aversion": 5,
+            "risk_gate": {},
+            "enforce_policy_caps": True,
+        })
+        now = START + DAY * 300
+        stale_latest = now - DAY * 2
+
+        class PendingResult:
+            def all(self):
+                return []
+
+        class Connection:
+            async def execute(self, _query):
+                return PendingResult()
+
+        async def closed_bars(_connection, _symbol, _interval, _limit, end=None):
+            return [
+                {
+                    "open_ts": stale_latest - DAY * (250 - index),
+                    "close": Decimal("100") + Decimal(index) / 100,
+                }
+                for index in range(251)
+            ]
+
+        monkeypatch.setattr(bots, "_closed_bars", closed_bars)
+        bot = {
+            "id": uuid4(), "rotation_spec": spec.model_dump(mode="json"), "interval": "1d",
+            "order_notional_usdt": Decimal("100"), "state": {"positions": {}},
+            "params": {"risk_aversion": 5, "cvar_limit_pct": 3},
+        }
+        intent = {"id": uuid4(), "action": "BUY", "target_notional": Decimal("50")}
+        assert await bots._rotation_pre_submit_risk_block(
+            Connection(), bot, intent, Decimal("0"), "BTCUSDT", now,
+        ) == "risk_snapshot_invalid"
 
     asyncio.run(scenario())
 

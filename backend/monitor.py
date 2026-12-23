@@ -180,6 +180,7 @@ def _runtime_rotation_spot_expected(
         )
         adjusted_weights, _risk = _rotation_risk_overlay(
             rotation_spec, params, series_upto, positions, weights, total_budget, step,
+            required_latest=timestamp,
         )
         target_notional = {
             symbol: total_budget * Decimal(str(weight))
