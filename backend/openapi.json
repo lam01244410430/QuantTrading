@@ -11265,7 +11265,7 @@
     },
     "/api/v1/ops/audit-log": {
       "get": {
-        "description": "Newest audit rows, with defensive redaction of any accidentally sensitive detail fields.",
+        "description": "Newest audit rows, redacting sensitive-looking or non-ASCII detail keys defensively.",
         "operationId": "ops_audit_log_api_v1_ops_audit_log_get",
         "parameters": [
           {
