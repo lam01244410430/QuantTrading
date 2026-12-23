@@ -1,5 +1,8 @@
 # Active context
 
+**2026-12-23 — Audit redaction contract consistency.** Follow-up review found the detailed API contract still described only punctuation-insensitive sensitive-key redaction after Unicode hardening merged. The contract now documents NFKC/casefold normalization and fail-closed redaction for keys that remain non-ASCII; runtime behavior is unchanged. No production deployment, collector start, live-trading or bot-source change.
+
+
 **2026-12-23 — Backend deployment intervention audit.** ADR 039 already required deployment-event intervention records, but deploy provenance was read-only and no durable audit row distinguished one deployed backend revision/migration combination from another. API startup now records a deduplicated transaction-local `deployment.backend` row when `QT_DEPLOY_*` provenance is present, using a database advisory lock and including revision, branch, dirty flag, deploy timestamp and live migration revision. Missing/unparsable provenance stays null in the read-only endpoint and does not fabricate audit. No production deployment, schema migration, collector start, live-trading or bot-source change.
 
 
