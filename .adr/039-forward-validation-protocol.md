@@ -121,3 +121,12 @@ split-or-invalidate guidance. The secret key material itself is never written. E
 limit or enablement changes keep the existing `risk.update` row and now carry the same evidence-window
 guidance; unchanged resubmissions remain no-ops. These rows complete the intervention ledger only and
 do not authorize credential, trading-mode, collector or bot-source changes.
+
+## Amendment (2026-12-23): manual live-order intervention detail
+
+Successful manual exchange-order submissions keep the existing `order.submit` audit action but now mark
+`initiator: "manual"` and carry an action-derived operator reason plus evidence-window split-or-invalidate
+guidance. Bot-initiated submissions are marked `initiator: "bot"` without a duplicate manual intervention
+reason because their lifecycle is represented by bot and intent evidence. Blocked or rejected attempts do
+not mutate exchange exposure and do not receive evidence-window intervention guidance. These rows complete
+the intervention ledger only; they do not authorize manual orders, live trading, collector or bot-source changes.

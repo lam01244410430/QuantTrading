@@ -868,6 +868,34 @@ def test_filters_reject_bad_steps_ticks_and_notional():
     assert filters.violation(Decimal("0.01"), Decimal("100"), limit=False) == "filter_notional"
 
 
+def test_manual_order_submit_audit_carries_intervention_detail(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, market())
+        async with engine.connect() as connection:
+            details = (await connection.execute(
+                select(audit_log.c.detail).where(
+                    audit_log.c.username == USER,
+                    audit_log.c.action == "order.submit",
+                )
+            )).scalars().all()
+        return order.client_order_id, details
+
+    client_order_id, details = env.run(scenario)
+    assert details == [{
+        "client_order_id": client_order_id,
+        "reason": None,
+        "initiator": "manual",
+        "operator_reason": "operator manual live order submit",
+        "evidence_window": "split_or_invalidate_per_ADR039",
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "type": "MARKET",
+        "quantity": "0.1",
+        "limit_price": None,
+    }]
+
+
 def test_orders_are_refused_until_enabled_with_the_password(env):
     async def scenario(engine, adapter):
         assert await detail(live.place_order(engine, adapter, USER, market())) == (409, "live_disabled")
@@ -1370,15 +1398,15 @@ def test_reconciliation_breaks_halt_trading_until_resolved(env):
     assert after.reconciled_at is not None
 
 
-async def _wait_for_lock(connection, fragment: str) -> bool:
+async def _wait_for_lock(connection, blocker_pid: int) -> bool:
     for _ in range(1000):
         waiting = await connection.scalar(text(
             "SELECT 1 FROM pg_stat_activity "
             "WHERE datname = current_database() "
-            "AND wait_event_type = 'Lock' "
-            "AND query ILIKE :fragment "
+            "AND pid <> pg_backend_pid() "
+            "AND :blocker_pid = ANY(pg_blocking_pids(pid)) "
             "LIMIT 1"
-        ), {"fragment": f"%{fragment}%"})
+        ), {"blocker_pid": blocker_pid})
         if waiting:
             return True
         await asyncio.sleep(0.01)
@@ -1399,8 +1427,12 @@ def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypa
                 global_halt=True, exchange_halt=False, adapter_failures=0,
             ))
 
+        breaking_pid = None
+
         async def breaking():
+            nonlocal breaking_pid
             async with engine.begin() as connection:
+                breaking_pid = await connection.scalar(text("SELECT pg_backend_pid()"))
                 assert await live._record_break(
                     connection, None, "missing_exchange_order", f"race-{uuid4()}",
                 )
@@ -1411,7 +1443,7 @@ def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypa
         await asyncio.wait_for(locked.wait(), 5)
         resume_task = asyncio.create_task(detail(live.resume_global(engine, Redis(), USER, settings().password)))
         async with engine.connect() as connection:
-            assert await _wait_for_lock(connection, "FROM trading_controls")
+            assert await _wait_for_lock(connection, breaking_pid)
         allow_commit.set()
         blocked = await asyncio.wait_for(resume_task, 5)
         await asyncio.wait_for(breaking_task, 5)
@@ -1435,8 +1467,12 @@ def test_user_resume_rechecks_breaks_after_winning_the_halt_locks(env, monkeypat
         locked = asyncio.Event()
         allow_commit = asyncio.Event()
 
+        breaking_pid = None
+
         async def breaking():
+            nonlocal breaking_pid
             async with engine.begin() as connection:
+                breaking_pid = await connection.scalar(text("SELECT pg_backend_pid()"))
                 assert await live._record_break(
                     connection, USER, "missing_exchange_order", f"race-{uuid4()}",
                 )
@@ -1447,7 +1483,7 @@ def test_user_resume_rechecks_breaks_after_winning_the_halt_locks(env, monkeypat
         await asyncio.wait_for(locked.wait(), 5)
         resume_task = asyncio.create_task(detail(live.resume_user(engine, Redis(), USER, settings().password)))
         async with engine.connect() as connection:
-            assert await _wait_for_lock(connection, "FROM trading_controls")
+            assert await _wait_for_lock(connection, breaking_pid)
         allow_commit.set()
         blocked = await asyncio.wait_for(resume_task, 5)
         await asyncio.wait_for(breaking_task, 5)

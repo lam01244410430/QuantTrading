@@ -700,9 +700,17 @@ async def place_order(
             audit_detail = body.model_dump(exclude={"client_request_id"})
             if violation == "price_unavailable":
                 audit_detail["missing_price_assets"] = list(missing_prices)
+            intervention = {}
+            if violation is None and bot_id is None:
+                intervention = {
+                    "operator_reason": "operator manual live order submit",
+                    "evidence_window": "split_or_invalidate_per_ADR039",
+                }
             await _audit(
                 connection, username, "order.submit" if violation is None else "order.blocked",
                 client_order_id=client_order_id, reason=violation,
+                initiator="bot" if bot_id is not None else "manual",
+                **intervention,
                 **audit_detail,
             )
     if duplicate_order is not None:

@@ -1948,3 +1948,21 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 Compose `backend/tests/test_credentials.py` passed 19 tests; full Compose `backend/tests/test_live.py`
 passed 88 tests, including the effective-live-risk audit regression and the new non-secret credential
 audit regression. Documentation, ADR 039 and repository memory were updated in the same local change.
+
+## 2026-12-24 — Devin
+
+Implemented manual live-order intervention-audit detail on `devin/1798041091-live-order-intervention-detail`.
+Successful manual exchange-order submissions previously wrote only generic `order.submit` details, so evidence
+review could not distinguish operator interventions from bot submissions or see ADR 039 split/invalidate
+guidance. Manual submissions now carry `initiator`, an operator reason and evidence-window guidance; bot
+submissions are marked bot-initiated without duplicate manual intervention detail. Runtime order gates,
+production deployment, collector, live-trading and bot-source behavior are unchanged.
+
+The same branch stabilizes the live resume/open-break race regressions: they now wait for a backend blocked
+by the exact breaking connection PID through `pg_blocking_pids` instead of matching `pg_stat_activity.query`
+text, which asyncpg can report as type-introspection SQL under load. This is test-only.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; focused Compose
+manual-order regression passed; focused Compose race regressions passed 2 tests; full Compose
+`backend/tests/test_live.py` passed 89 tests. Documentation, ADR 039 and repository memory were updated in
+the same change. No production deploy, live trading, collector or bot-source transition was performed.
