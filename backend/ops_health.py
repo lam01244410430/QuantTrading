@@ -233,7 +233,7 @@ def evaluate(observed, now):
 
 
 async def record(engine, checks, now):
-    """Open, refresh, reopen or resolve alerts in one locked transaction; returns the transitions."""
+    """Open, refresh, change, reopen or resolve alerts in one locked transaction; returns transitions."""
     failing = {check["key"]: check for check in checks}
     transitions = []
     async with engine.begin() as connection:
@@ -244,8 +244,13 @@ async def record(engine, checks, now):
             fields = {name: check[name] for name in ("kind", "severity", "detail")}
             row = rows.get(key)
             if row is not None and row.status == "open":
-                await connection.execute(update(ops_alerts).where(ops_alerts.c.key == key).values(
-                    **fields, last_seen_at=now))
+                values = {**fields, "last_seen_at": now}
+                material_change = row.kind != check["kind"] or row.severity != check["severity"]
+                if material_change:
+                    values["changed_at"] = now
+                await connection.execute(update(ops_alerts).where(ops_alerts.c.key == key).values(**values))
+                if material_change:
+                    transitions.append(("changed", key, check["severity"]))
                 continue
             reopen = row is not None and row.resolved_at and now - row.resolved_at < REOPEN_WINDOW
             values = {**fields, "status": "open", "last_seen_at": now, "changed_at": now, "resolved_at": None,
