@@ -1125,6 +1125,31 @@ def test_cancel_that_finds_an_already_filled_order_is_not_counted_or_audited(env
     assert env.run(scenario) == ("filled", 0, 0, 0, "new")
 
 
+def test_cancel_that_leaves_the_exchange_order_active_counts_as_failed(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, limit())
+
+        async def cancel_unknown(*_args, **_kwargs):
+            raise exchange.ExchangeError(400, exchange.UNKNOWN_ORDER, "Unknown order sent.")
+
+        async def get_active(_symbol, client_order_id):
+            return env.fake.orders[client_order_id]
+
+        monkeypatch.setattr(adapter, "cancel_order", cancel_unknown)
+        monkeypatch.setattr(adapter, "get_order", get_active)
+        direct = await detail(live.cancel_order(engine, adapter, USER, order.id))
+        halted = await live.halt_user(engine, adapter, USER)
+        async with engine.connect() as connection:
+            audits = (await connection.execute(select(audit_log.c.id).where(
+                audit_log.c.username == USER,
+                audit_log.c.action == "order.cancel",
+            ))).scalars().all()
+        return direct, halted.cancelled_orders, halted.failed_cancels, len(audits)
+
+    assert env.run(scenario) == ((503, "exchange_unavailable"), 0, 1, 0)
+
+
 def test_live_and_global_resume_require_password_confirmation(env):
     async def scenario(engine, _adapter):
         async with engine.begin() as connection:

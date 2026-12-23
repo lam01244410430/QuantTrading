@@ -750,7 +750,11 @@ async def _cancel_at_exchange(engine, adapter, order) -> str:
             await _sync_fills(engine, adapter, await _order(engine, order["id"]))
         except (ExchangeError, ExchangeUnavailable):
             logger.warning("Fill sync deferred to reconciliation")
-    return "cancelled" if effective else "settled"
+    if effective:
+        return "cancelled"
+    if remote is not None and EXCHANGE_STATUS.get(remote.get("status"), "unknown") in (*ACTIVE, "unknown"):
+        return "unavailable"
+    return "settled"
 
 
 async def cancel_order(engine, adapter, username: str, order_id: UUID) -> LiveOrder:
