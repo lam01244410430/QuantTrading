@@ -995,14 +995,26 @@ async def reconcile(engine, source) -> int:
     else:
         accounts = [(source, ())]
     breaks = 0
+    attempted, complete = False, True
     for adapter, others in accounts:
-        if adapter is not None:
-            breaks += await _reconcile_account(engine, adapter, others)
+        if adapter is None:
+            # A stored key that cannot be decrypted is an account whose orders cannot be reconciled.
+            attempted, complete = True, False
+            continue
+        account_breaks, account_complete = await _reconcile_account(engine, adapter, others)
+        breaks += account_breaks
+        attempted = True
+        complete = complete and account_complete
+    if attempted and complete:
+        async with engine.begin() as connection:
+            await connection.execute(
+                update(trading_controls).where(trading_controls.c.id == 1).values(reconciled_at=_now())
+            )
     await _sweep_halted(engine, source)
     return breaks
 
 
-async def _reconcile_account(engine, adapter, others: tuple[str, ...]) -> int:
+async def _reconcile_account(engine, adapter, others: tuple[str, ...]) -> tuple[int, bool]:
     """Reconcile the users of one account: the key's owner, or everyone without a stored key (`others` have one)."""
     def mine(column):
         return column == adapter.owner if adapter.owner is not None else column.not_in(others)
@@ -1017,7 +1029,7 @@ async def _reconcile_account(engine, adapter, others: tuple[str, ...]) -> int:
         remotes = [await adapter.get_order(order["symbol"], order["client_order_id"]) for order in orders]
     except (ExchangeError, ExchangeUnavailable):
         await _adapter_failed(engine, adapter)
-        return 0
+        return 0, False
     breaks = 0
     for order, remote in zip(orders, remotes):
         async with engine.begin() as connection:
@@ -1080,8 +1092,5 @@ async def _reconcile_account(engine, adapter, others: tuple[str, ...]) -> int:
                 )
         if not fill_sync_failed:
             await _adapter_ok(connection, adapter)
-            await connection.execute(
-                update(trading_controls).where(trading_controls.c.id == 1).values(reconciled_at=_now())
-            )
     await _snapshot_equity(engine, adapter, mine)
-    return breaks
+    return breaks, not fill_sync_failed

@@ -929,3 +929,10 @@ unknown-order bookkeeping no longer resets the consecutive-failure counter merel
 earlier open-order read succeeded, and `reconciled_at` is not updated for an incomplete pass.
 This lets repeated fill-read failures reach the automatic exchange halt. Code-only; no trading
 mode or production change.
+
+Multi-account reconciliation freshness (2026-12-23): `reconciled_at` is now updated once by
+`live.reconcile` only after every known exchange account completes its account-level pass. A
+healthy shared account no longer makes the mirror look fresh while a user's own key has a
+fill-sync/order-state failure or a stored key cannot be decrypted. Per-account failure counters
+still reset independently after that account succeeds. Code-only; no production or trading-mode
+change.

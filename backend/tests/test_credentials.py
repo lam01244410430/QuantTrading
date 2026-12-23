@@ -12,12 +12,12 @@ import pytest
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import insert, select, update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend import auth, credentials, live, trading, user_stream
 from backend.database import (
-    admins, audit_log, exchange_credentials, live_equity_snapshots, live_orders, live_risk_settings, paper_bot_intents,
+    admins, audit_log, exchange_credentials, live_equity_snapshots, live_fills, live_orders, live_risk_settings, paper_bot_intents,
     paper_bots,
     reconciliation_breaks, trading_controls,
 )
@@ -203,6 +203,8 @@ def test_a_key_that_cannot_be_decrypted_never_falls_back_to_the_shared_account(e
         assert (await fresh.adapter(OTHER)).owner is None
         assert await fresh.owners() == {USER: None}
         assert await live.reconcile(engine, fresh) == 0
+        async with engine.connect() as connection:
+            assert await connection.scalar(select(trading_controls.c.reconciled_at)) is None
 
     env.run(scenario)
 
@@ -224,6 +226,41 @@ def test_failures_of_a_users_own_key_halt_that_user_only(env):
         await place(engine, accounts, OTHER)
 
     env.run(scenario)
+
+
+def test_reconciled_at_waits_for_every_exchange_account(env):
+    async def scenario(engine, client, accounts):
+        await live.set_credentials(engine, Redis(), client, USER, body())
+        await enable(engine, accounts, USER, OTHER)
+        order = await live.place_order(engine, await accounts.adapter(USER), USER, LiveOrderRequest(
+            symbol="BTCUSDT", side="BUY", type="MARKET", quantity="0.1",
+        ))
+        async with engine.begin() as connection:
+            await connection.execute(delete(live_fills).where(live_fills.c.order_id == order.id))
+            await connection.execute(update(trading_controls).values(reconciled_at=None))
+        env.own.trades_down = True
+        await live.reconcile(engine, accounts)
+        async with engine.connect() as connection:
+            failed = (
+                await connection.scalar(select(trading_controls.c.reconciled_at)),
+                await connection.scalar(select(exchange_credentials.c.failures).where(
+                    exchange_credentials.c.username == USER,
+                )),
+            )
+        env.own.trades_down = False
+        await live.reconcile(engine, accounts)
+        async with engine.connect() as connection:
+            recovered = (
+                await connection.scalar(select(trading_controls.c.reconciled_at)),
+                await connection.scalar(select(exchange_credentials.c.failures).where(
+                    exchange_credentials.c.username == USER,
+                )),
+            )
+        return failed, recovered
+
+    failed, recovered = env.run(scenario)
+    assert failed == (None, 1)
+    assert recovered[0] is not None and recovered[1] == 0
 
 
 def test_an_unknown_order_in_a_users_account_is_that_users_break(env):
