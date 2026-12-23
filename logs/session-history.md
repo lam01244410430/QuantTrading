@@ -1512,6 +1512,12 @@ No bot, holdout or production change.
 - Stream observation now measures both consumer groups, treats a missing group as never having consumed existing entries, chooses `paper-bots` as the alert-driving group when bots use stream mode, and includes per-group lag/pending detail. Dashboard and Telegram stream-lag text names the consumer group.
 - Compose regression coverage creates divergent group progress and proves monitor backlog does not trigger the decision-critical alert once `paper-bots` is caught up, while destroying the bots group makes the full backlog visible again. No production, collector start, bot-source or trading behavior change.
 
+## 2026-12-23 — Stream unknown consumer-lag hardening
+
+- Independent collector review found Redis can report `XINFO GROUPS` `lag=NULL` when the group's entries-read cursor cannot be compared with the stream (verified locally after `XGROUP SETID` to a future ID). Normalizing that value with `or 0` made an unknown consumer backlog look completely caught up.
+- Stream group metrics now treat unknown lag as all existing entries potentially undelivered, expose `lag_unknown` in consumer detail, and preserve the existing missing-group behavior. Regression coverage includes pure metric normalization and a Compose Redis `XGROUP SETID` scenario.
+- No production deployment, collector start, bot-source switch or trading behavior change.
+
 ## 2026-12-23 — Ops alert escalation visibility
 
 - Independent ops review found that `ops_alerts.changed_at` moved only when an alert opened, reopened or resolved. If a collector heartbeat began as telemetry/warning and candles then went stale, the same open row became data/critical through a silent refresh, so Telegram and SSE consumers had no state-change signal for the escalation.
