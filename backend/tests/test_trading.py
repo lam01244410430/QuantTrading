@@ -21,7 +21,7 @@ from backend.database import (
     paper_bot_events, paper_bots, paper_bot_intents, paper_equity_snapshots, paper_risk_settings,
     paper_trade_orders, trading_controls,
 )
-from backend.schemas import CompositeComponent
+from backend.schemas import CompositeComponent, PaperOrderRequest
 
 pytestmark = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires the Compose backend")
 
@@ -469,6 +469,122 @@ def test_limit_buy_reserves_then_cancel_releases_exactly(client, headers):
     assert cancelled.status_code == 200, cancelled.text
     assert cancelled.json()["status"] == "cancelled"
     assert balance(headers, client)["USDT"] == ("10000.00000000", "0.00000000")
+
+
+def test_manual_order_create_and_cancel_write_intervention_audits(client, headers):
+    username = auth.admin_username()
+
+    async def latest_order_audit(connection):
+        return (await connection.execute(
+            select(audit_log.c.id).where(
+                audit_log.c.username == username,
+                audit_log.c.action.in_(("paper.order.create", "paper.order.cancel")),
+            ).order_by(audit_log.c.id.desc()).limit(1)
+        )).mappings().first()
+
+    before = database(latest_order_audit)
+    before_id = before["id"] if before else 0
+    order_response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    assert order_response.status_code == 201, order_response.text
+    order = order_response.json()
+    assert client.post(f"/paper/orders/{order['id']}/cancel", headers=headers).status_code == 200
+
+    async def new_order_audits(connection):
+        return (await connection.execute(
+            select(audit_log.c.action, audit_log.c.detail).where(
+                audit_log.c.username == username,
+                audit_log.c.action.in_(("paper.order.create", "paper.order.cancel")),
+                audit_log.c.id > before_id,
+            ).order_by(audit_log.c.id)
+        )).mappings().all()
+
+    audits = database(new_order_audits)
+    assert [row["action"] for row in audits] == ["paper.order.create", "paper.order.cancel"]
+    assert audits[0]["detail"] == {
+        "order_id": order["id"],
+        "bot_id": None,
+        "target_bot_order": False,
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "type": "LIMIT",
+        "quantity": "1.00000000",
+        "operator_reason": "operator submitted manual paper order",
+        "evidence_window": "split_or_invalidate_per_ADR039",
+        "limit_price": "100.00000000",
+        "before_status": None,
+        "after_status": "open",
+        "filled_quantity": "0",
+    }
+    assert audits[1]["detail"] == {
+        "order_id": order["id"],
+        "bot_id": None,
+        "target_bot_order": False,
+        "symbol": "BTCUSDT",
+        "side": "BUY",
+        "type": "LIMIT",
+        "quantity": "1.00000000",
+        "operator_reason": "operator cancelled paper order",
+        "evidence_window": "split_or_invalidate_per_ADR039",
+        "limit_price": "100.00000000",
+        "before_status": "open",
+        "after_status": "cancelled",
+    }
+
+    rejected = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "0.00000001", "limit_price": "1",
+    })
+    assert rejected.status_code == 422
+    assert len(database(new_order_audits)) == 2
+
+
+def test_bot_order_create_is_not_manual_audit_but_operator_cancel_is(client, headers):
+    username = auth.admin_username()
+    bot = _create_sma_bot(client, headers)
+
+    async def latest_order_audit(connection):
+        return (await connection.execute(
+            select(audit_log.c.id).where(
+                audit_log.c.username == username,
+                audit_log.c.action.in_(("paper.order.create", "paper.order.cancel")),
+            ).order_by(audit_log.c.id.desc()).limit(1)
+        )).mappings().first()
+
+    before = database(latest_order_audit)
+    before_id = before["id"] if before else 0
+
+    async def place_bot_order(connection):
+        order = await trading._place_order(
+            connection,
+            username,
+            PaperOrderRequest(symbol="BTCUSDT", side="BUY", type="LIMIT", quantity="1", limit_price="100"),
+            datetime.now(timezone.utc),
+            bot_id=UUID(bot["id"]),
+            books=trading.Books(books={"BTCUSDT": None}),
+        )
+        return dict(order)
+
+    placed = database(place_bot_order)
+    cancelled = client.post(f"/paper/orders/{placed['id']}/cancel", headers=headers)
+    assert cancelled.status_code == 200, cancelled.text
+
+    async def new_order_audits(connection):
+        return (await connection.execute(
+            select(audit_log.c.action, audit_log.c.detail).where(
+                audit_log.c.username == username,
+                audit_log.c.action.in_(("paper.order.create", "paper.order.cancel")),
+                audit_log.c.id > before_id,
+            ).order_by(audit_log.c.id)
+        )).mappings().all()
+
+    audits = database(new_order_audits)
+    assert [row["action"] for row in audits] == ["paper.order.cancel"]
+    assert audits[0]["detail"]["order_id"] == str(placed["id"])
+    assert audits[0]["detail"]["bot_id"] == bot["id"]
+    assert audits[0]["detail"]["target_bot_order"] is True
+    assert audits[0]["detail"]["before_status"] == "open"
+    assert audits[0]["detail"]["after_status"] == "cancelled"
 
 
 def test_resting_limit_buy_fills_at_limit_as_maker_when_the_ask_trades_through(client, headers):

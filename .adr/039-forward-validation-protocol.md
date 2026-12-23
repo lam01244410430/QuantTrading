@@ -78,3 +78,14 @@ an action-derived operator reason and evidence-window split guidance. Submitting
 values again is a no-op for the intervention ledger. These rows cover order-notional, position,
 daily-loss and hedge-margin limits; they do not authorize changing registered evidence bots merely
 to shape results.
+
+## Amendment (2026-12-23): manual paper-order intervention audit
+
+Successful manual paper-order creation appends one `paper.order.create` audit row in the same
+transaction, and operator cancellation of an owned open paper order appends one `paper.order.cancel`
+row. Details carry the order id, nullable bot link, whether the target was bot-generated, symbol,
+side, type, quantity/prices, before/after status, action-derived operator reason and evidence-window
+split-or-invalidate guidance. Rejected orders write no intervention row. Bot-created orders do not
+write creation rows because they are already tied to bot intents/events, but manually cancelling one
+is an operator intervention and does write `paper.order.cancel`; cancellations caused by a paper halt
+remain represented by the halt row rather than duplicated as separate operator cancellations.
