@@ -6,7 +6,7 @@ from decimal import Decimal, ROUND_HALF_EVEN
 
 from sqlalchemy import Numeric, and_, case, func, select
 
-from . import market
+from . import market, trading
 from .bots import INTERVALS
 from .database import candles, paper_account_movements, paper_bot_intents, paper_bots, paper_trade_orders
 from .schemas import ExecutionCostBot, ExecutionCostRow, ExecutionCosts
@@ -53,6 +53,11 @@ def _quantile(values: Sequence[Decimal], probability: Decimal) -> Decimal:
 def _decimal_text(value: Decimal, places: int) -> str:
     quantum = Decimal(1).scaleb(-places)
     return format(value.quantize(quantum, rounding=ROUND_HALF_EVEN), f".{places}f")
+
+
+def _configured_text(value: Decimal) -> str:
+    """Canonical non-secret execution configuration for forward-evidence comparisons."""
+    return format(value.normalize(), "f")
 
 
 def summarize_costs(samples: Sequence[ExecutionCostSample]) -> ExecutionCostRow:
@@ -234,6 +239,10 @@ async def execution_costs(engine, username: str, lookback_days: int) -> Executio
     return ExecutionCosts(
         lookback_days=lookback_days,
         min_fills=MIN_FILLS,
+        configured_maker_fee_rate=_configured_text(trading.FEES.maker_rate),
+        configured_taker_fee_rate=_configured_text(trading.FEES.taker_rate),
+        configured_slippage_bps=_configured_text(trading.SLIPPAGE_BPS),
+        configured_depth_participation=_configured_text(trading.PARTICIPATION),
         overall=overall,
         rows=[
             row.model_copy(update={"symbol": symbol, "interval": timeframe})

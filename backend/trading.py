@@ -40,8 +40,8 @@ FEES = FeeModel(
 )
 # BUY reservations cover the more expensive of the two fee rates.
 FEE_RATE = max(FEES.maker_rate, FEES.taker_rate)
-_SLIPPAGE_BPS = Decimal(environ.get("QT_PAPER_SLIPPAGE_BPS", "0"))
-SLIPPAGE = SlippageModel("fixed_bps", _SLIPPAGE_BPS) if _SLIPPAGE_BPS else SlippageModel()
+SLIPPAGE_BPS = Decimal(environ.get("QT_PAPER_SLIPPAGE_BPS", "0"))
+SLIPPAGE = SlippageModel("fixed_bps", SLIPPAGE_BPS) if SLIPPAGE_BPS else SlippageModel()
 # Virtual orders do not consume real liquidity, so one pass uses only a share of each level.
 PARTICIPATION = Decimal(environ.get("QT_PAPER_DEPTH_PARTICIPATION", "0.25"))
 EXECUTION_MODEL = "depth"

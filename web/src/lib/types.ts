@@ -569,6 +569,10 @@ export interface PaperBotCapitalReport {
 export interface ExecutionCosts {
   lookback_days: number;
   min_fills: number;
+  configured_maker_fee_rate: string;
+  configured_taker_fee_rate: string;
+  configured_slippage_bps: string;
+  configured_depth_participation: string;
   overall: ExecutionCostRow;
   rows: ExecutionCostRow[];
   excluded_no_reference: number;

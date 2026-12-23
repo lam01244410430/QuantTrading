@@ -777,6 +777,10 @@ class ExecutionCostBot(BaseModel):
 class ExecutionCosts(BaseModel):
     lookback_days: int
     min_fills: int
+    configured_maker_fee_rate: Price
+    configured_taker_fee_rate: Price
+    configured_slippage_bps: Price
+    configured_depth_participation: Price
     overall: ExecutionCostRow
     rows: list[ExecutionCostRow]
     excluded_no_reference: int

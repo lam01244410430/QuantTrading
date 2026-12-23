@@ -1,5 +1,7 @@
 # Progress
 
+- Paper execution-cost evidence is becoming self-describing: the execution-cost API reports the backend process's configured maker/taker fee rates, fixed slippage basis points and depth participation next to measured costs, exposing any mismatch with the intended research protocol without changing execution.
+
 - Live risk-control audit noise is being removed: effective `PUT /api/v1/live/risk` changes mutate only changed fields and write `risk.update` rows with before/after values, while resubmitting current values is a no-op rather than a fabricated control intervention.
 
 - The detailed audit-log API contract is consistent with Unicode redaction hardening: it now documents NFKC/casefold normalization and fail-closed treatment of keys that remain non-ASCII, closing a documentation-only mismatch.
