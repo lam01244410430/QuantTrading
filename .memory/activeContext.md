@@ -881,3 +881,9 @@ Ops alert escalation visibility (2026-12-23): a material kind/severity change on
 open alert now updates `changed_at`, so Telegram and SSE consumers can observe collector
 telemetry escalating to critical data loss. Detail-only refreshes still do not create
 transitions. This is code-only and does not change production or trading behavior.
+
+Backup restore rehearsal (2026-12-23): backend CI now validates the plain SQL logical dump
+by restoring it into a uniquely named scratch TimescaleDB database with
+`timescaledb_pre_restore()`/`post_restore()`, a sentinel hypertable row, migration revision
+and catalog checks. This proves the logical format/procedure in CI only; it is not evidence
+that a production S3 object or replacement host has been restored.

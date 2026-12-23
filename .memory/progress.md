@@ -357,3 +357,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Stream alert group fidelity: ops health measures monitor and paper-bot consumer groups separately, uses the decision-relevant group in stream mode, and names the group in operator/Telegram text; not deployed.
 - [x] Stream unknown-lag fail-closed handling: Redis `lag=NULL` consumer state counts existing entries as potentially undelivered and exposes `lag_unknown` detail instead of masquerading as zero backlog; not deployed.
 - [x] Ops alert escalation visibility: kind/severity changes on open alerts update `changed_at` so critical escalations are forwarded instead of silently refreshed; not deployed.
+- [x] Backup logical restore rehearsal: CI restores the plain SQL dump into a scratch TimescaleDB database with pre/post-restore hooks and validates migration revision, hypertable catalog and sentinel data; production object/host restore still unproven.

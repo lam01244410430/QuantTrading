@@ -99,6 +99,8 @@ jobs:
         run: docker compose --env-file .env up -d --build --wait postgres redis api worker
       - name: Run backend tests
         run: docker compose --env-file .env --profile test run --rm tests
+      - name: Verify logical backup restores into a scratch database
+        run: QT_ENV_FILE=.env bash deploy/test-backup-restore.sh
       - name: Dump Compose logs on failure
         if: failure()
         run: |
