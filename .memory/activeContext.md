@@ -1,5 +1,8 @@
 # Active context
 
+**2026-12-23 — Backend deployment intervention audit.** ADR 039 already required deployment-event intervention records, but deploy provenance was read-only and no durable audit row distinguished one deployed backend revision/migration combination from another. API startup now records a deduplicated transaction-local `deployment.backend` row when `QT_DEPLOY_*` provenance is present, using a database advisory lock and including revision, branch, dirty flag, deploy timestamp and live migration revision. Missing/unparsable provenance stays null in the read-only endpoint and does not fabricate audit. No production deployment, schema migration, collector start, live-trading or bot-source change.
+
+
 **2026-12-23 — Audit redaction Unicode hardening.** Independent security review found audit detail keys written with Unicode homoglyphs or compatibility spellings could bypass the defensive sensitive-key matcher. Key matching now uses NFKC plus casefolding and redacts any still-non-ASCII key as structurally uninspectable, so Cyrillic homoglyphs cannot expose accidental secrets while `key_hint` remains visible. Read-only endpoint semantics, normal audit writes, production, collector, bot-source and trading behavior are unchanged.
 
 

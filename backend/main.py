@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.exceptions import RedisError
-from sqlalchemy import select, text
+from sqlalchemy import insert, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import auth, bot_capital, bots, credentials, events, exchange, execution_costs, history, knowledge, live, market, monitor, ops_health
@@ -50,6 +50,7 @@ async def lifespan(app: FastAPI):
     app.state.login_throttle = LoginThrottle.from_env()
     app.state.login_capacity = CapacityLimiter(HASH_CONCURRENCY)
     engine = app.state.engine = create_engine()
+    await record_deployment_intervention(engine)
     market_client = app.state.market_client = httpx.AsyncClient(timeout=5.0)
     credentials.master_key()
     app.state.accounts = credentials.Accounts(engine, market_client)
@@ -867,6 +868,52 @@ def deployment_datetime(name: str) -> datetime | None:
         return datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
+
+
+DEPLOYMENT_AUDIT_LOCK_KEY = 73039001
+
+
+def _deployment_provenance() -> dict[str, object]:
+    deployed_at = deployment_datetime("QT_DEPLOYED_AT")
+    return {
+        "revision": deployment_text("QT_DEPLOY_REVISION"),
+        "branch": deployment_text("QT_DEPLOY_BRANCH"),
+        "dirty": deployment_bool("QT_DEPLOY_DIRTY"),
+        "deployed_at": deployed_at.isoformat() if deployed_at is not None else None,
+    }
+
+
+async def record_deployment_intervention(engine) -> bool:
+    """Append one deduplicated audit row for the currently observed backend deployment."""
+    provenance = _deployment_provenance()
+    if all(value is None for value in provenance.values()):
+        return False
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": DEPLOYMENT_AUDIT_LOCK_KEY},
+        )
+        migration_revision = await connection.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
+        detail = {
+            **provenance,
+            "migration_revision": migration_revision,
+            "evidence_window": "split_or_invalidate_per_ADR039",
+            "reason": "backend deployment provenance observed at API startup",
+        }
+        latest = await connection.scalar(
+            select(audit_log.c.detail)
+            .where(audit_log.c.action == "deployment.backend")
+            .order_by(audit_log.c.id.desc())
+            .limit(1)
+        )
+        if latest == detail:
+            return False
+        await connection.execute(insert(audit_log).values(
+            username="system",
+            action="deployment.backend",
+            detail=detail,
+        ))
+        return True
 
 
 @router.get("/ops/deployment", tags=["ops"], responses=UNAUTHORIZED)

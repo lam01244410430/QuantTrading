@@ -1624,3 +1624,19 @@ Verification: Ruff passed for the changed backend files; root pytest passed 163 
 `backend/tests/test_trading.py` passed 83 tests in 128.50s with one existing FastAPI telemetry
 deprecation warning. Full-backend Compose suite and GitHub CI were not yet run locally before PR
 creation.
+
+## 2026-12-23 — Devin
+
+Implemented backend deployment intervention auditing under ADR 039 on
+`devin/1798018383-deployment-intervention-audit`. When deploy-time `QT_DEPLOY_*` provenance is
+present, API startup now writes a deduplicated transaction-local `deployment.backend` audit row for
+the observed revision/branch/dirty/deploy-time/live-migration combination, serialized with a
+PostgreSQL advisory transaction lock. Restarts of the same combination are no-ops; missing or
+unparsable provenance remains null in the read-only deployment endpoint and does not fabricate an
+intervention. Updated ADR 039, API contracts and memory in the same change. No schema migration,
+production deployment, collector, live-trading or bot-source change.
+
+Verification: Ruff passed for `backend/main.py` and `backend/tests/test_compose.py`; root pytest
+passed 163 tests; Compose `backend/tests/test_compose.py` passed 19 tests in 9.30s with one
+existing FastAPI telemetry deprecation warning. The full-backend Compose suite was not run locally
+before PR creation; GitHub CI remained the full-suite gate.
