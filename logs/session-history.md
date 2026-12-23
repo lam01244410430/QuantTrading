@@ -2,6 +2,20 @@
 
 ## 2026-12-23 — Devin
 
+Implemented restart cancellation attribution on `devin/1798032679-restart-intent-detail`. Start,
+restart and relink lifecycle control previously cancelled pending intents with detail
+`bot_stopped`, misattributing restart interventions as stops in downstream evidence. Lifecycle
+cancellation now uses `bot_restarted` for start/restart/relink and keeps `bot_stopped` only for
+stop. Runtime order behavior, production deployment, collector, live-trading and bot-source
+behavior are unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests;
+focused Compose regressions passed 3 tests, and the full Compose `test_trading.py` plus
+`test_rotation_bots.py` run passed 127 tests. ADR 039, the API contract and repository memory were
+updated in the same change.
+
+## 2026-12-23 — Devin
+
 Implemented repeated bot-stop no-op precision on `devin/1798031718-repeat-stop-noop`. Repeating
 `POST /paper/bots/{id}/stop` while already stopped previously rewrote the bot row timestamp even
 when it neither cancelled residual pending intents nor settled an open hedge, and the audit trail

@@ -1904,7 +1904,11 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
             # An intent whose exchange order is already out stays pending until its outcome is booked.
             paper_bot_intents.c.id.not_in(select(live_orders.c.id).where(live_orders.c.bot_id == bot_id)),
-        ).values(status="cancelled", detail="bot_stopped", executed_at=now))
+        ).values(
+            status="cancelled",
+            detail="bot_stopped" if status == "stopped" else "bot_restarted",
+            executed_at=now,
+        ))
         cancelled_intents = cancelled.rowcount or 0
         effect_detail = {}
         if cancelled_intents:

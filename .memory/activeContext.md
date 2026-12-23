@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Restart cancellation attribution.** Follow-up bot lifecycle review found start/restart/relink cancellation marked pending intents `bot_stopped` even when the bot was restarting, misattributing restart interventions as stops in evidence. Lifecycle cancellation now uses `bot_restarted` for start/restart/relink and keeps `bot_stopped` only for stop. Runtime order behavior, production, collector, live-trading and bot-source behavior are unchanged.
+
 **2026-12-23 — Repeated bot-stop no-op precision.** Follow-up ADR 039 review found repeating `POST /paper/bots/{id}/stop` on an already stopped bot rewrote the bot row timestamp even when it neither cancelled residual pending intents nor settled an open hedge, while any such effects were not distinguished in audit. Repeated stops now leave the bot row untouched when ineffective; effective repetitions write `paper.bot.stop` with cancellation/settlement detail. Production, collector, live-trading and bot-source behavior are unchanged.
 
 **2026-12-23 — Paper resume no-op precision.** Follow-up audit review found repeating `POST /api/v1/paper/risk/resume` while not halted still rewrote the risk-settings row timestamp even though no audit intervention was recorded. Repeated resumes now leave the locked row untouched; effective resumes still clear the halt and audit once. Production, collector, live-trading and bot-source behavior are unchanged.
