@@ -91,3 +91,13 @@ skipped, and placing or cancelling an exchange order gets
 `409 sandbox_switch_pending`; cancel the open orders under the old setting
 first. Day-start equity baselines are keyed by sandbox, so each account
 keeps its own.
+
+## Amendment (2026-12-23): fresh marks for exposure valuation
+
+The pre-trade gate values positive tracked holdings and open market-buy remnants only at a
+positive close whose 1m candle is no older than five minutes. If any such asset has no usable
+mark, a new buy is refused with `price_unavailable` because position, total-exposure and
+daily-loss checks would otherwise be understated. The incomplete valuation is also not written
+as the day's equity baseline. Sells remain checked only up to the balance check, so reducing
+Spot inventory stays possible while unrelated market data is incomplete. Zero balances do not
+require a mark.
