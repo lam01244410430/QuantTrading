@@ -850,13 +850,17 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
             .where(paper_risk_settings.c.username == username)
             .with_for_update()
         )
-        await connection.execute(
-            update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
-                halted=True, halted_at=now, updated_at=now,
+        if not halted_before:
+            await connection.execute(
+                update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
+                    halted=True, halted_at=now, updated_at=now,
+                )
             )
-        )
         await connection.execute(
-            update(paper_bots).where(paper_bots.c.username == username).values(
+            update(paper_bots).where(
+                paper_bots.c.username == username,
+                paper_bots.c.status != "stopped",
+            ).values(
                 status="stopped", updated_at=now,
             )
         )
@@ -873,17 +877,18 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
                     status="cancelled", reserved=Decimal("0"), updated_at=now,
                 )
             )
-        await connection.execute(insert(audit_log).values(
-            username=username,
-            action="paper.halt",
-            detail={
-                "before_halted": halted_before,
-                "after_halted": True,
-                "cancelled_orders": len(orders),
-                "operator_reason": "operator requested halt",
-                "evidence_window": "split_or_invalidate_per_ADR039",
-            },
-        ))
+        if not halted_before or orders:
+            await connection.execute(insert(audit_log).values(
+                username=username,
+                action="paper.halt",
+                detail={
+                    "before_halted": halted_before,
+                    "after_halted": True,
+                    "cancelled_orders": len(orders),
+                    "operator_reason": "operator requested halt",
+                    "evidence_window": "split_or_invalidate_per_ADR039",
+                },
+            ))
         status = await _risk_status(connection, username, now)
         return PaperRiskHaltStatus(**status.model_dump(), cancelled_orders=len(orders))
 

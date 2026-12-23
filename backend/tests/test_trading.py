@@ -1091,6 +1091,10 @@ def test_halt_cancels_both_sides_and_resume_allows_orders(client, headers):
     assert cancelled.status_code == 200
     cancelled_ids = {order["id"] for order in cancelled.json()["orders"]}
     assert {buy["id"], sell["id"]} <= cancelled_ids
+    repeated_halt = client.post("/paper/risk/halt", headers=headers)
+    assert repeated_halt.status_code == 200, repeated_halt.text
+    assert repeated_halt.json()["cancelled_orders"] == 0
+    assert repeated_halt.json()["halted_at"] == halted.json()["halted_at"]
     assert client.post("/paper/risk/resume", headers=headers).status_code == 200
     assert client.post("/paper/risk/resume", headers=headers).status_code == 200
 
