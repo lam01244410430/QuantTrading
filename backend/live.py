@@ -904,11 +904,20 @@ async def resume_global(engine, redis, username: str, password) -> TradingContro
         await _confirm_password(connection, redis, username, password)
         if await _open_breaks(connection):
             raise HTTPException(409, detail="open_reconciliation_breaks")
-        await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(
-            global_halt=False, exchange_halt=False, reason=None, set_by=username, set_at=_now(),
-            adapter_failures=0,
+        controls = (await connection.execute(
+            select(trading_controls).where(trading_controls.c.id == 1).with_for_update()
+        )).mappings().one()
+        effective = any((
+            controls["global_halt"],
+            controls["exchange_halt"],
+            controls["adapter_failures"],
         ))
-        await _audit(connection, username, "controls.global_resume")
+        if effective:
+            await connection.execute(update(trading_controls).where(trading_controls.c.id == 1).values(
+                global_halt=False, exchange_halt=False, reason=None, set_by=username, set_at=_now(),
+                adapter_failures=0,
+            ))
+            await _audit(connection, username, "controls.global_resume")
         return _controls_model(await _controls(connection))
 
 

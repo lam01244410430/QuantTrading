@@ -1,5 +1,7 @@
 # Progress
 
+- Global trading-resume audit noise is removed: repeat resume requests with no remaining halt or adapter-failure state are no-ops, while effective resumes still clear global/shared-exchange halt state and write one intervention audit row.
+
 - Login stored-hash validation now rejects whitespace-padded hex before scrypt: Python `bytes.fromhex` whitespace tolerance cannot turn a malformed persisted value into password-verification work, while canonical hashes remain valid.
 
 - Login stored-hash verification is fail-closed for malformed persistence: non-string, wrongly shaped, non-hex or extra-field `password_hash` values now count as invalid credentials instead of escaping as a server error, while canonical salted scrypt hashes keep the same semantics.
