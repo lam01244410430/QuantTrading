@@ -1,5 +1,8 @@
 # Progress
 
+- Backend deployment events are becoming durable ADR 039 interventions: when deploy provenance exists, API startup writes at most one `deployment.backend` audit row per observed revision/branch/dirty/deploy-time/migration combination, while restarts of the same combination are no-ops and missing provenance does not fabricate evidence.
+
+
 - Manual paper-order interventions are becoming explicitly auditable under ADR 039: successful manual creation writes `paper.order.create`, while operator cancellation writes `paper.order.cancel` with order/bot-target identity and before/after status. Rejected orders do not fabricate interventions, and bot-created order creation remains attributable through bot intents/events rather than duplicated as a manual intervention.
 
 

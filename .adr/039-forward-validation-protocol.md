@@ -89,3 +89,12 @@ split-or-invalidate guidance. Rejected orders write no intervention row. Bot-cre
 write creation rows because they are already tied to bot intents/events, but manually cancelling one
 is an operator intervention and does write `paper.order.cancel`; cancellations caused by a paper halt
 remain represented by the halt row rather than duplicated as separate operator cancellations.
+
+## Amendment (2026-12-23): backend deployment intervention audit
+
+When deploy-time `QT_DEPLOY_*` provenance is present, API startup appends one deduplicated
+`deployment.backend` audit row in a transaction with a database advisory lock. The detail carries
+revision, branch, dirty flag, deploy timestamp, live migration revision, observation reason and
+evidence-window split-or-invalidate guidance. Restarting the same provenance/migration combination
+is a no-op; missing or unparsable provenance remains visible as null in the read-only deployment
+endpoint but does not fabricate an intervention row.

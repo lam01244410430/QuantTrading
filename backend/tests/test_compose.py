@@ -559,6 +559,75 @@ def test_audit_detail_redaction_normalizes_separator_and_key_aliases():
     assert redacted["reason"] == "visible"
 
 
+@requires_compose
+def test_backend_deployment_intervention_is_deduped(monkeypatch):
+    from backend import main
+
+    async def record():
+        engine = create_engine()
+        try:
+            return await main.record_deployment_intervention(engine)
+        finally:
+            await engine.dispose()
+
+    for name in ("QT_DEPLOY_REVISION", "QT_DEPLOY_BRANCH", "QT_DEPLOY_DIRTY", "QT_DEPLOYED_AT"):
+        monkeypatch.delenv(name, raising=False)
+
+    async def latest_before(connection):
+        return await connection.scalar(select(audit_log.c.id).where(
+            audit_log.c.action == "deployment.backend",
+        ).order_by(audit_log.c.id.desc()).limit(1))
+
+    before = database(latest_before)
+    before_id = before or 0
+
+    async def rows_after(connection):
+        return (await connection.execute(
+            select(audit_log.c.id, audit_log.c.detail).where(
+                audit_log.c.action == "deployment.backend",
+                audit_log.c.id > before_id,
+            ).order_by(audit_log.c.id)
+        )).mappings().all()
+
+    assert asyncio.run(record()) is False
+    assert database(rows_after) == []
+
+    monkeypatch.setenv("QT_DEPLOY_REVISION", "abc123")
+    monkeypatch.setenv("QT_DEPLOY_BRANCH", "main")
+    monkeypatch.setenv("QT_DEPLOY_DIRTY", "0")
+    monkeypatch.setenv("QT_DEPLOYED_AT", "2026-12-23T00:00:00Z")
+
+    try:
+        assert asyncio.run(record()) is True
+        rows = database(rows_after)
+        assert len(rows) == 1
+        first = rows[0]["detail"]
+        assert first["revision"] == "abc123"
+        assert first["branch"] == "main"
+        assert first["dirty"] is False
+        assert first["deployed_at"] == "2026-12-23T00:00:00+00:00"
+        assert first["migration_revision"]
+        assert first["evidence_window"] == "split_or_invalidate_per_ADR039"
+        assert first["reason"] == "backend deployment provenance observed at API startup"
+
+        assert asyncio.run(record()) is False
+        assert len(database(rows_after)) == 1
+
+        monkeypatch.setenv("QT_DEPLOY_BRANCH", "release/main")
+        assert asyncio.run(record()) is True
+        rows = database(rows_after)
+        assert len(rows) == 2
+        assert rows[1]["detail"]["branch"] == "release/main"
+    finally:
+        async def remove_rows(connection):
+            await connection.execute(delete(audit_log).where(
+                audit_log.c.action == "deployment.backend",
+                audit_log.c.id > before_id,
+            ))
+
+        database(remove_rows)
+
+
 def test_deployment_environment_parsing(monkeypatch):
     from backend import main
 
