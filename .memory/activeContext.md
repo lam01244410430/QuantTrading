@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Live risk-update audit precision.** Independent audit review found `PUT /api/v1/live/risk` wrote `risk.update` even when the submitted settings were already current, so no-op requests were indistinguishable from effective operator control changes. Updates now compare the locked current row, mutate only changed fields, and audit changed before/after values in the same transaction; numerically unchanged resubmission is a no-op. Password confirmation semantics, live-trading gates, production, collector and bot-source behavior are unchanged.
+
 **2026-12-23 — Backend deployment intervention audit.** ADR 039 already required deployment-event intervention records, but deploy provenance was read-only and no durable audit row distinguished one deployed backend revision/migration combination from another. API startup now records a deduplicated transaction-local `deployment.backend` row when `QT_DEPLOY_*` provenance is present, using a database advisory lock and including revision, branch, dirty flag, deploy timestamp and live migration revision. Missing/unparsable provenance stays null in the read-only endpoint and does not fabricate audit. No production deployment, schema migration, collector start, live-trading or bot-source change.
 
 

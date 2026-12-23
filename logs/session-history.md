@@ -1640,3 +1640,19 @@ Verification: Ruff passed for `backend/main.py` and `backend/tests/test_compose.
 passed 163 tests; Compose `backend/tests/test_compose.py` passed 19 tests in 9.30s with one
 existing FastAPI telemetry deprecation warning. The full-backend Compose suite was not run locally
 before PR creation; GitHub CI remained the full-suite gate.
+
+## 2026-12-23 — Devin
+
+Implemented live risk-update audit precision on `devin/1798019504-live-risk-audit-noop`.
+`PUT /api/v1/live/risk` now compares the locked current settings row before writing, mutates only
+fields whose effective values changed, and appends one transaction-local `risk.update` audit row
+with changed before/after values. Resubmitting numerically unchanged settings is a no-op rather
+than a fabricated operator-control intervention. Password confirmation semantics and all
+live-trading gates are unchanged; no schema migration, production deployment, collector,
+live-trading or bot-source change.
+
+Verification: Ruff passed for the repository; root pytest passed 163 tests; Compose
+`backend/tests/test_live.py` passed 80 tests in 255.78s with one existing FastAPI telemetry
+deprecation warning. The focused final regression also passed after the last edit: Compose
+`test_live_risk_update_audits_only_effective_changes` passed 1 test. Full-backend Compose suite
+and GitHub CI were not run locally before PR creation.
