@@ -529,6 +529,7 @@ export const vi: Record<MessageKey, string> = {
   "ops.decisionsGap": "Bot {bot} ({symbol} {interval}) đang chờ chuỗi nến bị thiếu.",
   "ops.streamConsumerLag": "Nhóm consumer {group} của stream trễ {lag} mục, {pending} đang pending; Redis có {entries} mục.",
   "ops.streamOutboxBacklog": "Outbox nến có {count} mục chưa phát; mục cũ nhất đã {age}.",
+  "ops.streamDeadLetters": "Consumer {group} của stream có {count} sự kiện dead-letter đã bị bỏ qua vĩnh viễn.",
   "ops.unknown": "Kiểm tra vận hành {key} đang lỗi.",
   "ops.never": "chưa từng thấy",
   "kb.err.load": "Không tải được Kiến thức",

@@ -101,6 +101,9 @@ def ops_alert_line(
     elif key == "stream.outbox_backlog":
         what = (f"outbox nến chưa phát {detail.get('outbox_unpublished')} mục, "
                 f"cũ nhất {detail.get('oldest_unpublished_age_seconds')} s")
+    elif key.startswith("stream.dead_letters."):
+        what = (f"stream có {detail.get('dead_letter_count')} dead-letter ở consumer "
+                f"{detail.get('dead_letter_group')}; sự kiện đã bị bỏ qua vĩnh viễn")
     else:
         what = key
     if status == "resolved":

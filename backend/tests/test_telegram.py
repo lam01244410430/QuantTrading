@@ -551,6 +551,10 @@ def test_ops_alert_line_separates_telemetry_from_data_loss():
     outbox = telegram.ops_alert_line("stream.outbox_backlog", "open", "telemetry", "warning", {
         "outbox_unpublished": 101, "oldest_unpublished_age_seconds": 480}, 0)
     assert "outbox nến chưa phát 101 mục, cũ nhất 480 s" in outbox
+    dead = telegram.ops_alert_line("stream.dead_letters.paper-bots", "open", "process", "critical", {
+        "dead_letter_group": "paper-bots", "dead_letter_count": 2}, 0)
+    assert "stream có 2 dead-letter ở consumer paper-bots" in dead
+    assert "bỏ qua vĩnh viễn" in dead
     backup = telegram.ops_alert_line("backup.heartbeat", "open", "process", "critical", {
         "heartbeat_age_seconds": 130_000, "heartbeat_missing": False}, 0)
     assert "backup không có heartbeat thành công trong 130000 s" in backup

@@ -1547,3 +1547,9 @@ No bot, holdout or production change.
 - Follow-up retention review found that trimming constrained itself only by consumer groups currently present in Redis. In stream mode, if `paper-bots` was missing while `candle-monitor` existed, retention could trim entries before the decision group ever read them; recreating that group at `0-0` could not recover the trimmed entries.
 - `trim_stream` now accepts the collector's active expected groups and refuses to trim at all while one is missing. Existing-group pending and last-delivered cursors still bound trimming exactly as before.
 - Compose regression coverage proves a missing active group preserves otherwise trimmable entries, while the same entries trim normally once every expected group exists. No schema, production, collector start, bot-source or trading behavior change.
+
+## 2026-12-23 — Stream dead-letter alerting
+
+- Follow-up stream review found that poison events could reach `candle_dead_letters` and be shown on the stream-health panel without opening an ops alert or reaching Telegram. In stream mode a `paper-bots` dead letter is a permanently skipped decision event, so this was a material observability gap.
+- Ops health now counts dead letters per consumer group and alerts only for active groups. Monitor dead letters are telemetry warnings; `paper-bots` dead letters are process-critical when `QT_BOTS_SOURCE=stream`. The alert remains open while the rows remain, making remediation explicit instead of silently treating history as recovered.
+- Regression coverage proves owner-visible evaluation semantics, Compose observation of monitor/bots rows, inactive bots-group noise suppression, dashboard wording in three locales and Telegram wording. No schema, production, collector start, bot-source or trading behavior change.

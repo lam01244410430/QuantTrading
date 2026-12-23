@@ -527,6 +527,7 @@ export const en = {
   "ops.decisionsGap": "Bot {bot} ({symbol} {interval}) is waiting on a gap in its series.",
   "ops.streamConsumerLag": "Stream consumer group {group} lag is {lag} entries with {pending} pending; Redis holds {entries} entries.",
   "ops.streamOutboxBacklog": "Candle outbox has {count} unpublished rows; oldest is {age} old.",
+  "ops.streamDeadLetters": "Stream consumer {group} has {count} dead-lettered events that were permanently skipped.",
   "ops.unknown": "Operations check {key} is failing.",
   "ops.never": "never seen",
   "kb.err.load": "Unable to load Knowledge",

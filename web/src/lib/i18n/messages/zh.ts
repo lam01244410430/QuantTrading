@@ -529,6 +529,7 @@ export const zh: Record<MessageKey, string> = {
   "ops.decisionsGap": "机器人 {bot}（{symbol} {interval}）正在等待其序列的缺口。",
   "ops.streamConsumerLag": "消费者组 {group} 落后 {lag} 条，{pending} 条待处理；Redis 中有 {entries} 条。",
   "ops.streamOutboxBacklog": "K 线 outbox 有 {count} 条未发布；最旧的一条已存在 {age}。",
+  "ops.streamDeadLetters": "stream 消费者 {group} 有 {count} 条 dead-letter 事件，已被永久跳过。",
   "ops.unknown": "运维检查 {key} 失败。",
   "ops.never": "从未出现",
   "kb.err.load": "无法加载知识库",
