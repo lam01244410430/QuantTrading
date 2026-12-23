@@ -17,6 +17,20 @@ same change.
 
 ## 2026-12-23 — Devin
 
+Implemented global trading-resume audit precision on
+`devin/1798027088-global-resume-noop`. Repeating `POST /ops/trading-resume` while neither global
+halt, shared-key exchange halt nor adapter-failure state remains is now a no-op rather than a
+fabricated `controls.global_resume` intervention. Effective resumes still clear all three states
+and audit once under the locked control row; password confirmation and open-reconciliation-break
+blocking are unchanged. No schema migration, production deployment, collector start, live-trading
+or bot-source change.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+full Compose `backend/tests/test_live.py` suite passed 81 tests. The API contract and repository
+memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
 Implemented fail-closed stored password-hash verification on
 `devin/1798025783-auth-hash-failclosed`. Independent auth review found malformed persisted
 `password_hash` values could make login raise a server error while splitting or hex-decoding the

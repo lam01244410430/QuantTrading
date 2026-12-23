@@ -1116,6 +1116,22 @@ def test_live_and_global_resume_require_password_confirmation(env):
     )
 
 
+def test_repeated_global_resume_is_not_a_new_intervention(env):
+    async def scenario(engine, _adapter):
+        clean = await live.resume_global(engine, Redis(), USER, settings().password)
+        async with engine.begin() as connection:
+            await live._set_global_halt(connection, USER, "test")
+        resumed = await live.resume_global(engine, Redis(), USER, settings().password)
+        repeated = await live.resume_global(engine, Redis(), USER, settings().password)
+        async with engine.connect() as connection:
+            audits = (await connection.execute(select(audit_log.c.id).where(
+                audit_log.c.action == "controls.global_resume",
+            ))).scalars().all()
+        return clean.global_halt, resumed.global_halt, repeated.global_halt, len(audits)
+
+    assert env.run(scenario) == (False, False, False, 1)
+
+
 @pytest.mark.parametrize("field", [
     "max_order_notional_usdt", "max_position_notional_usdt", "max_total_exposure_usdt",
     "max_open_orders", "daily_loss_limit_usdt",
