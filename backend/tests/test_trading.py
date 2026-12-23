@@ -1125,6 +1125,24 @@ def test_halt_cancels_both_sides_and_resume_allows_orders(client, headers):
     assert accepted.status_code == 201, accepted.text
 
 
+def test_repeated_paper_resume_does_not_touch_settings_timestamp(client, headers):
+    username = auth.admin_username()
+
+    async def risk_row(connection):
+        return (await connection.execute(
+            select(paper_risk_settings.c.halted, paper_risk_settings.c.halted_at, paper_risk_settings.c.updated_at)
+            .where(paper_risk_settings.c.username == username)
+        )).mappings().one()
+
+    assert client.post("/paper/risk/resume", headers=headers).status_code == 200
+    first = database(risk_row)
+    assert client.post("/paper/risk/resume", headers=headers).status_code == 200
+    second = database(risk_row)
+    assert (first["halted"], second["halted"]) == (False, False)
+    assert (first["halted_at"], second["halted_at"]) == (None, None)
+    assert second["updated_at"] == first["updated_at"]
+
+
 def test_order_notional_limit_can_be_raised(client, headers):
     risk_limits(client, headers, position="100")
     request = {"symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "5001"}

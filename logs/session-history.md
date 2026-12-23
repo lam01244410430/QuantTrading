@@ -2,6 +2,18 @@
 
 ## 2026-12-23 — Devin
 
+Implemented paper trading-resume mutation precision on
+`devin/1798030764-paper-resume-noop`. Repeating `POST /paper/risk/resume` while the account is not
+halted now leaves the risk-settings row untouched rather than refreshing `updated_at`; actual
+halt→resume transitions still clear the halt and write one `paper.resume` intervention. No schema
+migration, production deployment, collector start, live-trading or bot-source change.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+targeted Compose regression passed and the full Compose `backend/tests/test_trading.py` suite passed
+87 tests. The API contract and repository memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
 Implemented live user-resume audit precision on `devin/1798029850-live-user-resume-noop`. Repeating
 `POST /api/v1/live/risk/resume` while neither user halt nor stored-key adapter-failure state
 remains is now a no-op rather than a fabricated `risk.resume` intervention. Effective resumes

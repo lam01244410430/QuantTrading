@@ -1,5 +1,7 @@
 # Progress
 
+- Paper trading-resume mutation noise is removed: repeat paper resume requests while not halted leave the risk-settings row untouched, while actual halt→resume transitions still clear the halt and write one intervention audit row.
+
 - Global trading-resume audit noise is removed: repeat resume requests with no remaining halt or adapter-failure state are no-ops, while effective resumes still clear global/shared-exchange halt state and write one intervention audit row.
 
 - Login stored-hash validation now rejects whitespace-padded hex before scrypt: Python `bytes.fromhex` whitespace tolerance cannot turn a malformed persisted value into password-verification work, while canonical hashes remain valid.
