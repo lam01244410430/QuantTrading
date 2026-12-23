@@ -67,8 +67,11 @@ Paper risk halt and halt→resume transitions append `paper.halt` / `paper.resum
 same transaction as the control mutation. The rows carry before/after halt state, action-derived
 operator reason and split/invalidate guidance; halt rows also carry the number of active orders
 cancelled by the halt. A resume request while the account is already active is a no-op rather than
-a new evidence-window intervention. These rows support the intervention ledger only; they do not
-authorize halting or resuming registered evidence bots merely to shape results.
+a new evidence-window intervention. A halt request while the account is already halted preserves
+the original halt timestamp; when it finds no residual active orders it is likewise a no-op rather
+than a new intervention, while any residual cancellation it does perform remains audit evidence.
+These rows support the intervention ledger only; they do not authorize halting or resuming
+registered evidence bots merely to shape results.
 
 ## Amendment (2026-12-23): paper risk-limit intervention audit
 

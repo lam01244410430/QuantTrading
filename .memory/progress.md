@@ -388,3 +388,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Bot intervention audit trail: successful create/start/stop/relink/delete mutations write `paper.bot.*` rows with before/after status, research links and ADR 039 runtime-configuration fingerprints; not deployed.
 - [x] Paper halt/resume intervention audit: halt rows carry before/after state/cancellation count and real resume transitions append `paper.resume`; repeated resume is a no-op, not deployed.
 - [x] Paper risk-limit intervention audit: effective changes to any paper risk limit now append `paper.risk.update` with only changed before/after fields; unchanged updates do not fabricate interventions, not deployed.
+- [x] Repeated paper halt precision: repeat halt requests preserve the original halt timestamp and write no new intervention when already halted with no residual active-order cancellation; effective residual cancellations remain audited, not deployed.

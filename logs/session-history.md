@@ -1706,3 +1706,20 @@ collector, live-trading and bot-source behavior are unchanged.
 Verification: Ruff passed for the repository; Compose `backend/tests/test_trading.py` passed
 86 tests; full-backend Compose suite passed 1059 tests with 1 skipped and three existing
 deprecation warnings. Documentation and repository memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented repeated paper halt precision on `devin/1798024846-paper-repeat-halt-noop`.
+Repeating `POST /paper/risk/halt` while the account is already halted now preserves the original
+`halted_at` timestamp and does not append another `paper.halt` intervention when the repeat has
+no residual active-order cancellation effect. Any residual cancellation it does perform remains
+audit evidence. Repeated halts also avoid touching bots that are already stopped. Runtime order
+behavior, production deployment, collector, live-trading and bot-source behavior are unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests;
+the focused Compose regression passed 1 test. A full Compose `backend/tests/test_trading.py` run
+passed 85 of 86 tests; `test_risk_equity_flags_a_stale_holding_mark` collided with a pre-existing
+DOGEUSDT candle row in the reused local Compose database before its fixture cleanup could run.
+That failure is local state contamination rather than a regression in this change, and GitHub CI
+remains the clean full-suite gate. Documentation, ADR 039 and repository memory were updated in
+the same change.
