@@ -1553,3 +1553,9 @@ No bot, holdout or production change.
 - Follow-up stream review found that poison events could reach `candle_dead_letters` and be shown on the stream-health panel without opening an ops alert or reaching Telegram. In stream mode a `paper-bots` dead letter is a permanently skipped decision event, so this was a material observability gap.
 - Ops health now counts dead letters per consumer group and alerts only for active groups. Monitor dead letters are telemetry warnings; `paper-bots` dead letters are process-critical when `QT_BOTS_SOURCE=stream`. The alert remains open while the rows remain, making remediation explicit instead of silently treating history as recovered.
 - Regression coverage proves owner-visible evaluation semantics, Compose observation of monitor/bots rows, inactive bots-group noise suppression, dashboard wording in three locales and Telegram wording. No schema, production, collector start, bot-source or trading behavior change.
+
+## 2026-12-23 — Stream dead-letter detail visibility
+
+- Follow-up remediation review found that stream health and the new dead-letter alert exposed only aggregate counts. An operator still could not tell which consumer group, Redis message, candle event or error had been permanently skipped without querying the database directly.
+- Stream health now returns the newest 20 dead-letter rows with group, message id, nullable event id, error code, delivery count and recording time; the dashboard renders them beneath the aggregate count. The endpoint remains read-only and offers no requeue/delete action.
+- Regression coverage proves poison-event detail appears through `stream_health`, the panel formats the row for operators, the OpenAPI contract is regenerated, and translations exist in all three locales. No schema, production, collector start, bot-source or trading behavior change.

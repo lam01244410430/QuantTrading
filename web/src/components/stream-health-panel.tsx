@@ -4,9 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useI18n } from "@/components/locale-provider";
-import { tError } from "@/lib/i18n/translate";
-import { tStatus } from "@/lib/i18n/translate";
-import type { LagPercentiles, StreamHealth } from "@/lib/types";
+import { tError, tStatus, type Translate } from "@/lib/i18n/translate";
+import type { LagPercentiles, StreamDeadLetter, StreamHealth } from "@/lib/types";
 
 const REFRESH_MS = 30_000;
 
@@ -24,6 +23,13 @@ export function streamState(health: StreamHealth) {
   const { gap, stale } = health.series;
   if (gap + stale > 0 || health.dead_letters > 0 || health.redis.over_max_entries) return "degraded";
   return health.series.backfilling > 0 ? "backfilling" : "live";
+}
+
+export function deadLetterLine(t: Translate, item: StreamDeadLetter) {
+  return t("stream.deadLetterDetail", {
+    group: item.consumer_group, error: item.error_code, deliveries: item.deliveries,
+    message: item.message_id, time: item.recorded_at.slice(0, 19).replace("T", " ") + "Z",
+  });
 }
 
 function LagRow({ label, lag }: { label: string; lag: LagPercentiles }) {
@@ -93,6 +99,16 @@ export function StreamHealthPanel() {
               <LagRow label={t("stream.consumer")} lag={health.lag_seconds.consumer} />
             </tbody>
           </table>
+          {health.recent_dead_letters.length ? (
+            <div>
+              <p className="font-medium text-negative">{t("stream.recentDeadLetters")}</p>
+              <ul className="font-mono text-meta">
+                {health.recent_dead_letters.map((item) => (
+                  <li key={`${item.consumer_group}:${item.message_id}`}>{deadLetterLine(t, item)}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {health.series.not_live.length ? (
             <p className="font-mono text-meta">
               {t("stream.notLive")} {health.series.not_live.map((item) => `${item.symbol} ${item.timeframe} (${item.status})`).join(", ")}

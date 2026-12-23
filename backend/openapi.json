@@ -7890,6 +7890,53 @@
         "title": "StreamCollector",
         "type": "object"
       },
+      "StreamDeadLetter": {
+        "properties": {
+          "consumer_group": {
+            "title": "Consumer Group",
+            "type": "string"
+          },
+          "deliveries": {
+            "title": "Deliveries",
+            "type": "integer"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consumer_group",
+          "message_id",
+          "event_id",
+          "error_code",
+          "deliveries",
+          "recorded_at"
+        ],
+        "title": "StreamDeadLetter",
+        "type": "object"
+      },
       "StreamGroup": {
         "properties": {
           "lag": {
@@ -7955,6 +8002,13 @@
           "outbox": {
             "$ref": "#/components/schemas/StreamOutbox"
           },
+          "recent_dead_letters": {
+            "items": {
+              "$ref": "#/components/schemas/StreamDeadLetter"
+            },
+            "title": "Recent Dead Letters",
+            "type": "array"
+          },
           "redis": {
             "$ref": "#/components/schemas/StreamRedis"
           },
@@ -7980,7 +8034,8 @@
           "lag_seconds",
           "outbox",
           "redis",
-          "dead_letters"
+          "dead_letters",
+          "recent_dead_letters"
         ],
         "title": "StreamHealth",
         "type": "object"

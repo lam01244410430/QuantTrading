@@ -908,3 +908,9 @@ consumer group. Monitor dead letters remain telemetry warnings; `paper-bots` dea
 process-critical when bots consume the stream because those events were permanently skipped.
 The alert stays open while the dead-letter rows remain, so remediation is explicit rather than
 silent. This is code-only and does not enable the collector or stream bot source.
+
+Stream dead-letter detail visibility (2026-12-23): stream health now returns the newest 20
+dead-letter rows with consumer group, Redis message id, nullable candle event id, error code,
+delivery count and recording time. The dashboard renders those rows under the aggregate count,
+so an operator can inspect the evidence before deciding how to remediate a permanent skip.
+This is read-only and does not requeue, delete or alter dead letters.
