@@ -1,5 +1,20 @@
 # Session history
 
+## 2026-12-23 — Devin
+
+Implemented fail-closed stored password-hash verification on
+`devin/1798025783-auth-hash-failclosed`. Independent auth review found malformed persisted
+`password_hash` values could make login raise a server error while splitting or hex-decoding the
+stored field. Verification now treats non-string, wrongly shaped, non-hex or extra-field hashes as
+invalid credentials before scrypt work; canonical salted hashes and valid login semantics are
+unchanged. The same change corrects stale progress entries that still described the already merged
+worker and collector healthcheck PRs as merely in review. No schema migration, production
+deployment, collector start, live-trading or bot-source change.
+
+Verification: focused backend unit regressions passed 12 tests; root offline pytest passed 163
+tests; Ruff passed for `backend/auth.py` and `backend/tests/test_unit.py`. The full-backend Compose
+suite was not run locally before PR creation; GitHub CI remains the full-suite gate.
+
 ## 2026-11-30 — Devin
 
 Added the five-layer agent memory structure and the rule to plan work by layer and update memory and logs alongside project changes. Documented the implemented backtester, synthetic paper replay, dashboard and AWS hosting configuration. No runtime code or fixture changes and no deployment.

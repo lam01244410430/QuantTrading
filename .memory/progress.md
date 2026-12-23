@@ -1,5 +1,7 @@
 # Progress
 
+- Login stored-hash verification is fail-closed for malformed persistence: non-string, wrongly shaped, non-hex or extra-field `password_hash` values now count as invalid credentials instead of escaping as a server error, while canonical salted scrypt hashes keep the same semantics.
+
 - Paper risk valuation is fail-closed on incomplete market data: increase-exposure paper orders and BUY limit matches require fresh positive marks for every positive holding, while missing marks neither understate exposure nor create a wrong daily-equity baseline.
 
 - Session authentication is being hardened against malformed token claim types: non-string `jti` values fail closed as invalid credentials before UUID parsing instead of surfacing a server error, while valid persisted sessions keep the same semantics.
@@ -370,8 +372,8 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Stream reconnect/backlog remediation: batched first-publish relay with partial unpublished index, separated slow stale republication, batched monitor drain with poison fallback, backpressured stream ceiling, batched open-bar persistence, stable-session reconnect backoff, and stream backlog ops alerts. Focused Compose regression coverage added; merged in PR #116, not deployed.
 - [x] Stream entry-ceiling exactness: relay batches are clipped to remaining Redis Stream capacity so backpressure cannot overshoot the configured ceiling; merged in PR #118, not deployed.
 - [x] Live startup/config hardening: API validates exchange mode before startup and live roadmap uses the real `QT_LIVE_TRADING=real-money` acknowledgement; merged in PR #117, not deployed.
-- [x] Worker container health check fix: lightweight Redis-only healthcheck plus independent `qt:worker:arq-health` sentinel avoids heavyweight healthcheck imports and polling-loop heartbeat expiry; PR in review, not deployed.
-- [x] Collector lightweight container healthcheck: Compose reads the collector heartbeat through `backend.collector_healthcheck` instead of importing the full collector stack; PR in review, not deployed.
+- [x] Worker container health check fix: lightweight Redis-only healthcheck plus independent `qt:worker:arq-health` sentinel avoids heavyweight healthcheck imports and polling-loop heartbeat expiry; merged in PR #119, not deployed.
+- [x] Collector lightweight container healthcheck: Compose reads the collector heartbeat through `backend.collector_healthcheck` instead of importing the full collector stack; merged in PR #120, not deployed.
 - [x] Backup observability/integrity: backup script rejects incomplete pg_dump output, writes success heartbeat after encrypted S3 upload, ops alerts monitor configured backups, and shell regression tests run in CI; not deployed.
 - [x] Stream alert group fidelity: ops health measures monitor and paper-bot consumer groups separately, uses the decision-relevant group in stream mode, and names the group in operator/Telegram text; not deployed.
 - [x] Stream unknown-lag fail-closed handling: Redis `lag=NULL` consumer state counts existing entries as potentially undelivered and exposes `lag_unknown` detail instead of masquerading as zero backlog; not deployed.
