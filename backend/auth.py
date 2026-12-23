@@ -84,7 +84,10 @@ async def authenticate(engine: AsyncEngine, token: str) -> Session | None:
             options={"require": ["iss", "aud", "sub", "jti", "exp"], "strict_aud": True},
         )
         username = claims["sub"]
-        sid = session_digest(UUID(claims["jti"]))
+        jti = claims["jti"]
+        if not isinstance(jti, str):
+            return None
+        sid = session_digest(UUID(jti))
     except (jwt.InvalidTokenError, ValueError):
         return None
     if username != admin_username():
