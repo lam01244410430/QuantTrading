@@ -42,7 +42,7 @@ class FakeBinance:
         self.key, self.secret = key, secret
         self.orders, self.trades, self.posts, self.cancels = {}, [], 0, 0
         self.balances = {"USDT": ["1000", "0"], "BTC": ["0", "0"]}
-        self.fail_next_post = self.down = False
+        self.fail_next_post = self.down = self.trades_down = False
         self.uid = 1 if key == "key" else 2
         self.fill_market = True
         self.next_market_fill = None
@@ -67,6 +67,8 @@ class FakeBinance:
         if path == "/api/v3/openOrders":
             return httpx.Response(200, json=[o for o in self.orders.values() if o["status"] == "NEW"])
         if path == "/api/v3/myTrades":
+            if self.trades_down:
+                return httpx.Response(503, text="trades unavailable")
             return httpx.Response(200, json=[t for t in self.trades if t["orderId"] == int(params["orderId"])])
         if request.method == "POST":
             self.posts += 1

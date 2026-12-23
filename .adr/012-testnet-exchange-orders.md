@@ -107,4 +107,7 @@ require a mark.
 A failure to read trades during fill synchronization is an adapter failure for the whole
 reconciliation pass. It increments the same consecutive-failure counter as order-state reads,
 is not reset merely because the earlier open-order read succeeded, and does not update
-`reconciled_at`; only a pass whose fill synchronization completes can mark the mirror fresh.
+`reconciled_at`; only a pass whose fill synchronization completes can mark that account fresh.
+`reconciled_at` is updated once after every known exchange account in the pass reconciles
+completely, so one healthy account cannot make the mirror look fresh while another account—or
+an undecryptable stored key—cannot be reconciled.
