@@ -1595,3 +1595,9 @@ No bot, holdout or production change.
 - Follow-up ADR 039 review found that paper halt appended an empty audit row while resume erased the halted state with no audit row at all. Forward-validation reports could not reconstruct when a shared-account control intervention ended.
 - Halt rows now carry before/after halt state, cancellation count, operator reason and split/invalidate guidance. Actual halt→resume transitions append `paper.resume`; repeated resume while already active is a no-op rather than a fabricated intervention. The audit field is `operator_reason`, so existing Telegram halt wording is unchanged.
 - Regression coverage proves halt/resume audit order and details, cancellation count, no duplicate row on repeated resume, and unchanged Telegram halt alerting. ADR 039, API documentation and repository memory were amended. No schema, production deployment, collector start, bot-source or trading-mode change.
+
+## 2026-12-23 — Paper risk-limit intervention audit
+
+- Follow-up ADR 039 review found that only hedge-cap changes wrote intervention rows, while max order notional, max position and daily-loss limit changes could alter forward evidence behavior without an audit record.
+- Effective changes to any paper risk limit now append one `paper.risk.update` row in the same transaction, with only changed before/after decimal fields, operator reason and evidence-window split guidance. Re-submitting unchanged values creates no intervention row.
+- Regression coverage proves hedge-cap and non-cap audit payloads plus the unchanged-update no-op. ADR 039, API documentation and repository memory were amended. No schema, production deployment, collector start, bot-source or trading-mode change.

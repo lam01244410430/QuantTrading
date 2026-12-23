@@ -878,33 +878,55 @@ def test_paper_risk_defaults_and_update_validation(client, headers):
     assert client.put("/paper/risk", headers=headers, json={**base, "unknown": "1"}).status_code == 422
 
 
-def test_paper_hedge_cap_update_is_audited(client, headers):
+def test_paper_risk_updates_are_audited(client, headers):
     username = auth.admin_username()
 
-    async def latest_cap_audit(connection):
+    async def new_risk_audits(connection, after_id=0):
         return (await connection.execute(
             select(audit_log.c.id, audit_log.c.detail).where(
                 audit_log.c.username == username,
-                audit_log.c.action == "paper.risk.hedge_cap",
-            ).order_by(audit_log.c.id.desc()).limit(1)
-        )).mappings().first()
+                audit_log.c.action == "paper.risk.update",
+                audit_log.c.id > after_id,
+            ).order_by(audit_log.c.id)
+        )).mappings().all()
 
     assert client.get("/paper/risk", headers=headers).status_code == 200
-    before = database(latest_cap_audit)
-    before_id = before["id"] if before else 0
-    response = client.put("/paper/risk", headers=headers, json={
+    initial = database(new_risk_audits)
+    initial_id = initial[-1]["id"] if initial else 0
+    base = {
         "max_order_notional_usdt": "5000",
         "max_position_pct": "50",
         "daily_loss_limit_usdt": "500",
+        "max_hedge_margin_pct": "25",
+    }
+
+    response = client.put("/paper/risk", headers=headers, json={**base, "max_hedge_margin_pct": "30"})
+    assert response.status_code == 200, response.text
+    assert response.json()["max_hedge_margin_pct"] == "30"
+    audits = database(lambda connection: new_risk_audits(connection, initial_id))
+    assert len(audits) == 1
+    assert audits[0]["detail"] == {
+        "operator_reason": "operator paper risk settings update",
+        "before": {"max_hedge_margin_pct": "25"},
+        "after": {"max_hedge_margin_pct": "30"},
+        "evidence_window": "split",
+    }
+
+    unchanged = client.put("/paper/risk", headers=headers, json={**base, "max_hedge_margin_pct": "30"})
+    assert unchanged.status_code == 200, unchanged.text
+    assert len(database(lambda connection: new_risk_audits(connection, initial_id))) == 1
+
+    response = client.put("/paper/risk", headers=headers, json={
+        **base,
+        "daily_loss_limit_usdt": "400",
         "max_hedge_margin_pct": "30",
     })
     assert response.status_code == 200, response.text
-    assert response.json()["max_hedge_margin_pct"] == "30"
-    after = database(latest_cap_audit)
-    assert after is not None and after["id"] > before_id
-    assert after["detail"]["before"] == "25"
-    assert after["detail"]["after"] == "30"
-    assert after["detail"]["evidence_window"] == "split"
+    audits = database(lambda connection: new_risk_audits(connection, initial_id))
+    assert len(audits) == 2
+    assert audits[1]["detail"]["before"] == {"daily_loss_limit_usdt": "500"}
+    assert audits[1]["detail"]["after"] == {"daily_loss_limit_usdt": "400"}
+    assert audits[1]["detail"]["evidence_window"] == "split"
 
 
 @pytest.mark.parametrize("side", ["BUY", "SELL"])

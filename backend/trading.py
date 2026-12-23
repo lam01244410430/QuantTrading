@@ -299,25 +299,28 @@ async def update_risk_settings(
                 paper_risk_settings.c.username == username,
             ).with_for_update()
         )).mappings().one()
-        cap_before = Decimal(before["max_hedge_margin_pct"])
-        cap_after = Decimal(body.max_hedge_margin_pct)
+        values = {
+            "max_order_notional_usdt": Decimal(body.max_order_notional_usdt),
+            "max_position_pct": Decimal(body.max_position_pct),
+            "daily_loss_limit_usdt": Decimal(body.daily_loss_limit_usdt),
+            "max_hedge_margin_pct": Decimal(body.max_hedge_margin_pct),
+        }
+        before_values = {field: Decimal(before[field]) for field in values}
+        changed = [field for field, after in values.items() if after != before_values[field]]
         await connection.execute(
             update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
-                max_order_notional_usdt=Decimal(body.max_order_notional_usdt),
-                max_position_pct=Decimal(body.max_position_pct),
-                daily_loss_limit_usdt=Decimal(body.daily_loss_limit_usdt),
-                max_hedge_margin_pct=cap_after,
+                **values,
                 updated_at=now,
             )
         )
-        if cap_after != cap_before:
+        if changed:
             await connection.execute(insert(audit_log).values(
                 username=username,
-                action="paper.risk.hedge_cap",
+                action="paper.risk.update",
                 detail={
-                    "reason": "operator paper risk settings update",
-                    "before": _text(cap_before),
-                    "after": _text(cap_after),
+                    "operator_reason": "operator paper risk settings update",
+                    "before": {field: _text(before_values[field]) for field in changed},
+                    "after": {field: _text(values[field]) for field in changed},
                     "evidence_window": "split",
                 },
             ))

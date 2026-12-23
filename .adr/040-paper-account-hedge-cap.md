@@ -73,9 +73,10 @@ unchanged. Once legacy margin is released, future opens must satisfy the cap.
 current aggregate `hedge_margin_usdt` and `hedge_margin_pct`. Aggregate fields
 are null when the state cannot be assessed safely. `PUT /api/v1/paper/risk`
 requires the hedge cap explicitly so an older client cannot accidentally reset
-it by omission. A changed cap writes a `paper.risk.hedge_cap` audit row with
-before/after values and marks the evidence window as split under the forward-
-validation intervention protocol.
+it by omission. An effective change to any paper risk limit writes a
+`paper.risk.update` audit row with before/after values for only the changed
+fields and marks the evidence window as split under the forward-validation
+intervention protocol.
 
 This is an operational paper-account control only. It is not research approval,
 does not validate the hedge alpha, and does not authorize live or mainnet hedge
