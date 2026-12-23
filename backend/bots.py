@@ -91,6 +91,8 @@ async def _audit_bot_intervention(connection, username, action: str, before, aft
             "after_status": after.get("status"),
             "research_run_id_before": str(before["research_run_id"]) if before.get("research_run_id") else None,
             "research_run_id_after": str(after["research_run_id"]) if after.get("research_run_id") else None,
+            "last_candle_open_ts_before": _audit_json(before.get("last_candle_open_ts")),
+            "last_candle_open_ts_after": _audit_json(after.get("last_candle_open_ts")),
             "before_config_sha256": _bot_config_fingerprint(before) if before else None,
             "after_config_sha256": _bot_config_fingerprint(after) if after else None,
             "evidence_window": "split_or_invalidate_per_ADR039",
@@ -1804,18 +1806,22 @@ async def create_bot(engine, username, body: PaperBotCreate, redis=None):
                 "evidence_class": "operational_observation",
             }
         bot_id = uuid4()
+        baseline_open = await _baseline_open(connection, body.symbol, body.interval, now)
         result = await connection.execute(insert(paper_bots).values(
             id=bot_id, username=username, **values, status="running",
             position_qty=Decimal("0"), capital_usdt=values["order_notional_usdt"],
-            last_candle_open_ts=await _baseline_open(
-                connection, body.symbol, body.interval, now,
-            ),
+            last_candle_open_ts=baseline_open,
             created_at=now, updated_at=now,
         ).returning(paper_bots.c.id))
         created_id = result.scalar_one()
         await _audit_bot_intervention(
             connection, username, "paper.bot.create", None,
-            {**values, "id": created_id, "status": "running"},
+            {
+                **values,
+                "id": created_id,
+                "status": "running",
+                "last_candle_open_ts": baseline_open,
+            },
         )
         return (await _bot_models(connection, username, bot_id=created_id))[0]
 
@@ -1879,13 +1885,11 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
                     "budget_semantics": "order_notional_total_budget",
                     "evidence_class": "operational_observation",
                 }
-        await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(
-            **values,
-            **({"last_candle_open_ts": await _baseline_open(
+        if status == "running":
+            values["last_candle_open_ts"] = await _baseline_open(
                 connection, bot["symbol"], bot["interval"], now,
-            )}
-               if status == "running" else {}),
-        ))
+            )
+        await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(values))
         if status == "stopped" and bot["strategy"] == "rotation":
             # Design §4.3: a stopped bot must not leave an orphan short
             # behind. The close settles at the current price; without any
@@ -1898,7 +1902,10 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             paper_bot_intents.c.id.not_in(select(live_orders.c.id).where(live_orders.c.bot_id == bot_id)),
         ).values(status="cancelled", detail="bot_stopped", executed_at=now))
         after = {**bot, **values}
-        if status_changed:
+        restart_intervention = (
+            status == "running" and bot["status"] == "running" and not research_changed
+        )
+        if status_changed or restart_intervention:
             action = "paper.bot.start" if status == "running" else "paper.bot.stop"
             await _audit_bot_intervention(connection, username, action, bot, after)
         if research_changed:

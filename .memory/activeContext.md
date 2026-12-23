@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Bot restart intervention audit.** Starting an already running bot is a runtime restart because it re-baselines the decision cursor and cancels pending intents. That transition now writes `paper.bot.start` even when status and configuration fingerprint are unchanged, and bot audit rows carry before/after candle baselines; relink-induced re-baselines remain represented by the relink intervention. Runtime behavior, production deployment, collector, bot-source and trading mode are otherwise unchanged.
+
 **2026-12-23 — Paper risk valuation fail-closed on incomplete marks.** Manual and bot paper BUY risk valuation now requires every positive holding to have a positive 1m close no older than five minutes. Missing or stale marks refuse new BUY orders with `price_unavailable` and pause BUY limit matching without writing an incomplete daily-equity baseline; SELLs can still reduce inventory. Read-only account/risk status formatting, production, collector, bot-source and trading mode are unchanged.
 
 **2026-12-23 — Session JWT type validation.** Independent auth review found a syntactically valid token with a non-string `jti` could escape authentication as a server error while constructing the session UUID. Authentication now rejects non-string `jti` values before UUID parsing; valid sessions, expiry, revocation, production, collector, bot-source and trading behavior are unchanged.
