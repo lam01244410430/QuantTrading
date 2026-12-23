@@ -18,6 +18,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest
+      - run: bash deploy/test-deploy-aws.sh
+      - run: bash deploy/test-backup-postgres.sh
 
   lint:
     runs-on: ubuntu-latest

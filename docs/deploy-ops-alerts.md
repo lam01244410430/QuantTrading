@@ -65,9 +65,12 @@ làm sai lệch commit thật; nếu deploy tay mà quên `source ./deploy/expor
 5. `GET /healthz` trả 200.
 6. `GET /api/v1/ops/stream-health` khi **không** bật stream: `collector.connected=false`,
    `collector.heartbeat_age_seconds=null`, series báo `stale`. Đây là trạng thái đúng.
-7. `GET /api/v1/ops/alerts` sau một lượt quét (cron giây 25 mỗi phút), kỳ vọng **đúng một** cảnh báo:
-   `collector.heartbeat`, `kind=telemetry`, `severity=warning`, `candles_fresh=true`. Không được có
-   `candles.stale.*`, `worker.heartbeat` hay `bot.decision_overdue.*`; nếu có thì đó là sự cố thật.
+7. `GET /api/v1/ops/alerts` sau một lượt quét (cron giây 25 mỗi phút), kỳ vọng cảnh báo
+   `collector.heartbeat`, `kind=telemetry`, `severity=warning`, `candles_fresh=true`. Nếu backup
+   đã cấu hình nhưng chưa chạy lại bằng script có heartbeat, một cảnh báo `backup.heartbeat`
+   `severity=warning` là đúng nghĩa "chưa chứng minh được backup" và cần chạy smoke backup sau deploy;
+   sau backup thành công và một lượt quét ops nó phải resolve. Không được có `candles.stale.*`, `worker.heartbeat` hay
+   `bot.decision_overdue.*`; nếu có thì đó là sự cố thật.
 8. So với ảnh chụp mục 1.5: số lệnh, position, hedge, status bot không đổi; `last_candle_open_ts`
    chỉ tiến lên theo lịch nến.
 9. Theo dõi tới mốc quyết định kế tiếp của một bot 15m: bot xử lý đúng nến, không sinh cảnh báo overdue.

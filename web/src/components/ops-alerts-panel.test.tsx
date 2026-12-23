@@ -25,6 +25,14 @@ suite("ops alerts panel", () => {
       ...worker, severity: "warning", detail: { heartbeat_age_seconds: null, heartbeat_missing: true, limit_seconds: 180 },
     })).toBe("Worker cron has never written a heartbeat on this Redis: cron liveness is unproven.");
     expect(describe(t, {
+      key: "backup.heartbeat", kind: "process", severity: "critical",
+      detail: { heartbeat_age_seconds: 129_600, heartbeat_missing: false, limit_seconds: 129_600 },
+    })).toBe("No successful backup heartbeat for 36h: disaster recovery is unprotected.");
+    expect(describe(t, {
+      key: "backup.heartbeat", kind: "process", severity: "warning",
+      detail: { heartbeat_age_seconds: null, heartbeat_missing: true, limit_seconds: 129_600 },
+    })).toBe("Backup is configured but has never written a success heartbeat on this Redis: recovery is unproven.");
+    expect(describe(t, {
       key: "candles.stale.4h", kind: "data", severity: "critical",
       detail: { timeframe: "4h", symbols: ["BTCUSDT", "ETHUSDT"], grace_seconds: 600 },
     })).toBe("4h candles stale beyond 10m: BTCUSDT, ETHUSDT.");

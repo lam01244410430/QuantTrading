@@ -86,6 +86,9 @@ def ops_alert_line(
     elif key == "worker.heartbeat":
         what = ("worker chưa từng ghi heartbeat trên Redis này" if detail.get("heartbeat_missing")
                 else f"worker mất heartbeat ({detail.get('heartbeat_age_seconds')} s)")
+    elif key == "backup.heartbeat":
+        what = ("backup đã cấu hình nhưng chưa từng ghi heartbeat thành công trên Redis này" if detail.get("heartbeat_missing")
+                else f"backup không có heartbeat thành công trong {detail.get('heartbeat_age_seconds')} s")
     elif key.startswith("candles.stale."):
         what = f"nến {detail.get('timeframe')} cũ: {', '.join(detail.get('symbols') or [])}"
     elif key.startswith("bot.decision_overdue."):

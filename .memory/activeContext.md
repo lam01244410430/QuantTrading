@@ -859,3 +859,9 @@ account P&L. Shared balance, pre-trade checks, hedge cap and running orders unch
 Q10-A proposal (`research/q10-2026-12/`): dollar-neutral long/short perps on the frozen Q8-B composite,
 3 trials N=111–113, comparator R2b-60 and gates unchanged. Proposed only: not in the ledger, not
 measured; needs Lam's approval, a long/short simulator PR and a perp kline snapshot first. N stays 110.
+
+Backup evidence monitoring (2026-12-23): backup writes are now verifiable in code through
+`qt:backup:heartbeat` only after encrypted S3 upload, while incomplete pg_dump output is
+rejected using PostgreSQL's completion marker. Ops health alerts `backup.heartbeat` only
+when `QT_BACKUP_S3_BUCKET` is configured; no backup/restore rehearsal or production deploy
+has occurred.
