@@ -856,14 +856,15 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
                     halted=True, halted_at=now, updated_at=now,
                 )
             )
-        await connection.execute(
+        stopped_result = await connection.execute(
             update(paper_bots).where(
                 paper_bots.c.username == username,
                 paper_bots.c.status != "stopped",
             ).values(
                 status="stopped", updated_at=now,
-            )
+            ).returning(paper_bots.c.id)
         )
+        stopped_bot_ids = sorted(str(bot_id) for bot_id in stopped_result.scalars().all())
         orders = (await connection.execute(
             select(paper_trade_orders).where(
                 paper_trade_orders.c.username == username,
@@ -877,7 +878,7 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
                     status="cancelled", reserved=Decimal("0"), updated_at=now,
                 )
             )
-        if not halted_before or orders:
+        if not halted_before or orders or stopped_bot_ids:
             await connection.execute(insert(audit_log).values(
                 username=username,
                 action="paper.halt",
@@ -885,6 +886,8 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
                     "before_halted": halted_before,
                     "after_halted": True,
                     "cancelled_orders": len(orders),
+                    "stopped_bots": len(stopped_bot_ids),
+                    "stopped_bot_ids": stopped_bot_ids,
                     "operator_reason": "operator requested halt",
                     "evidence_window": "split_or_invalidate_per_ADR039",
                 },

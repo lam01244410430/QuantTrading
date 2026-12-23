@@ -1899,10 +1899,36 @@ def test_stale_bot_candles_do_not_advance_the_baseline(client, headers):
 
 
 def test_halt_stops_bots_and_prevents_create_or_start(client, headers):
+    username = auth.admin_username()
+
+    async def halt_details(connection):
+        rows = (await connection.execute(
+            select(audit_log.c.detail).where(
+                audit_log.c.username == username,
+                audit_log.c.action == "paper.halt",
+            ).order_by(audit_log.c.id)
+        )).scalars().all()
+        return rows
+
+    before = database(halt_details)
     bot = _create_sma_bot(client, headers)
     halted = client.post("/paper/risk/halt", headers=headers)
     assert halted.status_code == 200, halted.text
     assert client.get("/paper/bots", headers=headers).json()["bots"][0]["status"] == "stopped"
+    after_first = database(halt_details)
+    assert len(after_first) == len(before) + 1
+    assert after_first[-1]["stopped_bots"] == 1
+    assert after_first[-1]["stopped_bot_ids"] == [bot["id"]]
+
+    database(lambda connection: connection.execute(update(paper_bots).where(
+        paper_bots.c.id == UUID(bot["id"]),
+    ).values(status="running")))
+    repeated = client.post("/paper/risk/halt", headers=headers)
+    assert repeated.status_code == 200, repeated.text
+    after_repeat = database(halt_details)
+    assert len(after_repeat) == len(after_first) + 1
+    assert after_repeat[-1]["before_halted"] is True
+    assert after_repeat[-1]["stopped_bot_ids"] == [bot["id"]]
 
     started = client.post(f"/paper/bots/{bot['id']}/start", headers=headers)
     assert started.status_code == 409

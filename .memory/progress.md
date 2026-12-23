@@ -1,5 +1,7 @@
 # Progress
 
+- Paper-halt bot-stop audit detail: paper halt interventions now identify the count and ids of running bots they stop, and an already-halted repeat is audit evidence when it stops a residual running bot while remaining a no-op when it has no effect.
+
 - Restart cancellation attribution: pending intents cancelled by start/restart/relink now use detail `bot_restarted` instead of `bot_stopped`, so evidence no longer misattributes restart interventions as stops.
 
 - Repeated bot-stop no-op precision: repeated stops of an already stopped bot no longer rewrite the bot row when they have no residual cancellation or hedge-settlement effect; effective repetitions write `paper.bot.stop` with cancellation/settlement detail.

@@ -74,10 +74,12 @@ not permission to mutate registered bots for the sake of producing evidence.
 Paper risk halt and halt→resume transitions append `paper.halt` / `paper.resume` audit rows in the
 same transaction as the control mutation. The rows carry before/after halt state, action-derived
 operator reason and split/invalidate guidance; halt rows also carry the number of active orders
-cancelled by the halt. A resume request while the account is already active is a no-op rather than
-a new evidence-window intervention. A halt request while the account is already halted preserves
-the original halt timestamp; when it finds no residual active orders it is likewise a no-op rather
-than a new intervention, while any residual cancellation it does perform remains audit evidence.
+cancelled by the halt plus the count and ids of running bots stopped by that halt. A resume
+request while the account is already active is a no-op rather than a new evidence-window
+intervention. A halt request while the account is already halted preserves the original halt
+timestamp; when it finds no residual active orders and stops no residual running bot it is
+likewise a no-op rather than a new intervention, while any residual cancellation or bot stop it
+does perform remains audit evidence.
 These rows support the intervention ledger only; they do not authorize halting or resuming
 registered evidence bots merely to shape results.
 
