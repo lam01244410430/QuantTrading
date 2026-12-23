@@ -1,5 +1,8 @@
 # Active context
 
+**2026-12-23 — Audit redaction Unicode hardening.** Independent security review found audit detail keys written with Unicode homoglyphs or compatibility spellings could bypass the defensive sensitive-key matcher. Key matching now uses NFKC plus casefolding and redacts any still-non-ASCII key as structurally uninspectable, so Cyrillic homoglyphs cannot expose accidental secrets while `key_hint` remains visible. Read-only endpoint semantics, normal audit writes, production, collector, bot-source and trading behavior are unchanged.
+
+
 **2026-12-23 — Redis unknown stream-lag hardening.** Independent ops review found Redis `XINFO GROUPS` can report `lag=NULL` when a consumer-group cursor cannot be compared with the stream (for example after an operator `XGROUP SETID` mistake). The previous `lag or 0` normalization silently converted that unknown backlog state to zero. Stream observation now treats unknown lag conservatively as all existing entries potentially undelivered and exposes per-group `lag_unknown` detail. No production, collector start, bot-source or trading behavior change.
 
 

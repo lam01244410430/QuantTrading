@@ -1,5 +1,8 @@
 # Progress
 
+- Audit-detail redaction is hardened against Unicode key evasion: compatibility-normalized sensitive keys are still redacted, and keys that remain non-ASCII fail closed as uninspectable rather than being exposed verbatim. The read-only ops audit contract documents the fail-closed behavior.
+
+
 - Audit-detail redaction is being hardened against realistic key spellings: punctuation-insensitive normalization closes separator bypasses such as `api.key`, and the defensive matcher covers passphrases, access/private keys, sessions, cookies and credentials while intentionally non-secret key hints remain visible.
 
 
