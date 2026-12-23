@@ -2,6 +2,20 @@
 
 ## 2026-12-23 — Devin
 
+Implemented live user-resume audit precision on `devin/1798029850-live-user-resume-noop`. Repeating
+`POST /api/v1/live/risk/resume` while neither user halt nor stored-key adapter-failure state
+remains is now a no-op rather than a fabricated `risk.resume` intervention. Effective resumes
+still clear the user halt and failure count in one locked transaction and audit once; password
+confirmation and open-reconciliation-break blocking are unchanged. No schema migration, production
+deployment, collector start, live-trading or bot-source change.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests.
+The Compose-backed regression was not run locally because the QuantTrading Compose stack is not
+running on this VM; GitHub CI remains the full-suite gate. The API contract and repository memory
+were updated in the same change.
+
+## 2026-12-23 — Devin
+
 Implemented stale-mark regression test isolation on
 `devin/1798027712-stale-mark-test-isolation`. The risk-equity test previously inserted a stale DOGEUSDT one-minute candle into the shared Compose database. A reused
 database could already contain that real series at the same minute, so the insert collided before

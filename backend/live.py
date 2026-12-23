@@ -876,17 +876,27 @@ async def resume_user(engine, redis, username: str, password) -> LiveRiskStatus:
         await _confirm_password(connection, redis, username, password)
         if await _open_breaks(connection):
             raise HTTPException(409, detail="open_reconciliation_breaks")
-        await _settings(connection, username)
-        await connection.execute(
-            update(live_risk_settings).where(live_risk_settings.c.username == username).values(
-                halted=False, halted_at=None, halt_reason=None, updated_at=_now(),
+        settings_row = await _settings(connection, username, lock=True)
+        credential_failures = await connection.scalar(
+            select(exchange_credentials.c.failures)
+            .where(exchange_credentials.c.username == username)
+            .with_for_update()
+        )
+        effective = settings_row["halted"] or bool(credential_failures)
+        if settings_row["halted"]:
+            await connection.execute(
+                update(live_risk_settings).where(live_risk_settings.c.username == username).values(
+                    halted=False, halted_at=None, halt_reason=None, updated_at=_now(),
+                )
             )
-        )
-        await connection.execute(
-            update(exchange_credentials).where(exchange_credentials.c.username == username).values(failures=0)
-        )
-        await _audit(connection, username, "risk.resume")
-        return _risk_model(await _settings(connection, username))
+            settings_row = await _settings(connection, username)
+        if credential_failures:
+            await connection.execute(
+                update(exchange_credentials).where(exchange_credentials.c.username == username).values(failures=0)
+            )
+        if effective:
+            await _audit(connection, username, "risk.resume")
+        return _risk_model(settings_row)
 
 
 async def halt_global(engine, source, username: str, reason: str = "manual") -> GlobalHaltStatus:
