@@ -1097,6 +1097,34 @@ def test_user_kill_switch_cancels_exchange_orders_and_blocks_new_ones(env):
     assert cancelled.status == "cancelled"
 
 
+def test_cancel_that_finds_an_already_filled_order_is_not_counted_or_audited(env, monkeypatch):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        manual = await live.place_order(engine, adapter, USER, limit())
+
+        async def cancel_unknown(*_args, **_kwargs):
+            raise exchange.ExchangeError(400, exchange.UNKNOWN_ORDER, "Unknown order sent.")
+
+        async def get_filled(_symbol, client_order_id):
+            return env.fake.orders[client_order_id] | {
+                "status": "FILLED", "executedQty": "0.1", "cummulativeQuoteQty": "9.9",
+            }
+
+        monkeypatch.setattr(adapter, "cancel_order", cancel_unknown)
+        monkeypatch.setattr(adapter, "get_order", get_filled)
+        direct = await live.cancel_order(engine, adapter, USER, manual.id)
+        resting = await live.place_order(engine, adapter, USER, limit())
+        halted = await live.halt_user(engine, adapter, USER)
+        async with engine.connect() as connection:
+            audits = (await connection.execute(select(audit_log.c.id).where(
+                audit_log.c.username == USER,
+                audit_log.c.action == "order.cancel",
+            ))).scalars().all()
+        return direct.status, halted.cancelled_orders, halted.failed_cancels, len(audits), resting.status
+
+    assert env.run(scenario) == ("filled", 0, 0, 0, "new")
+
+
 def test_live_and_global_resume_require_password_confirmation(env):
     async def scenario(engine, _adapter):
         async with engine.begin() as connection:
