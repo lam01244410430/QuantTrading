@@ -1,7 +1,8 @@
 # Progress
 
-- The detailed audit-log API contract is consistent with Unicode redaction hardening: it now documents NFKC/casefold normalization and fail-closed treatment of keys that remain non-ASCII, closing a documentation-only mismatch.
+- Live risk-control audit noise is being removed: effective `PUT /api/v1/live/risk` changes mutate only changed fields and write `risk.update` rows with before/after values, while resubmitting current values is a no-op rather than a fabricated control intervention.
 
+- The detailed audit-log API contract is consistent with Unicode redaction hardening: it now documents NFKC/casefold normalization and fail-closed treatment of keys that remain non-ASCII, closing a documentation-only mismatch.
 
 - Backend deployment events are becoming durable ADR 039 interventions: when deploy provenance exists, API startup writes at most one `deployment.backend` audit row per observed revision/branch/dirty/deploy-time/migration combination, while restarts of the same combination are no-ops and missing provenance does not fabricate evidence.
 

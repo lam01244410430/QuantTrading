@@ -278,13 +278,42 @@ async def update_risk(engine, redis, username: str, body: LiveRiskSettingsUpdate
         if (body.live_enabled and not current["live_enabled"]) or limits_increased:
             await _confirm_password(connection, redis, username, body.password)
         values = body.model_dump(exclude={"password"})
-        await connection.execute(
-            update(live_risk_settings).where(live_risk_settings.c.username == username).values(
-                live_enabled=values.pop("live_enabled"), max_open_orders=values.pop("max_open_orders"),
-                **{name: Decimal(value) for name, value in values.items()}, updated_at=_now(),
-            )
+        simple_values = {
+            "live_enabled": values.pop("live_enabled"),
+            "max_open_orders": values.pop("max_open_orders"),
+        }
+        decimal_values = {name: Decimal(value) for name, value in values.items()}
+        before_simple = {field: current[field] for field in simple_values}
+        before_decimal = {field: Decimal(current[field]) for field in decimal_values}
+        after_values = {**simple_values, **decimal_values}
+        before_values = {**before_simple, **before_decimal}
+        ordered_fields = (
+            "live_enabled", "max_order_notional_usdt", "max_position_notional_usdt",
+            "max_total_exposure_usdt", "max_open_orders", "daily_loss_limit_usdt",
         )
-        await _audit(connection, username, "risk.update", **body.model_dump(exclude={"password"}))
+        changed = [field for field in ordered_fields if after_values[field] != before_values[field]]
+        if changed:
+            await connection.execute(
+                update(live_risk_settings).where(live_risk_settings.c.username == username).values(
+                    **{field: after_values[field] for field in changed},
+                    updated_at=_now(),
+                )
+            )
+            before = {}
+            after = {}
+            for field in changed:
+                if field in simple_values:
+                    before[field] = before_simple[field]
+                    after[field] = simple_values[field]
+                else:
+                    before[field] = _text(before_decimal[field])
+                    after[field] = _text(decimal_values[field])
+            await _audit(
+                connection, username, "risk.update",
+                operator_reason="operator live risk settings update",
+                before=before,
+                after=after,
+            )
         return _risk_model(await _settings(connection, username))
 
 

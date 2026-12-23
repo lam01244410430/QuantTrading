@@ -245,6 +245,33 @@ def live_env(env, monkeypatch):
     return env
 
 
+def test_live_risk_update_audits_only_effective_changes(live_env):
+    async def scenario(engine, _adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="50.0"))
+        await live.update_risk(engine, Redis(), USER, settings(max_order_notional_usdt="40"))
+        async with engine.connect() as connection:
+            return (await connection.execute(
+                select(audit_log.c.detail).where(
+                    audit_log.c.username == USER,
+                    audit_log.c.action == "risk.update",
+                ).order_by(audit_log.c.id)
+            )).scalars().all()
+
+    assert live_env.run(scenario) == [
+        {
+            "operator_reason": "operator live risk settings update",
+            "before": {"live_enabled": False},
+            "after": {"live_enabled": True},
+        },
+        {
+            "operator_reason": "operator live risk settings update",
+            "before": {"max_order_notional_usdt": "50.00000000"},
+            "after": {"max_order_notional_usdt": "40.00000000"},
+        },
+    ]
+
+
 def test_switching_to_mainnet_makes_every_user_opt_in_again(live_env, monkeypatch):
     async def scenario(engine, adapter):
         monkeypatch.setenv("QT_EXCHANGE_MODE", "testnet")
