@@ -1370,15 +1370,15 @@ def test_reconciliation_breaks_halt_trading_until_resolved(env):
     assert after.reconciled_at is not None
 
 
-async def _wait_for_lock(connection, fragment: str) -> bool:
+async def _wait_for_transaction_lock(connection, xid: int) -> bool:
     for _ in range(1000):
         waiting = await connection.scalar(text(
-            "SELECT 1 FROM pg_stat_activity "
-            "WHERE datname = current_database() "
-            "AND wait_event_type = 'Lock' "
-            "AND query ILIKE :fragment "
+            "SELECT 1 FROM pg_locks "
+            "WHERE locktype = 'transactionid' "
+            "AND transactionid::text = :xid "
+            "AND NOT granted "
             "LIMIT 1"
-        ), {"fragment": f"%{fragment}%"})
+        ), {"xid": str(xid)})
         if waiting:
             return True
         await asyncio.sleep(0.01)
@@ -1393,6 +1393,7 @@ def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypa
         monkeypatch.setattr(live, "_confirm_password", confirmed)
         locked = asyncio.Event()
         allow_commit = asyncio.Event()
+        breaking_xids = []
 
         async with engine.begin() as connection:
             await connection.execute(update(trading_controls).values(
@@ -1404,6 +1405,7 @@ def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypa
                 assert await live._record_break(
                     connection, None, "missing_exchange_order", f"race-{uuid4()}",
                 )
+                breaking_xids.append(await connection.scalar(text("SELECT txid_current()")))
                 locked.set()
                 await allow_commit.wait()
 
@@ -1411,7 +1413,7 @@ def test_global_resume_rechecks_breaks_after_winning_the_halt_lock(env, monkeypa
         await asyncio.wait_for(locked.wait(), 5)
         resume_task = asyncio.create_task(detail(live.resume_global(engine, Redis(), USER, settings().password)))
         async with engine.connect() as connection:
-            assert await _wait_for_lock(connection, "FROM trading_controls")
+            assert await _wait_for_transaction_lock(connection, breaking_xids[0])
         allow_commit.set()
         blocked = await asyncio.wait_for(resume_task, 5)
         await asyncio.wait_for(breaking_task, 5)
@@ -1434,12 +1436,14 @@ def test_user_resume_rechecks_breaks_after_winning_the_halt_locks(env, monkeypat
             ).values(halted=True))
         locked = asyncio.Event()
         allow_commit = asyncio.Event()
+        breaking_xids = []
 
         async def breaking():
             async with engine.begin() as connection:
                 assert await live._record_break(
                     connection, USER, "missing_exchange_order", f"race-{uuid4()}",
                 )
+                breaking_xids.append(await connection.scalar(text("SELECT txid_current()")))
                 locked.set()
                 await allow_commit.wait()
 
@@ -1447,7 +1451,7 @@ def test_user_resume_rechecks_breaks_after_winning_the_halt_locks(env, monkeypat
         await asyncio.wait_for(locked.wait(), 5)
         resume_task = asyncio.create_task(detail(live.resume_user(engine, Redis(), USER, settings().password)))
         async with engine.connect() as connection:
-            assert await _wait_for_lock(connection, "FROM trading_controls")
+            assert await _wait_for_transaction_lock(connection, breaking_xids[0])
         allow_commit.set()
         blocked = await asyncio.wait_for(resume_task, 5)
         await asyncio.wait_for(breaking_task, 5)

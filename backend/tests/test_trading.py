@@ -8,9 +8,10 @@ from uuid import UUID, uuid4
 import json
 
 import httpx
+from fastapi import HTTPException
 import pytest
 from redis import Redis
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend import auth, bots, market, trading
@@ -76,6 +77,64 @@ def database(operation):
             await engine.dispose()
 
     return asyncio.run(execute())
+
+
+def set_global_halt(value: bool):
+    async def set_value(connection):
+        await connection.execute(
+            update(trading_controls).where(trading_controls.c.id == 1).values(global_halt=value)
+        )
+
+    database(set_value)
+
+
+async def _wait_for_transaction_lock(connection, xid: int, done) -> bool:
+    for _ in range(1000):
+        if done():
+            return False
+        waiting = await connection.scalar(text(
+            "SELECT 1 FROM pg_locks "
+            "WHERE locktype = 'transactionid' "
+            "AND transactionid::text = :xid "
+            "AND NOT granted "
+            "LIMIT 1"
+        ), {"xid": str(xid)})
+        if waiting:
+            return True
+        await asyncio.sleep(0.01)
+    return False
+
+
+async def _race_global_halt(engine, operation):
+    """Run `operation` while an uncommitted global halt owns the control row."""
+    locked = asyncio.Event()
+    allow_commit = asyncio.Event()
+    halt_xids = []
+
+    async def halt():
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            await connection.execute(
+                update(trading_controls).where(trading_controls.c.id == 1).values(global_halt=True)
+            )
+            halt_xids.append(await connection.scalar(text("SELECT txid_current()")))
+            locked.set()
+            await allow_commit.wait()
+            await transaction.commit()
+
+    halt_task = asyncio.create_task(halt())
+    await asyncio.wait_for(locked.wait(), 5)
+    operation_task = asyncio.create_task(operation())
+    try:
+        async with engine.connect() as monitor:
+            lock_seen = await _wait_for_transaction_lock(
+                monitor, halt_xids[0], operation_task.done
+            )
+    finally:
+        allow_commit.set()
+    result = await asyncio.wait_for(operation_task, 5)
+    await asyncio.wait_for(halt_task, 5)
+    return lock_seen, result
 
 
 @pytest.fixture(autouse=True)
@@ -791,6 +850,82 @@ def test_stop_limit_triggers_and_fills_in_same_match_pass(client, headers):
         asyncio.run(engine.dispose())
     order = client.get("/paper/orders?status=filled", headers=headers).json()["orders"][0]
     assert order["triggered_at"] is not None
+
+
+def test_order_placement_serializes_with_a_committing_global_halt():
+    username = auth.admin_username()
+    set_global_halt(False)
+    engine = create_engine()
+
+    async def scenario():
+        try:
+            books = trading.Books(books={"BTCUSDT": {
+                "bids": [(Decimal("99"), Decimal("1000"))],
+                "asks": [(Decimal("101"), Decimal("1000"))],
+            }})
+
+            async def place():
+                try:
+                    order = await trading.create_order(engine, username, PaperOrderRequest(
+                        symbol="BTCUSDT", side="BUY", type="LIMIT",
+                        quantity="0.1", limit_price="100",
+                    ), books)
+                    return 201, order.status
+                except HTTPException as error:
+                    return error.status_code, error.detail
+
+            lock_seen, outcome = await _race_global_halt(engine, place)
+            async with engine.connect() as connection:
+                orders = (await connection.execute(
+                    select(paper_trade_orders.c.id).where(paper_trade_orders.c.username == username)
+                )).all()
+            return lock_seen, outcome, len(orders)
+        finally:
+            await engine.dispose()
+
+    try:
+        assert asyncio.run(scenario()) == (True, (409, "global_halt"), 0)
+    finally:
+        set_global_halt(False)
+
+
+def test_matching_serializes_with_a_committing_global_halt():
+    username = auth.admin_username()
+    set_global_halt(False)
+    # Keep the worker's shared Redis book non-crossing while this test controls the injected book.
+    set_book(bid="99", ask="120")
+    engine = create_engine()
+
+    async def scenario():
+        try:
+            book = {
+                "bids": [(Decimal("99"), Decimal("1000"))],
+                "asks": [(Decimal("120"), Decimal("1000"))],
+            }
+            books = trading.Books(books={"BTCUSDT": book})
+            order = await trading.create_order(engine, username, PaperOrderRequest(
+                symbol="BTCUSDT", side="BUY", type="LIMIT",
+                quantity="0.1", limit_price="100",
+            ), books)
+            assert order.status == "open"
+            book["asks"] = [(Decimal("99"), Decimal("1000"))]
+
+            async def match():
+                return await trading._match_limit_orders(engine, books)
+
+            lock_seen, matched = await _race_global_halt(engine, match)
+            async with engine.connect() as connection:
+                status = await connection.scalar(
+                    select(paper_trade_orders.c.status).where(paper_trade_orders.c.id == order.id)
+                )
+            return lock_seen, matched, status
+        finally:
+            await engine.dispose()
+
+    try:
+        assert asyncio.run(scenario()) == (True, 0, "open")
+    finally:
+        set_global_halt(False)
 
 
 def test_global_halt_prevents_matching_and_stop_triggers(client, headers):
