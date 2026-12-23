@@ -28,8 +28,7 @@ async def snapshot(engine, username):
         halted = await connection.scalar(select(paper_risk_settings.c.halted).where(
             paper_risk_settings.c.username == username))
         alerts = (await connection.execute(select(
-            func.count().filter(ops_alerts.c.status == "open"), func.max(ops_alerts.c.opened_at),
-            func.max(ops_alerts.c.resolved_at),
+            func.count().filter(ops_alerts.c.status == "open"), func.max(ops_alerts.c.changed_at),
         ))).one()
     return {"orders": tuple(orders[:2]), "filled": orders[2], "bots": tuple(bot_events), "halted": bool(halted),
             "alerts": tuple(alerts)}
