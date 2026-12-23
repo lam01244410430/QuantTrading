@@ -1,5 +1,7 @@
 # Progress
 
+- Paper risk valuation is fail-closed on incomplete market data: increase-exposure paper orders and BUY limit matches require fresh positive marks for every positive holding, while missing marks neither understate exposure nor create a wrong daily-equity baseline.
+
 - Session authentication is being hardened against malformed token claim types: non-string `jti` values fail closed as invalid credentials before UUID parsing instead of surfacing a server error, while valid persisted sessions keep the same semantics.
 
 - Paper execution-cost evidence is becoming self-describing: the execution-cost API reports the backend process's configured maker/taker fee rates, fixed slippage basis points and depth participation next to measured costs, exposing any mismatch with the intended research protocol without changing execution.

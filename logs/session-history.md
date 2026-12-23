@@ -1692,3 +1692,17 @@ collector, live-trading and bot-source behavior are unchanged.
 Verification: focused backend unit regression passed 4 tests; root offline pytest passed 163
 tests; Ruff passed for the changed files. Full-backend Compose suite was not run locally before
 PR creation; GitHub CI remains the full-suite gate.
+
+## 2026-12-23 — Devin
+
+Implemented fail-closed paper risk valuation on `devin/1798032600-paper-stale-mark-gate`.
+Increase-exposure paper risk checks now require every positive non-USDT holding to have a
+positive 1-minute close no older than five minutes. A missing or stale mark refuses a new BUY
+with `price_unavailable` before an incomplete day-start equity baseline can be written, and the
+limit matcher pauses BUY fills for that account while leaving SELL inventory reduction available.
+Read-only account equity formatting still skips unpriced holdings; production deployment,
+collector, live-trading and bot-source behavior are unchanged.
+
+Verification: Ruff passed for the repository; Compose `backend/tests/test_trading.py` passed
+86 tests; full-backend Compose suite passed 1059 tests with 1 skipped and three existing
+deprecation warnings. Documentation and repository memory were updated in the same change.

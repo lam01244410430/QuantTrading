@@ -179,6 +179,25 @@ async def _equity_usdt(connection, balances: dict[str, dict]) -> Decimal:
     return _quantize(equity)
 
 
+async def _risk_equity_usdt(connection, balances: dict[str, dict], now: datetime) -> tuple[Decimal, tuple[str, ...]]:
+    """Equity used by increase-exposure risk gates, plus positive holdings without a fresh usable mark."""
+    equity = Decimal("0")
+    missing = []
+    fresh_cutoff = now - timedelta(minutes=5)
+    for asset, balance in balances.items():
+        holding = Decimal(balance["free"]) + Decimal(balance["locked"])
+        if asset == QUOTE_ASSET:
+            equity += holding
+        elif holding:
+            row = await _latest_candle(connection, f"{asset}{QUOTE_ASSET}")
+            if row is not None and row.close > 0 and row.open_ts >= fresh_cutoff:
+                with localcontext(ACCOUNTING):
+                    equity += holding * Decimal(row.close)
+            else:
+                missing.append(asset)
+    return _quantize(equity), tuple(sorted(missing))
+
+
 def _state_open_hedge_margin(state) -> Decimal | None:
     """Open hedge margin in one bot state, or None when that state is unsafe to assess."""
     if not isinstance(state, dict):
@@ -584,7 +603,9 @@ async def _place_order(
     if body.side == "BUY":
         if notional > Decimal(settings["max_order_notional_usdt"]):
             raise HTTPException(409, detail="risk_order_notional")
-        current_equity = await _equity_usdt(connection, balances)
+        current_equity, missing_price_assets = await _risk_equity_usdt(connection, balances, now)
+        if missing_price_assets:
+            raise HTTPException(503, detail="price_unavailable")
         start_equity = await ensure_day_snapshot(connection, username, now)
         if start_equity - current_equity >= Decimal(settings["daily_loss_limit_usdt"]):
             raise HTTPException(409, detail="risk_daily_loss")
@@ -945,9 +966,13 @@ async def _match_limit_orders(engine, books: Books) -> int:
                 if settings["halted"]
             }
             for username in usernames:
-                start_equity = await ensure_day_snapshot(connection, username, now)
                 balances = await _account_balances(connection, username)
-                current_equity = await _equity_usdt(connection, balances)
+                current_equity, missing_price_assets = await _risk_equity_usdt(connection, balances, now)
+                if missing_price_assets:
+                    # A buy fill cannot know whether the daily-loss gate is breached.
+                    daily_loss_breached.add(username)
+                    continue
+                start_equity = await ensure_day_snapshot(connection, username, now)
                 if start_equity - current_equity >= Decimal(
                     risk_settings[username]["daily_loss_limit_usdt"]
                 ):

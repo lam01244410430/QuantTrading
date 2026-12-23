@@ -1190,6 +1190,90 @@ def test_daily_loss_blocks_buys_but_allows_sells(client, headers):
     assert sell.status_code == 201, sell.text
 
 
+def test_buy_requires_marks_for_all_existing_holdings(client, headers):
+    insert_btc_bars(price="100", one_minute_price="100")
+    balance(headers, client)
+    username = auth.admin_username()
+    set_balance(username, "DOGE", "1")
+
+    response = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"] == "price_unavailable"
+
+    async def snapshot_rows(connection):
+        return (await connection.execute(
+            select(paper_equity_snapshots.c.day).where(paper_equity_snapshots.c.username == username)
+        )).all()
+    assert database(snapshot_rows) == []
+
+
+def test_risk_equity_flags_a_stale_holding_mark():
+    now = datetime.now(timezone.utc)
+    stale_open = (now - timedelta(minutes=10)).replace(second=0, microsecond=0)
+
+    async def measure(connection):
+        await connection.execute(insert(candles).values(
+            exchange=market.EXCHANGE,
+            market=market.MARKET,
+            symbol="DOGEUSDT",
+            timeframe="1m",
+            open_ts=stale_open,
+            open="0.1", high="0.1", low="0.1", close="0.1",
+            volume="10", is_closed=True, signal=0,
+        ))
+        balances = {
+            "USDT": {"free": Decimal("10000"), "locked": Decimal("0")},
+            "DOGE": {"free": Decimal("1"), "locked": Decimal("0")},
+        }
+        return await trading._risk_equity_usdt(connection, balances, now)
+
+    equity, missing = database(measure)
+    try:
+        assert equity == Decimal("10000.00000000")
+        assert missing == ("DOGE",)
+    finally:
+        database(lambda connection: connection.execute(delete(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == "DOGEUSDT",
+        )))
+
+
+def test_matcher_pauses_buy_when_any_holding_mark_is_missing(client, headers):
+    insert_btc_bars(price="100")
+    set_book(bid="99", ask="101")
+    balance(headers, client)
+    username = auth.admin_username()
+    order = client.post("/paper/orders", headers=headers, json={
+        "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
+    })
+    assert order.status_code == 201, order.text
+    order_id = order.json()["id"]
+    database(lambda connection: connection.execute(delete(paper_equity_snapshots).where(
+        paper_equity_snapshots.c.username == username,
+    )))
+    set_balance(username, "DOGE", "1")
+    set_book(bid="100.5", ask="99.5")
+
+    engine = create_engine()
+    try:
+        assert asyncio.run(trading.match_limit_orders(engine)) == 0
+    finally:
+        asyncio.run(engine.dispose())
+
+    orders = client.get("/paper/orders?limit=50", headers=headers).json()["orders"]
+    assert {row["id"]: row["status"] for row in orders}[order_id] == "open"
+
+    async def snapshot_rows(connection):
+        return (await connection.execute(
+            select(paper_equity_snapshots.c.day).where(paper_equity_snapshots.c.username == username)
+        )).all()
+    assert database(snapshot_rows) == []
+
+
 def test_matcher_pauses_daily_loss_buys_but_fills_sells(client, headers):
     insert_btc_bars(price="100")
     set_book(bid="99", ask="101")
