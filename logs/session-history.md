@@ -1499,3 +1499,9 @@ No bot, holdout or production change.
 - `deploy/backup-postgres.sh` now rejects dumps missing pg_dump's completion marker before upload and writes `qt:backup:heartbeat` only after the encrypted S3 upload succeeds. The key has no TTL: age is evidence, absence is unproven backup.
 - When `QT_BACKUP_S3_BUCKET` is configured for the backend/worker environment, ops health opens a warning if no backup success has ever been proven and a critical `backup.heartbeat` alert after the newest success exceeds 36 hours. Dashboard and Telegram format missing/expired backup states explicitly; deployments without backup configuration stay quiet.
 - `deploy/test-backup-postgres.sh` stubs Compose/AWS and proves encrypted upload arguments, Redis heartbeat write/reply validation, and rejection before upload for an incomplete dump. Core CI now runs the deployment and backup shell regression tests. No production backup, deploy, collector, bot-source or trading behavior was changed.
+
+## 2026-12-23 — Audit-detail redaction hardening
+
+- Independent security review found the audit-log endpoint's defense-in-depth redactor normalized only hyphens and underscores. If a future audit writer accidentally stored a sensitive field with another separator spelling (`api.key`, `session cookie`) or a common unlisted key type, the ops endpoint could expose it despite the documented redaction intent.
+- Key matching now removes non-alphanumeric separators before substring matching and additionally covers passphrases, access/private keys, sessions, cookies and credentials. `key_hint` stays visible by design because audit writes store only the non-secret last-four hint.
+- Regression coverage exercises separator variants, nested credential keys and the intentional `key_hint`/ordinary-field exceptions. API contract and repository memory/log were updated in the same branch. No endpoint scope, audit-write behavior, migration, production, collector, bot-source or trading change.
