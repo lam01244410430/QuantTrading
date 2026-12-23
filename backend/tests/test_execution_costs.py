@@ -363,6 +363,10 @@ def test_execution_costs_api_returns_response_shape(replay_database, monkeypatch
             payload = response.json()
             assert payload["lookback_days"] == 90
             assert payload["min_fills"] == 30
+            assert payload["configured_maker_fee_rate"] == "0.001"
+            assert payload["configured_taker_fee_rate"] == "0.001"
+            assert payload["configured_slippage_bps"] == "0"
+            assert payload["configured_depth_participation"] == "0.25"
             assert payload["overall"]["fills"] == 0
             assert payload["rows"] == []
             assert payload["excluded_no_reference"] == 0

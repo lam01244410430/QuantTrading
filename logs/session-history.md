@@ -1663,3 +1663,19 @@ Verification: Ruff passed for the repository; root pytest passed 163 tests; Comp
 deprecation warning. The focused final regression also passed after the last edit: Compose
 `test_live_risk_update_audits_only_effective_changes` passed 1 test. Full-backend Compose suite
 and GitHub CI were not run locally before PR creation.
+
+## 2026-12-23 — Devin
+
+Implemented paper execution-cost configuration evidence on
+`devin/1798020691-execution-cost-config-evidence`. `GET /api/v1/paper/execution-costs` now exposes
+the backend process's non-secret configured maker/taker fee rates, fixed slippage basis points and
+depth participation beside measured cost summaries, so forward evidence can be compared with the
+intended research cost protocol instead of relying on undocumented deployment environment.
+Execution behavior is unchanged; no schema migration, production deployment, collector,
+live-trading or bot-source change.
+
+Verification: Ruff passed for the repository; root pytest passed 163 tests; Compose
+`backend/tests/test_execution_costs.py` passed 10 tests with one existing FastAPI telemetry
+deprecation warning; web typecheck passed; web tests passed 264 tests. The OpenAPI snapshot was
+regenerated and its contract test passed. Full-backend Compose suite was not run locally before
+PR creation; GitHub CI remains the full-suite gate.

@@ -2388,6 +2388,26 @@
             "title": "Bots",
             "type": "array"
           },
+          "configured_depth_participation": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Configured Depth Participation",
+            "type": "string"
+          },
+          "configured_maker_fee_rate": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Configured Maker Fee Rate",
+            "type": "string"
+          },
+          "configured_slippage_bps": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Configured Slippage Bps",
+            "type": "string"
+          },
+          "configured_taker_fee_rate": {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "title": "Configured Taker Fee Rate",
+            "type": "string"
+          },
           "excluded_no_reference": {
             "title": "Excluded No Reference",
             "type": "integer"
@@ -2438,6 +2458,10 @@
         "required": [
           "lookback_days",
           "min_fills",
+          "configured_maker_fee_rate",
+          "configured_taker_fee_rate",
+          "configured_slippage_bps",
+          "configured_depth_participation",
           "overall",
           "rows",
           "excluded_no_reference"

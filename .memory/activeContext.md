@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Paper execution-cost configuration evidence.** `/api/v1/paper/execution-costs` now exposes the backend process's non-secret configured maker/taker fee rates, fixed slippage basis points and depth participation alongside measured costs, so forward evidence can be compared with the intended research protocol instead of relying on undocumented deployment environment. Execution behavior, production, collector, bot-source and trading mode are unchanged.
+
 **2026-12-23 — Live risk-update audit precision.** Independent audit review found `PUT /api/v1/live/risk` wrote `risk.update` even when the submitted settings were already current, so no-op requests were indistinguishable from effective operator control changes. Updates now compare the locked current row, mutate only changed fields, and audit changed before/after values in the same transaction; numerically unchanged resubmission is a no-op. Password confirmation semantics, live-trading gates, production, collector and bot-source behavior are unchanged.
 
 **2026-12-23 — Audit redaction contract consistency.** Follow-up review found the detailed API contract still described only punctuation-insensitive sensitive-key redaction after Unicode hardening merged. The contract now documents NFKC/casefold normalization and fail-closed redaction for keys that remain non-ASCII; runtime behavior is unchanged. No production deployment, collector start, live-trading or bot-source change.
