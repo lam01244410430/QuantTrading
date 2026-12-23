@@ -357,6 +357,12 @@ async def stream_health(engine, redis, source=SOURCE, group=MONITOR_GROUP, *, no
             market_series_state.c.symbol, market_series_state.c.timeframe))).all()
         dead_letters = await connection.scalar(select(func.count()).select_from(candle_dead_letters).where(
             candle_dead_letters.c.stream == stream))
+        recent_dead_letters = [dict(row) for row in (await connection.execute(select(
+            candle_dead_letters.c.consumer_group, candle_dead_letters.c.message_id, candle_dead_letters.c.event_id,
+            candle_dead_letters.c.error_code, candle_dead_letters.c.deliveries, candle_dead_letters.c.recorded_at,
+        ).where(candle_dead_letters.c.stream == stream).order_by(
+            candle_dead_letters.c.recorded_at.desc(), candle_dead_letters.c.message_id.desc(),
+        ).limit(20))).mappings()]
     # A `live` row whose cursor stopped advancing is stale: the collector that maintains it is gone.
     statuses = [
         "stale" if row.status == "live" and behind(row.last_closed_open_ts, row.timeframe, now) else row.status
@@ -419,4 +425,5 @@ async def stream_health(engine, redis, source=SOURCE, group=MONITOR_GROUP, *, no
             "groups": groups,
         },
         "dead_letters": dead_letters,
+        "recent_dead_letters": recent_dead_letters,
     }

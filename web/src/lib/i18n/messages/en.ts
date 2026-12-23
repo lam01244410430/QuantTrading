@@ -503,6 +503,8 @@ export const en = {
   "stream.relay": "Relay",
   "stream.consumer": "Consumer",
   "stream.notLive": "Not live:",
+  "stream.recentDeadLetters": "Recent dead letters",
+  "stream.deadLetterDetail": "{group} · {error} · {deliveries} deliveries · {message} · {time}",
   "ops.title": "Operations alerts",
   "ops.loading": "Checking collector, worker and candles…",
   "ops.allClear": "Collector, worker, candles and bot decisions are on schedule.",

@@ -644,6 +644,15 @@ class StreamRedis(BaseModel):
     groups: list[StreamGroup]
 
 
+class StreamDeadLetter(BaseModel):
+    consumer_group: str
+    message_id: str
+    event_id: UUID | None
+    error_code: str
+    deliveries: int
+    recorded_at: datetime
+
+
 class StreamHealth(BaseModel):
     exchange: str
     market: str
@@ -655,6 +664,7 @@ class StreamHealth(BaseModel):
     outbox: StreamOutbox
     redis: StreamRedis
     dead_letters: int
+    recent_dead_letters: list[StreamDeadLetter]
 
 
 class OpsCheck(BaseModel):

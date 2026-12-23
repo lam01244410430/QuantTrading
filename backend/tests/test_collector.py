@@ -401,6 +401,14 @@ async def exercise_backlog_drain(engine, redis):
         dead = await rows(engine, select(candle_dead_letters.c.error_code).where(
             candle_dead_letters.c.consumer_group == streams.MONITOR_GROUP))
         assert [row.error_code for row in dead] == ["invalid_event_payload"]
+        health = await streams.stream_health(engine, redis, source)
+        assert health["dead_letters"] == 1
+        assert len(health["recent_dead_letters"]) == 1
+        detail = health["recent_dead_letters"][0]
+        assert detail["consumer_group"] == streams.MONITOR_GROUP
+        assert detail["error_code"] == "invalid_event_payload"
+        assert detail["deliveries"] == paper.MAX_DELIVERIES
+        assert detail["message_id"] and detail["recorded_at"] is not None
     finally:
         await redis.delete(stream)
 

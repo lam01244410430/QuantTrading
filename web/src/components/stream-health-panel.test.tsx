@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatLag, streamState } from "@/components/stream-health-panel";
+import { deadLetterLine, formatLag, streamState } from "@/components/stream-health-panel";
+import { translator } from "@/lib/i18n/translate";
 import type { StreamHealth } from "@/lib/types";
 
 const lag = { p50: null, p95: null, p99: null, samples: 0 };
@@ -13,9 +14,19 @@ const base: StreamHealth = {
   outbox: { unpublished: 0, oldest_unpublished_age_seconds: null },
   redis: { entries: 0, over_max_entries: false, groups: [] },
   dead_letters: 0,
+  recent_dead_letters: [],
 };
 
+const t = translator("en");
+
 describe("stream health panel", () => {
+  it("describes a dead-lettered event for remediation", () => {
+    expect(deadLetterLine(t, {
+      consumer_group: "paper-bots", message_id: "1766-0", event_id: null,
+      error_code: "invalid_event_payload", deliveries: 3, recorded_at: "2026-12-23T02:03:04Z",
+    })).toBe("paper-bots · invalid_event_payload · 3 deliveries · 1766-0 · 2026-12-23 02:03:04Z");
+  });
+
   it("formats missing and measured lag", () => {
     expect(formatLag(null)).toBe("–");
     expect(formatLag(0.123)).toBe("0.12s");

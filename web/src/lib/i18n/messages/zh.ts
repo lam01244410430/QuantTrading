@@ -505,6 +505,8 @@ export const zh: Record<MessageKey, string> = {
   "stream.relay": "转发",
   "stream.consumer": "消费",
   "stream.notLive": "非实时：",
+  "stream.recentDeadLetters": "最近的死信",
+  "stream.deadLetterDetail": "{group} · {error} · 投递 {deliveries} 次 · {message} · {time}",
   "ops.title": "运维告警",
   "ops.loading": "正在检查采集器、worker 和 K 线…",
   "ops.allClear": "采集器、worker、K 线和机器人决策均按时运行。",

@@ -505,6 +505,8 @@ export const vi: Record<MessageKey, string> = {
   "stream.relay": "Chuyển tiếp",
   "stream.consumer": "Tiêu thụ",
   "stream.notLive": "Chưa trực tiếp:",
+  "stream.recentDeadLetters": "Dead-letter gần đây",
+  "stream.deadLetterDetail": "{group} · {error} · {deliveries} lần phát · {message} · {time}",
   "ops.title": "Cảnh báo vận hành",
   "ops.loading": "Đang kiểm tra collector, worker và nến…",
   "ops.allClear": "Collector, worker, nến và quyết định của bot đều đúng lịch.",

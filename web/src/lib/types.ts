@@ -700,6 +700,15 @@ export interface LagPercentiles {
   samples: number;
 }
 
+export interface StreamDeadLetter {
+  consumer_group: string;
+  message_id: string;
+  event_id: string | null;
+  error_code: string;
+  deliveries: number;
+  recorded_at: string;
+}
+
 export interface StreamHealth {
   stream: string;
   collector: {
@@ -725,6 +734,7 @@ export interface StreamHealth {
     groups: { name: string; pending: number; lag: number | null }[];
   };
   dead_letters: number;
+  recent_dead_letters: StreamDeadLetter[];
 }
 
 export interface OpsCheck {
