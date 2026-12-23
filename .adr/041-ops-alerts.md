@@ -37,8 +37,11 @@ No process alerted when the collector or the worker stopped.
   (`qt:worker:heartbeat`, no TTL), backup success heartbeat (`qt:backup:heartbeat`, no TTL)
   when `QT_BACKUP_S3_BUCKET` is configured, closed candles per timeframe, running bots that
   have not decided on a fresh bar, Redis stream consumer lag/pending backlog, and
-  unpublished candle-outbox backlog. Stream checks include entries, reconnects and
-  backfilling series in their detail.
+  unpublished candle-outbox backlog. Stream lag uses the decision-relevant consumer group:
+  `paper-bots` when `QT_BOTS_SOURCE=stream`, otherwise `candle-monitor`; detail keeps both
+  groups' lag/pending so a monitor backlog remains visible without masquerading as a bot outage.
+  A missing consumer group counts as never having consumed the existing entries because groups
+  are created at `0-0`. Stream checks include entries, reconnects and backfilling series in their detail.
 - Every alert has a kind. A lost collector heartbeat with fresh candles is `telemetry`
   (warning: the stream path is down, no data is missing); with stale candles it is `data`
   (critical). Stale candles are `data`; a dead worker cron is `process`; a bot behind

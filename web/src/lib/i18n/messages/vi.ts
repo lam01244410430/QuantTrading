@@ -527,7 +527,7 @@ export const vi: Record<MessageKey, string> = {
   "ops.candles": "Nến {timeframe} cũ quá {grace}: {symbols}.",
   "ops.decisions": "Bot {bot} ({symbol} {interval}) chưa quyết định trên nến {newest}.",
   "ops.decisionsGap": "Bot {bot} ({symbol} {interval}) đang chờ chuỗi nến bị thiếu.",
-  "ops.streamConsumerLag": "Stream consumer trễ {lag} mục, {pending} đang pending; Redis có {entries} mục.",
+  "ops.streamConsumerLag": "Nhóm consumer {group} của stream trễ {lag} mục, {pending} đang pending; Redis có {entries} mục.",
   "ops.streamOutboxBacklog": "Outbox nến có {count} mục chưa phát; mục cũ nhất đã {age}.",
   "ops.unknown": "Kiểm tra vận hành {key} đang lỗi.",
   "ops.never": "chưa từng thấy",

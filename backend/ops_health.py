@@ -69,13 +69,34 @@ async def observe(engine, redis, now):
             func.count(), func.min(candle_outbox.c.created_at),
         ).where(of_source(candle_outbox, SOURCE), candle_outbox.c.published_at.is_(None)))).one()
     stream = paper.stream_for(*SOURCE)
-    groups = await streams.group_info(redis, stream)
-    monitor_group = next((info for info in groups if paper.redis_text(info["name"]) == streams.MONITOR_GROUP), {})
+    entries = await redis.xlen(stream)
+    groups = {
+        paper.redis_text(info["name"]): info
+        for info in await streams.group_info(redis, stream)
+    }
+
+    def group_metrics(name):
+        info = groups.get(name)
+        if info is None:
+            # Groups are created at 0-0: a missing group means every existing entry is undelivered.
+            return {"lag": entries, "pending": 0}
+        return {"lag": max(int(info.get("lag") or 0), 0), "pending": int(info.get("pending") or 0)}
+
+    monitor_metrics = group_metrics(streams.MONITOR_GROUP)
+    bots_metrics = group_metrics(streams.BOTS_GROUP)
+    bots_stream = environ.get("QT_BOTS_SOURCE", "cron") == "stream"
+    consumer_group = streams.BOTS_GROUP if bots_stream else streams.MONITOR_GROUP
+    primary_metrics = bots_metrics if bots_stream else monitor_metrics
     reconnects = await redis.hget(stats_key(), "reconnects")
     stream_state = {
-        "entries": await redis.xlen(stream),
-        "consumer_lag": max(int(monitor_group.get("lag") or 0), 0),
-        "consumer_pending": int(monitor_group.get("pending") or 0),
+        "entries": entries,
+        "consumer_group": consumer_group,
+        "consumer_lag": primary_metrics["lag"],
+        "consumer_pending": primary_metrics["pending"],
+        "monitor_consumer_lag": monitor_metrics["lag"],
+        "monitor_consumer_pending": monitor_metrics["pending"],
+        "bots_consumer_lag": bots_metrics["lag"],
+        "bots_consumer_pending": bots_metrics["pending"],
         "outbox_unpublished": int(unpublished),
         "oldest_unpublished": oldest_unpublished,
         "reconnects": int(paper.redis_text(reconnects) or 0) if reconnects else 0,
@@ -87,7 +108,7 @@ async def observe(engine, redis, now):
         "series": series, "latest": latest, "bots": bots, "stream": stream_state,
         "market_sync": environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0",
         "worker_cron": environ.get("QT_DISABLE_WORKER_CRON", "0") != "1",
-        "bots_stream": environ.get("QT_BOTS_SOURCE", "cron") == "stream",
+        "bots_stream": bots_stream,
     }
 
 
@@ -122,8 +143,13 @@ def evaluate(observed, now):
     stream_severity = "critical" if observed.get("bots_stream") else "warning"
     stream_detail = {
         "entries": stream.get("entries", 0),
+        "consumer_group": stream.get("consumer_group", streams.MONITOR_GROUP),
         "consumer_lag": stream.get("consumer_lag", 0),
         "consumer_pending": stream.get("consumer_pending", 0),
+        "monitor_consumer_lag": stream.get("monitor_consumer_lag", 0),
+        "monitor_consumer_pending": stream.get("monitor_consumer_pending", 0),
+        "bots_consumer_lag": stream.get("bots_consumer_lag", 0),
+        "bots_consumer_pending": stream.get("bots_consumer_pending", 0),
         "outbox_unpublished": stream.get("outbox_unpublished", 0),
         "reconnects": stream.get("reconnects", 0),
         "backfilling_series": sum(status == "backfilling" for status in observed["series"].values()),

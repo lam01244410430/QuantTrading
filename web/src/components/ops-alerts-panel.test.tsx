@@ -42,8 +42,8 @@ suite("ops alerts panel", () => {
     })).toBe("Bot J1 4h (BTCUSDT 4h) has not decided on the 2026-12-21 04:00Z candle.");
     expect(describe(t, {
       key: "stream.consumer_lag", kind: "telemetry", severity: "warning",
-      detail: { consumer_lag: 501, consumer_pending: 12, entries: 30000 },
-    })).toBe("Stream consumer lag is 501 entries with 12 pending; Redis holds 30000 entries.");
+      detail: { consumer_group: "paper-bots", consumer_lag: 501, consumer_pending: 12, entries: 30000 },
+    })).toBe("Stream consumer group paper-bots lag is 501 entries with 12 pending; Redis holds 30000 entries.");
     expect(describe(t, {
       key: "stream.outbox_backlog", kind: "telemetry", severity: "warning",
       detail: { outbox_unpublished: 101, oldest_unpublished_age_seconds: 400 },

@@ -95,7 +95,8 @@ def ops_alert_line(
         what = (f"bot {detail.get('bot')} ({detail.get('symbol')} {detail.get('interval')}) chưa quyết định, "
                 f"nến đã xử lý cuối {detail.get('last_decision_open')}")
     elif key == "stream.consumer_lag":
-        what = (f"stream lag consumer {detail.get('consumer_lag')} mục, "
+        group = detail.get("consumer_group") or "candle-monitor"
+        what = (f"stream lag consumer {group} {detail.get('consumer_lag')} mục, "
                 f"pending {detail.get('consumer_pending')}, Redis {detail.get('entries')} mục")
     elif key == "stream.outbox_backlog":
         what = (f"outbox nến chưa phát {detail.get('outbox_unpublished')} mục, "
