@@ -175,6 +175,9 @@ def test_relay_recovers_a_lost_stream_write(replay_database):
             assert await paper.replay_candle(engine, source[0], source) == 1
             assert await paper.relay_next(engine, redis, stream)
             [(lost_id, payload)] = await redis.xrange(stream)
+            stored = await scalar(engine, select(candle_outbox.c.stream_message_id).where(
+                candle_outbox.c.open_ts == source[0]["open_ts"], candle_outbox.c.timeframe == "15m"))
+            assert stored == paper.redis_text(lost_id)
             assert await redis.xdel(stream, lost_id) == 1
             assert not await paper.relay_next(engine, redis, stream)
             async with engine.begin() as connection:
@@ -185,6 +188,9 @@ def test_relay_recovers_a_lost_stream_write(replay_database):
             [(recovered_id, recovered_payload)] = await redis.xrange(stream)
             assert recovered_id != lost_id
             assert payload == recovered_payload
+            stored = await scalar(engine, select(candle_outbox.c.stream_message_id).where(
+                candle_outbox.c.open_ts == source[0]["open_ts"], candle_outbox.c.timeframe == "15m"))
+            assert stored == paper.redis_text(recovered_id)
             assert await paper.consume(engine, redis, "recovered", stream) == 1
             assert await count(engine, paper_orders) == 1
             as_of = datetime.now(timezone.utc) + timedelta(seconds=2)

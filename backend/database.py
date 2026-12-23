@@ -85,6 +85,7 @@ candle_outbox = Table(
     Column("timeframe", String(8), nullable=False),
     Column("open_ts", DateTime(timezone=True), nullable=False),
     Column("published_at", DateTime(timezone=True)),
+    Column("stream_message_id", String(64)),
     Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     UniqueConstraint(*candle_identity),
 )

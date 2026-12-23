@@ -454,7 +454,7 @@ class Collector:
                 if now >= next_republish:
                     next_republish = now + republish_seconds
                     moved += await streams.republish_stale(
-                        self.engine, self.redis, ack_timeout=republish_seconds,
+                        self.engine, self.redis, groups=self.groups, ack_timeout=republish_seconds,
                         max_entries=self.config.max_entries,
                     )
             except asyncio.CancelledError:
