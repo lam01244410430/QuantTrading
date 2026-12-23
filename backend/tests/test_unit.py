@@ -120,6 +120,19 @@ def test_password_hash_is_salted():
     assert not auth.verify_password("incorrect", first)
 
 
+@pytest.mark.parametrize("encoded", [
+    None,
+    "test",
+    "00:11",
+    "00" * 16,
+    ("00" * 16) + ":" + "11",
+    ("00" * 16) + ":" + ("zz" * 32),
+    ("00" * 16) + ":" + ("11" * 32) + ":extra",
+])
+def test_verify_password_rejects_malformed_stored_hash(encoded):
+    assert not auth.verify_password("test-only local credential", encoded)
+
+
 @pytest.mark.parametrize("jti", [None, 1, [], {}])
 def test_authenticate_rejects_nonstring_jti_without_server_error(monkeypatch, jti):
     monkeypatch.setenv("QT_ADMIN_USERNAME", "unit-admin")

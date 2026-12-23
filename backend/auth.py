@@ -49,8 +49,17 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, encoded: str) -> bool:
-    salt, digest = encoded.split(":")
-    return compare_digest(_digest(password, bytes.fromhex(salt)), bytes.fromhex(digest))
+    if not isinstance(encoded, str):
+        return False
+    try:
+        salt_text, digest_text = encoded.split(":")
+        if len(salt_text) != 32 or len(digest_text) != 64:
+            return False
+        salt = bytes.fromhex(salt_text)
+        digest = bytes.fromhex(digest_text)
+    except ValueError:
+        return False
+    return compare_digest(_digest(password, salt), digest)
 
 
 def session_digest(sid: UUID) -> str:
