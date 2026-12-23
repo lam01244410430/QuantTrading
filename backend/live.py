@@ -1047,11 +1047,13 @@ async def _reconcile_account(engine, adapter, others: tuple[str, ...]) -> int:
                 live_orders.c.updated_at > _now() - FILL_SYNC_WINDOW, mine(live_orders.c.username),
             )
         )).mappings().all()
+    fill_sync_failed = False
     for current in unsynced:
         try:
             await _sync_fills(engine, adapter, current)
         except (ExchangeError, ExchangeUnavailable):
             await _adapter_failed(engine, adapter)
+            fill_sync_failed = True
             break
         async with engine.begin() as connection:
             stored = await connection.scalar(
@@ -1076,9 +1078,10 @@ async def _reconcile_account(engine, adapter, others: tuple[str, ...]) -> int:
                     connection, adapter.owner, "unknown_exchange_order", str(remote["orderId"]),
                     symbol=remote.get("symbol"), side=remote.get("side"),
                 )
-        await _adapter_ok(connection, adapter)
-        await connection.execute(
-            update(trading_controls).where(trading_controls.c.id == 1).values(reconciled_at=_now())
-        )
+        if not fill_sync_failed:
+            await _adapter_ok(connection, adapter)
+            await connection.execute(
+                update(trading_controls).where(trading_controls.c.id == 1).values(reconciled_at=_now())
+            )
     await _snapshot_equity(engine, adapter, mine)
     return breaks

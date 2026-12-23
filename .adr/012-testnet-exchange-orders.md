@@ -101,3 +101,10 @@ daily-loss checks would otherwise be understated. The incomplete valuation is al
 as the day's equity baseline. Sells remain checked only up to the balance check, so reducing
 Spot inventory stays possible while unrelated market data is incomplete. Zero balances do not
 require a mark.
+
+## Amendment (2026-12-23): fill-sync failure accounting
+
+A failure to read trades during fill synchronization is an adapter failure for the whole
+reconciliation pass. It increments the same consecutive-failure counter as order-state reads,
+is not reset merely because the earlier open-order read succeeded, and does not update
+`reconciled_at`; only a pass whose fill synchronization completes can mark the mirror fresh.

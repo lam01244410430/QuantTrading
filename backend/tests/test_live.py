@@ -1226,6 +1226,35 @@ def test_repeated_adapter_failures_halt_exchange_orders_but_not_paper(env):
     assert placed.status == "new"
 
 
+def test_fill_sync_adapter_failures_accumulate_until_the_exchange_halt(env):
+    async def scenario(engine, adapter):
+        await live.update_risk(engine, Redis(), USER, settings())
+        order = await live.place_order(engine, adapter, USER, market())
+        async with engine.begin() as connection:
+            await connection.execute(delete(live_fills).where(live_fills.c.order_id == order.id))
+
+        async def unavailable_trades(_symbol, _order_id):
+            raise exchange.ExchangeUnavailable("trade read unavailable")
+
+        adapter.my_trades = unavailable_trades
+        states = []
+        for _ in range(live.MAX_ADAPTER_FAILURES):
+            await live.reconcile(engine, adapter)
+            async with engine.connect() as connection:
+                states.append(tuple((await connection.execute(select(
+                    trading_controls.c.adapter_failures, trading_controls.c.exchange_halt,
+                ))).one()))
+        async with engine.connect() as connection:
+            reconciled_at = await connection.scalar(select(trading_controls.c.reconciled_at))
+        return states, reconciled_at
+
+    states, reconciled_at = env.run(scenario)
+    assert states == [
+        (count, count == live.MAX_ADAPTER_FAILURES) for count in range(1, live.MAX_ADAPTER_FAILURES + 1)
+    ]
+    assert reconciled_at is None
+
+
 def test_sandbox_switch_waits_for_open_orders_and_resets_the_day_baseline(env, monkeypatch):
     async def scenario(engine, adapter):
         await live.update_risk(engine, Redis(), USER, settings())
