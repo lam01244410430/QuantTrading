@@ -1004,5 +1004,6 @@ cancellation confirmed by the current request from an order the exchange reports
 or never submitted. Only the confirmed cancellation writes `order.cancel` and counts in halt
 `cancelled_orders`; already-settled orders are neither counted as cancellations nor as failed
 cancels. A cancel whose outcome or remaining exchange-active state is unresolved still fails closed
-as unavailable. Runtime order placement, production deployment, collector, live-trading and
-bot-source behavior are unchanged.
+as unavailable; an acknowledged mirrored order missing from the exchange is unresolved rather than
+being mislabeled never-submitted. Runtime order placement, production deployment, collector,
+live-trading and bot-source behavior are unchanged.

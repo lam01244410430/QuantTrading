@@ -1833,11 +1833,12 @@ cancellations. `_cancel_at_exchange` now distinguishes confirmed cancellation, p
 unknown outcome. Only confirmed cancellation writes `order.cancel` and increments halt
 `cancelled_orders`; prior settlement is neither a cancellation nor a failed cancel. Missing
 credentials, an indeterminate outcome, or a follow-up read that still shows an exchange-active or
-unrecognized order state count as failed rather than pretending the sweep settled the order. Direct
-cancel responses and fail-closed unknown behavior are otherwise unchanged. Runtime order placement,
-production deployment, collector, live-trading and bot-source behavior are unchanged.
+unrecognized order state count as failed rather than pretending the sweep settled the order. An
+acknowledged mirrored order missing from the exchange is likewise unresolved rather than mislabeled
+never-submitted. Direct cancel responses and fail-closed unknown behavior are otherwise unchanged.
+Runtime order placement, production deployment, collector, live-trading and bot-source behavior are
+unchanged.
 
-Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests. The
-Compose-backed regression could not run locally because the QuantTrading TimescaleDB/Compose stack is
-not running on this VM; GitHub CI remains the full-suite gate. Documentation and repository memory
-were updated in the same change.
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+three targeted Compose regressions passed, and the full Compose `backend/tests/test_live.py` suite
+passed 86 tests. Documentation and repository memory were updated in the same change.
