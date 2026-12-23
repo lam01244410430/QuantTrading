@@ -2,6 +2,19 @@
 
 ## 2026-12-23 — Devin
 
+Implemented user trading-resume audit precision on
+`devin/1798029657-user-resume-noop`. Repeating `POST /live/risk/resume` while neither the user halt
+nor a stored credential-failure count remains is now a no-op rather than a fabricated `risk.resume`
+intervention. Effective resumes still clear both states and audit once under the locked user risk
+row and credential row; password confirmation and open-reconciliation-break blocking are unchanged.
+No schema migration, production deployment, collector start, live-trading or bot-source change.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+full Compose `backend/tests/test_live.py` suite passed 83 tests. The API contract and repository
+memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
 Implemented stale-mark regression test isolation on
 `devin/1798027712-stale-mark-test-isolation`. The risk-equity test previously inserted a stale DOGEUSDT one-minute candle into the shared Compose database. A reused
 database could already contain that real series at the same minute, so the insert collided before
