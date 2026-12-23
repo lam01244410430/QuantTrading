@@ -1913,3 +1913,22 @@ behavior are unchanged.
 Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
 focused Compose regression passed, and full Compose `backend/tests/test_trading.py` passed 90
 tests. Documentation, ADR 039 and repository memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented live resume/open-reconciliation-break race serialization on
+`devin/1798034309-resume-break-race`. User and global resume previously checked unresolved
+breaks before locking their halt state. A reconciliation transaction could therefore commit
+after that check but before resume won the lock; if the halt was already set, the conditional
+halt update did not even acquire the row lock, so final state could be resumed with an open
+break. Resume now performs the open-break gate only after winning the shared control lock (plus
+the user-settings lock for user resume), and `_record_break` holds those locks through commit even
+when the halt update is already a no-op. Runtime order placement, production deployment,
+collector, live-trading and bot-source behavior are unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests.
+The two lock-order regressions were exercised against a scratch PostgreSQL database with the
+minimal live tables, and both user/global races blocked with `409 open_reconciliation_breaks`
+while preserving the halt. The full Compose backend suite could not run locally because the
+QuantTrading TimescaleDB/Compose stack is not running on this VM; GitHub CI remains the
+full-suite gate. Repository memory was updated in the same change.

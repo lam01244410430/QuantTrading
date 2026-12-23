@@ -101,8 +101,9 @@ async def _settings(connection, username: str, *, lock: bool = False):
     return (await connection.execute(query.with_for_update() if lock else query)).mappings().one()
 
 
-async def _controls(connection):
-    return (await connection.execute(select(trading_controls).where(trading_controls.c.id == 1))).mappings().one()
+async def _controls(connection, *, lock: bool = False):
+    query = select(trading_controls).where(trading_controls.c.id == 1)
+    return (await connection.execute(query.with_for_update() if lock else query)).mappings().one()
 
 
 def _risk_model(row) -> LiveRiskStatus:
@@ -887,14 +888,17 @@ async def halt_user(engine, adapter, username: str, reason: str = "manual") -> L
 async def resume_user(engine, redis, username: str, password) -> LiveRiskStatus:
     async with engine.begin() as connection:
         await _confirm_password(connection, redis, username, password)
-        if await _open_breaks(connection):
-            raise HTTPException(409, detail="open_reconciliation_breaks")
+        await _controls(connection, lock=True)
         settings_row = await _settings(connection, username, lock=True)
         credential_failures = await connection.scalar(
             select(exchange_credentials.c.failures)
             .where(exchange_credentials.c.username == username)
             .with_for_update()
         )
+        # A break commits its halt under the same row lock. Check only after that lock so a
+        # concurrently committed break cannot be missed because it was invisible before the wait.
+        if await _open_breaks(connection):
+            raise HTTPException(409, detail="open_reconciliation_breaks")
         effective = settings_row["halted"] or bool(credential_failures)
         if settings_row["halted"]:
             await connection.execute(
@@ -925,11 +929,11 @@ async def halt_global(engine, source, username: str, reason: str = "manual") -> 
 async def resume_global(engine, redis, username: str, password) -> TradingControls:
     async with engine.begin() as connection:
         await _confirm_password(connection, redis, username, password)
+        controls = await _controls(connection, lock=True)
+        # Same ordering as user resume: the break transaction commits its halt under this lock,
+        # so the open-break gate is reliable only once the lock has been won.
         if await _open_breaks(connection):
             raise HTTPException(409, detail="open_reconciliation_breaks")
-        controls = (await connection.execute(
-            select(trading_controls).where(trading_controls.c.id == 1).with_for_update()
-        )).mappings().one()
         effective = any((
             controls["global_halt"],
             controls["exchange_halt"],
@@ -975,6 +979,11 @@ async def _record_break(connection, username: str | None, kind: str, ref: str, *
     )
     if created is None:
         return False
+    # Hold the same rows resume locks, even when the halt update below is already a no-op.
+    # Only then can a committed break never slip past resume's post-lock open-break check.
+    await _controls(connection, lock=True)
+    if username is not None:
+        await _settings(connection, username, lock=True)
     # A known owner is halted; an order nobody here placed halts everything.
     if username is None:
         await _set_global_halt(connection, "system", f"reconciliation_{kind}"[:64])
