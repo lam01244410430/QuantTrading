@@ -207,6 +207,16 @@ async def exercise_lifecycle(engine, redis):
     row = await alert("worker.heartbeat")
     assert (row.status, row.opened_at, row.last_seen_at, row.detail) == ("open", start, later, {"age": 260})
     assert row.changed_at == start  # a refresh is not a state change
+    # A kind/severity change is material even while the incident stays open; otherwise a
+    # collector telemetry warning could become critical data loss without Telegram noticing.
+    escalated_at = start + timedelta(seconds=90)
+    collector = {**collector, "kind": "data", "severity": "critical"}
+    assert await ops_health.record(engine, [worker, collector], escalated_at) == [
+        ("changed", "collector.heartbeat", "critical")]
+    row = await alert("collector.heartbeat")
+    assert (row.kind, row.severity, row.opened_at, row.changed_at, row.last_seen_at) == (
+        "data", "critical", start, escalated_at, escalated_at)
+    assert await ops_health.record(engine, [worker, collector], escalated_at + timedelta(seconds=10)) == []
     # Recovery resolves only what passes.
     assert await ops_health.record(engine, [collector], start + timedelta(minutes=2)) == [
         ("resolved", "worker.heartbeat", "critical")]

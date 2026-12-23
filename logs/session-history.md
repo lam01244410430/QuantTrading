@@ -1517,3 +1517,9 @@ No bot, holdout or production change.
 - Independent collector review found Redis can report `XINFO GROUPS` `lag=NULL` when the group's entries-read cursor cannot be compared with the stream (verified locally after `XGROUP SETID` to a future ID). Normalizing that value with `or 0` made an unknown consumer backlog look completely caught up.
 - Stream group metrics now treat unknown lag as all existing entries potentially undelivered, expose `lag_unknown` in consumer detail, and preserve the existing missing-group behavior. Regression coverage includes pure metric normalization and a Compose Redis `XGROUP SETID` scenario.
 - No production deployment, collector start, bot-source switch or trading behavior change.
+
+## 2026-12-23 — Ops alert escalation visibility
+
+- Independent ops review found that `ops_alerts.changed_at` moved only when an alert opened, reopened or resolved. If a collector heartbeat began as telemetry/warning and candles then went stale, the same open row became data/critical through a silent refresh, so Telegram and SSE consumers had no state-change signal for the escalation.
+- Alert recording now treats a kind/severity change on an open row as a material change: it updates `changed_at` and logs a `changed` transition while preserving the original `opened_at` and reopen count. Detail-only refreshes still only update `last_seen_at` and remain non-transitions.
+- Compose lifecycle regression coverage proves escalation is emitted once, repeated identical failures do not repeat it, and the existing resolve/reopen behavior is unchanged. No schema, production, collector, bot-source or trading behavior change.

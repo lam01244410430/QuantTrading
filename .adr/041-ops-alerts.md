@@ -47,12 +47,15 @@ No process alerted when the collector or the worker stopped.
   (critical). Stale candles are `data`; a dead worker cron is `process`; a bot behind
   fresh candles is `decisions` (or `data` when its series is in `gap`).
 - Both survivors sweep: the worker cron every minute at second 25 and the collector
-  maintenance loop every minute. An open alert is refreshed, not reopened. A check that
-  passes resolves the alert; a relapse within 15 minutes reopens the same incident
-  (`reopen_count`). `GET /api/v1/ops/alerts` re-evaluates on read, so the dashboard shows
-  failures even when no sweeper is left, and the SSE stream emits `ops.alert` on changes.
-  Stream backlog is `telemetry`/warning while bots use REST cron and becomes
-  `process`/critical when `QT_BOTS_SOURCE=stream` makes decisions depend on it.
+  maintenance loop every minute. An unchanged open alert is refreshed, not reopened. A
+  material kind/severity change while it remains open updates `changed_at` so escalation
+  (for example collector telemetry becoming critical data loss as candles go stale) is
+  forwarded instead of silent. A check that passes resolves the alert; a relapse within
+  15 minutes reopens the same incident (`reopen_count`). `GET /api/v1/ops/alerts`
+  re-evaluates on read, so the dashboard shows failures even when no sweeper is left,
+  and the SSE stream emits `ops.alert` on changes. Stream backlog is `telemetry`/warning
+  while bots use REST cron and becomes `process`/critical when `QT_BOTS_SOURCE=stream`
+  makes decisions depend on it.
 
 ### Thresholds
 
@@ -69,9 +72,10 @@ No process alerted when the collector or the worker stopped.
 ## Consequences
 
 - Alerts show in the application (dashboard panel, SSE refetch, log lines). Every state
-  change (opened, reopened, resolved) is also forwarded by the existing Telegram tick when
-  its token and chat are configured: `changed_at` (migration `0039`) marks the change and
-  the tick's cursor window delivers it once, retrying after a failed send. No new secret.
+  change (opened, materially changed, reopened, resolved) is also forwarded by the existing
+  Telegram tick when its token and chat are configured: `changed_at` (migration `0039`)
+  marks the change and the tick's cursor window delivers it once, retrying after a failed
+  send. No new secret.
 - Deployments without the collector and without market sync raise no collector or
   candle alert. When worker cron is enabled, a completely missing worker heartbeat is a
   warning (startup/Redis-reset ambiguity), while a heartbeat older than the limit is

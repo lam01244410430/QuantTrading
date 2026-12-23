@@ -876,3 +876,8 @@ Stream alert group fidelity (2026-12-23): ops health now distinguishes `candle-m
 from `paper-bots` lag. When bots use stream mode, `paper-bots` is the decision-critical
 alerting group; a missing consumer group counts existing entries as undelivered. This is
 code-only and does not enable the collector or stream bot source.
+
+Ops alert escalation visibility (2026-12-23): a material kind/severity change on an already
+open alert now updates `changed_at`, so Telegram and SSE consumers can observe collector
+telemetry escalating to critical data loss. Detail-only refreshes still do not create
+transitions. This is code-only and does not change production or trading behavior.
