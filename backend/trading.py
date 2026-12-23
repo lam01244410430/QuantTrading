@@ -902,12 +902,12 @@ async def resume_paper_trading(engine, username: str) -> PaperRiskStatus:
             .where(paper_risk_settings.c.username == username)
             .with_for_update()
         )
-        await connection.execute(
-            update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
-                halted=False, halted_at=None, updated_at=now,
-            )
-        )
         if halted_before:
+            await connection.execute(
+                update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
+                    halted=False, halted_at=None, updated_at=now,
+                )
+            )
             await connection.execute(insert(audit_log).values(
                 username=username,
                 action="paper.resume",
