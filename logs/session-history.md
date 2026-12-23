@@ -1601,3 +1601,20 @@ No bot, holdout or production change.
 - Follow-up ADR 039 review found that only hedge-cap changes wrote intervention rows, while max order notional, max position and daily-loss limit changes could alter forward evidence behavior without an audit record.
 - Effective changes to any paper risk limit now append one `paper.risk.update` row in the same transaction, with only changed before/after decimal fields, operator reason and evidence-window split guidance. Re-submitting unchanged values creates no intervention row.
 - Regression coverage proves hedge-cap and non-cap audit payloads plus the unchanged-update no-op. ADR 039, API documentation and repository memory were amended. No schema, production deployment, collector start, bot-source or trading-mode change.
+
+## 2026-12-23 — Devin
+
+Implemented manual paper-order intervention auditing under ADR 039 on
+`devin/1798017263-manual-paper-order-audit`. Successful manual order creation now writes one
+transaction-local `paper.order.create` row, while operator cancellation writes `paper.order.cancel`
+including when the target order was bot-generated. Details carry order/bot identity, order shape,
+operator reason, before/after status and evidence-window split-or-invalidate guidance. Rejected
+orders do not fabricate interventions; bot-created order creation remains represented by bot
+intents/events, and halt cancellations remain represented by the halt intervention. Updated ADR 039,
+API contracts and memory in the same change. No schema migration, production deployment, collector,
+live-trading or bot-source change.
+
+Verification: Ruff passed for the changed backend files; root pytest passed 163 tests; Compose
+`backend/tests/test_trading.py` passed 83 tests in 128.50s with one existing FastAPI telemetry
+deprecation warning. Full-backend Compose suite and GitHub CI were not yet run locally before PR
+creation.

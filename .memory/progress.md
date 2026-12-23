@@ -1,5 +1,8 @@
 # Progress
 
+- Manual paper-order interventions are becoming explicitly auditable under ADR 039: successful manual creation writes `paper.order.create`, while operator cancellation writes `paper.order.cancel` with order/bot-target identity and before/after status. Rejected orders do not fabricate interventions, and bot-created order creation remains attributable through bot intents/events rather than duplicated as a manual intervention.
+
+
 - Audit-detail redaction is being hardened against realistic key spellings: punctuation-insensitive normalization closes separator bypasses such as `api.key`, and the defensive matcher covers passphrases, access/private keys, sessions, cookies and credentials while intentionally non-secret key hints remain visible.
 
 
