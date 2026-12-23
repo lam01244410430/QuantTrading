@@ -354,3 +354,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Worker container health check fix: lightweight Redis-only healthcheck plus independent `qt:worker:arq-health` sentinel avoids heavyweight healthcheck imports and polling-loop heartbeat expiry; PR in review, not deployed.
 - [x] Collector lightweight container healthcheck: Compose reads the collector heartbeat through `backend.collector_healthcheck` instead of importing the full collector stack; PR in review, not deployed.
 - [x] Backup observability/integrity: backup script rejects incomplete pg_dump output, writes success heartbeat after encrypted S3 upload, ops alerts monitor configured backups, and shell regression tests run in CI; not deployed.
+- [x] Stream alert group fidelity: ops health measures monitor and paper-bot consumer groups separately, uses the decision-relevant group in stream mode, and names the group in operator/Telegram text; not deployed.

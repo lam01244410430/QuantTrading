@@ -49,6 +49,7 @@ export function describe(t: Translate, check: OpsCheck) {
   }
   if (check.key === "stream.consumer_lag") {
     return t("ops.streamConsumerLag", {
+      group: String(d.consumer_group ?? "candle-monitor"),
       lag: Number(d.consumer_lag ?? 0), pending: Number(d.consumer_pending ?? 0), entries: Number(d.entries ?? 0),
     });
   }

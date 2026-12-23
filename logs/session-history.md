@@ -1505,3 +1505,9 @@ No bot, holdout or production change.
 - Independent security review found the audit-log endpoint's defense-in-depth redactor normalized only hyphens and underscores. If a future audit writer accidentally stored a sensitive field with another separator spelling (`api.key`, `session cookie`) or a common unlisted key type, the ops endpoint could expose it despite the documented redaction intent.
 - Key matching now removes non-alphanumeric separators before substring matching and additionally covers passphrases, access/private keys, sessions, cookies and credentials. `key_hint` stays visible by design because audit writes store only the non-secret last-four hint.
 - Regression coverage exercises separator variants, nested credential keys and the intentional `key_hint`/ordinary-field exceptions. API contract and repository memory/log were updated in the same branch. No endpoint scope, audit-write behavior, migration, production, collector, bot-source or trading change.
+
+## 2026-12-23 — Stream alert consumer-group fidelity
+
+- Independent collector review found that ops health escalated stream backlog severity when `QT_BOTS_SOURCE=stream`, but still measured only the side-effect-free `candle-monitor` group. A lagging `paper-bots` group could therefore leave stream-dependent bots without decisions while the decisive alert stayed absent.
+- Stream observation now measures both consumer groups, treats a missing group as never having consumed existing entries, chooses `paper-bots` as the alert-driving group when bots use stream mode, and includes per-group lag/pending detail. Dashboard and Telegram stream-lag text names the consumer group.
+- Compose regression coverage creates divergent group progress and proves monitor backlog does not trigger the decision-critical alert once `paper-bots` is caught up, while destroying the bots group makes the full backlog visible again. No production, collector start, bot-source or trading behavior change.

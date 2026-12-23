@@ -269,7 +269,7 @@ def test_stalled_one_minute_bot_alerts_although_candles_keep_arriving():
 def test_stream_lag_and_outbox_backlog_alert_before_bots_depend_on_stream():
     alive = NOW - timedelta(seconds=10)
     stream = {
-        "entries": 30_000, "consumer_lag": 501, "consumer_pending": 0,
+        "entries": 30_000, "consumer_group": streams.MONITOR_GROUP, "consumer_lag": 501, "consumer_pending": 0,
         "outbox_unpublished": 101, "oldest_unpublished": NOW - timedelta(minutes=8), "reconnects": 357,
     }
     checks = ops_health.evaluate(production_state(collector_heartbeat=alive, stream=stream), NOW)
@@ -279,10 +279,11 @@ def test_stream_lag_and_outbox_backlog_alert_before_bots_depend_on_stream():
     }
     lag, outbox = checks
     assert lag["detail"]["reconnects"] == 357 and lag["detail"]["lag_threshold"] == 500
+    assert lag["detail"]["consumer_group"] == streams.MONITOR_GROUP
     assert outbox["detail"]["oldest_unpublished_age_seconds"] == 480
     # Once bots consume the stream, the same backlog is a process outage rather than telemetry.
     checks = ops_health.evaluate(production_state(
-        collector_heartbeat=alive, stream=stream, bots_stream=True), NOW)
+        collector_heartbeat=alive, stream={**stream, "consumer_group": streams.BOTS_GROUP}, bots_stream=True), NOW)
     assert keys(checks) == {
         "stream.consumer_lag": ("process", "critical"),
         "stream.outbox_backlog": ("process", "critical"),
@@ -305,9 +306,30 @@ async def exercise_stream_observation(engine, redis):
         assert observed["worker_cron"] is False
         assert observed["backup_configured"] is False
         assert observed["stream"]["entries"] == 501
+        assert observed["stream"]["consumer_group"] == streams.MONITOR_GROUP
         assert observed["stream"]["consumer_lag"] == 501
+        assert observed["stream"]["bots_consumer_lag"] == 501  # a missing group has never consumed the entries
         checks = ops_health.evaluate(observed, datetime.now(timezone.utc))
         assert "stream.consumer_lag" in keys(checks)
+
+        await redis.xgroup_create(stream, streams.BOTS_GROUP, id="0-0")
+        unread = await redis.xreadgroup(streams.BOTS_GROUP, "ops-test", {stream: ">"}, count=501)
+        for _, messages in unread:
+            for message_id, _ in messages:
+                await redis.xack(stream, streams.BOTS_GROUP, message_id)
+        environ["QT_BOTS_SOURCE"] = "stream"
+        try:
+            observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
+            assert observed["stream"]["consumer_group"] == streams.BOTS_GROUP
+            assert observed["stream"]["consumer_lag"] == 0
+            assert observed["stream"]["monitor_consumer_lag"] == 501
+            assert "stream.consumer_lag" not in keys(ops_health.evaluate(observed, datetime.now(timezone.utc)))
+            await redis.xgroup_destroy(stream, streams.BOTS_GROUP)
+            observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
+            assert observed["stream"]["consumer_lag"] == 501
+            assert keys(ops_health.evaluate(observed, datetime.now(timezone.utc)))["stream.consumer_lag"] == ("process", "critical")
+        finally:
+            environ.pop("QT_BOTS_SOURCE", None)
 
         backup_ms = int((datetime.now(timezone.utc) - timedelta(hours=2)).timestamp() * 1000)
         await redis.set(ops_health.BACKUP_HEARTBEAT_KEY, backup_ms)

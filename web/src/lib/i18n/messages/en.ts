@@ -525,7 +525,7 @@ export const en = {
   "ops.candles": "{timeframe} candles stale beyond {grace}: {symbols}.",
   "ops.decisions": "Bot {bot} ({symbol} {interval}) has not decided on the {newest} candle.",
   "ops.decisionsGap": "Bot {bot} ({symbol} {interval}) is waiting on a gap in its series.",
-  "ops.streamConsumerLag": "Stream consumer lag is {lag} entries with {pending} pending; Redis holds {entries} entries.",
+  "ops.streamConsumerLag": "Stream consumer group {group} lag is {lag} entries with {pending} pending; Redis holds {entries} entries.",
   "ops.streamOutboxBacklog": "Candle outbox has {count} unpublished rows; oldest is {age} old.",
   "ops.unknown": "Operations check {key} is failing.",
   "ops.never": "never seen",
