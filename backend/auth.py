@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import scrypt, sha256
 from hmac import compare_digest
 from os import environ, urandom
+from string import hexdigits
 from uuid import UUID, uuid4
 
 import jwt
@@ -53,7 +54,11 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
     try:
         salt_text, digest_text = encoded.split(":")
-        if len(salt_text) != 32 or len(digest_text) != 64:
+        if (
+            len(salt_text) != 32
+            or len(digest_text) != 64
+            or any(character not in hexdigits for character in salt_text + digest_text)
+        ):
             return False
         salt = bytes.fromhex(salt_text)
         digest = bytes.fromhex(digest_text)

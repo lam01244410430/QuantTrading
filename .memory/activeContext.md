@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Strict stored-hash hex validation.** Follow-up auth review found Python `bytes.fromhex` accepts ASCII whitespace, so a whitespace-padded malformed stored hash of the right text length could still reach scrypt before necessarily failing comparison. Verification now requires exact hex digits before decoding; canonical lowercase hashes and valid login semantics are unchanged. No schema, production, collector, live-trading or bot-source change.
+
 **2026-12-23 — Repeated paper halt no-op precision.** Independent ADR 039 review found repeating `POST /paper/risk/halt` overwrote the original `halted_at` timestamp and appended another `paper.halt` intervention even when the account was already halted and no order remained to cancel. Repeated halts now preserve the first halt timestamp and are audit no-ops when they have no residual cancellation effect; residual active-order cancellation remains represented because it is a real intervention. Production, collector, bot-source and trading mode are unchanged.
 
 **2026-12-23 — Stored password-hash fail-closed verification.** Independent auth review found malformed persisted `password_hash` values could make login raise a server error while splitting or hex-decoding the stored field. Verification now treats non-string, wrongly shaped, non-hex or extra-field hashes as invalid credentials before scrypt work; canonical hashes and valid login semantics are unchanged. No schema, production, collector, live-trading or bot-source change.

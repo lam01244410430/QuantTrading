@@ -1753,3 +1753,16 @@ Verification: Ruff passed for the repository; root offline pytest passed 163 tes
 Compose regression passed. A full-backend Compose run reached 1060 passed and 1 skipped; three ops
 Compose tests hit the shared login rate limit in that run and then passed when rerun together.
 Documentation, ADR 039 and repository memory were updated in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented strict stored-hash hex validation on `devin/1798027529-auth-hash-strict-hex`.
+Python `bytes.fromhex` accepts ASCII whitespace, so a whitespace-padded malformed stored hash of
+the right text length could still reach scrypt before necessarily failing comparison. Verification
+now requires exact hex digits before decoding, keeping malformed persistence fail-closed without
+wasting password-verification work. Canonical hashes, valid logins, production deployment,
+collector, live-trading and bot-source behavior are unchanged.
+
+Verification: Compose `backend/tests/test_unit.py` passed 26 tests; Ruff and root offline pytest
+were run before PR creation as the quick gates. The full-backend Compose suite is left to GitHub CI.
+Repository memory was updated in the same change.
