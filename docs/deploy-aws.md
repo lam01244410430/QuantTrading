@@ -267,7 +267,11 @@ A successful backup writes `qt:backup:heartbeat` in Redis after the encrypted S3
 When `QT_BACKUP_S3_BUCKET` is present in the backend environment, operations alerts warn if
 no successful backup has ever been proven and become critical after the newest success is
 more than 36 hours old. The backup script also rejects a dump missing pg_dump's completion
-marker instead of uploading truncated SQL as if it were restorable evidence.
+marker instead of uploading truncated SQL as if it were restorable evidence. `pg_dump` may
+warn about circular foreign keys in TimescaleDB catalog tables; because this is a full
+logical dump (not `--data-only`) and the restore procedure below is rehearsed in CI, those
+warnings alone are not backup failure evidence. Non-zero dump/upload exit status, missing
+completion marker or a failed restore drill remain failures.
 
 ### Restore procedure (fresh empty DB / volume only — never restore over a live DB)
 
