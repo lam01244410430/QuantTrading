@@ -734,7 +734,9 @@ async def _cancel_at_exchange(engine, adapter, order) -> str:
             remote = await adapter.get_order(order["symbol"], order["client_order_id"])
     except (ExchangeError, ExchangeUnavailable):
         return "unavailable"
-    if remote is None and order["status"] == "pending_submit" and _now() - order["created_at"] < SUBMIT_GRACE:
+    if remote is None and (
+        order["status"] != "pending_submit" or _now() - order["created_at"] < SUBMIT_GRACE
+    ):
         return "unavailable"
     async with engine.begin() as connection:
         if remote is None:

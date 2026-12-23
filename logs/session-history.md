@@ -1856,3 +1856,19 @@ Verification: Ruff passed for the changed backend files; root offline pytest pas
 Compose-backed regression could not run locally because the QuantTrading TimescaleDB/Compose stack is
 not running on this VM; GitHub CI remains the full-suite gate. Documentation and repository memory
 were updated in the same change.
+
+## 2026-12-23 — Devin
+
+Implemented fail-closed handling for acknowledged orders missing at the exchange on
+`devin/1798032746-cancel-missing-failclosed`. Independent review of the cancel-precision change found
+a locally acknowledged `new`/`partially_filled` order whose follow-up read returned no exchange record
+could still be mislabeled `not_submitted`; only a `pending_submit` order may settle that way after the
+grace period. An acknowledged mirror missing at the exchange now remains active/unresolved, direct
+cancel returns `503 exchange_unavailable`, and halt sweeps count it as failed rather than settled.
+Runtime order placement, production deployment, collector, live-trading and bot-source behavior are
+unchanged.
+
+Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests; the
+three targeted Compose regressions passed, and the full Compose `backend/tests/test_live.py` suite
+passed 86 tests before rebasing the same patch onto current main. Documentation and repository memory
+were updated in the same change.
