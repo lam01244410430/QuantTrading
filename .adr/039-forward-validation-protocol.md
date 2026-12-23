@@ -88,9 +88,9 @@ registered evidence bots merely to shape results.
 Effective changes to any paper risk limit append one `paper.risk.update` audit row in the same
 transaction. The detail contains only the changed fields with before/after decimal strings,
 an action-derived operator reason and evidence-window split guidance. Submitting the current
-values again is a no-op for the intervention ledger. These rows cover order-notional, position,
-daily-loss and hedge-margin limits; they do not authorize changing registered evidence bots merely
-to shape results.
+values again is a no-op for the intervention ledger and leaves the settings row untouched. These
+rows cover order-notional, position, daily-loss and hedge-margin limits; they do not authorize
+changing registered evidence bots merely to shape results.
 
 ## Amendment (2026-12-23): manual paper-order intervention audit
 

@@ -1028,9 +1028,19 @@ def test_paper_risk_updates_are_audited(client, headers):
         "evidence_window": "split",
     }
 
+    old_updated_at = datetime.now(timezone.utc) - timedelta(days=1)
+    database(lambda connection: connection.execute(update(paper_risk_settings).where(
+        paper_risk_settings.c.username == username,
+    ).values(updated_at=old_updated_at)))
     unchanged = client.put("/paper/risk", headers=headers, json={**base, "max_hedge_margin_pct": "30"})
     assert unchanged.status_code == 200, unchanged.text
     assert len(database(lambda connection: new_risk_audits(connection, initial_id))) == 1
+    async def risk_updated_at(connection):
+        return (await connection.execute(
+            select(paper_risk_settings.c.updated_at).where(paper_risk_settings.c.username == username)
+        )).scalar_one()
+
+    assert database(risk_updated_at) == old_updated_at
 
     response = client.put("/paper/risk", headers=headers, json={
         **base,
