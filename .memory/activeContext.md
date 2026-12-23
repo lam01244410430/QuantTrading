@@ -957,3 +957,9 @@ state and cancellation count; an actual halt→resume transition appends `paper.
 same intervention guidance. Repeated resume while already active is a no-op and does not fabricate
 an intervention. Telegram halt wording is unchanged because the audit field is `operator_reason`,
 not the `reason` field used for operator-supplied halt causes. Code-only; no production mutation.
+
+Paper risk-limit intervention audit (2026-12-23): effective changes to any paper risk limit now
+append `paper.risk.update` with only the changed before/after fields. Unchanged updates do not
+fabricate interventions. This closes the ADR 039 gap in which only hedge-cap changes were audited
+while order-notional, position and daily-loss changes could alter evidence behavior without an
+intervention row. Code-only; no production mutation.

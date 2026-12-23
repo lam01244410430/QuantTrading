@@ -368,3 +368,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Rotation risk close-history freshness: uniformly stale risk input can no longer pass as a valid pre-trade/rebalance snapshot; monitor shadow uses the same exact-bar rule, not deployed.
 - [x] Bot intervention audit trail: successful create/start/stop/relink/delete mutations write `paper.bot.*` rows with before/after status, research links and ADR 039 runtime-configuration fingerprints; not deployed.
 - [x] Paper halt/resume intervention audit: halt rows carry before/after state/cancellation count and real resume transitions append `paper.resume`; repeated resume is a no-op, not deployed.
+- [x] Paper risk-limit intervention audit: effective changes to any paper risk limit now append `paper.risk.update` with only changed before/after fields; unchanged updates do not fabricate interventions, not deployed.
