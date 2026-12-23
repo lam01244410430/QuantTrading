@@ -5,10 +5,10 @@ from uuid import uuid4
 
 import pytest
 from arq import create_pool
-from sqlalchemy import insert, select
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from backend import collector, market, ops_health, paper, runs, streams
+from backend import collector, events, market, ops_health, paper, runs, streams
 from backend.database import admins, market_series_state, ops_alerts, paper_bots
 
 compose = pytest.mark.skipif(not environ.get("QT_TEST_API_URL"), reason="requires Compose TimescaleDB and Redis")
@@ -263,6 +263,33 @@ async def exercise_lifecycle(engine, redis):
 @compose
 def test_alerts_open_once_resolve_and_reopen(replay_database):
     asyncio.run(with_services(replay_database, exercise_lifecycle))
+
+
+async def exercise_alert_event_snapshot(engine, _redis):
+    key = f"ops-sse-test-{uuid4()}"
+    opened = datetime.now(timezone.utc)
+    escalated = opened + timedelta(minutes=1)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(insert(ops_alerts).values(
+                key=key, kind="telemetry", severity="warning", status="open", detail={},
+                opened_at=opened, last_seen_at=opened, changed_at=opened))
+        before = await events.snapshot(engine, "admin")
+        async with engine.begin() as connection:
+            await connection.execute(update(ops_alerts).where(ops_alerts.c.key == key).values(
+                kind="data", severity="critical", last_seen_at=escalated, changed_at=escalated))
+        after = await events.snapshot(engine, "admin")
+        assert before["alerts"][0] == after["alerts"][0]
+        assert before["alerts"][1] < after["alerts"][1]
+        assert events.changes(before, {**before, "alerts": after["alerts"]}) == ["ops.alert"]
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(delete(ops_alerts).where(ops_alerts.c.key == key))
+
+
+@compose
+def test_ops_alert_escalation_changes_sse_snapshot(replay_database):
+    asyncio.run(with_services(replay_database, exercise_alert_event_snapshot))
 
 
 def test_stalled_one_minute_bot_alerts_although_candles_keep_arriving():

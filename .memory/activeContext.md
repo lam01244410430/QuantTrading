@@ -878,9 +878,11 @@ alerting group; a missing consumer group counts existing entries as undelivered.
 code-only and does not enable the collector or stream bot source.
 
 Ops alert escalation visibility (2026-12-23): a material kind/severity change on an already
-open alert now updates `changed_at`, so Telegram and SSE consumers can observe collector
-telemetry escalating to critical data loss. Detail-only refreshes still do not create
-transitions. This is code-only and does not change production or trading behavior.
+open alert now updates `changed_at`, so Telegram consumers can observe collector telemetry
+escalating to critical data loss. SSE snapshots also key off `changed_at`; before that fix,
+escalating an already open alert could remain invisible to the dashboard event stream.
+Detail-only refreshes still do not create transitions. This is code-only and does not change
+production or trading behavior.
 
 Backup restore rehearsal (2026-12-23): backend CI now validates the plain SQL logical dump
 by restoring it into a uniquely named scratch TimescaleDB database with

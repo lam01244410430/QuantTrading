@@ -1520,7 +1520,7 @@ No bot, holdout or production change.
 
 ## 2026-12-23 — Ops alert escalation visibility
 
-- Independent ops review found that `ops_alerts.changed_at` moved only when an alert opened, reopened or resolved. If a collector heartbeat began as telemetry/warning and candles then went stale, the same open row became data/critical through a silent refresh, so Telegram and SSE consumers had no state-change signal for the escalation.
+- Independent ops review found that `ops_alerts.changed_at` moved only when an alert opened, reopened or resolved. If a collector heartbeat began as telemetry/warning and candles then went stale, the same open row became data/critical through a silent refresh, so change consumers had no state-change signal for the escalation. (A separate SSE snapshot gap found later is documented in a later entry.)
 - Alert recording now treats a kind/severity change on an open row as a material change: it updates `changed_at` and logs a `changed` transition while preserving the original `opened_at` and reopen count. Detail-only refreshes still only update `last_seen_at` and remain non-transitions.
 - Compose lifecycle regression coverage proves escalation is emitted once, repeated identical failures do not repeat it, and the existing resolve/reopen behavior is unchanged. No schema, production, collector, bot-source or trading behavior change.
 
@@ -1529,3 +1529,9 @@ No bot, holdout or production change.
 - Backup audit follow-up: upload integrity and heartbeat evidence did not prove that the plain SQL logical dump could actually be restored as a TimescaleDB hypertable database. `deploy/test-backup-restore.sh` now mirrors the production dump flags/gzip checks, creates a uniquely named scratch database, brackets the load with `timescaledb_pre_restore()`/`timescaledb_post_restore()`, and validates migration revision, hypertable catalog count and a uniquely named sentinel candle row.
 - The script refuses the production env-file path, cleans up only its own scratch database and sentinel row, and leaves pg_dump warnings visible instead of hiding them. Backend CI runs the rehearsal after the backend test suite while the disposable Compose database is available.
 - Local validation restored the dump successfully at migration `0040_stream_unpublished_index` with the sentinel candle present and `timescaledb.restoring=off`; cleanup left no scratch database or sentinel rows. This validates the logical format/procedure only. It does not prove a production S3 object, a replacement host, or a real disaster-recovery restore. No production, collector, bot-source or trading behavior change.
+
+## 2026-12-23 — Ops alert SSE change marker
+
+- Follow-up review found that the escalation fix updated `ops_alerts.changed_at`, but the SSE snapshot still compared only `opened_at`/`resolved_at`. A telemetry-to-critical escalation on an already open alert could therefore reach Telegram while the dashboard event stream stayed silent.
+- SSE alert snapshots now compare open count plus `max(changed_at)`, which covers opens, reopens, resolutions and material kind/severity changes. `docs/architecture/database.md` was corrected to document the expanded meaning of `changed_at`.
+- Compose regression coverage inserts an open telemetry alert, escalates it without reopening or resolving, and proves the event snapshot changes into exactly one `ops.alert` diff. No schema, production, collector, bot-source or trading behavior change.
