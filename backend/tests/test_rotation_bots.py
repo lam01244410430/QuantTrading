@@ -208,6 +208,8 @@ def test_exchange_rotation_freezes_params_and_applies_research_gate(replay_datab
         relinked = await bots.set_bot_status(engine, USER, created.id, "running", research_run_id=replacement)
         assert relinked.research.run_id == replacement
         assert relinked.params == new_params
+        restarted_while_running = await bots.set_bot_status(engine, USER, created.id, "running")
+        assert restarted_while_running.status == "running"
         await bots.set_bot_status(engine, USER, created.id, "stopped")
         await bots.remove_bot(engine, USER, created.id)
         async with engine.connect() as connection:
@@ -222,8 +224,15 @@ def test_exchange_rotation_freezes_params_and_applies_research_gate(replay_datab
             ).order_by(audit_log.c.id))).mappings().all()
         assert [row["action"] for row in audits] == [
             "paper.bot.create", "paper.bot.stop", "paper.bot.start", "paper.bot.relink",
-            "paper.bot.stop", "paper.bot.delete",
+            "paper.bot.start", "paper.bot.stop", "paper.bot.delete",
         ]
+        assert audits[0]["detail"]["last_candle_open_ts_before"] is None
+        assert audits[0]["detail"]["last_candle_open_ts_after"]
+        restart_audit = audits[4]["detail"]
+        assert restart_audit["before_status"] == restart_audit["after_status"] == "running"
+        assert restart_audit["before_config_sha256"] == restart_audit["after_config_sha256"]
+        assert restart_audit["last_candle_open_ts_before"]
+        assert restart_audit["last_candle_open_ts_after"]
         relink_audit = audits[3]["detail"]
         assert relink_audit["research_run_id_before"] == str(passing)
         assert relink_audit["research_run_id_after"] == str(replacement)
