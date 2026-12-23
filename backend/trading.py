@@ -785,14 +785,16 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
         await _ensure_balances(connection, username, {base_asset(order["symbol"]) for order in pending})
         balances = await _lock_balances(connection, username)
         await _ensure_risk_settings(connection, username)
+        halted_before = await connection.scalar(
+            select(paper_risk_settings.c.halted)
+            .where(paper_risk_settings.c.username == username)
+            .with_for_update()
+        )
         await connection.execute(
             update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
                 halted=True, halted_at=now, updated_at=now,
             )
         )
-        await connection.execute(insert(audit_log).values(
-            username=username, action="paper.halt", detail={},
-        ))
         await connection.execute(
             update(paper_bots).where(paper_bots.c.username == username).values(
                 status="stopped", updated_at=now,
@@ -811,6 +813,17 @@ async def halt_paper_trading(engine, username: str) -> PaperRiskHaltStatus:
                     status="cancelled", reserved=Decimal("0"), updated_at=now,
                 )
             )
+        await connection.execute(insert(audit_log).values(
+            username=username,
+            action="paper.halt",
+            detail={
+                "before_halted": halted_before,
+                "after_halted": True,
+                "cancelled_orders": len(orders),
+                "operator_reason": "operator requested halt",
+                "evidence_window": "split_or_invalidate_per_ADR039",
+            },
+        ))
         status = await _risk_status(connection, username, now)
         return PaperRiskHaltStatus(**status.model_dump(), cancelled_orders=len(orders))
 
@@ -819,11 +832,27 @@ async def resume_paper_trading(engine, username: str) -> PaperRiskStatus:
     now = datetime.now(timezone.utc)
     async with engine.begin() as connection:
         await _ensure_risk_settings(connection, username)
+        halted_before = await connection.scalar(
+            select(paper_risk_settings.c.halted)
+            .where(paper_risk_settings.c.username == username)
+            .with_for_update()
+        )
         await connection.execute(
             update(paper_risk_settings).where(paper_risk_settings.c.username == username).values(
                 halted=False, halted_at=None, updated_at=now,
             )
         )
+        if halted_before:
+            await connection.execute(insert(audit_log).values(
+                username=username,
+                action="paper.resume",
+                detail={
+                    "before_halted": True,
+                    "after_halted": False,
+                    "operator_reason": "operator requested resume",
+                    "evidence_window": "split_or_invalidate_per_ADR039",
+                },
+            ))
         return await _risk_status(connection, username, now)
 
 

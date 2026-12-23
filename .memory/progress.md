@@ -367,3 +367,4 @@ Production mainnet enablement and actual orders remain owner-controlled; billing
 - [x] Multi-account reconciliation freshness: `reconciled_at` is now all-account freshness rather than last-successful-account freshness; undecryptable stored keys and per-account adapter failures keep it stale until recovery, not deployed.
 - [x] Rotation risk close-history freshness: uniformly stale risk input can no longer pass as a valid pre-trade/rebalance snapshot; monitor shadow uses the same exact-bar rule, not deployed.
 - [x] Bot intervention audit trail: successful create/start/stop/relink/delete mutations write `paper.bot.*` rows with before/after status, research links and ADR 039 runtime-configuration fingerprints; not deployed.
+- [x] Paper halt/resume intervention audit: halt rows carry before/after state/cancellation count and real resume transitions append `paper.resume`; repeated resume is a no-op, not deployed.

@@ -60,3 +60,12 @@ using the canonical payload shape registered in §2. `created_at` is the interve
 the action-derived reason explicitly marks the mutation as operator-requested. Forward-validation
 reports must use these rows to split or invalidate evidence windows under this protocol. Rows are
 intervention evidence, not permission to mutate registered bots for the sake of producing evidence.
+
+## Amendment (2026-12-23): paper halt/resume intervention audit
+
+Paper risk halt and halt→resume transitions append `paper.halt` / `paper.resume` audit rows in the
+same transaction as the control mutation. The rows carry before/after halt state, action-derived
+operator reason and split/invalidate guidance; halt rows also carry the number of active orders
+cancelled by the halt. A resume request while the account is already active is a no-op rather than
+a new evidence-window intervention. These rows support the intervention ledger only; they do not
+authorize halting or resuming registered evidence bots merely to shape results.

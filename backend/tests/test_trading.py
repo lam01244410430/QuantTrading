@@ -920,6 +920,17 @@ def test_halted_account_rejects_both_order_sides(client, headers, side):
 def test_halt_cancels_both_sides_and_resume_allows_orders(client, headers):
     balance(headers, client)
     username = auth.admin_username()
+
+    async def latest_control_audit(connection):
+        return (await connection.execute(
+            select(audit_log.c.id).where(
+                audit_log.c.username == username,
+                audit_log.c.action.in_(("paper.halt", "paper.resume")),
+            ).order_by(audit_log.c.id.desc()).limit(1)
+        )).mappings().first()
+
+    before = database(latest_control_audit)
+    before_id = before["id"] if before else 0
     set_balance(username, "BTC", "1")
     insert_btc_bars(price="100")
     set_book(bid="99", ask="101")
@@ -943,6 +954,28 @@ def test_halt_cancels_both_sides_and_resume_allows_orders(client, headers):
     cancelled_ids = {order["id"] for order in cancelled.json()["orders"]}
     assert {buy["id"], sell["id"]} <= cancelled_ids
     assert client.post("/paper/risk/resume", headers=headers).status_code == 200
+    assert client.post("/paper/risk/resume", headers=headers).status_code == 200
+
+    async def new_control_audits(connection):
+        return (await connection.execute(
+            select(audit_log.c.action, audit_log.c.detail).where(
+                audit_log.c.username == username,
+                audit_log.c.action.in_(("paper.halt", "paper.resume")),
+                audit_log.c.id > before_id,
+            ).order_by(audit_log.c.id)
+        )).mappings().all()
+
+    audits = database(new_control_audits)
+    assert [row["action"] for row in audits] == ["paper.halt", "paper.resume"]
+    assert audits[0]["detail"]["before_halted"] is False
+    assert audits[0]["detail"]["after_halted"] is True
+    assert audits[0]["detail"]["cancelled_orders"] == 2
+    assert audits[1]["detail"] == {
+        "before_halted": True,
+        "after_halted": False,
+        "operator_reason": "operator requested resume",
+        "evidence_window": "split_or_invalidate_per_ADR039",
+    }
     insert_btc_bars(price="100")
     accepted = client.post("/paper/orders", headers=headers, json={
         "symbol": "BTCUSDT", "side": "BUY", "type": "LIMIT", "quantity": "1", "limit_price": "100",
