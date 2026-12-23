@@ -102,6 +102,25 @@ def test_worker_missing_heartbeat_warns_only_when_cron_is_enabled():
     assert ops_health.evaluate({**missing, "worker_cron": False}, NOW) == []
 
 
+def test_backup_heartbeat_alerts_only_when_backup_is_configured():
+    alive = NOW - timedelta(seconds=10)
+    base = production_state(collector_heartbeat=alive)
+    assert ops_health.evaluate({**base, "backup_configured": False, "backup_heartbeat": None}, NOW) == []
+
+    missing = ops_health.evaluate({**base, "backup_configured": True, "backup_heartbeat": None}, NOW)
+    assert keys(missing) == {"backup.heartbeat": ("process", "warning")}
+    assert missing[0]["detail"]["heartbeat_missing"] is True
+    assert missing[0]["detail"]["limit_seconds"] == int(ops_health.BACKUP_LIMIT.total_seconds())
+
+    recent = NOW - ops_health.BACKUP_LIMIT + timedelta(seconds=1)
+    assert ops_health.evaluate({**base, "backup_configured": True, "backup_heartbeat": recent}, NOW) == []
+    expired = NOW - ops_health.BACKUP_LIMIT - timedelta(seconds=1)
+    [check] = ops_health.evaluate({**base, "backup_configured": True, "backup_heartbeat": expired}, NOW)
+    assert (check["key"], check["kind"], check["severity"]) == ("backup.heartbeat", "process", "critical")
+    assert check["detail"]["heartbeat_missing"] is False
+    assert check["detail"]["heartbeat_age_seconds"] == int(ops_health.BACKUP_LIMIT.total_seconds()) + 1
+
+
 def test_overdue_decision_on_fresh_candles_is_a_worker_failure():
     alive = NOW - timedelta(seconds=10)
     behind = bot("15m", processed=last_closed("15m") - timedelta(minutes=15))
@@ -284,10 +303,22 @@ async def exercise_stream_observation(engine, redis):
         await pipeline.execute()
         observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
         assert observed["worker_cron"] is False
+        assert observed["backup_configured"] is False
         assert observed["stream"]["entries"] == 501
         assert observed["stream"]["consumer_lag"] == 501
         checks = ops_health.evaluate(observed, datetime.now(timezone.utc))
         assert "stream.consumer_lag" in keys(checks)
+
+        backup_ms = int((datetime.now(timezone.utc) - timedelta(hours=2)).timestamp() * 1000)
+        await redis.set(ops_health.BACKUP_HEARTBEAT_KEY, backup_ms)
+        environ["QT_BACKUP_S3_BUCKET"] = "backup-bucket"
+        try:
+            observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
+            assert observed["backup_configured"] is True
+            assert int(observed["backup_heartbeat"].timestamp() * 1000) == backup_ms
+        finally:
+            environ.pop("QT_BACKUP_S3_BUCKET", None)
+            await redis.delete(ops_health.BACKUP_HEARTBEAT_KEY)
     finally:
         await redis.delete(stream)
 

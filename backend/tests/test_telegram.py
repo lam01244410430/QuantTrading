@@ -551,6 +551,12 @@ def test_ops_alert_line_separates_telemetry_from_data_loss():
     outbox = telegram.ops_alert_line("stream.outbox_backlog", "open", "telemetry", "warning", {
         "outbox_unpublished": 101, "oldest_unpublished_age_seconds": 480}, 0)
     assert "outbox nến chưa phát 101 mục, cũ nhất 480 s" in outbox
+    backup = telegram.ops_alert_line("backup.heartbeat", "open", "process", "critical", {
+        "heartbeat_age_seconds": 130_000, "heartbeat_missing": False}, 0)
+    assert "backup không có heartbeat thành công trong 130000 s" in backup
+    missing_backup = telegram.ops_alert_line("backup.heartbeat", "open", "process", "warning", {
+        "heartbeat_missing": True}, 0)
+    assert "backup đã cấu hình nhưng chưa từng ghi heartbeat thành công" in missing_backup
 
 
 def test_tick_forwards_each_ops_alert_change_once(sent):

@@ -11180,7 +11180,7 @@
     },
     "/api/v1/ops/alerts": {
       "get": {
-        "description": "Collector/worker heartbeats, candle freshness and bot decisions: live checks and recorded alerts.",
+        "description": "Collector, worker and backup heartbeats, candle freshness and bot decisions: live checks and recorded alerts.",
         "operationId": "ops_alerts_api_v1_ops_alerts_get",
         "responses": {
           "200": {

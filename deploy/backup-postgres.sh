@@ -61,10 +61,13 @@ cleanup() {
 trap cleanup EXIT
 
 cd "${REPO_ROOT}"
-docker compose \
-  -f docker-compose.yml \
-  -f docker-compose.prod.yml \
-  --env-file "${ENV_FILE}" \
+COMPOSE=(
+  docker compose
+  -f docker-compose.yml
+  -f docker-compose.prod.yml
+  --env-file "${ENV_FILE}"
+)
+"${COMPOSE[@]}" \
   exec -T postgres sh -ec \
   'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges' \
   | gzip -9 > "${TMP_DUMP}"
@@ -73,6 +76,10 @@ gzip -t "${TMP_DUMP}"
 SIZE_BYTES="$(wc -c < "${TMP_DUMP}" | tr -d '[:space:]')"
 if [[ "${SIZE_BYTES}" -le 20 ]]; then
   echo "pg_dump output is unexpectedly empty (${SIZE_BYTES} bytes)" >&2
+  exit 1
+fi
+if ! gzip -dc "${TMP_DUMP}" | tail -n 20 | grep -Fq -- "-- PostgreSQL database dump complete"; then
+  echo "pg_dump output is missing its completion marker; backup is not restorable evidence" >&2
   exit 1
 fi
 
@@ -88,4 +95,17 @@ if [[ -n "${AWS_REGION_VAL}" ]]; then
 fi
 
 aws "${AWS_ARGS[@]}"
+
+# No TTL: an old timestamp is evidence the daily backup stopped, while a missing key means
+# no successful backup has ever been proven on this Redis.
+BACKUP_FINISHED_MS="$(( $(date -u +%s) * 1000 ))"
+HEARTBEAT_RESULT="$("${COMPOSE[@]}" exec -T redis redis-cli SET qt:backup:heartbeat "${BACKUP_FINISHED_MS}" 2>&1)" || {
+  echo "backup uploaded but heartbeat write failed; treating backup as unverified" >&2
+  exit 1
+}
+# redis-cli exits zero even for server-side errors such as WRONGPASS, so the reply must be checked.
+if [[ "${HEARTBEAT_RESULT}" != "OK" ]]; then
+  echo "backup uploaded but heartbeat write did not return OK; treating backup as unverified" >&2
+  exit 1
+fi
 echo "Uploaded encrypted PostgreSQL backup (${SIZE_BYTES} bytes) to ${S3_URI}."

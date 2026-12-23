@@ -36,6 +36,11 @@ export function describe(t: Translate, check: OpsCheck) {
       ? t("ops.workerMissing")
       : t("ops.worker", { age: formatAge(t, d.heartbeat_age_seconds) });
   }
+  if (check.key === "backup.heartbeat") {
+    return d.heartbeat_missing
+      ? t("ops.backupMissing")
+      : t("ops.backup", { age: formatAge(t, d.heartbeat_age_seconds) });
+  }
   if (check.key.startsWith("candles.stale.")) {
     return t("ops.candles", {
       timeframe: String(d.timeframe), grace: minutes(d.grace_seconds),

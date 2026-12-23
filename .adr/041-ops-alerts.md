@@ -32,9 +32,10 @@ No process alerted when the collector or the worker stopped.
 - Stream health counts `connected` only while the `:alive` heartbeat key exists, adds
   `alive` and `heartbeat_age_seconds` (collector writes `heartbeat_ms` every 10 s) and
   reports a `live` row whose cursor has stopped advancing as `stale`.
-- `backend/ops_health.py` evaluates six check families and records them in
+- `backend/ops_health.py` evaluates seven check families and records them in
   `ops_alerts`, one row per key: collector heartbeat, worker heartbeat
-  (`qt:worker:heartbeat`, no TTL), closed candles per timeframe, running bots that
+  (`qt:worker:heartbeat`, no TTL), backup success heartbeat (`qt:backup:heartbeat`, no TTL)
+  when `QT_BACKUP_S3_BUCKET` is configured, closed candles per timeframe, running bots that
   have not decided on a fresh bar, Redis stream consumer lag/pending backlog, and
   unpublished candle-outbox backlog. Stream checks include entries, reconnects and
   backfilling series in their detail.
@@ -56,6 +57,7 @@ No process alerted when the collector or the worker stopped.
 | --- | --- | --- |
 | Collector heartbeat | 180 s | Renewed every 10 s with a 60 s TTL; three missed worker sweeps |
 | Worker heartbeat | 180 s after the last beat, or warning immediately when no beat exists while cron is enabled | Cron runs each minute; one overrunning `scheduled_market_tick` (130 s timeout) does not fire it. A missing key can also be the first minute after startup or Redis data loss, so it is a warning rather than a critical expired heartbeat |
+| Backup heartbeat | 36 h after the last successful backup, or warning while no success exists | The daily timer has a 10 min random delay; 36 h allows one late/missed run without hiding repeated backup failure. Before the first due backup a missing key is only a warning because recovery is unproven rather than known-broken |
 | Candles 1m / 15m / 1h / 4h / 1d / 1w | next bar closed for more than 3 / 4 / 5 / 10 / 15 / 60 min | One missed one-minute REST sync or collector reconnect, wider for slow bars; well under one bar |
 | Bot decision | newest stored bar closed more than the same grace ago and not processed | The worker decides each minute on the newest stored bar |
 | Stream consumer lag / pending | lag > 500 entries or pending > 100 entries | A backlog beyond one relay batch is already operationally significant |
@@ -72,4 +74,9 @@ No process alerted when the collector or the worker stopped.
   warning (startup/Redis-reset ambiguity), while a heartbeat older than the limit is
   critical; `QT_DISABLE_WORKER_CRON=1` suppresses the missing-heartbeat warning because
   no cron is expected in that environment.
+- The backup script writes `qt:backup:heartbeat` only after the encrypted S3 upload succeeds
+  and only after the plain-text dump contains pg_dump's completion marker. Because `redis-cli` exits zero for some server-side errors, the script requires an exact `OK` reply before reporting success. The key has no TTL:
+  an old value is evidence that backups stopped, while absence means no success was proven on
+  that Redis. Backup monitoring activates only when the non-secret bucket name is present in
+  the backend environment, so test/development deployments without backups stay quiet.
 - Thresholds are code constants, not settings, so tests pin them.

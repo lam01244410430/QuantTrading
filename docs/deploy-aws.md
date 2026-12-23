@@ -263,6 +263,12 @@ sudo systemctl start quanttrading-backup.service
 sudo journalctl -u quanttrading-backup.service -n 20 --no-pager
 ```
 
+A successful backup writes `qt:backup:heartbeat` in Redis after the encrypted S3 upload.
+When `QT_BACKUP_S3_BUCKET` is present in the backend environment, operations alerts warn if
+no successful backup has ever been proven and become critical after the newest success is
+more than 36 hours old. The backup script also rejects a dump missing pg_dump's completion
+marker instead of uploading truncated SQL as if it were restorable evidence.
+
 ### Restore procedure (fresh empty DB / volume only — never restore over a live DB)
 
 TimescaleDB logical restores require an **empty database on the same

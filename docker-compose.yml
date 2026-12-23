@@ -30,6 +30,7 @@ x-worker-env: &worker-env
   QT_PAPER_SLIPPAGE_BPS: ${QT_PAPER_SLIPPAGE_BPS:-0}
   QT_PAPER_DEPTH_PARTICIPATION: ${QT_PAPER_DEPTH_PARTICIPATION:-0.25}
   QT_BINANCE_API_URL: ${QT_BINANCE_API_URL:-https://data-api.binance.vision}
+  QT_BACKUP_S3_BUCKET: ${QT_BACKUP_S3_BUCKET:-}
 
 x-exchange-env: &exchange-env
   QT_EXCHANGE_MODE: ${QT_EXCHANGE_MODE:-paper}

@@ -18,9 +18,12 @@ from .database import candle_outbox, candles, market_series_state, ops_alerts, p
 from .streams import GRACE, SOURCE, STEPS, behind, of_source, stats_key
 
 WORKER_HEARTBEAT_KEY = "qt:worker:heartbeat"
+BACKUP_HEARTBEAT_KEY = "qt:backup:heartbeat"
 # Collector heartbeat renews every 10 s and the worker cron every minute: three minutes
 # is three missed sweeps, past one slow REST sync, before a process counts as dead.
 HEARTBEAT_LIMIT = timedelta(minutes=3)
+# Daily backup plus randomized delay gets a half-day margin before data protection is critical.
+BACKUP_LIMIT = timedelta(hours=36)
 # A check that fails again this soon after recovering reopens the same alert.
 REOPEN_WINDOW = timedelta(minutes=15)
 RESOLVED_SHOWN = timedelta(hours=24)
@@ -47,6 +50,7 @@ async def beat_worker(redis, now=None):
 async def observe(engine, redis, now):
     collector_heartbeat = _ms(await redis.hget(stats_key(), "heartbeat_ms"))
     worker_heartbeat = _ms(await redis.get(WORKER_HEARTBEAT_KEY))
+    backup_heartbeat = _ms(await redis.get(BACKUP_HEARTBEAT_KEY))
     async with engine.connect() as connection:
         series = {(row.symbol, row.timeframe): row.status for row in await connection.execute(select(
             market_series_state.c.symbol, market_series_state.c.timeframe, market_series_state.c.status,
@@ -78,6 +82,8 @@ async def observe(engine, redis, now):
     }
     return {
         "collector_heartbeat": collector_heartbeat, "worker_heartbeat": worker_heartbeat,
+        "backup_heartbeat": backup_heartbeat,
+        "backup_configured": bool(environ.get("QT_BACKUP_S3_BUCKET", "").strip()),
         "series": series, "latest": latest, "bots": bots, "stream": stream_state,
         "market_sync": environ.get("QT_MARKET_SYNC_ENABLED", "1") != "0",
         "worker_cron": environ.get("QT_DISABLE_WORKER_CRON", "0") != "1",
@@ -151,6 +157,19 @@ def evaluate(observed, now):
             "detail": {"heartbeat_age_seconds": _age(now, beat), "candles_fresh": fresh,
                        "limit_seconds": int(HEARTBEAT_LIMIT.total_seconds())},
         })
+    backup_beat = observed.get("backup_heartbeat")
+    if observed.get("backup_configured"):
+        if backup_beat is None:
+            # A configured backup that never proved success is unverified, but the first timer may not be due yet.
+            checks.append({"key": "backup.heartbeat", "kind": "process", "severity": "warning", "detail": {
+                "heartbeat_age_seconds": None, "heartbeat_missing": True,
+                "limit_seconds": int(BACKUP_LIMIT.total_seconds()),
+            }})
+        elif now - backup_beat > BACKUP_LIMIT:
+            checks.append({"key": "backup.heartbeat", "kind": "process", "severity": "critical", "detail": {
+                "heartbeat_age_seconds": _age(now, backup_beat), "heartbeat_missing": False,
+                "limit_seconds": int(BACKUP_LIMIT.total_seconds()),
+            }})
     beat = observed["worker_heartbeat"]
     worker_cron = observed.get("worker_cron", True)
     if worker_cron and beat is None:
