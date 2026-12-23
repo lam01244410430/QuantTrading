@@ -1511,3 +1511,9 @@ No bot, holdout or production change.
 - Independent collector review found that ops health escalated stream backlog severity when `QT_BOTS_SOURCE=stream`, but still measured only the side-effect-free `candle-monitor` group. A lagging `paper-bots` group could therefore leave stream-dependent bots without decisions while the decisive alert stayed absent.
 - Stream observation now measures both consumer groups, treats a missing group as never having consumed existing entries, chooses `paper-bots` as the alert-driving group when bots use stream mode, and includes per-group lag/pending detail. Dashboard and Telegram stream-lag text names the consumer group.
 - Compose regression coverage creates divergent group progress and proves monitor backlog does not trigger the decision-critical alert once `paper-bots` is caught up, while destroying the bots group makes the full backlog visible again. No production, collector start, bot-source or trading behavior change.
+
+## 2026-12-23 — Stream unknown consumer-lag hardening
+
+- Independent collector review found Redis can report `XINFO GROUPS` `lag=NULL` when the group's entries-read cursor cannot be compared with the stream (verified locally after `XGROUP SETID` to a future ID). Normalizing that value with `or 0` made an unknown consumer backlog look completely caught up.
+- Stream group metrics now treat unknown lag as all existing entries potentially undelivered, expose `lag_unknown` in consumer detail, and preserve the existing missing-group behavior. Regression coverage includes pure metric normalization and a Compose Redis `XGROUP SETID` scenario.
+- No production deployment, collector start, bot-source switch or trading behavior change.

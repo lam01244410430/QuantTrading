@@ -266,6 +266,15 @@ def test_stalled_one_minute_bot_alerts_although_candles_keep_arriving():
     assert ops_health.evaluate(production_state(collector_heartbeat=alive, bots=[late]), NOW) == []
 
 
+def test_unknown_redis_consumer_lag_counts_as_undelivered_entries():
+    unknown = ops_health.stream_group_metrics({"lag": None, "pending": 2}, entries=7)
+    assert unknown == {"lag": 7, "pending": 2, "lag_unknown": True}
+    assert ops_health.stream_group_metrics({"lag": 3, "pending": 2}, entries=7) == {
+        "lag": 3, "pending": 2, "lag_unknown": False}
+    assert ops_health.stream_group_metrics(None, entries=7) == {
+        "lag": 7, "pending": 0, "lag_unknown": False}
+
+
 def test_stream_lag_and_outbox_backlog_alert_before_bots_depend_on_stream():
     alive = NOW - timedelta(seconds=10)
     stream = {
@@ -311,6 +320,15 @@ async def exercise_stream_observation(engine, redis):
         assert observed["stream"]["bots_consumer_lag"] == 501  # a missing group has never consumed the entries
         checks = ops_health.evaluate(observed, datetime.now(timezone.utc))
         assert "stream.consumer_lag" in keys(checks)
+
+        # Redis reports lag=NULL when the group cursor cannot be compared with the stream.
+        # That unknown state must remain visible instead of being read as zero backlog.
+        await redis.xgroup_setid(stream, streams.MONITOR_GROUP, "9999999999999-0")
+        observed = await ops_health.observe(engine, redis, datetime.now(timezone.utc))
+        assert observed["stream"]["consumer_lag"] == 501
+        assert observed["stream"]["consumer_lag_unknown"] is True
+        assert "stream.consumer_lag" in keys(ops_health.evaluate(observed, datetime.now(timezone.utc)))
+        await redis.xgroup_setid(stream, streams.MONITOR_GROUP, "0-0")
 
         await redis.xgroup_create(stream, streams.BOTS_GROUP, id="0-0")
         unread = await redis.xreadgroup(streams.BOTS_GROUP, "ops-test", {stream: ">"}, count=501)

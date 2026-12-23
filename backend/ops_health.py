@@ -41,6 +41,26 @@ def _ms(value):
     return datetime.fromtimestamp(int(paper.redis_text(value)) / 1000, timezone.utc) if value else None
 
 
+def stream_group_metrics(info, entries):
+    """Normalize XINFO group lag, fail-closed when Redis cannot calculate it.
+
+    Redis reports lag=NULL when the group's entries-read cursor no longer
+    overlaps the stream (for example after an operator XGROUP SETID mistake).
+    Treating that unknown state as zero would hide a decision backlog; existing
+    entries are the safe upper bound because every one may be undelivered.
+    """
+    if info is None:
+        # Groups are created at 0-0: a missing group means every existing entry is undelivered.
+        return {"lag": entries, "pending": 0, "lag_unknown": False}
+    lag = info.get("lag")
+    lag_unknown = lag is None
+    return {
+        "lag": entries if lag_unknown else max(int(lag or 0), 0),
+        "pending": int(info.get("pending") or 0),
+        "lag_unknown": lag_unknown,
+    }
+
+
 async def beat_worker(redis, now=None):
     """No TTL: an old timestamp says the worker died, a missing key says it never ran here."""
     now = now or datetime.now(timezone.utc)
@@ -76,11 +96,7 @@ async def observe(engine, redis, now):
     }
 
     def group_metrics(name):
-        info = groups.get(name)
-        if info is None:
-            # Groups are created at 0-0: a missing group means every existing entry is undelivered.
-            return {"lag": entries, "pending": 0}
-        return {"lag": max(int(info.get("lag") or 0), 0), "pending": int(info.get("pending") or 0)}
+        return stream_group_metrics(groups.get(name), entries)
 
     monitor_metrics = group_metrics(streams.MONITOR_GROUP)
     bots_metrics = group_metrics(streams.BOTS_GROUP)
@@ -93,10 +109,13 @@ async def observe(engine, redis, now):
         "consumer_group": consumer_group,
         "consumer_lag": primary_metrics["lag"],
         "consumer_pending": primary_metrics["pending"],
+        "consumer_lag_unknown": primary_metrics["lag_unknown"],
         "monitor_consumer_lag": monitor_metrics["lag"],
         "monitor_consumer_pending": monitor_metrics["pending"],
+        "monitor_consumer_lag_unknown": monitor_metrics["lag_unknown"],
         "bots_consumer_lag": bots_metrics["lag"],
         "bots_consumer_pending": bots_metrics["pending"],
+        "bots_consumer_lag_unknown": bots_metrics["lag_unknown"],
         "outbox_unpublished": int(unpublished),
         "oldest_unpublished": oldest_unpublished,
         "reconnects": int(paper.redis_text(reconnects) or 0) if reconnects else 0,
@@ -146,10 +165,13 @@ def evaluate(observed, now):
         "consumer_group": stream.get("consumer_group", streams.MONITOR_GROUP),
         "consumer_lag": stream.get("consumer_lag", 0),
         "consumer_pending": stream.get("consumer_pending", 0),
+        "consumer_lag_unknown": stream.get("consumer_lag_unknown", False),
         "monitor_consumer_lag": stream.get("monitor_consumer_lag", 0),
         "monitor_consumer_pending": stream.get("monitor_consumer_pending", 0),
+        "monitor_consumer_lag_unknown": stream.get("monitor_consumer_lag_unknown", False),
         "bots_consumer_lag": stream.get("bots_consumer_lag", 0),
         "bots_consumer_pending": stream.get("bots_consumer_pending", 0),
+        "bots_consumer_lag_unknown": stream.get("bots_consumer_lag_unknown", False),
         "outbox_unpublished": stream.get("outbox_unpublished", 0),
         "reconnects": stream.get("reconnects", 0),
         "backfilling_series": sum(status == "backfilling" for status in observed["series"].values()),
