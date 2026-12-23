@@ -1831,10 +1831,11 @@ Cancellation of a locally open mirrored order can race the exchange: the cancel 
 never submitted. Those outcomes are settlements of pre-existing state, not successful operator
 cancellations. `_cancel_at_exchange` now distinguishes confirmed cancellation, prior settlement and
 unknown outcome. Only confirmed cancellation writes `order.cancel` and increments halt
-`cancelled_orders`; prior settlement is neither a cancellation nor a failed cancel, while missing
-credentials/unknown outcomes still count as failed. Direct cancel responses and fail-closed unknown
-behavior are otherwise unchanged. Runtime order placement, production deployment, collector,
-live-trading and bot-source behavior are unchanged.
+`cancelled_orders`; prior settlement is neither a cancellation nor a failed cancel. Missing
+credentials, an indeterminate outcome, or a follow-up read that still shows an exchange-active or
+unrecognized order state count as failed rather than pretending the sweep settled the order. Direct
+cancel responses and fail-closed unknown behavior are otherwise unchanged. Runtime order placement,
+production deployment, collector, live-trading and bot-source behavior are unchanged.
 
 Verification: Ruff passed for the changed backend files; root offline pytest passed 163 tests. The
 Compose-backed regression could not run locally because the QuantTrading TimescaleDB/Compose stack is

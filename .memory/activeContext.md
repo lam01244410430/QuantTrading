@@ -999,4 +999,10 @@ fabricate interventions. This closes the ADR 039 gap in which only hedge-cap cha
 while order-notional, position and daily-loss changes could alter evidence behavior without an
 intervention row. Code-only; no production mutation.
 
-Exchange-cancel audit/count precision (2026-12-23): live cancellation handling now distinguishes a cancellation confirmed by the current request from an order the exchange reports as already terminal or never submitted. Only the confirmed cancellation writes `order.cancel` and counts in halt `cancelled_orders`; already-settled orders are neither counted as cancellations nor as failed cancels. Unknown outcomes still fail closed as unavailable. Runtime order placement, production deployment, collector, live-trading and bot-source behavior are unchanged.
+Exchange-cancel audit/count precision (2026-12-23): live cancellation handling now distinguishes a
+cancellation confirmed by the current request from an order the exchange reports as already terminal
+or never submitted. Only the confirmed cancellation writes `order.cancel` and counts in halt
+`cancelled_orders`; already-settled orders are neither counted as cancellations nor as failed
+cancels. A cancel whose outcome or remaining exchange-active state is unresolved still fails closed
+as unavailable. Runtime order placement, production deployment, collector, live-trading and
+bot-source behavior are unchanged.
