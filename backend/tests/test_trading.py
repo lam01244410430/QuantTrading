@@ -1219,10 +1219,15 @@ def test_risk_equity_flags_a_stale_holding_mark():
     stale_open = (now - timedelta(minutes=10)).replace(second=0, microsecond=0)
 
     async def measure(connection):
+        await connection.execute(delete(candles).where(
+            candles.c.exchange == market.EXCHANGE,
+            candles.c.market == market.MARKET,
+            candles.c.symbol == "QTSTALEUSDT",
+        ))
         await connection.execute(insert(candles).values(
             exchange=market.EXCHANGE,
             market=market.MARKET,
-            symbol="DOGEUSDT",
+            symbol="QTSTALEUSDT",
             timeframe="1m",
             open_ts=stale_open,
             open="0.1", high="0.1", low="0.1", close="0.1",
@@ -1230,19 +1235,19 @@ def test_risk_equity_flags_a_stale_holding_mark():
         ))
         balances = {
             "USDT": {"free": Decimal("10000"), "locked": Decimal("0")},
-            "DOGE": {"free": Decimal("1"), "locked": Decimal("0")},
+            "QTSTALE": {"free": Decimal("1"), "locked": Decimal("0")},
         }
         return await trading._risk_equity_usdt(connection, balances, now)
 
-    equity, missing = database(measure)
     try:
+        equity, missing = database(measure)
         assert equity == Decimal("10000.00000000")
-        assert missing == ("DOGE",)
+        assert missing == ("QTSTALE",)
     finally:
         database(lambda connection: connection.execute(delete(candles).where(
             candles.c.exchange == market.EXCHANGE,
             candles.c.market == market.MARKET,
-            candles.c.symbol == "DOGEUSDT",
+            candles.c.symbol == "QTSTALEUSDT",
         )))
 
 

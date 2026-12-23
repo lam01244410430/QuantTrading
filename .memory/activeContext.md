@@ -1,5 +1,7 @@
 # Active context
 
+**2026-12-23 — Stale-mark regression test isolation.** Follow-up review of the repeated-halt validation found the shared Compose database could already contain a real DOGEUSDT candle at the exact stale minute, so the risk-equity regression failed before its own fixture setup. The test now uses the test-only QTSTALEUSDT series and removes that series before and after the scenario, making repeated runs on a reused database idempotent without touching production-like symbols. Runtime behavior, production deployment, collector, bot-source and trading mode are unchanged.
+
 **2026-12-23 — Global trading-resume audit precision.** Repeating `POST /ops/trading-resume` while neither global nor shared-key exchange halt state nor adapter-failure state remains is now a no-op rather than a fabricated `controls.global_resume` intervention. Effective resumes still clear all three states and audit once under the locked control row. Production, collector, live-trading and bot-source behavior are unchanged.
 
 **2026-12-23 — Strict stored-hash hex validation.** Follow-up auth review found Python `bytes.fromhex` accepts ASCII whitespace, so a whitespace-padded malformed stored hash of the right text length could still reach scrypt before necessarily failing comparison. Verification now requires exact hex digits before decoding; canonical lowercase hashes and valid login semantics are unchanged. No schema, production, collector, live-trading or bot-source change.
