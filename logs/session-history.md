@@ -3,7 +3,7 @@
 ## 2026-12-23 — Devin
 
 Implemented fail-closed stored password-hash verification on
-`devin/1798025969-auth-hash-failclosed`. Independent auth review found malformed persisted
+`devin/1798025783-auth-hash-failclosed`. Independent auth review found malformed persisted
 `password_hash` values could make login raise a server error while splitting or hex-decoding the
 stored field. Verification now treats non-string, wrongly shaped, non-hex or extra-field hashes as
 invalid credentials before scrypt work; canonical salted hashes and valid login semantics are
