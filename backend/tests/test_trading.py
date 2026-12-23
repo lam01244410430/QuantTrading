@@ -1436,6 +1436,66 @@ def test_new_bot_does_not_trade_candles_that_predate_its_start(client, headers):
     assert client.get(f"/paper/bots/{bot['id']}/events", headers=headers).json()["events"] == []
 
 
+def test_repeated_bot_stop_does_not_touch_row_or_audit(client, headers):
+    _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    old_updated_at = datetime.now(timezone.utc) - timedelta(days=1)
+    database(lambda connection: connection.execute(update(paper_bots).where(
+        paper_bots.c.id == UUID(bot["id"]),
+    ).values(updated_at=old_updated_at)))
+
+    async def state_and_audits(connection):
+        row = (await connection.execute(select(
+            paper_bots.c.status,
+            paper_bots.c.last_candle_open_ts,
+            paper_bots.c.updated_at,
+        ).where(paper_bots.c.id == UUID(bot["id"])))).one()
+        audits = (await connection.execute(select(audit_log.c.id).where(
+            audit_log.c.action == "paper.bot.stop",
+            audit_log.c.detail["bot_id"].astext == bot["id"],
+        ))).all()
+        return row, len(audits)
+
+    before = database(state_and_audits)
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    assert database(state_and_audits) == before
+
+
+def test_effective_repeated_bot_stop_audits_residual_cancellation(client, headers):
+    _insert_bot_series([3, 2, 1, 3])
+    bot = _create_sma_bot(client, headers)
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+    intent_id = uuid4()
+    database(lambda connection: connection.execute(insert(paper_bot_intents).values(
+        id=intent_id,
+        bot_id=UUID(bot["id"]),
+        exchange=market.EXCHANGE,
+        market=market.MARKET,
+        symbol="BTCUSDT",
+        timeframe="15m",
+        open_ts=datetime.now(timezone.utc),
+        action="BUY",
+        status="pending",
+    )))
+
+    assert client.post(f"/paper/bots/{bot['id']}/stop", headers=headers).status_code == 200
+
+    async def outcome(connection):
+        intent = (await connection.execute(select(
+            paper_bot_intents.c.status, paper_bot_intents.c.detail,
+        ).where(paper_bot_intents.c.id == intent_id))).one()
+        audit = (await connection.execute(select(audit_log.c.detail).where(
+            audit_log.c.action == "paper.bot.stop",
+            audit_log.c.detail["bot_id"].astext == bot["id"],
+        ).order_by(audit_log.c.id.desc()).limit(1))).scalar_one()
+        return intent, audit
+
+    intent, audit = database(outcome)
+    assert intent == ("cancelled", "bot_stopped")
+    assert audit["cancelled_intents"] == 1
+
+
 def test_bot_uses_only_the_contiguous_candles_after_a_gap(client, headers):
     interval = timedelta(minutes=15)
     now = datetime.now(timezone.utc)

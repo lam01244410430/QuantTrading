@@ -1889,27 +1889,45 @@ async def set_bot_status(engine, username, bot_id, status, redis=None, password=
             values["last_candle_open_ts"] = await _baseline_open(
                 connection, bot["symbol"], bot["interval"], now,
             )
-        await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(values))
+        if status_changed or status == "running":
+            await connection.execute(update(paper_bots).where(paper_bots.c.id == bot_id).values(values))
+        hedge_settled = False
         if status == "stopped" and bot["strategy"] == "rotation":
             # Design §4.3: a stopped bot must not leave an orphan short
             # behind. The close settles at the current price; without any
             # price it stays open in state and resumes on restart.
-            await _settle_open_hedge(connection, bot, now, "bot_stopped")
+            hedge_settled = _hedge_is_open(_hedge_state(bot)) and await _settle_open_hedge(
+                connection, bot, now, "bot_stopped",
+            )
         # Decisions made before a stop or restart must not trade afterwards.
-        await connection.execute(update(paper_bot_intents).where(
+        cancelled = await connection.execute(update(paper_bot_intents).where(
             paper_bot_intents.c.bot_id == bot_id, paper_bot_intents.c.status == "pending",
             # An intent whose exchange order is already out stays pending until its outcome is booked.
             paper_bot_intents.c.id.not_in(select(live_orders.c.id).where(live_orders.c.bot_id == bot_id)),
         ).values(status="cancelled", detail="bot_stopped", executed_at=now))
-        after = {**bot, **values}
+        cancelled_intents = cancelled.rowcount or 0
+        effect_detail = {}
+        if cancelled_intents:
+            effect_detail["cancelled_intents"] = cancelled_intents
+        if hedge_settled:
+            effect_detail["hedge_settled"] = True
         restart_intervention = (
             status == "running" and bot["status"] == "running" and not research_changed
         )
-        if status_changed or restart_intervention:
+        repeat_stop_effective = status == "stopped" and not status_changed and bool(effect_detail)
+        if status_changed or restart_intervention or repeat_stop_effective:
+            after = (await connection.execute(select(paper_bots).where(
+                paper_bots.c.id == bot_id,
+            ))).mappings().one()
             action = "paper.bot.start" if status == "running" else "paper.bot.stop"
-            await _audit_bot_intervention(connection, username, action, bot, after)
+            await _audit_bot_intervention(connection, username, action, bot, after, **effect_detail)
         if research_changed:
-            await _audit_bot_intervention(connection, username, "paper.bot.relink", bot, after)
+            after = (await connection.execute(select(paper_bots).where(
+                paper_bots.c.id == bot_id,
+            ))).mappings().one()
+            await _audit_bot_intervention(
+                connection, username, "paper.bot.relink", bot, after, **effect_detail,
+            )
         return (await _bot_models(connection, username, bot_id=bot_id))[0]
 
 

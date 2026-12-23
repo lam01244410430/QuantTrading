@@ -1,5 +1,7 @@
 # Progress
 
+- Repeated bot-stop no-op precision: repeated stops of an already stopped bot no longer rewrite the bot row when they have no residual cancellation or hedge-settlement effect; effective repetitions write `paper.bot.stop` with cancellation/settlement detail.
+
 - Paper resume no-op precision: repeat paper resume requests while not halted leave the risk-settings row untouched instead of rewriting `updated_at` without an intervention; effective resumes still clear halt state and write one audit row.
 
 - Global trading-resume audit noise is removed: repeat resume requests with no remaining halt or adapter-failure state are no-ops, while effective resumes still clear global/shared-exchange halt state and write one intervention audit row.
