@@ -951,3 +951,9 @@ status, research links and runtime-configuration fingerprints using the ADR 039 
 payload keys. The fingerprint preserves the API decimal representation rather than normalizing
 trailing zeros. These rows support forward-validation evidence splitting/invalidation; they do
 not authorize mutating registered bots. Code-only; no production mutation.
+
+Paper halt/resume intervention audit (2026-12-23): paper halt rows now carry before/after halt
+state and cancellation count; an actual halt→resume transition appends `paper.resume` with the
+same intervention guidance. Repeated resume while already active is a no-op and does not fabricate
+an intervention. Telegram halt wording is unchanged because the audit field is `operator_reason`,
+not the `reason` field used for operator-supplied halt causes. Code-only; no production mutation.
