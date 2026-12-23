@@ -1,5 +1,7 @@
 # Progress
 
+- Session authentication is being hardened against malformed token claim types: non-string `jti` values fail closed as invalid credentials before UUID parsing instead of surfacing a server error, while valid persisted sessions keep the same semantics.
+
 - Paper execution-cost evidence is becoming self-describing: the execution-cost API reports the backend process's configured maker/taker fee rates, fixed slippage basis points and depth participation next to measured costs, exposing any mismatch with the intended research protocol without changing execution.
 
 - Live risk-control audit noise is being removed: effective `PUT /api/v1/live/risk` changes mutate only changed fields and write `risk.update` rows with before/after values, while resubmitting current values is a no-op rather than a fabricated control intervention.

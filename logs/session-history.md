@@ -1679,3 +1679,16 @@ Verification: Ruff passed for the repository; root pytest passed 163 tests; Comp
 deprecation warning; web typecheck passed; web tests passed 264 tests. The OpenAPI snapshot was
 regenerated and its contract test passed. Full-backend Compose suite was not run locally before
 PR creation; GitHub CI remains the full-suite gate.
+
+## 2026-12-23 — Devin
+
+Implemented session JWT type validation on `devin/1798035000-auth-jti-type-validation`.
+Independent auth review found a syntactically valid token with null, numeric or structured `jti`
+could escape authentication as a server error while constructing the session UUID. Authentication
+now rejects non-string `jti` values before UUID parsing, so malformed tokens fail closed as
+invalid credentials. Valid persisted sessions, expiry, revocation, production deployment,
+collector, live-trading and bot-source behavior are unchanged.
+
+Verification: focused backend unit regression passed 4 tests; root offline pytest passed 163
+tests; Ruff passed for the changed files. Full-backend Compose suite was not run locally before
+PR creation; GitHub CI remains the full-suite gate.

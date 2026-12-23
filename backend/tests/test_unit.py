@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import jwt
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError
@@ -117,6 +118,21 @@ def test_password_hash_is_salted():
     assert first != second
     assert auth.verify_password("test-only local credential", first)
     assert not auth.verify_password("incorrect", first)
+
+
+@pytest.mark.parametrize("jti", [None, 1, [], {}])
+def test_authenticate_rejects_nonstring_jti_without_server_error(monkeypatch, jti):
+    monkeypatch.setenv("QT_ADMIN_USERNAME", "unit-admin")
+    monkeypatch.setenv("QT_JWT_SECRET", "x" * 32)
+    token = jwt.encode({
+        "iss": auth.ISSUER,
+        "aud": auth.AUDIENCE,
+        "sub": "unit-admin",
+        "jti": jti,
+        "exp": 4102444800,
+    }, auth.signing_key(), algorithm=auth.ALGORITHM)
+
+    assert asyncio.run(auth.authenticate(None, token)) is None
 
 
 @pytest.mark.parametrize("fails", ["initial_commit", "enqueue", "mark_failed"])
